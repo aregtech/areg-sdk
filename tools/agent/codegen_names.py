@@ -21,6 +21,7 @@ Kinds and roles:
     action      call
     condition   call
     trigger     call
+    event       call: the enumerator of FsmEventValue that send_event() takes
     forward     call: a trigger of an imported machine, reached through the host
     handler     call: the handler type of one hosted instance, named after its
                 constructor parameter, in constructor order
@@ -40,7 +41,7 @@ import xml.etree.ElementTree as ET
 HERE = os.path.dirname(os.path.abspath(__file__))
 JAR = os.path.join(os.path.dirname(HERE), 'codegen.jar')
 CACHE = os.path.join(tempfile.gettempdir(), 'areg-codegen-names')
-FORMAT = 9
+FORMAT = 10
 
 
 class CodegenError(Exception):
@@ -526,8 +527,27 @@ def _machine(doc, headers):
             entry['all'].append(name)
             _put(entry, pending[0], returns, name, params)
             pending = None
-    _check_counts(doc, kinds, {'attribute': './AttributeList/Attribute'})
+    for doc_name, name in zip([event.get('Name') for event in root.findall('./EventList/Event')],
+                              _enumerators(_read(headers, 'Defs.hpp', machine), 'FsmEventValue')):
+        _put(_entry(kinds, 'event', doc_name), 'call', '', name, '')
+    _check_counts(doc, kinds, {'attribute': './AttributeList/Attribute',
+                               'event': './EventList/Event'})
     return kinds
+
+
+def _enumerators(lines, enum):
+    """The enumerator names of one generated enum class, in declaration order."""
+    found, inside = [], False
+    for line in lines:
+        if not inside:
+            inside = re.match(r'\s*enum\s+class\s+{}\b'.format(enum), line) is not None
+            continue
+        if line.strip().startswith('}'):
+            break
+        name = re.match(r'\s*,?\s*([A-Za-z_]\w*)\b', line)
+        if name:
+            found.append(name.group(1))
+    return found
 
 
 def _handlers(lines, machine):

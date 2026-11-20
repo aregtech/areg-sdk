@@ -1532,6 +1532,12 @@ class Interface:
                                 (argument.get('Name'), argument.get('Value'),
                                  sets[argument.get('Value')], where))
 
+        # The events of a .fsml no EventSend and no OnFinal raises: a body sends them.
+        raised = set(send.get('Event') for send in root.iter('EventSend'))
+        raised.update(state.get('OnFinal') for state in root.iter('State'))
+        self.unraised = [event.get('Name') for event in root.findall('./EventList/Event')
+                         if event.get('Name') not in raised]
+
         self.attributes = []
         for attribute in root.findall('./AttributeList/Attribute'):
             self.attributes.append((attribute.get('Name'), attribute.get('DataType')))
@@ -2202,6 +2208,9 @@ def contract_lines(iface, document, serviced=()):
                    'finished. send_event() queues an event instead')
         if iface.imports:
             out.append('  a machine it hosts, and the one hosting it, count as this machine')
+        for name in iface.unraised:
+            out.append('  call     void send_event({}::FsmEventValue::{})   -- no transition '
+                       'sends {}: a body does'.format(iface.name, iface.spell('event', name), name))
         # Every name below is read from what codegen.jar generated for the document.
         for name, params in iface.triggers:
             out.append('  call     bool {}({})'.format(iface.spell('trigger', name),
@@ -5493,7 +5502,7 @@ def main():
         return gen_programs.main([arg for arg in sys.argv[1:] if arg != '--programs'])
     parser = argparse.ArgumentParser(
         description='Write the components a .siml or .fsml document needs.')
-    parser.add_argument('--doc', required=True, help='the .siml or .fsml document')
+    parser.add_argument('--doc', help='the .siml or .fsml document; --todos alone needs none')
     parser.add_argument('--out', help='directory to write the sources into')
     parser.add_argument('--only', choices=['provider', 'consumer', 'both'], default='both')
     parser.add_argument('--include-root', default=None,
@@ -5529,14 +5538,16 @@ def main():
                         help='print the names the document generates and write no '
                              'file: what a caller needs from whoever wrote it')
     args = parser.parse_args()
+    if args.todos and not args.contract:
+        return report_todos(args.out or 'src', args.mode)
+    if args.doc is None:
+        parser.error('the following arguments are required: --doc')
 
     iface = Interface(args.doc)
     if args.doc.lower().endswith('.fsml') and not args.app:
         iface.load_imports()
     if args.contract:
         return print_contract(iface, args.doc)
-    if args.todos:
-        return report_todos(args.out or 'src', args.mode)
     include_root = args.include_root
     if include_root is None:
         include_root = os.path.relpath(os.path.dirname(os.path.abspath(args.doc)),
