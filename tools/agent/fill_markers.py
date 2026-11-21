@@ -93,6 +93,17 @@ def note(line):
     return line.startswith(NOTE)
 
 
+def unquoted(text):
+    """The pattern a line holds: a JSON string literal, a trailing comma allowed, is decoded."""
+    if len(text) < 2 or not text.startswith('"'):
+        return text
+    try:
+        value = json.loads(text[:-1] if text.endswith(',') else text)
+    except ValueError:
+        return text
+    return value if isinstance(value, str) else text
+
+
 def read_lines(path):
     """The lines of a bodies file, or a refusal that says how to write it."""
     try:
@@ -564,6 +575,7 @@ def main():
     copied = []
     trailed = []
     forwarded = []
+    quoted = []
     trimmed = {}
     expected = {}
     replaced = []
@@ -571,8 +583,11 @@ def main():
     dropped = 0
     for name, body in sections:
         if name in expectations:
-            expected[expectations[name]] = [text.strip() for text in body
-                                            if text.strip()]
+            lines = [text.strip() for text in body if text.strip()]
+            expected[expectations[name]] = [unquoted(text) for text in lines]
+            if expected[expectations[name]] != lines:
+                trimmed[name] = expected[expectations[name]]
+                quoted.append(name)
             if expected[expectations[name]] == ['[]'] and expectations[name][1] is not None:
                 expected[expectations[name]] = []
             if expectations[name][1] is None and len(expected[expectations[name]]) != 1:
@@ -652,6 +667,11 @@ def main():
               'after the body; that last line is left out of each, in the source and in '
               'the bodies file, so every arrival '
               'reaches the owner once: {}'.format(len(forwarded), '; '.join(forwarded)))
+
+    if quoted:
+        print('  {} held JSON strings; a line of an expect_ section is the pattern itself, '
+              'so each is unquoted, in scenarios.json and in the bodies file'
+              .format(', '.join(quoted)))
 
     if expected and not args.dry_run:
         write_expectations(args.scenarios, expected)
