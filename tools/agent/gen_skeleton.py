@@ -131,6 +131,7 @@ BUILDER = os.path.join(os.path.dirname(os.path.abspath(__file__)),
 TOOLS_DIR = os.path.dirname(os.path.abspath(__file__)).replace(os.sep, '/')
 WORKSHEET = 'worksheet.txt'
 BODIES = 'bodies.txt'
+FIX_FILE = 'fix.txt'
 
 
 # Every marker of a project is filled in one command, from a file the generator
@@ -153,7 +154,7 @@ WORKSHEET_NOTE = (
     '  A project with no design.json applies it with python3 {tool} --bodies {bodies}.\n'
     '  A line tagged "// placeholder(you)" under a marker goes when that marker is\n'
     '  filled; a line with no tag is real code. gen_skeleton.py --todos lists the\n'
-    '  markers left, each exactly as it stands in its file.')
+    '  markers left as the sections that fill them.')
 
 
 # The worksheet rewritten by a later generation.
@@ -170,14 +171,16 @@ WORKSHEET_ADDED = (
 
 # The same markers, listed by --todos after the worksheet has been consumed.
 TODOS_NOTE = (
-    '  {total} marker(s) in {files} file(s). Write one section per marker -- a\n'
-    '  "== <marker>" line, then the code that replaces it -- and fill them all in\n'
-    '  one command:\n'
-    '\n'
-    '    python3 {tool} --bodies {path}\n'
-    '\n'
-    '  A line tagged "// placeholder(you)" under a marker goes when that marker is\n'
-    '  filled; a line with no tag is real code.')
+    '#| {total} marker(s) in {files} file(s), each above as the section that fills it.\n'
+    '#| The code goes under each "==" line, and one command fills them all:\n'
+    '{command}')
+
+# How the sections --todos prints are applied: a build with a design, the filler without.
+TODOS_BUILD = ("#|   python3 {build} --spec design.json --write {file} --run <<'AREG_EOF'\n"
+               '#|   == <section>\n'
+               '#|   <code>\n'
+               '#|   AREG_EOF')
+TODOS_FILL = '#| Saved as {file}, they are applied by python3 {tool} --bodies {bodies}.'
 
 
 # What a class already carries, so a body uses those names and declares no second one.
@@ -5471,28 +5474,64 @@ def open_markers(out):
     return total
 
 
-def report_todos(out, mode):
-    """Every marker still left in the application's sources, with its line."""
-    names = marker_sources(out)
-    total = 0
-    files = 0
-    for path in names:
+def report_todos(out, mode, scenarios='scenarios.json'):
+    """Every marker still left in the application and its scenarios, as the section
+    that fills it.
+
+    A name that two files carry, open or already filled, is written <File>:<name>, the
+    form the filler resolves; a file name two folders share is written with its folder.
+    """
+    found = []
+    places = {}
+    for path in marker_sources(out):
         if not os.path.exists(path):
             continue
-        here = 0
         with open(path, encoding='utf-8') as handle:
-            for number, line in enumerate(handle, 1):
-                if MARKER.search(line):
-                    print('{}:{}:'.format(path.replace('\\', '/'), number))
-                    print(line.rstrip('\n').rstrip())
-                    here += 1
-        total += here
-        files += 1 if here else 0
-    if total == 0:
-        print('no TODO(you) marker is left in {}'.format(out))
+            for line in handle:
+                hit = MARKER.search(line) or FILLED.search(line)
+                if not hit:
+                    continue
+                places.setdefault(hit.group(1), set()).add(path)
+                if hit.re is MARKER:
+                    found.append((path, hit.group(1), hit.group(2)))
+    holes = scenario_holes(scenarios)
+    if not found and not holes:
+        print('no TODO(you) marker is left in {} or {}'.format(out, scenarios))
+        return 0
+    bases = {}
+    for path in marker_sources(out):
+        bases.setdefault(os.path.basename(path), []).append(path)
+
+    def address(path, name):
+        if len(places[name]) == 1:
+            return name
+        base = os.path.basename(path)
+        if len(bases[base]) > 1:
+            base = os.path.relpath(path, out).replace('\\', '/')
+        return '{}:{}'.format(base, name)
+
+    current = None
+    for path, name, hint in found:
+        if path != current:
+            print('#| ---- {}'.format(path.replace('\\', '/')))
+            current = path
+        print('== {}'.format(address(path, name)))
+        print('#| {}'.format(hint))
+        print('')
+    if holes:
+        print('#| ---- {}'.format(scenarios))
+    for name, hint in holes:
+        print('== {}'.format(name))
+        print('#| {}'.format(hint))
+        print('')
+    target = FIX_FILE if os.path.exists(BODIES) else BODIES
+    if os.path.exists('design.json'):
+        command = TODOS_BUILD.format(build=BUILDER, file=target)
     else:
-        print(TODOS_NOTE.format(total=total, files=files, tool=FILLER,
-                                path=BODIES))
+        command = TODOS_FILL.format(file=target, tool=FILLER, bodies=BODIES)
+    print(TODOS_NOTE.format(total=len(found) + len(holes),
+                            files=len({p for p, _, _ in found}) + (1 if holes else 0),
+                            command=command))
     return 0
 
 
@@ -5532,14 +5571,14 @@ def main():
                              'exist')
     parser.add_argument('--todos', action='store_true',
                         help='list the TODO(you) markers still left in the '
-                             'application, with the file and line of each, and '
-                             'write no file')
+                             'application, each as the bodies.txt section that '
+                             'fills it, and write no file')
     parser.add_argument('--contract', action='store_true',
                         help='print the names the document generates and write no '
                              'file: what a caller needs from whoever wrote it')
     args = parser.parse_args()
     if args.todos and not args.contract:
-        return report_todos(args.out or 'src', args.mode)
+        return report_todos(args.out or 'src', args.mode, args.scenarios)
     if args.doc is None:
         parser.error('the following arguments are required: --doc')
 

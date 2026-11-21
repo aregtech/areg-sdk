@@ -163,8 +163,8 @@ every `notify_on_*` subscription are already correct, so none of them needs a pa
 `scenarios.json` is pointed at what was generated.
 
 Every place a rule of yours belongs is one line: `// TODO(you) <name>: <what>`, and
-the command prints all of them; `gen_skeleton.py --doc <document> --todos` reprints
-whichever are left. **These files are yours, not generated:** `bodies.txt` fills their
+the command prints all of them; `gen_skeleton.py --todos` reprints whichever are
+left, each as its `bodies.txt` section. **These files are yours, not generated:** `bodies.txt` fills their
 markers and none is reread; add what the tool writes no shape for -- a consumer's worker
 thread -- as files of your own, registered in `main.cpp` (`37`, `32`, `10`): no workaround. Each is a design.json `"sources"` entry, compiled, its
 whole text one worksheet section. `--regenerate` drops what lies outside markers.
