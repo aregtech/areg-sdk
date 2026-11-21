@@ -951,6 +951,27 @@ def drop_placeholders(out, produced):
               .format(path.replace('\\', '/')))
 
 
+def clients_of(components, specs, lost):
+    """Each other program that watches or uses a provider of lost, with the longest
+    nonzero reconnect_seconds among those services: its generated code exits 1 then."""
+    provided = set((c.iface.name, role) for c in components
+                   if c.program is lost and c.kind == 'provides' for role in c.roles)
+    found = {}
+    for c in components:
+        if c.program is lost:
+            continue
+        reached = [c.iface] if c.kind == 'watches' and (c.iface.name, c.role) in provided \
+            else []
+        reached += [iface for iface, roles in c.uses
+                    if any((iface.name, role) in provided for role in roles)]
+        for iface in reached:
+            seconds = gs.driver_of(specs, iface)['reconnect_seconds']
+            if seconds:
+                name = c.program['name']
+                found[name] = max(found.get(name, 0), seconds)
+    return found
+
+
 def write_scenarios(path, programs, components, project_name, specs, deployments=()):
     """The normal run of every program, and a peer loss."""
     if not os.path.exists(path):
@@ -1019,6 +1040,7 @@ def write_scenarios(path, programs, components, project_name, specs, deployments
         held = driver.hold or gs.held_step(list(driver.steps))
         trigger = '^step {}$'.format(re.escape(held['name'])) if held else \
             gs.STOP_TODO.format(gs.stop_slot(gs.PEER_LOST_SCENARIO))
+        clients = clients_of(components, specs, lost) if lost is not None else {}
         lost_procs = []
         for program in order:
             spec = {'binary': binary(program), 'name': program['name']}
@@ -1026,11 +1048,14 @@ def write_scenarios(path, programs, components, project_name, specs, deployments
                 if driver.hold:
                     spec['args'] = [gs.HOLD_FLAG]
                 spec.update({'lead': True, 'exit': 1})
+            elif program is not lost and clients.get(program['name']):
+                spec['exit'] = 1
             lost_procs.append(spec)
         if lost is not None and lost is not lead:
             killed = lost['name']
             scenarios.append({'name': gs.PEER_LOST_SCENARIO,
-                              'timeout': scenarios[0]['timeout'] + reconnect,
+                              'timeout': scenarios[0]['timeout'] +
+                              max([reconnect] + list(clients.values())),
                               'router': True,
                               'stop': {'proc': lost['name'], 'after': trigger,
                                        'signal': 'kill'},
@@ -1050,8 +1075,9 @@ def write_scenarios(path, programs, components, project_name, specs, deployments
                   else 'No peer-lost scenario was added: one is a scenario with "stop", '
                   'its keys in docs/agent/53-scenarios.md "The peer going away".'))
     if killed:
-        print('  peer-lost kills {} and expects only {} to exit 1; its "stop" "proc" names'
-              .format(killed, lead['name']))
+        print('  peer-lost kills {} and expects {} to exit 1; its "stop" "proc" names'
+              .format(killed, ' and '.join([lead['name']] + sorted(
+                  name for name in clients if name != lead['name']))))
         print('  any other program, and "exit": 1 on a process expects its exit too. Both change')
         print('  in the --write bodies.txt call: a "== scenarios.json" line, then SEARCH/REPLACE blocks.')
 
@@ -1096,6 +1122,12 @@ def wiring(programs, components, deployments=()):
                   .format(next(c.cls for c in components if c.clients)),
                   'mRole names the provider the client talks to. A driver begins its steps',
                   'once every provider it uses is connected.']
+        renamed = [(role, phrase) for c in components for _, rs, _ in c.clients for role in rs
+                   for phrase in sorted(set(gen_docs.RENAMED_ROLES.get(role, [])))]
+        if renamed:
+            lines += ['mRole is spelt as a C identifier, "{}" for "{}":'
+                      .format(renamed[0][0], renamed[0][1]),
+                      'a name compared with it is spelt the same way.']
     several = [(c, iface, roles) for c in components for iface, roles, _ in c.clients
                if len(roles) > 1]
     if several:

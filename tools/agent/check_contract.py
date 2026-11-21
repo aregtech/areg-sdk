@@ -91,6 +91,9 @@ QUALIFIED_RE = re.compile(
     r'process_timer|service_connected)\s*\(')
 GENERATED_RE = re.compile(
     r'^(request_\w+|response_\w+|broadcast_\w+|on_\w+_update)$')
+RESERVED_NAMES = ('request_, response_, broadcast_ and on_<name>_update are the names the '
+                  'generated bases declare: a helper of your own takes a name outside them, '
+                  'and a callback is spelt as docs/agent/20-service-interface.md derives it')
 # A generated member being called, rather than declared. The negative lookahead
 # keeps a declaration out: those are OVERRIDE_RE's, and reporting both duplicates.
 CALL_RE = re.compile(
@@ -977,11 +980,18 @@ def check_file(path, lines, known, findings, serves=True):
                 called = next((hit for hit in CALL_RE.finditer(line)
                                if not OBJECT_CALL_RE.search(line[:hit.start()])), None)
                 if called and called.group(1) not in known:
-                    findings.append(Finding(
-                        'P-02', 'error', path, number + 1,
-                        '"%s" is called but no .siml document in this project '
-                        'declares it; see docs/agent/20-service-interface.md'
-                        % called.group(1)))
+                    word = re.search(r'(\w+)[\s*&]*$', line[:called.start()])
+                    if word and word.group(1) not in CALL_PREFIX_WORDS:
+                        findings.append(Finding(
+                            'P-02', 'error', path, number + 1,
+                            '"%s" is declared here, and no .siml document in this '
+                            'project declares it. %s' % (called.group(1), RESERVED_NAMES)))
+                    else:
+                        findings.append(Finding(
+                            'P-02', 'error', path, number + 1,
+                            '"%s" is called but no .siml document in this project '
+                            'declares it; see docs/agent/20-service-interface.md'
+                            % called.group(1)))
 
         if QUIT_RE.search(line):
             guard = [strip_noise(lines[i])
