@@ -30,6 +30,11 @@ One cold agent run, measured, against a clean snapshot of this checkout.
   --agent NAME       claude | copilot | codex | gemini    (default: claude)
   --task PATH        task file, absolute or relative to the SDK
                        (default: examples/ai-benchmark/prompt-coffeemachine.md)
+                     Given more than once, the tasks run one after another, each
+                     with every other option of this call, --repeat included, and
+                     each in its own run directory. Every task file is checked
+                     before the first one starts. --project and --wrapper name
+                     one task's files, so they are refused with several tasks.
   --wrapper PATH     the wrapper the prompt is built from, absolute or relative to
                      the SDK. Everything after its "--- PROMPT BEGINS BELOW THIS
                      LINE" marker is the prompt, with <areg-sdk>, <runner>, <task>,
@@ -113,6 +118,8 @@ One cold agent run, measured, against a clean snapshot of this checkout.
     run-benchmark.sh --task examples/ai-benchmark/prompt-elevator.md --attempts 15
     run-benchmark.sh --task examples/ai-benchmark/prompt-sensorgateway.md --attempts 15
     run-benchmark.sh --task examples/ai-benchmark/prompt-greenhouse.md --framework grpc
+    run-benchmark.sh --task examples/ai-benchmark/prompt-camera.md \
+                     --task examples/ai-benchmark/prompt-chargepoint.md --repeat 2
     run-benchmark.sh f --model opus --effort high --dry-run
     run-benchmark.sh --sdk ~/src/areg-sdk --framework grpc --grpc /usr/local
     run-benchmark.sh --agent copilot --model gpt-5.6-terra
@@ -264,6 +271,38 @@ PROBE
     printf '%s' "${out}" | sed -n 's/.*AREG_INSTALLED_AT //p' | head -1
 }
 
+# Several tasks: this script once per task, in order, with every other argument of the
+# call. Reads TASKS, PASS, PROJECT, WRAPPER and SDK_OPT from main(), and exits.
+run_tasks()
+{
+    [ -z "${PROJECT}" ] || die "--project names one task's project; omit it with several --task"
+    [ -z "${WRAPPER}" ] || die "--wrapper names one task's wrapper; omit it with several --task"
+    resolve_sdk
+    local one path count="${#TASKS[@]}" index=0 code=0 status
+    for one in "${TASKS[@]}"; do
+        case "${one}" in /*) path="${one}" ;; *) path="${SDK}/${one}" ;; esac
+        [ -f "${path}" ] || die "no such task file: ${path}; no task was started"
+    done
+    local results=()
+    for one in "${TASKS[@]}"; do
+        index=$(( index + 1 ))
+        echo "run-benchmark: task ${index} of ${count}: ${one}"
+        status=0
+        bash "${HERE}/$(basename "${BASH_SOURCE[0]}")" ${PASS[@]+"${PASS[@]}"} \
+             --sdk "${SDK}" --task "${one}" || status=$?
+        results+=("exit ${status}  ${one}")
+        [ "${status}" -eq 0 ] || code="${status}"
+        # 2 is a refusal before anything started, which the next task would meet too.
+        if [ "${status}" -eq 2 ]; then
+            echo "run-benchmark: task ${index} was refused; the remaining tasks were not started" >&2
+            break
+        fi
+    done
+    echo "run-benchmark: ${index} of ${count} task(s) run"
+    printf '  %s\n' "${results[@]}"
+    exit ${code}
+}
+
 main()
 {
     local FRAMEWORK="areg" TASK="examples/ai-benchmark/prompt-coffeemachine.md" WRAPPER=""
@@ -271,6 +310,14 @@ main()
     local ATTEMPTS="15" DEBRIEF="" DEBUG="" RECIPES="none" LABEL="" DRY="" ALLOW_INSTALLED=""
     local REPEAT="1" CACHE_TTL="" LAYER="on"
     local VERIFY="probes" SDK_OPT="" GRPC_OPT="" WEB=""
+    # Every --task given, and every other argument as given, for a call per task.
+    local TASKS=() PASS=() skip=""
+    for arg in "$@"; do
+        if [ -n "${skip}" ]; then skip=""
+        elif [ "${arg}" = "--task" ]; then skip=1
+        else PASS+=("${arg}")
+        fi
+    done
 
     # A bare first word is the label. Anything starting with a dash is an option.
     if [ $# -gt 0 ]; then
@@ -286,7 +333,7 @@ main()
             -h|--help)   usage; exit 0 ;;
             --framework) need "$@"; FRAMEWORK="$2"; shift 2 ;;
             --agent)     need "$@"; AGENT="$2";     shift 2 ;;
-            --task)      need "$@"; TASK="$2";      shift 2 ;;
+            --task)      need "$@"; TASK="$2"; TASKS+=("$2"); shift 2 ;;
             --wrapper)   need "$@"; WRAPPER="$2";   shift 2 ;;
             --project)   need "$@"; PROJECT="$2";   shift 2 ;;
             --mode)      need "$@"; MODE="$2";      shift 2 ;;
@@ -308,6 +355,10 @@ main()
             *) die "unknown option: $1 (run with --help)" ;;
         esac
     done
+
+    if [ "${#TASKS[@]}" -gt 1 ]; then
+        run_tasks
+    fi
 
     # The key of prompt-<key>.md names the project and the wrapper.
     local KEY; KEY="$(basename "${TASK}" .md)"; KEY="${KEY#prompt-}"
