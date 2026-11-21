@@ -286,6 +286,35 @@ class Finding(object):
                                      self.rule, self.text)
 
 
+def folded_uses(findings, base):
+    """Findings with every other P-02 line of a name whose declaration P-02 reports
+    folded into that declaration's finding, by its location."""
+    def name_of(finding):
+        if finding.rule != 'P-02' or not finding.text.startswith('"'):
+            return None
+        return finding.text.split('"')[1]
+    declared = {}
+    for finding in findings:
+        if ' is declared here, ' in finding.text:
+            declared.setdefault(name_of(finding), (finding, []))
+    if not declared:
+        return findings
+    kept = []
+    for finding in findings:
+        owner, uses = declared.get(name_of(finding), (None, None))
+        if owner is not None and finding is not owner \
+                and ' is declared here, ' not in finding.text:
+            uses.append('%s:%d' % (os.path.relpath(finding.path, base).replace('\\', '/'),
+                                   finding.line))
+            continue
+        kept.append(finding)
+    for owner, uses in declared.values():
+        if uses:
+            owner.text += '%s The name is used at %s too.' % (
+                '' if owner.text.endswith('.') else '.', ', '.join(uses))
+    return kept
+
+
 def strip_noise(line):
     """Remove a line comment and the contents of string literals."""
     line = re.sub(r'"(?:[^"\\]|\\.)*"', '""', line)
@@ -2016,6 +2045,7 @@ def main():
         print('note: %s' % note)
 
     findings.sort(key=lambda f: (f.path, f.line, f.rule))
+    findings = folded_uses(findings, base)
     if only is not None:
         findings = [f for f in findings
                     if os.path.abspath(f.path) == only]

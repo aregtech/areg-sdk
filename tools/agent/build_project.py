@@ -76,7 +76,9 @@ ADVICE = {
     'application': 'the documents generated, but the application could not be written '
                    'from them. The message names what the document lacks.',
     'contract': 'the sources break a rule of docs/agent/api.json. Every finding names '
-                'the file, the line and the rule. Fix them before building.',
+                'the file, the line and the rule. Send every section you change as '
+                'fix.txt with this command, in one call: --write fix.txt '
+                '<<\'AREG_EOF\'. It is folded into bodies.txt. ' + EDIT_HOW,
     'configure': 'CMake could not configure. The generator runs here, so a refused '
                  'document appears in this output; anything else is CMakeLists.txt.',
     'scenarios': 'the application built, but a scenario did not pass. Each failure '
@@ -783,6 +785,75 @@ def unanswered_triggers(lines, specs):
                 if bare:
                     said.append('Transitions on "{}" that run no "do": {}.'
                                 .format(request, ', '.join(bare)))
+    return said
+
+
+# A source location in a checker or compiler line: file:line, or MSVC's file(line).
+LOCATION = re.compile(r'((?:[A-Za-z]:)?[^\s:()"\']+\.(?:cpp|hpp|h|cxx|cc|hh|hxx))'
+                      r'(?::(\d+)|\((\d+))')
+ERROR_LINE = re.compile(r'\berror\b', re.IGNORECASE)
+
+# Sections listed after a failure, at most.
+SECTIONS_SHOWN = 12
+
+
+def body_sections(root, bodies, lines):
+    """The section of bodies that holds each error line inside a filled body, as the
+    lines that list them, or nothing when no error line is inside one."""
+    src = os.path.realpath(os.path.join(root, 'src'))
+    sources = app_sources(src)
+    owners = {}
+    spans = {}
+    for rel, path in sources.items():
+        try:
+            with open(path, encoding='utf-8') as handle:
+                text = handle.read().splitlines()
+        except OSError:
+            continue
+        found, name, first = [], None, 0
+        for number, line in enumerate(text, 1):
+            opened = fill_markers.BODY_OPEN.search(line)
+            marker = opened or fill_markers.MARKER.search(line)
+            if marker:
+                owners.setdefault(marker.group(1), set()).add(rel)
+            if opened:
+                name, first = opened.group(1), number
+            elif name and fill_markers.BODY_END.search(line):
+                found.append((first, number, name))
+                name = None
+        spans[rel] = found
+    hits = {}
+    for line in lines:
+        if not ERROR_LINE.search(line):
+            continue
+        for match in LOCATION.finditer(line):
+            path = match.group(1)
+            if not os.path.isabs(path):
+                path = os.path.join(root, path)
+            try:
+                rel = os.path.relpath(os.path.realpath(path), src).replace(os.sep, '/')
+            except ValueError:
+                continue
+            number = int(match.group(2) or match.group(3))
+            for first, last, name in spans.get(rel, ()):
+                if first < number < last:
+                    if len(owners.get(name, ())) > 1:
+                        name = '{}:{}'.format(os.path.basename(rel), name)
+                    where = hits.setdefault(name, {}).setdefault(os.path.basename(rel), [])
+                    if number not in where:
+                        where.append(number)
+                    break
+    if not hits:
+        return []
+    said = ['The error lines inside a body, by the {} section that holds it; a section '
+            'sent as {} replaces that body:'.format(os.path.basename(bodies),
+                                                    fill_markers.FIX_FILE)]
+    for name, where in list(hits.items())[:SECTIONS_SHOWN]:
+        said.append('  == {}   ({})'.format(name, '; '.join(
+            '{}:{}'.format(base, ', '.join(str(number) for number in numbers))
+            for base, numbers in where.items())))
+    if len(hits) > SECTIONS_SHOWN:
+        said.append('  ... and {} more section(s)'.format(len(hits) - SECTIONS_SHOWN))
     return said
 
 
@@ -1591,7 +1662,7 @@ def main():
         if not run('contract',
                    [PYTHON, os.path.join(HERE, 'check_contract.py'), '.', '--strict',
                     '--allow-todo'],
-                   root, kept=1):
+                   root, kept=1, explain=lambda lines: body_sections(root, args.bodies, lines)):
             return 1
 
     # The first build compiles the framework itself, which is minutes rather than
@@ -1606,7 +1677,8 @@ def main():
                build=args.build, heal=stale_healer(root, args.build)):
         return 1
     if not run('build',
-               ['cmake', '--build', args.build, '-j', str(args.jobs)], root, kept=3):
+               ['cmake', '--build', args.build, '-j', str(args.jobs)], root, kept=3,
+               explain=lambda lines: body_sections(root, args.bodies, lines)):
         return 1
 
     print('')
@@ -1643,7 +1715,8 @@ def main():
             if not run('final',
                        [PYTHON, os.path.join(HERE, 'check_contract.py'), '.',
                         '--strict'],
-                       root, kept=1):
+                       root, kept=1,
+                       explain=lambda lines: body_sections(root, args.bodies, lines)):
                 return 1
         print('')
         for line in passed_lines(args.build, args.only):
