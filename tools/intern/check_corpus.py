@@ -5540,6 +5540,10 @@ UNTIL_QUEUE_SAMPLE = [{'name': 'open_narrow', 'send': 'open', 'args': {'width': 
 OWED_SAMPLE = [{'name': 'open_narrow', 'send': 'open', 'args': {'width': 600}, 'wait': 1},
                {'name': 'open_wide', 'send': 'open', 'args': {'width': 1200}}]
 
+# A step that only awaits the answer the step before it already took.
+ORPHAN_SAMPLE = [{'name': 'open_gate', 'send': 'open', 'args': {'width': 600}},
+                 {'name': 'open_answer', 'await': 'open'}]
+
 # Keys of "until" in another letter case, and fields of a structure parameter.
 UNTIL_NAMES_SAMPLE = [{'name': 'open_gate', 'send': 'open', 'args': {'width': 600},
                        'await': 'Width', 'until': {'width': 600}},
@@ -6667,12 +6671,22 @@ def check_answer_queue(report):
             report.fail('answer-queue', 'a step awaiting its own answer while an earlier '
                                         'one is owed is not refused')
             return
+        design['interfaces'][0]['steps'] = ORPHAN_SAMPLE
+        with open('orphan.json', 'w', encoding='utf-8', newline='\n') as handle:
+            json.dump(design, handle)
+        done = subprocess.run([sys.executable, os.path.join(tools, 'gen_docs.py'),
+                               '--spec', 'orphan.json', '--outdir', 'refused'],
+                              capture_output=True, text=True)
+        if done.returncode == 0 or 'no answer reaches this step' not in done.stderr:
+            report.fail('answer-queue', 'a step only awaiting an answer no request is still '
+                                        'owed is not refused')
+            return
     finally:
         os.chdir(here)
         shutil.rmtree(holder, ignore_errors=True)
     report.ok('answer-queue', 'answers of requests in flight are kept for the steps that '
-                              'collect them, and a step that would take one as its own is '
-                              'refused')
+                              'collect them, and a step that would take one as its own, or '
+                              'await one no request is owed, is refused')
 
 
 def check_programs_gathered(report):

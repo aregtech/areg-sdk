@@ -2334,6 +2334,7 @@ def check_sequences(project):
         used, driven = step_roles(project, spec)
         seen = set()
         owed = {}
+        sent = {}
         for index, step in enumerate(steps):
             with gathering(problems), contextlib.suppress(Refused):
                 if not isinstance(step, dict):
@@ -2350,6 +2351,10 @@ def check_sequences(project):
                                if 'answer' in entry or entry.get('response'))
                 owe_answers(step, requests, owed.setdefault(svc.get('name'), {}), where,
                             steps[index + 1:])
+                count_sent(step, requests,
+                           sent.setdefault((svc.get('name'),
+                                            '' if svc is spec else role_key(step)), {}), where,
+                           steps[index + 1:])
                 if not isinstance(name, str) or not IDENTIFIER.match(name):
                     fail('{} has no name a C++ identifier can carry'.format(here))
                 key = name.replace('_', '').lower()
@@ -2485,6 +2490,60 @@ def owe_answers(step, requests, owed, where, later=()):
         owed.clear()
     if mine is not None and wait and target is None:
         owed.setdefault(mine, []).append(step.get('name'))
+
+
+def role_key(step):
+    """The role a step sends to and awaits, spelt as its client is named."""
+    role = step.get('role')
+    return role.replace(' ', '_') if isinstance(role, str) else ''
+
+
+def count_sent(step, requests, sent, where, later=()):
+    """Counts the answers of one role's requests that no step has taken yet, and refuses
+    a step that only awaits an answer when none is still to come."""
+    answers = set(answer_of(requests, name) for name in requests) - {None}
+    send, target, wait = step.get('send'), step.get('await'), step.get('wait') or 0
+    mine = answer_of(requests, send) if send in requests else None
+    if mine is not None:
+        own = not wait and (target is None or answer_of(requests, target) == mine)
+        entry = sent.setdefault(mine, {'open': 0})
+        entry.update(last=step.get('name'), took=own)
+        if not own:
+            entry['open'] += 1
+        return
+    awaits = answer_of(requests, target) if target is not None else None
+    if send is not None or awaits not in answers:
+        return
+    entry = sent.get(awaits, {'open': 0})
+    if entry['open'] == 0:
+        last = entry.get('last')
+        if last is None:
+            why, cure = 'no step before it sends the request', \
+                'Send the request in a step before it'
+        elif entry['took']:
+            why = 'step "{}" sends it and awaits its own answer, as a step with a ' \
+                  'request and no "wait" does'.format(last)
+            cure = 'Check the answer in step "{0}" and delete this one, or give "{0}" ' \
+                   '"wait": 1 so that it only sends and this step collects the answer' \
+                   .format(last)
+        else:
+            why, cure = 'the answer to step "{}" is taken by a step before this one' \
+                .format(last), 'Delete this step, or send the request again before it'
+        fail('step "{}" of {} only awaits "{}", and no request sent before it is still '
+             'owed that answer: {}. A request is answered once, so no answer reaches this '
+             'step and the stall watchdog fails the run. {}'
+             .format(step.get('name'), where, target, why, cure))
+    take = 1
+    if not step.get('until'):
+        rest = 0
+        for each in later:
+            if not isinstance(each, dict) or each.get('send') is not None \
+                    or each.get('wait') or each.get('role') != step.get('role') \
+                    or answer_of(requests, each.get('await')) != awaits:
+                break
+            rest += 1
+        take = max(1, entry['open'] - rest)
+    entry['open'] = max(0, entry['open'] - take)
 
 
 def attribute_reads(node, found):
@@ -3654,6 +3713,13 @@ def review(project, skipped):
               'The document is written and this asks for no change: an entry left as '
               'the template spells it is not part of the design.'
               .format(skipped, 'y' if skipped == 1 else 'ies'))
+    for spec in project['interfaces']:
+        if isinstance(spec, dict) and spec.get('steps') \
+                and driver_of(spec)['connect_seconds'] == 0:
+            print('  note  the driver of "{}" has "connect_seconds": 0, so a consumer '
+                  'started without its provider waits for it for ever and never exits. '
+                  'A number of seconds ends that run with exit 1.'
+                  .format(spec.get('name', '?')))
     unread = {}
     for spec in project['machines']:
         for name in unread_attributes(spec):
