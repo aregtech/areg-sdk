@@ -133,7 +133,7 @@ transforms, the connection states, and every section 6 rule with its detection h
 ## 6. Never
 
 Each line closes a class of wrong code, not a style preference.
-`tools/agent/check_contract.py` reports all nineteen from the sources and documents you
+`tools/agent/check_contract.py` reports all twenty from the sources and documents you
 write, never from the generate target; run it before you build. The eight below cost a
 redesign, not an edit; know them first.
 
@@ -154,7 +154,7 @@ redesign, not an edit; know them first.
 - **Never use exceptions.** AREG does not throw and does not catch. Return `bool`,
   `std::optional`, or an error code.
 
-The other eleven are one-line fixes: a `REGISTER_WORKER_THREAD` consumer name the
+The other twelve are one-line fixes: a `REGISTER_WORKER_THREAD` consumer name the
 component does not answer to, two components sharing a role name (in one process;
 a public one in the network), a header taken from a `private/`
 folder, a watchdog timeout on a thread whose watchdog never starts, a response sent
@@ -163,7 +163,8 @@ hand-written source file no `macro_declare_executable` names, a timer told apart
 in `process_timer` by a `name()` compared to a literal rather than by address, a
 `TODO(you)` marker the scaffold left unfilled, a component ending the
 application with `signal_quit()` instead of the `quit_with()` its `main()` reads,
-and a base initialiser handed `self()` where it takes `*this`.
+a base initialiser handed `self()` where it takes `*this`, and a handler reading an
+attribute set after its message.
 
 ---
 

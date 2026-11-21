@@ -262,6 +262,8 @@ CHECKS = [
     ('P-17', 'error',   'a TODO(you) marker the scaffold left, still unfilled'),
     ('P-18', 'error',   'an exit code lost to a quit_with() the source skipped'),
     ('P-19', 'error',   'self() passed to a base initialiser instead of *this'),
+    ('P-20', 'error',   'a handler reading an attribute its provider sets only after '
+     'sending the message it handles'),
     ('B-01', 'advice',  'an areg::String passed to a printf style log macro'),
     ('B-02', 'advice',  'a range-for over an areg container'),
     ('B-04', 'advice',  'a container name or header with the obsolete TE prefix'),
@@ -1349,6 +1351,272 @@ def check_late_responses(sources, findings, read):
                    match.group(0).rstrip('( '))))
 
 
+# A call reaches this component's own members when it is bare or made through this,
+# self() or the mOwner a generated client forwards to.
+OWN_CALL_RE = re.compile(r'(?:\bthis\s*->|\bself\(\)\s*\.|\bmOwner\s*(?:\.|->))\s*$')
+STALE_DEPTH = 4
+RESET_ARG_RE = re.compile(r'\(\s*(?:0[uUlL]*|false|nullptr|(?:[\w:]+\s*)?\{\s*\})\s*\)')
+
+
+def parameter_names(code, start):
+    """The parameter names of the function whose body opens at start, in order."""
+    close = code.rfind(')', 0, start)
+    depth, index = 0, close
+    while index >= 0:
+        if code[index] == ')':
+            depth += 1
+        elif code[index] == '(':
+            depth -= 1
+            if depth == 0:
+                break
+        index -= 1
+    names = []
+    for param in code[index + 1:close].split(','):
+        found = re.findall(r'(\w+)\s*(?:=[^,]*)?$', param.strip())
+        if found and found[-1] not in ('void', 'const'):
+            names.append(found[-1])
+    return names
+
+
+def service_messages(generated):
+    """{name: services} of every send and handler name, and {getter: (setter, services)}."""
+    sends, getters = {}, {}
+    for document, names in generated.items():
+        service = os.path.splitext(os.path.basename(document))[0]
+        for kind in ('response', 'broadcast'):
+            for element in names.entries(kind):
+                if names.has(kind, element):
+                    sends.setdefault(names.name(kind, element), set()).add(service)
+        for element in names.entries('attribute'):
+            if not (names.has('attribute', element, 'set')
+                    and names.has('attribute', element, 'get')
+                    and names.has('attribute', element, 'on_update')):
+                continue
+            setter = names.name('attribute', element, 'set')
+            getter = names.name('attribute', element, 'get')
+            sends.setdefault(setter, set()).add(service)
+            sends.setdefault(names.name('attribute', element, 'on_update'),
+                             set()).add(service)
+            entry = getters.setdefault(getter, (setter, set()))
+            entry[1].add(service)
+    return sends, getters
+
+
+def check_stale_reads(generated, sources, findings, read):
+    """P-20. A handler reading an attribute that the provider sets after sending its message.
+
+    A provider's messages reach a consumer in the order sent, and a consumer's getter
+    returns what has arrived so far. A handler of a response, a broadcast or an
+    update that reads another attribute of the same service therefore reads the value
+    from before every set_ the provider calls after sending that message. Reported
+    where a function sends the message and later, on the same path, sets the
+    attribute with no set_ of it before, and a handler of the message reads it.
+    Calls to the project's own functions are followed on both sides, and a member an
+    update handler assigns counts as that attribute. A constructor is not a sender, a
+    set_ to a literal 0, false or {} is not the message a handler acts on, and two
+    attributes whose update handlers each read the other are not reported.
+    """
+    sends, getters = service_messages(generated)
+    if not sends or not getters:
+        return
+    setter_of = {setter: getter for getter, (setter, _) in getters.items()}
+    update_of = {'on_%s_update' % getter: getter for getter in getters
+                 if 'on_%s_update' % getter in sends}
+
+    spans_of = []
+    by_owner = {}
+    by_name = {}
+    heads = {}
+    for path in sources:
+        text = read(path)
+        if text is None:
+            continue
+        code = code_text(text)
+        spans = function_bodies(code)
+        spans_of.append((path, text, code, spans))
+        for name, start, end, owner in spans:
+            body = (code[start + 1:end - 1], owner)
+            by_owner.setdefault((owner, name), []).append(body)
+            by_name.setdefault(name, []).append(body)
+            heads.setdefault((owner, name), []).append(parameter_names(code, start))
+
+    def callees(owner, name):
+        return by_owner.get((owner, name)) or by_name.get(name, [])
+
+    # A member an update handler assigns its value to holds that attribute, so reading
+    # it is reading the getter.
+    copies = {}
+    for (owner, name), found in by_owner.items():
+        getter = next((update_of[update] for update in update_of
+                       if name == update or name.endswith('_' + update)), None)
+        if getter is None:
+            continue
+        for (body, _owner), params in zip(found, heads.get((owner, name), [])):
+            values = [param for param in params[:1]] + [re.escape(getter) + r'\s*\(']
+            for member in re.findall(r'\b(m[A-Z]\w*)\s*=\s*(?:%s)\b' % '|'.join(values),
+                                     body):
+                copies.setdefault(member, getter)
+
+    def tokens(body):
+        """(position, blocks, kind, name) of the sends, reads, calls and exits of a body.
+
+        blocks is the tuple of the blocks open at the token, each (position, head).
+        """
+        found = []
+
+        def blocks_at(at):
+            open_blocks = [(0, '')]
+            for index, char in enumerate(body[:at]):
+                if char == '{':
+                    head = body[:index].rstrip()
+                    cut = max(head.rfind(';'), head.rfind('{'), head.rfind('}'))
+                    open_blocks.append((index, head[cut + 1:].strip()))
+                elif char == '}' and len(open_blocks) > 1:
+                    open_blocks.pop()
+            return tuple(open_blocks)
+        for match in re.finditer(r'\b(return|break|continue|goto)\b', body):
+            found.append((match.start(), blocks_at(match.start()), 'exit', match.group(1)))
+        for call in CALLED_NAME_RE.finditer(body):
+            called, at = call.group(1), call.start()
+            if DEFINITION_BEFORE_RE.search(body[max(0, at - 60):at]):
+                continue
+            before = body[max(0, at - 40):at]
+            mine = not OBJECT_CALL_RE.search(before) or OWN_CALL_RE.search(before)
+            if called in getters and re.match(r'\(\s*\w+\s*\)', body[call.end() - 1:]):
+                kind = 'read'
+            elif not mine:
+                continue
+            elif called in sends and called not in update_of:
+                kind = 'reset' if called.startswith('set_') \
+                    and RESET_ARG_RE.match(body[call.end() - 1:]) else 'send'
+            elif not DISPATCH_RE.match(called) and called in by_name:
+                kind = 'call'
+            else:
+                continue
+            found.append((at, blocks_at(at), kind, called))
+        if copies:
+            for match in re.finditer(r'\b(%s)\b(?!\s*=(?!=))' % '|'.join(map(re.escape, copies)),
+                                     body):
+                found.append((match.start(), blocks_at(match.start()), 'read',
+                              copies[match.group(1)]))
+        found.sort(key=lambda item: item[0])
+        return found
+
+    summaries = {}
+
+    def summary(owner, name, depth=0, seen=frozenset()):
+        """(sends, reads) a function may make on any path, its callees included."""
+        key = (owner, name)
+        if key in summaries:
+            return summaries[key]
+        sent, readings, acts = set(), set(), set()
+        if depth <= STALE_DEPTH and key not in seen:
+            for body, body_owner in callees(owner, name):
+                for _at, _blocks, kind, called in tokens(body):
+                    if kind in ('send', 'reset'):
+                        sent.add(called)
+                        if kind == 'send':
+                            acts.add(called)
+                    elif kind == 'read':
+                        readings.add(called)
+                    elif kind == 'call':
+                        more = summary(body_owner, called, depth + 1, seen | {key})
+                        sent |= more[0]
+                        readings |= more[1]
+                        acts |= more[2]
+            if depth == 0:
+                summaries[key] = (sent, readings, acts)
+        return sent, readings, acts
+
+    def handled(name):
+        """The message a function handles, by its name or the suffix a forward adds."""
+        for message in sends:
+            if not message.startswith('set_') \
+                    and (name == message or name.endswith('_' + message)):
+                return message
+        return None
+
+    def reaches(first, second, exits):
+        """Whether the token second runs after first on one path through the body."""
+        _at, first_blocks, _k, _n = first
+        _at2, second_blocks, _k2, _n2 = second
+        for at, blocks, _kind, _name in exits:
+            if first[0] < at < second[0] and blocks == first_blocks[:len(blocks)]:
+                return False
+        common = 0
+        while common < min(len(first_blocks), len(second_blocks)) \
+                and first_blocks[common] == second_blocks[common]:
+            common += 1
+        if common < len(second_blocks) and common < len(first_blocks) \
+                and second_blocks[common][1].startswith('else'):
+            return False
+        return True
+
+    readers = {}
+    for path, text, code, spans in spans_of:
+        for name, start, end, owner in spans:
+            message = handled(name)
+            if message is None:
+                continue
+            for getter in sorted(summary(owner, name)[1]):
+                if getter != update_of.get(message):
+                    readers.setdefault(message, {}).setdefault(getter, name)
+
+    def sent_by(token, owner, acting=False):
+        """What a token may send; acting leaves out a set_ to a literal 0, false or {}."""
+        if token[2] == 'send' or (token[2] == 'reset' and not acting):
+            return {token[3]}
+        if token[2] == 'call':
+            return summary(owner, token[3])[2 if acting else 0]
+        return set()
+
+    reported = set()
+    for path, text, code, spans in spans_of:
+        lines = text.splitlines()
+        for name, start, end, owner in spans:
+            if name == owner or name.startswith('~'):
+                continue
+            found = tokens(code[start + 1:end - 1])
+            exits = [token for token in found if token[2] == 'exit']
+            flow = [token for token in found if token[2] in ('send', 'reset', 'call')]
+            for index, token in enumerate(flow):
+                for message in sorted(sent_by(token, owner, acting=True)):
+                    key = message if not message.startswith('set_') \
+                        else 'on_%s_update' % setter_of.get(message, '')
+                    if key not in readers:
+                        continue
+                    before = set()
+                    for earlier in flow[:index]:
+                        before |= sent_by(earlier, owner)
+                    for later_token in flow[index + 1:]:
+                        if not reaches(token, later_token, exits):
+                            continue
+                        for later in sorted(sent_by(later_token, owner)):
+                            getter = setter_of.get(later)
+                            if getter is None or later in before or later == message \
+                                    or getter not in readers[key] \
+                                    or not (sends[key] & getters[getter][1]):
+                                continue
+                            if key in update_of and update_of[key] in \
+                                    readers.get('on_%s_update' % getter, {}):
+                                continue
+                            number = code.count('\n', 0, start + 1 + token[0]) + 1
+                            if (path, number, key, getter) in reported \
+                                    or suppressed(lines, number, 'P-20'):
+                                continue
+                            reported.add((path, number, key, getter))
+                            findings.append(Finding(
+                                'P-20', 'error', path, number,
+                                '%s() sends %s() and only later %s(), and %s() reads '
+                                '%s() when that %s arrives: a handler sees only what '
+                                'arrived before its own message, so it reads the value '
+                                'from before this %s(). Call %s() before %s(), or read '
+                                '%s in on_%s_update'
+                                % (name, message, later, readers[key][getter], getter,
+                                   'update' if key.startswith('on_') else 'message',
+                                   later, later, message, getter, getter)))
+
+
 # P-15. macro_declare_executable takes the source files after the target name. A
 # hand-written .cpp left out of every one of them compiles nowhere, so the symbols
 # it defines are missing at link time, in a diagnostic that names a mangled
@@ -2029,6 +2297,7 @@ def main():
     check_subscriptions(sources, findings, read)
     check_deferred_responses(sources, findings, read, args.allow_todo)
     check_bare_calls(generated, sources, findings, read)
+    check_stale_reads(generated, sources, findings, read)
     check_timer_dispatch(sources, findings, read)
     check_generate_target(base, findings, read)
     check_state_machines(machines, findings, problems)

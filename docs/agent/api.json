@@ -651,6 +651,11 @@
       "id": "P-19",
       "rule": "A base initialiser takes *this, never self(). Calling self() while a base is still being initialised is undefined behaviour that a sanitizer reports, because the object is not of its own type yet. A member initialiser runs after every base, and self() is correct there.",
       "detect": "self() passed to an initialiser of a class this project derives from"
+    },
+    {
+      "id": "P-20",
+      "rule": "A provider's messages reach a consumer in the order sent, and a handler sees only what arrived before its own message. An attribute the provider sets after sending the response, broadcast or update a handler acts on still holds its old value in that handler: set it before sending, or read it in its own on_<name>_update.",
+      "detect": "a handler reading an attribute that a project function sets only after sending the message the handler takes"
     }
   ],
   "base_api_notes": [
