@@ -85,10 +85,20 @@ ASK = 'answer this guard\'s question and change nothing: each guard calls it'
 
 
 def set_first(machine, action):
-    """Each argument an action reads from an attribute its transition sets, as the tail
-    of its marker."""
-    return ''.join('; on {3}, {0} is {1} after the "set" ({2})'.format(*entry)
-                   for entry in dict.fromkeys(machine.set_first.get(action) or []))
+    """The values a transition's "set" gives the machine attributes before an action runs,
+    as the tail of its marker; places with the same values share one clause."""
+    places = {}
+    for where, sets in machine.set_first.get(action) or []:
+        places.setdefault(sets, [])
+        if where not in places[sets]:
+            places[sets].append(where)
+    tails = []
+    for sets, where in places.items():
+        values = ', '.join('{} is {}{}'.format(name, value or '""',
+                                               ''.join(', so is argument ' + read for read in reads))
+                           for name, value, reads in sets)
+        tails.append('; on {} the "set" ran first: {}'.format(', '.join(where), values))
+    return ''.join(tails)
 
 
 def answers_on(machine, iface, action):
@@ -1516,7 +1526,8 @@ class Interface:
 
         # Where each action runs: "<stimulus> in <state>", one per transition.
         self.runs_on = {}
-        # Action -> (parameter, attribute, new value, place): an argument read after "set".
+        # Action -> (place, ((attribute, new value, arguments reading it), ...)): the
+        # attributes its transition's "set" assigns before the action runs.
         self.set_first = {}
         for state in root.iter('State'):
             for move in state.findall('./TransitionList/Transition'):
@@ -1529,11 +1540,15 @@ class Interface:
                                                      change.get('Value') or '').strip()
                 for call in move.iter('ActionCall'):
                     self.runs_on.setdefault(call.get('Action'), []).append(where)
+                    if not sets:
+                        continue
+                    reads = {}
                     for argument in call.iter('Argument'):
                         if argument.get('Source') == 'Attribute' and argument.get('Value') in sets:
-                            self.set_first.setdefault(call.get('Action'), []).append(
-                                (argument.get('Name'), argument.get('Value'),
-                                 sets[argument.get('Value')], where))
+                            reads.setdefault(argument.get('Value'), []).append(argument.get('Name'))
+                    self.set_first.setdefault(call.get('Action'), []).append(
+                        (where, tuple((name, value, tuple(reads.get(name, ())))
+                                      for name, value in sets.items())))
 
         # The events of a .fsml no EventSend and no OnFinal raises: a body sends them.
         raised = set(send.get('Event') for send in root.iter('EventSend'))
@@ -3423,6 +3438,18 @@ UNTIL_HELD = '; it runs only on the arrival its "until" names, the earlier ones 
 # Appended to the check of a step that collects several answers, with their steps and count.
 COLLECTS = ('; it collects the answers to {}: record each by an answer field that names it '
             'and stay() until all {} are in')
+# The same, for an answer with no field a request also carries.
+COLLECTS_COUNT = ('; it collects the answers to {}: no field of this answer names its request, '
+                  'so count them and stay() until all {} are in')
+
+
+def answer_names_request(source, response):
+    """True when the answer carries a field of the same name as a field of a request it
+    answers, so a collecting step can tell the answers apart."""
+    answers = dict(source.responses).get(response) or []
+    asked = set(param for request, params in source.requests
+                if source.response_of.get(request) == response for param, _ in params)
+    return any(param in asked for param, _ in answers)
 
 def subscribe_order(attributes, steps, roles):
     """The attribute names of one provider in subscription order: declaration order, with
@@ -3636,8 +3663,9 @@ def step_dispatch(steps, kind, name, indent, latch=None, role=None):
         lines += [marker('step_' + step['name'], STEP_CHECK[kind] + (
                       UNTIL_HELD if step.get('until') else
                       SENT_UPDATE if kind == 'update' and step.get('send') else '') + (
-                      COLLECTS.format(', '.join('"{}"'.format(each) for each in step['collects']),
-                                      len(step['collects'])) if step.get('collects') else '') + (
+                      (COLLECTS if answer_names_request(step['source'], name) else COLLECTS_COUNT)
+                      .format(', '.join('"{}"'.format(each) for each in step['collects']),
+                              len(step['collects'])) if step.get('collects') else '') + (
                       ROLE_ORDER.format(role) if role else ''),
                   indent + 8),
                   pad + '    }',
