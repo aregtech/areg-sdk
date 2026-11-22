@@ -57,7 +57,9 @@ Process: {"binary": "myapp", "args": [], "expect": ["regex"], "exit": 0}
   stdin    Lines written to the process's standard input once it has started;
            the stream is closed after the last one. Without this key the process
            still gets its own standard input, which nothing writes to or closes.
-  exit     Required exit code. Omit or null to accept any.
+  exit     Required exit code. Omit or null to accept any. In a scenario with
+           "stop", a process other than the lead that has one is given until the
+           timeout to end on its own after the lead has ended.
   lead     true to make this the process the scenario waits for. Default: the
            last one in the list.
   delay    Seconds to wait before starting the next process. Default 0.5.
@@ -689,7 +691,7 @@ def open_expectations(handles):
             'call'.format(', '.join(slots), 'it' if len(slots) == 1 else 'them'))
 
 
-def stops_missed(pending, lead=None, code=None, output=''):
+def stops_missed(pending, lead=None, code=None, output='', seen=''):
     """Why the scenario proves nothing, when a stop it declared never fired.
 
     A stop is the experiment the scenario exists to run. Cleanup terminates every
@@ -709,7 +711,7 @@ def stops_missed(pending, lead=None, code=None, output=''):
     if isinstance(after, (int, float)):
         why = 'the run ended before {}s'.format(after)
     else:
-        why = 'nothing matched {!r}'.format(after)
+        why = 'nothing matched {!r} in the lines of {}{}'.format(after, lead, seen)
     if code:
         last = [line.strip() for line in output.splitlines() if line.strip()]
         return ('the stop on {} never fired: {}, and {} exited {} before it with nothing '
@@ -727,6 +729,26 @@ def stops_missed(pending, lead=None, code=None, output=''):
                 dialect('HOLD_THE_LEAD',
                         'hold the lead there, so it is still running when the line '
                         'the stop matches has been printed')))
+
+
+def elsewhere(entry, lead_index, handles, readers):
+    """Where a stop's trigger was printed when the lead's lines did not hold it."""
+    after = entry['after']
+    if not isinstance(after, str):
+        return ''
+    texts = dict((index, reader.text()) for index, reader in readers.items())
+    return printed_by(after, lead_index, handles, texts)
+
+
+def stop_unmatched(entry, lead_index, handles, readers):
+    """Why a stop had not fired when the scenario timed out."""
+    after = entry['after']
+    if not isinstance(after, str):
+        return 'the stop on {} never fired'.format(entry['proc'])
+    return ('the stop on {} never fired: nothing matched {!r} in the lines of {}, the lead, '
+            'whose lines alone a stop\'s "after" is matched against{}'.format(
+                entry['proc'], after, proc_name(handles[lead_index][0]),
+                elsewhere(entry, lead_index, handles, readers)))
 
 
 # A stop that fires less than this before the lead exits came too late to be the cause.
@@ -848,6 +870,7 @@ def run_scenario(scenario, build_dirs, verbose, quiet, observed=None, reader_cla
     at_lead_end = {}
     spool = kept_spool(keep, name) if keep else tempfile.mkdtemp(prefix='scenario-')
     actions = []
+    own_exit = set()
     started = None
     try:
         for index, spec in enumerate(procs):
@@ -882,6 +905,10 @@ def run_scenario(scenario, build_dirs, verbose, quiet, observed=None, reader_cla
                 verdict, actions = actions, []
             else:
                 pending = list(actions)
+                # After a stop, a process that declares an exit code ends on its own.
+                own_exit = set(index for index, (spec, _) in enumerate(handles)
+                               if actions and index != lead_index
+                               and spec.get('exit') is not None)
                 reader = readers[lead_index]
                 started = time.time()
                 deadline = started + timeout
@@ -905,27 +932,35 @@ def run_scenario(scenario, build_dirs, verbose, quiet, observed=None, reader_cla
                         for entry in waiting:
                             if entry not in pending:
                                 entry['late'] = True
-                    # With wait_all and every stop fired, the processes still running
-                    # after the lead are given until the deadline to end on their own.
-                    # Running is read from ended, so no exit goes unrecorded.
-                    if lead_done and not (wait_all and not pending and any(
-                            index not in ended for index in range(len(handles)))):
+                    # With every stop fired, the processes still running after the lead
+                    # are given until the deadline to end on their own: all of them with
+                    # wait_all, else those that declare an exit code. Running is read
+                    # from ended, so no exit goes unrecorded.
+                    if lead_done and (pending or not any(
+                            index not in ended and (wait_all or index in own_exit)
+                            for index in range(len(handles)))):
                         break
                     if time.time() >= deadline:
                         if not lead_done:
                             lead.kill()
                             verdict = 'timed out after {:.0f}s'.format(timeout)
+                            if pending:
+                                verdict += '; ' + stop_unmatched(
+                                    pending[0], lead_index, handles, readers)
                         break
                     time.sleep(0.05)
                 if verdict is None and pending:
                     verdict = stops_missed(pending, proc_name(handles[lead_index][0]),
-                                           lead.returncode, reader.text())
+                                           lead.returncode, reader.text(),
+                                           elsewhere(pending[0], lead_index, handles,
+                                                     readers))
     finally:
         # Every process that is still running is stopped, then reaped. Its output
         # was drained by its own reader from the moment it started, so nothing here
         # waits on a pipe.
         for index, (_, handle) in enumerate(handles):
             if handle.poll() is None:
+                handle.stopped_by_runner = True
                 handle.terminate()
             try:
                 handle.wait(timeout=5)
@@ -988,6 +1023,12 @@ def run_scenario(scenario, build_dirs, verbose, quiet, observed=None, reader_cla
         if wanted is None or handle.returncode == wanted:
             continue
         label = proc_name(spec)
+        if index in own_exit and getattr(handle, 'stopped_by_runner', False):
+            return failed('{} was still running when the scenario ended {:.0f}s in, so the '
+                          'runner stopped it: it never exited on its own, expected {}. A '
+                          'process with "exit" in a scenario with "stop" is waited for until '
+                          'the timeout; its code has to end it after the loss'
+                          .format(label, timeout, wanted))
         late = []
         if index == lead_index and lead_index in ended:
             exited = launched[lead_index] + ended[lead_index]
@@ -1208,6 +1249,19 @@ echo consumer: two
 exit 1
 """
 
+# A process that is not the lead and reports the loss after the lead has ended.
+SELF_TEST_LATE = """#!/usr/bin/env bash
+sleep 4
+echo "watcher: lost the provider"
+exit 1
+"""
+
+SELF_TEST_LATE_BATCH = """@echo off
+ping -n 5 127.0.0.1 >nul
+echo watcher: lost the provider
+exit 1
+"""
+
 SELF_TEST_NOISY_BATCH = """@echo off
 echo provider: serving
 set LINE=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
@@ -1224,12 +1278,14 @@ if platform.system() == 'Windows':
     SELF_TEST_BODIES  = (SELF_TEST_PROVIDER_BATCH, SELF_TEST_CONSUMER_BATCH)
     SELF_TEST_NOISY_BODY = SELF_TEST_NOISY_BATCH
     SELF_TEST_QUITTER_BODY = SELF_TEST_QUITTER_BATCH
+    SELF_TEST_LATE_BODY = SELF_TEST_LATE_BATCH
 else:
     SELF_TEST_SUFFIX  = SUFFIX
     SELF_TEST_NEWLINE = '\n'
     SELF_TEST_BODIES  = (SELF_TEST_PROVIDER, SELF_TEST_CONSUMER)
     SELF_TEST_NOISY_BODY = SELF_TEST_NOISY
     SELF_TEST_QUITTER_BODY = SELF_TEST_QUITTER
+    SELF_TEST_LATE_BODY = SELF_TEST_LATE
 
 
 def self_test():
@@ -1483,6 +1539,43 @@ def self_test():
         finally:
             ROUTER_PORT = saved_port
 
+        # After a stop, a process with "exit" that ends after the lead is waited for.
+        late = 'selftestlate' + SELF_TEST_SUFFIX
+        path = os.path.join(root, late)
+        with open(path, 'w', encoding='utf-8', newline=SELF_TEST_NEWLINE) as handle:
+            handle.write(SELF_TEST_LATE_BODY)
+        os.chmod(path, 0o755)
+        trailing = dict(fired, name='stop-and-a-late-exit', procs=[
+            fired['procs'][0], {'binary': late, 'name': 'watcher', 'exit': 1,
+                                'expect': ['watcher: lost the provider']},
+            fired['procs'][1]])
+        passed, _, detail = run_scenario(trailing, [root], False, True)
+        if not passed:
+            print('self-test FAILED: a process with "exit" that ended after the lead was '
+                  'stopped instead of waited for: {}'.format(detail))
+            return 1
+
+        # One that never ends on its own is named, not judged by the runner's stop.
+        stuck = dict(fired, name='stop-and-no-exit', timeout=5, procs=[
+            fired['procs'][0], {'binary': provider, 'name': 'watcher', 'exit': 1},
+            fired['procs'][1]])
+        passed, _, detail = run_scenario(stuck, [root], False, True)
+        if passed or 'never exited on its own' not in detail:
+            print('self-test FAILED: a process with "exit" the runner had to stop was '
+                  'judged by that stop: {}'.format(detail))
+            return 1
+
+        # A timeout with a stop still pending names whose lines the trigger is read in.
+        unmatched = {'name': 'stop-read-in-the-lead', 'timeout': 5,
+                     'stop': dict(fired['stop']),
+                     'procs': [fired['procs'][0], fired['procs'][1],
+                               {'binary': provider, 'name': 'server', 'lead': True}]}
+        passed, _, detail = run_scenario(unmatched, [root], False, True)
+        if passed or 'consumer printed it' not in detail or 'timed out' not in detail:
+            print('self-test FAILED: a timeout with a stop pending did not name where its '
+                  'trigger was printed: {}'.format(detail))
+            return 1
+
         quiet = busy_verdict(0.3, 10.0, {'a': 'step one\n'}) or \
             busy_verdict(0.25, 0.3, {'a': 'step one\n'})
         busy = busy_verdict(8.0, 10.0, {'a': 'x\nstep two\nstep two\n', 'b': 'y\n'})
@@ -1491,14 +1584,15 @@ def self_test():
                   .format(quiet, busy))
             return 1
 
-        print('self-test ok: 15 case(s): end of input, an unfired stop, a fired stop, '
+        print('self-test ok: 18 case(s): end of input, an unfired stop, a fired stop, '
               'a peer left running by a stop, '
               'an exit failure naming an open expectation, a stop on the last line of an '
               'exited lead, a stop too late for the lead, '
               'output pressure, a scenario that asserts nothing, a lead that stopped '
               'on its own failure, a stop missed by a failed lead, lines expected of '
               'the wrong process, the nearest '
-              'line to a miss, a router this run did not start, a busy scenario')
+              'line to a miss, a router this run did not start, a late exit after a '
+              'stop, an exit never reached, a stop read in the lead, a busy scenario')
         return 0
     finally:
         shutil.rmtree(root, ignore_errors=True)

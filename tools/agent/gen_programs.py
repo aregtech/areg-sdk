@@ -1150,6 +1150,7 @@ def wiring(programs, components, deployments=()):
                   'after the set_ calls the answer reports, so the caller reads them on it:',
                   '  if (prepare_response(session)) { response_<name>(...); }',
                   'Several such requests may be open at once, each with its own session.',
+                  'areg::StubBase::INVALID_SESSION_ID is no session, for a slot that holds none.',
                   'A provider\'s handlers can run before the providers it uses connect:',
                   'bool {}.is_connected() tells, and a request sent through a member not yet'
                   .format(member_of(next(r for c in components if c.kind == 'provides'
