@@ -91,9 +91,9 @@ QUALIFIED_RE = re.compile(
     r'process_timer|service_connected)\s*\(')
 GENERATED_RE = re.compile(
     r'^(request_\w+|response_\w+|broadcast_\w+|on_\w+_update)$')
-RESERVED_NAMES = ('request_, response_, broadcast_ and on_<name>_update are the names the '
-                  'generated bases declare: a helper of your own takes a name outside them, '
-                  'and a callback is spelt as docs/agent/20-service-interface.md derives it')
+RESERVED_NAMES = ('Nothing calls it: a generated base calls only the names its document '
+                  'declares, spelt as docs/agent/20-service-interface.md derives them, and no '
+                  'code of this project calls it either')
 # A generated member being called, rather than declared. The negative lookahead
 # keeps a declaration out: those are OVERRIDE_RE's, and reporting both duplicates.
 CALL_RE = re.compile(
@@ -1833,6 +1833,24 @@ def declared_anywhere(texts, name):
     return False
 
 
+def own_helpers(sources, read, known):
+    """The names of generated shape the project both declares and calls itself: helpers of
+    its own, which no generated base declares or calls."""
+    texts = [code_text(text) for text in map(read, sources) if text is not None]
+    called = set()
+    for text in texts:
+        for hit in CALL_RE.finditer(text):
+            name = hit.group(1)
+            if name in known or name in called:
+                continue
+            before = text[max(0, hit.start() - 120):hit.start()]
+            word = re.search(r'(\w+)[\s*&]*$', before)
+            if OBJECT_CALL_RE.search(before) or word is None \
+                    or word.group(1) in CALL_PREFIX_WORDS:
+                called.add(name)
+    return set(name for name in called if declared_anywhere(texts, name))
+
+
 def check_bare_calls(documents, sources, findings, read):
     """P-02 for a call that dropped its request_, response_ or broadcast_ prefix.
 
@@ -2285,6 +2303,8 @@ def main():
             cache[path] = read_text(path, problems)
         return cache[path]
 
+    if known:
+        known = known | own_helpers(sources, read, known)
     for path in sources:
         text = read(path)
         if text is None:

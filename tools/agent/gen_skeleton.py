@@ -395,7 +395,8 @@ WORKSHEET_HEAD = """\
 #|
 #| An editor, or a shell with no here-document, writes {bodies} or fix.txt whole
 #| and runs the command without --write: a request more. A body patched into its
-#| source file instead comes back into {bodies} on the next build, a patch per file.
+#| source file instead comes back into {bodies} on the next build, and each file
+#| patched is a request of its own: {files} requests here.
 #|
 #| A project with no design.json applies it with python3 {tool} --bodies {bodies}.
 #|
@@ -1084,7 +1085,9 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
                                       helper_docs(text))
 
     total = len(sections) + len(holes)
+    files = len(set(file_name for _, _, _, file_name, _ in sections)) + (1 if holes else 0)
     lines = [WORKSHEET_HEAD.format(tool=FILLER, build=BUILDER, bodies=BODIES, total=total,
+                                   files=files,
                                    parts=PARTS.format(bodies=BODIES)
                                    if total > PARTS_OVER else '')]
     if carried:
@@ -1181,7 +1184,8 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
                  '#| its document declares as it connects. A body calls notify_on_*\n'
                  '#| of its consumer or client member only to stop (false) or resume\n'
                  '#| (true); resuming an attribute delivers its current value at once:\n#|')
-    # A type or a rule two documents share is listed under the first.
+    # A type or a rule two documents share is listed under the first; a member line
+    # belongs to its own document, so two interfaces declaring the same signature keep both.
     listed = set()
     names = set(name for name, _, _, _, _ in sections)
     pairs = [pair for pair in contracts or ((iface, document), (machine, machine_doc))
@@ -1190,11 +1194,15 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
                    if doc.lower().endswith('.siml') for name, _ in spec.attributes)
     for spec, doc in pairs:
         folded = False
+        owner = doc
         for line in contract_lines(spec, doc, serviced):
+            if line.startswith('document:'):
+                owner = line.split(None, 1)[1].split(', hosted by ')[0]
             if len(line) >= 30 and line.startswith('  '):
-                if line in listed:
+                key = (owner, line) if line.startswith(MEMBER_LINES) else line
+                if key in listed:
                     continue
-                listed.add(line)
+                listed.add(key)
             hit = OVERRIDE.match(line)
             if hit and (hit.group(2) if hit.group(1) == 'void' else
                         'condition_' + hit.group(2)) in names:
@@ -2186,6 +2194,8 @@ HOST_NOTE = ('  {name} is a standalone component that owns the machine. Delete b
 
 # A machine override whose section below spells it, and the one line all of them fold to.
 OVERRIDE = re.compile(r'^  override (\w+) (\w+)\(')
+# The contract lines that name a member of their own document, not a shared type or rule.
+MEMBER_LINES = ('  provider ', '  call ', '  override ', '  in an update_ section')
 OVERRIDE_FOLDED = '  override each action_ and condition_ section below, as its "in:" line spells it'
 
 

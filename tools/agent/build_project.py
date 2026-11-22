@@ -1321,8 +1321,8 @@ def closing_lines(root, bodies, specs):
             "{} --write {} --run <<'AREG_EOF'".format(same, bodies)]
 
 
-# A count in the worksheet notes that moves with every marker added or removed.
-WORKSHEET_COUNT = re.compile(r'\d+ requests instead')
+# The counts in the worksheet notes that move with every marker added or removed.
+WORKSHEET_COUNT = re.compile(r'\d+ requests (?:instead|here)')
 
 
 def worksheet_sections(path):
