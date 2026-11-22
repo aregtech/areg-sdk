@@ -59,7 +59,8 @@ Process: {"binary": "myapp", "args": [], "expect": ["regex"], "exit": 0}
            still gets its own standard input, which nothing writes to or closes.
   exit     Required exit code. Omit or null to accept any. In a scenario with
            "stop", a process other than the lead that has one is given until the
-           timeout to end on its own after the lead has ended.
+           timeout to end on its own after the lead has ended. A process the
+           runner had to stop fails its "exit", whatever code the stop gave it.
   lead     true to make this the process the scenario waits for. Default: the
            last one in the list.
   delay    Seconds to wait before starting the next process. Default 0.5.
@@ -1020,15 +1021,24 @@ def run_scenario(scenario, build_dirs, verbose, quiet, observed=None, reader_cla
     # line of that process.
     for index, (spec, handle) in enumerate(handles):
         wanted = spec.get('exit')
-        if wanted is None or handle.returncode == wanted:
+        if wanted is None:
             continue
         label = proc_name(spec)
+        # The code of a process the runner stopped is the runner's, never its own.
         if index in own_exit and getattr(handle, 'stopped_by_runner', False):
             return failed('{} was still running when the scenario ended {:.0f}s in, so the '
                           'runner stopped it: it never exited on its own, expected {}. A '
                           'process with "exit" in a scenario with "stop" is waited for until '
                           'the timeout; its code has to end it after the loss'
                           .format(label, timeout, wanted))
+        if getattr(handle, 'stopped_by_runner', False):
+            return failed('{} was still running when {}, the lead, ended, so the runner '
+                          'stopped it: it never exited on its own, expected {}. Without '
+                          '"stop", only the lead is waited for; make {} the lead, or drop '
+                          'its "exit"'.format(label, proc_name(handles[lead_index][0]),
+                                              wanted, label))
+        if handle.returncode == wanted:
+            continue
         late = []
         if index == lead_index and lead_index in ended:
             exited = launched[lead_index] + ended[lead_index]
@@ -1565,6 +1575,17 @@ def self_test():
                   'judged by that stop: {}'.format(detail))
             return 1
 
+        # Without a stop, one still running when the lead ends is not judged by the
+        # code the runner's stop gave it either.
+        unwaited = dict(fired, name='no-stop-and-no-exit', procs=[
+            {'binary': provider, 'name': 'watcher', 'exit': 1}, fired['procs'][1]])
+        del unwaited['stop']
+        passed, _, detail = run_scenario(unwaited, [root], False, True)
+        if passed or 'never exited on its own' not in detail:
+            print('self-test FAILED: a process with "exit" still running when the lead '
+                  'ended was judged by the runner\'s stop: {}'.format(detail))
+            return 1
+
         # A timeout with a stop still pending names whose lines the trigger is read in.
         unmatched = {'name': 'stop-read-in-the-lead', 'timeout': 5,
                      'stop': dict(fired['stop']),
@@ -1584,7 +1605,7 @@ def self_test():
                   .format(quiet, busy))
             return 1
 
-        print('self-test ok: 18 case(s): end of input, an unfired stop, a fired stop, '
+        print('self-test ok: 19 case(s): end of input, an unfired stop, a fired stop, '
               'a peer left running by a stop, '
               'an exit failure naming an open expectation, a stop on the last line of an '
               'exited lead, a stop too late for the lead, '
@@ -1592,7 +1613,8 @@ def self_test():
               'on its own failure, a stop missed by a failed lead, lines expected of '
               'the wrong process, the nearest '
               'line to a miss, a router this run did not start, a late exit after a '
-              'stop, an exit never reached, a stop read in the lead, a busy scenario')
+              'stop, an exit never reached after a stop and without one, a stop read in the '
+              'lead, a busy scenario')
         return 0
     finally:
         shutil.rmtree(root, ignore_errors=True)

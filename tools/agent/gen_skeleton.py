@@ -3497,6 +3497,10 @@ def late_latches(iface, steps):
     (member, type, parameter).
     """
     latches = {}
+    awaiting = {}
+    for step in steps:
+        if step['send'] is None and step['awaits'] is not None:
+            awaiting[await_key(step)] = awaiting.get(await_key(step), 0) + 1
     for step in steps:
         if step['send'] is not None or step['awaits'] is None \
                 or step['awaits'][0] not in ('update', 'broadcast') \
@@ -3506,6 +3510,17 @@ def late_latches(iface, steps):
         source = step.get('source') or iface
         flag = 'mLate' + pascal(step.get('role') or '') + pascal(name)
         args = []
+        # A broadcast several steps await is kept in a queue, one place per step.
+        if kind == 'broadcast' and awaiting[await_key(step)] > 1:
+            latches[await_key(step)] = {
+                'queue': awaiting[await_key(step)], 'kind': kind,
+                'type': 'Late' + pascal(step.get('role') or '') + pascal(name),
+                'member': flag, 'count': flag + 'Count',
+                'args': [(param, held, param) for held, param in
+                         generated_values(source.generated_params('broadcast', name))]}
+            if step.get('role'):
+                latches[await_key(step)]['method'] = role_method(step)
+            continue
         if kind == 'broadcast':
             args = [(flag + pascal(param), held, param) for held, param in
                     generated_values(source.generated_params('broadcast', name))]
@@ -3557,6 +3572,15 @@ def flag_latches(latches, role=False):
     """The latches of updates and broadcasts: one flag each. With a role (None for the
     driven service), only those of what that role sends."""
     return dict((key, latch) for key, latch in latches.items() if 'flag' in latch
+                and (role is False or (key[2] if len(key) > 2 else None) == role))
+
+
+def forgotten_latches(latches, role=False):
+    """The latches a request to that role forgets: the flags of updates and broadcasts
+    and the queues of broadcasts. With a role (None for the driven service), only those
+    of what that role sends."""
+    return dict((key, latch) for key, latch in latches.items()
+                if ('flag' in latch or latch.get('kind') == 'broadcast')
                 and (role is False or (key[2] if len(key) > 2 else None) == role))
 
 
@@ -3661,8 +3685,21 @@ def fresh_attributes(steps, iface):
 
 
 def keep_answer(latch, kind, name, role=None):
-    """Puts an answer at the end of its queue for a later step, or reports it dropped."""
+    """Puts an answer at the end of its queue for a later step, or reports it dropped.
+    A broadcast takes the place of the oldest one kept when the queue is full."""
     values = ', '.join(param for _, _, param in latch['args'])
+    if latch.get('kind') == 'broadcast':
+        return ['if ({} == {})'.format(latch['count'], latch['queue']),
+                '{',
+                '    for (uint32_t index = 1; index < {}; ++index)'.format(latch['queue']),
+                '    {',
+                '        {0}[index - 1] = {0}[index];'.format(latch['member']),
+                '    }',
+                '    --{};'.format(latch['count']),
+                '}',
+                '{}[{}++] = {}{{ {} }};'.format(latch['member'], latch['count'],
+                                              latch['type'], values),
+                'mark("kept for a later step that awaits it");']
     return ['if ({} < {})'.format(latch['count'], latch['queue']),
             '{',
             '    {}[{}++] = {}{{ {} }};'.format(latch['member'], latch['count'],
@@ -3781,7 +3818,7 @@ def driver_lines(steps, holds, cls, iface=None, latches=None):
         lines += ['        case Step::{}:'.format(step['enum']),
                   '            GLOBAL_INFO("step {}");'.format(step['name'])]
         if step['send']:
-            if flag_latches(latches, step.get('role')):
+            if forgotten_latches(latches, step.get('role')):
                 lines.append('            {}();'.format(forget_name(step.get('role'))))
             lines.append('            {}({});'.format(step['call'],
                                                   ', '.join(step['args'])))
@@ -3898,7 +3935,7 @@ def late_lines(steps, iface, latches, holds=False):
                       '                }',
                       '                --{};'.format(latch['count']),
                       '                {}({});'.format(
-                          latch.get('method') or iface.spell('response', step['awaits'][1]),
+                          latch.get('method') or iface.spell(*step['awaits']),
                           ', '.join('late.' + field for field, _, _ in latch['args'])),
                       '                break;',
                       '            }',
@@ -3918,7 +3955,7 @@ def late_lines(steps, iface, latches, holds=False):
                       '                }',
                       '                --{};'.format(latch['count']),
                       '                {}({});'.format(
-                          latch.get('method') or iface.spell('response', step['awaits'][1]),
+                          latch.get('method') or iface.spell(*step['awaits']),
                           ', '.join('late.' + field for field, _, _ in latch['args'])),
                       '                if ((mStep == Step::{}) && ({} != 0))'
                       .format(step['enum'], latch['count']),
@@ -3978,13 +4015,15 @@ def late_lines(steps, iface, latches, holds=False):
               '']
     lines += settle_lines(steps, iface, latches, holds)
     sending = set(step.get('role') or '' for step in steps if step['send'])
-    for role in sorted(set(key[2] if len(key) > 2 else '' for key in flags) & sending):
-        sent = flag_latches(latches, role or None)
+    for role in sorted(set(key[2] if len(key) > 2 else ''
+                           for key in forgotten_latches(latches)) & sending):
+        sent = forgotten_latches(latches, role or None)
         lines += ['    //! Forgets every update and broadcast {} sent before a request to it.'
                   .format(role or 'the driven service'),
                   '    void {}()'.format(forget_name(role)),
                   '    {']
-        lines += ['        {} = false;'.format(latch['flag']) for latch in sent.values()]
+        lines += ['        {} = false;'.format(latch['flag']) if 'flag' in latch else
+                  '        {} = 0;'.format(latch['count']) for latch in sent.values()]
         lines += ['    }',
                   '']
     lines += ['    areg::Timer  mLate;   //!< Starts replay_late() once the step has begun.',
@@ -3994,16 +4033,19 @@ def late_lines(steps, iface, latches, holds=False):
         kind, name = key[:2]
         if 'queue' in latch:
             lines += ['',
-                      '    //! An answer of {} that arrived before the step collecting it.'
-                      .format(name),
+                      '    //! {} {} that arrived before the step {} it.'
+                      .format('A broadcast' if kind == 'broadcast' else 'An answer of', name,
+                              'awaiting' if kind == 'broadcast' else 'collecting'),
                       '    struct {}'.format(latch['type']),
                       '    {']
             lines += ['        {}  {}{{}};'.format(held, field) for field, held, _ in latch['args']]
             lines += ['    };',
-                      '    {}  {}[{}]{{}};   //!< Kept answers of {}, oldest first.'
-                      .format(latch['type'], latch['member'], latch['queue'], name),
-                      '    uint32_t  {}{{ 0 }};   //!< How many answers of {} are kept.'
-                      .format(latch['count'], name)]
+                      '    {}  {}[{}]{{}};   //!< Kept {}s of {}, oldest first.'
+                      .format(latch['type'], latch['member'], latch['queue'],
+                              'broadcast' if kind == 'broadcast' else 'answer', name),
+                      '    uint32_t  {}{{ 0 }};   //!< How many {}s of {} are kept.'
+                      .format(latch['count'], 'broadcast' if kind == 'broadcast' else 'answer',
+                              name)]
             continue
         lines.append('    bool  {}{{ false }};   //!< True once {} {}{} arrived unchecked.'
                      .format(latch['flag'], kind, name,

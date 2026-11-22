@@ -436,9 +436,11 @@ def probe_repeat(scenario, build_dirs, count):
     """The normal scenario, count times.
 
     Returns (result, lead times, CPU loads, the outputs of the first passing run, or
-    of the first run when none passed).
+    of the first run when none passed, the lead's end on the clock of a stop).
     """
-    passes, leads, loads, first, outputs = 0, [], [], None, None
+    passes, leads, loads, first, outputs, ends = 0, [], [], None, None, []
+    procs = scenario['procs']
+    name = run_scenarios.proc_name(next((p for p in procs if p.get('lead')), procs[-1]))
     for index in range(count):
         progress('repeat: run {} of {}{}'.format(
             index + 1, count, ', {:.0f}s each'.format(leads[-1]) if leads else ''))
@@ -451,12 +453,14 @@ def probe_repeat(scenario, build_dirs, count):
         passes += 1
         if observed.get('elapsed') is not None:
             leads.append(observed['elapsed'])
+        if (observed.get('ended_at') or {}).get(name) is not None:
+            ends.append(observed['ended_at'][name])
         if cpu is not None and wall > 0:
             loads.append(cpu / wall)
     evidence = '{} of {} passed'.format(passes, count)
     if first:
         evidence += '; first failure: ' + first
-    return result('repeat', passes == count, evidence), leads, loads, outputs or {}
+    return result('repeat', passes == count, evidence), leads, loads, outputs or {}, ends
 
 
 def probe_start_order(scenario, build_dirs):
@@ -515,13 +519,16 @@ def judge_loss_point(label, at, name, observed):
             label, observed.get('verdict') or 'no exit code')
     fired = [action.get('fired_at') for action in observed.get('actions') or []]
     killed = fired[0] if fired and fired[0] is not None else at
-    if code == 0 and elapsed < killed + LOSS_LATENCY:
+    ended_at = observed.get('ended_at') or {name: elapsed}
+    # The end of the lead on the clock of the stop, which starts once every process has.
+    finished = ended_at.get(name)
+    finished = elapsed if finished is None else finished
+    if code == 0 and finished < killed + LOSS_LATENCY:
         # The loss never reached the process before it finished its work, so this
         # point proves nothing.
         return False, False, '{} finished at {:.2f}s, before the loss at {:.2f}s ' \
-            'reached it'.format(label, elapsed, killed)
+            'reached it'.format(label, finished, killed)
     stopped = set(observed.get('stopped') or [])
-    ended_at = observed.get('ended_at') or {name: elapsed}
     survivors = sorted((who for who in ended_at if who not in stopped),
                        key=lambda who: (ended_at[who] is None, ended_at[who] or 0))
     allowed = WAIT_LIMIT + LOSS_TEARDOWN
@@ -1020,12 +1027,12 @@ def main():
         sys.stdout.flush()
         results.append(item)
 
-    repeat, leads, loads, outputs = probe_repeat(scenario, build_dirs, args.repeat)
+    repeat, leads, loads, outputs, ends = probe_repeat(scenario, build_dirs, args.repeat)
     report(repeat)
     report(probe_start_order(scenario, build_dirs))
     report(probe_no_peer(scenario, build_dirs))
     report(probe_peer_loss(scenario, build_dirs,
-                           statistics.median(leads) if leads else None))
+                           statistics.median(ends) if ends else None))
     report(probe_cpu(loads))
     report(probe_programs(scenario, run_dir))
     report(judge_lines(task_lines(task_text(run_dir)), outputs))
