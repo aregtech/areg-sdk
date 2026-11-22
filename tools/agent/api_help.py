@@ -61,7 +61,7 @@ OPERATOR = re.compile(r'^(.*?)\boperator\s*(\(\)|\[\]|[^\w\s(]+|[A-Za-z_][\w:\s\
 
 # "constexpr CharPos START_POS { areg::FIRST_INDEX };" and "const int SIZE = 8;".
 # A constant carries no parameter list, so DECLARATION never matches one.
-CONSTANT = re.compile(r'^\s*(?:inline\s+|static\s+)*'
+CONSTANT = re.compile(r'^\s*(?:AREG_API_CONST\s+)?(?:inline\s+|static\s+)*'
                       r'(?:constexpr|const|constinit)\s+'
                       r'[A-Za-z_][\w:<>,\s\*&]*?'
                       r'\b([A-Za-z_]\w*)\s*(?:\{[^;]*\}|=[^;]*)?\s*;\s*$')
@@ -71,6 +71,34 @@ BOILERPLATE = re.compile(r'=\s*delete|AREG_NOCOPY|\bself\s*\(')
 
 # The owner of a brace that opens a function body: nothing inside one is a declaration.
 BODY = '{body}'
+
+# "public:", "protected:" or "private:" opening an access section of a class.
+ACCESS = re.compile(r'^\s*(public|protected|private)\s*:(?!:)')
+
+
+class Access:
+    """The access section each open class body of a header is in, by the depth it opened at."""
+
+    def __init__(self):
+        self._open = []          #!< (depth, access) of every class body still open
+
+    def opened(self, depth, head):
+        """A class or struct body opened at depth; head is the line that named it."""
+        self._open.append((depth, 'public' if head.lstrip().startswith('struct') else 'private'))
+
+    def closed(self, depth):
+        while self._open and self._open[-1][0] >= depth:
+            self._open.pop()
+
+    def line(self, text):
+        """Takes an access label of the innermost class body."""
+        found = ACCESS.match(text)
+        if found and self._open:
+            self._open[-1] = (self._open[-1][0], found.group(1))
+
+    def hidden(self):
+        """True inside a private section of the innermost class body."""
+        return bool(self._open) and self._open[-1][1] == 'private'
 
 # "using Base::Base;" and "using Base::operator =;" inside a class.
 USING = re.compile(r'^\s*using\s+(?:[\w:]*::)?(\w+)::(operator\s*=|\w+)\s*;')
@@ -220,6 +248,7 @@ class Header(object):
         self.enums = {}          #!< enumeration name -> [enumerator]
         self.enum_briefs = {}    #!< (enumeration name, enumerator) -> its trailing //!< comment
         self.constants = {}      #!< constant name -> (owner, signature, doc)
+        self.private = {}        #!< name declared only in a private section -> its class
         self.bases = {}          #!< class name -> [public base class name]
         self.usings = {}         #!< class name -> {'constructors', 'operator='} it takes from a base
         self.scope = {}          #!< class, enumeration or free name -> its namespace
@@ -237,6 +266,8 @@ class Header(object):
         depth = 0
         owners = []              #!< (depth the class body opened at, name)
         pending = None
+        heading = ''
+        access = Access()
         buffer = ''
         start = 0
         lines = text.splitlines()
@@ -244,9 +275,11 @@ class Header(object):
             in_body = pending == BODY or any(entry[1] == BODY for entry in owners)
             head = CLASS_HEAD.match(line)
             if head and not in_body and '(' not in line.split(head.group(1))[0]:
-                pending = head.group(1)
+                pending, heading = head.group(1), line
                 self.scope.setdefault(pending, self._spaces[number])
                 self._bases(pending, line, lines[number + 1:number + 4])
+            if not in_body:
+                access.line(line)
             used = USING.match(line) if not in_body else None
             if used:
                 cls = next((entry[1] for entry in reversed(owners) if entry[1] and entry[1] != BODY), None)
@@ -271,16 +304,19 @@ class Header(object):
                         statement += ' {'
                     if '{' in statement and not statement.endswith(';'):
                         pending = BODY
-                    self._declaration(statement, owners, raw_lines, start)
+                    self._declaration(statement, owners, raw_lines, start, access.hidden())
             opened = line.count('{')
             closed = line.count('}')
             for _ in range(opened):
                 depth += 1
                 owners.append((depth, pending))
+                if pending and pending != BODY:
+                    access.opened(depth, heading)
                 pending = None
             for _ in range(closed):
                 while owners and owners[-1][0] >= depth:
                     owners.pop()
+                access.closed(depth)
                 depth = max(0, depth - 1)
 
     def _bases(self, name, line, following):
@@ -308,7 +344,7 @@ class Header(object):
                 continue
             self.bases.setdefault(name, []).append(words[-1].split('::')[-1])
 
-    def _declaration(self, statement, owners, raw_lines, start):
+    def _declaration(self, statement, owners, raw_lines, start, hidden=False):
         statement = ' '.join(statement.split())
         if not statement.endswith((';', '{', '}')) and '{' not in statement:
             return
@@ -343,6 +379,9 @@ class Header(object):
         if BOILERPLATE.search(statement) or name.startswith('_'):
             return
         owner = next((entry[1] for entry in reversed(owners) if entry[1] and entry[1] != BODY), None)
+        if hidden:
+            self.private.setdefault(name, owner)
+            return
         doc = doc_before(raw_lines, start)
         signature = template_head(raw_lines, start) + statement + ';'
         if (name, owner, signature) in self.seen:
@@ -364,10 +403,13 @@ class Header(object):
         depth = 0
         owners = []
         pending = None
+        heading = ''
+        access = Access()
         for number, line in enumerate(text.splitlines()):
             head = CLASS_HEAD.match(line)
             if head and '(' not in line.split(head.group(1))[0]:
-                pending = head.group(1)
+                pending, heading = head.group(1), line
+            access.line(line)
             # A function declaration carries "(" in its head; a constant carries it
             # only inside an initialiser, as in "{ std::numeric_limits<T>::max() }".
             if '(' not in re.split(r'[{=]', line, maxsplit=1)[0]:
@@ -376,19 +418,25 @@ class Header(object):
                     name = found.group(1)
                     if name not in NOT_A_NAME and not name.startswith('_'):
                         owner = next((e[1] for e in reversed(owners) if e[1]), None)
-                        if not owner:
-                            self.scope.setdefault(name, self._spaces[number])
-                        self.constants.setdefault(
-                            name, (owner, ' '.join(line.split()), ''))
+                        if access.hidden():
+                            self.private.setdefault(name, owner)
+                        else:
+                            if not owner:
+                                self.scope.setdefault(name, self._spaces[number])
+                            self.constants.setdefault(
+                                name, (owner, ' '.join(line.split()), ''))
             opened = line.count('{')
             closed = line.count('}')
             for _ in range(opened):
                 depth += 1
                 owners.append((depth, pending))
+                if pending:
+                    access.opened(depth, heading)
                 pending = None
             for _ in range(closed):
                 while owners and owners[-1][0] >= depth:
                     owners.pop()
+                access.closed(depth)
                 depth = max(0, depth - 1)
 
     def _parse_enums(self, text):
@@ -948,6 +996,12 @@ def main():
                         or answer_macro(headers, name))
         if not answered:
             if answer_generated(name):
+                continue
+            hidden = next(((header, header.private[name]) for header in headers
+                           if name in header.private), None)
+            if hidden:
+                print('"{}" is a private member of {} ({}): no application can call or name it.'
+                      .format(name, where_of(hidden[1], name, hidden[0]), hidden[0].relative))
                 continue
             if name in SCAFFOLD_NAMES:
                 print('"{}" is not in the areg headers: gen_skeleton.py writes it into '

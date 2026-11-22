@@ -132,7 +132,6 @@ transforms, the connection states, and every section 6 rule with its detection h
 
 ## 6. Never
 
-Each line closes a class of wrong code, not a style preference.
 `tools/agent/check_contract.py` reports all twenty from the sources and documents you
 write, never from the generate target; run it before you build. The eight below cost a
 redesign, not an edit; know them first.

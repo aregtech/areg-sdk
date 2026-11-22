@@ -43,6 +43,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 import build_project  # noqa: E402
 import run_scenarios  # noqa: E402
 import service_ports  # noqa: E402
+import sdk_build  # noqa: E402
 
 SDK = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 BANK = os.path.join(SDK, 'tools', 'intern', 'evals', 'tasks.json')
@@ -111,18 +112,31 @@ def fingerprint(sdk_root):
     return digest.hexdigest()
 
 
+def installed_from(sdk_root, build_dir):
+    """The stamp of an installation: the framework, the build directory and its configuration."""
+    try:
+        configured = os.stat(os.path.join(build_dir, 'CMakeCache.txt')).st_mtime_ns
+    except OSError:
+        configured = 0
+    return '{} {} {}'.format(fingerprint(sdk_root), build_dir, configured)
+
+
 def installed_sdk(sdk_root, build_dir, jobs):
     """The framework built from sdk_root and installed once, reused while it is unchanged.
 
     Returns (prefix, how) or (None, why). The SDK's own build directory is brought
-    up to date and installed; with none, one without tests and examples is kept
-    beside the installation.
+    up to date and installed; with none, or one configured with AREG_LOGGING off,
+    one with logging on and without tests and examples is kept beside the installation.
     """
     sdk_root = os.path.realpath(sdk_root)
     holder = os.path.join(tempfile.gettempdir(), 'areg-eval-sdk',
                           hashlib.sha1(sdk_root.encode()).hexdigest()[:12])
     prefix, stamp = os.path.join(holder, 'install'), os.path.join(holder, 'stamp')
-    wanted = fingerprint(sdk_root)
+    build_dir = os.path.abspath(os.path.join(sdk_root, build_dir))
+    if (not os.path.isfile(os.path.join(build_dir, 'CMakeCache.txt'))
+            or sdk_build.logging_off(build_dir)):
+        build_dir = os.path.join(holder, 'build')
+    wanted = installed_from(sdk_root, build_dir)
     try:
         with open(stamp, encoding='utf-8') as handle:
             if handle.read().strip() == wanted:
@@ -130,13 +144,11 @@ def installed_sdk(sdk_root, build_dir, jobs):
     except OSError:
         pass
 
-    build_dir = os.path.abspath(os.path.join(sdk_root, build_dir))
     cache = os.path.join(build_dir, 'CMakeCache.txt')
     if not os.path.isfile(cache):
-        build_dir = os.path.join(holder, 'build')
-        cache = os.path.join(build_dir, 'CMakeCache.txt')
         result = run(['cmake', '-S', sdk_root, '-B', build_dir, '-DCMAKE_BUILD_TYPE=Release',
-                      '-DAREG_TESTS=OFF', '-DAREG_EXAMPLES=OFF'], timeout=1800)
+                      '-DAREG_TESTS=OFF', '-DAREG_EXAMPLES=OFF', '-DAREG_LOGGING=ON'],
+                     timeout=1800)
         if result is None or result.returncode != 0:
             return None, 'configuring the SDK in {} failed: {}'.format(
                 build_dir, '' if result is None else (result.stderr or result.stdout)[-300:])
@@ -159,7 +171,7 @@ def installed_sdk(sdk_root, build_dir, jobs):
         return None, 'installing {} failed: {}'.format(
             build_dir, '' if result is None else (result.stderr or result.stdout)[-300:])
     with open(stamp, 'w', encoding='utf-8') as handle:
-        handle.write(wanted + '\n')
+        handle.write(installed_from(sdk_root, build_dir) + '\n')
     return prefix, 'the framework built from {} and installed at {}'.format(build_dir, prefix)
 
 

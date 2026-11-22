@@ -24,6 +24,7 @@ import time
 SDK = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(SDK, 'tools', 'agent'))
 import service_ports
+import sdk_build
 
 RECIPES = os.path.join(SDK, 'docs', 'agent', 'recipes')
 # Recipes whose processes end on their own, so their output can be checked.
@@ -347,6 +348,10 @@ def main():
     lib = os.path.abspath(args.lib)
     if not glob.glob(os.path.join(lib, 'libareg*')):
         sys.stderr.write('error: no libareg under {}; build the framework first\n'.format(lib))
+        return 1
+    refusal = sdk_build.logging_off_refusal(lib)
+    if refusal:
+        sys.stderr.write('error: {}\n'.format(refusal))
         return 1
 
     work = tempfile.mkdtemp(prefix='areg-recipes-')

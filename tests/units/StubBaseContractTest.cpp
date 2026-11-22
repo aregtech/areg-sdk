@@ -477,6 +477,31 @@ TEST_F(StubBaseContractTest, unblock_sessions_are_unique_consumed_once_and_resto
     EXPECT_FALSE(mStub.prepare_response(first));
 }
 
+//!< A session is valid from unblock_current_request() until it is prepared or cancelled; a cleared consumer keeps it.
+TEST_F(StubBaseContractTest, session_is_valid_until_prepared_or_cancelled)
+{
+    EXPECT_EQ(StubBase::INVALID_SESSION_ID, mStub.unblock_current_request());
+    EXPECT_FALSE(mStub.is_valid_session(StubBase::INVALID_SESSION_ID));
+    EXPECT_FALSE(mStub.is_valid_session(999));
+
+    ASSERT_TRUE(mStub.begin_request(mFirst, 41));
+    const SessionID prepared = mStub.unblock_current_request();
+    ASSERT_NE(StubBase::INVALID_SESSION_ID, prepared);
+    EXPECT_TRUE(mStub.is_valid_session(prepared));
+    mStub.clear_all_listeners(mFirst);
+    EXPECT_TRUE(mStub.is_valid_session(prepared));
+    ASSERT_TRUE(mStub.prepare_response(prepared));
+    EXPECT_FALSE(mStub.is_valid_session(prepared));
+
+    ContractStub::StubListenerList listeners;
+    static_cast<void>(mStub.prepare_response_event(RESPONSES[0], CallType::Response, ResultType::RequestOK, 0, listeners));
+    ASSERT_TRUE(mStub.begin_request(mSecond, 42));
+    const SessionID cancelled = mStub.unblock_current_request();
+    EXPECT_TRUE(mStub.is_valid_session(cancelled));
+    mStub.cancel_all_requests();
+    EXPECT_FALSE(mStub.is_valid_session(cancelled));
+}
+
 /**
  * \brief   The response of an unblocked request whose consumer was cleared reaches only the
  *          subscribers of the response, not the consumer that asked.

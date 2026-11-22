@@ -74,12 +74,14 @@ class AREG_API StubBase    : public StubEventConsumer
 //////////////////////////////////////////////////////////////////////////
 // Internal constants and definitions
 //////////////////////////////////////////////////////////////////////////
-private:
+public:
     /**
-     * \brief   Constant. Defines Invalid Session ID
+     * \brief   The session ID that names no session: unblock_current_request() returns it when no
+     *          request is being processed, and no open session ever has it.
      **/
     AREG_API_CONST static constexpr SessionID      INVALID_SESSION_ID  { std::numeric_limits<SessionID>::max() };
 
+private:
     /**
      * \brief   Constant. Defines Invalid Message ID
      */
@@ -483,6 +485,16 @@ public:
      *          cancelled, or another session of the same response is already prepared.
      **/
     virtual bool prepare_response(SessionID sessionId);
+
+    /**
+     * \brief   Checks whether a session is open: released by unblock_current_request(), and neither
+     *          prepared by prepare_response() nor cancelled. A disconnect of its consumer keeps it open.
+     *
+     * \param   sessionId       The session ID returned by unblock_current_request().
+     * \return  Returns true if the session is open; false otherwise, INVALID_SESSION_ID included.
+     **/
+    [[nodiscard]]
+    bool is_valid_session(SessionID sessionId) const noexcept;
 
     /**
      * \brief   Called when a proxy client connects to or disconnects from this stub.

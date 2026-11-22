@@ -471,17 +471,27 @@ def generated_after(lines, index, extra):
 DECLARATION = re.compile(r'^(?:const\s+)?(?!(?:return|delete|throw|goto|case|else|new)\b)'
                          r'[A-Za-z_][\w:]*(?:<[^;]*>)?[\s*&]+[A-Za-z_]\w*\s*[({=;]')
 
+# A string literal. A copied mark() that only relabels a trail entry still repeats it.
+LITERAL = re.compile(r'"(?:[^"\\]|\\.)*"')
+
+
+def unlabelled(text):
+    """The line with the text of a mark() call blanked; any other line as it is."""
+    return LITERAL.sub('""', text) if text.startswith('mark(') else text
+
 
 def repeated_tail(body, tail):
     """How the body repeats the first generated lines after its marker: (body without
-    them, count) when it ends with one or more of them, (None, count) when it holds two
-    or more of them elsewhere, or the first one elsewhere when it declares a local,
-    (body, 0) when it does not repeat them."""
+    them, count) when it ends with one or more of them, a mark() label aside; (None,
+    count) when it holds two or more of them elsewhere, or the first one elsewhere when
+    it declares a local; (body, 0) when it does not repeat them."""
     code = [(number, ' '.join(text.split('//')[0].split())) for number, text in enumerate(body)]
     code = [(number, text) for number, text in code if text]
     texts = [text for _, text in code]
+    plain = [unlabelled(text) for text in texts]
+    shape = [unlabelled(text) for text in tail]
     for count in range(min(len(tail), len(texts)), 0, -1):
-        if texts[len(texts) - count:] == tail[:count]:
+        if plain[len(plain) - count:] == shape[:count]:
             kept = trim(body[:code[len(code) - count][0]])
             return (kept if kept else ['//']), count
     for count in range(len(tail), 1, -1):

@@ -223,6 +223,19 @@
       }
     },
     {
+      "declared_as": "Response foo (answered later)",
+      "provider": {
+        "member": [
+          "unblock_current_request",
+          "prepare_response",
+          "is_valid_session"
+        ],
+        "usage": "call",
+        "note": "areg::StubBase members of every provider. Inside request_foo, unblock_current_request() releases the call and returns its areg::SessionID. prepare_response(session) before response_foo targets that caller and spends the session; false when it is cancelled or unknown. is_valid_session(session) tells whether it is still open without spending it. areg::StubBase::INVALID_SESSION_ID is no session: what unblock_current_request() returns outside a request handler, and a value for a slot that holds none."
+      },
+      "consumer": null
+    },
+    {
       "declared_as": "Response foo (subscription)",
       "provider": null,
       "consumer": {
