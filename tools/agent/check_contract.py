@@ -1402,6 +1402,43 @@ def service_messages(generated):
     return sends, getters
 
 
+def other_branch(text):
+    """Whether the end of text is in an else branch of an if whose other branch holds its start.
+
+    text runs from one token of a body to a later one. Braced and unbraced branches count.
+    """
+    depth = low = paren = ends = 0
+    in_else = False
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if char == '(':
+            paren += 1
+        elif char == ')':
+            paren -= 1
+            if paren < 0:
+                paren, ends = 0, 2
+        elif char == '{':
+            depth += 1
+        elif char == '}':
+            depth -= 1
+            if depth < low:
+                low, ends, in_else = depth, 0, False
+            elif depth == low:
+                ends, in_else = ends + 1, False
+        elif char == ';' and paren == 0 and depth == low:
+            ends, in_else = ends + 1, False
+        elif char == 'e' and depth == low and text.startswith('else', index) \
+                and not (index and (text[index - 1].isalnum() or text[index - 1] == '_')) \
+                and not (text[index + 4:index + 5].isalnum() or text[index + 4:index + 5] == '_'):
+            if ends <= 1:
+                ends, in_else = 0, True
+            index += 4
+            continue
+        index += 1
+    return in_else
+
+
 def check_stale_reads(generated, sources, findings, read):
     """P-20. A handler reading an attribute that the provider sets after sending its message.
 
@@ -1536,21 +1573,13 @@ def check_stale_reads(generated, sources, findings, read):
                 return message
         return None
 
-    def reaches(first, second, exits):
-        """Whether the token second runs after first on one path through the body."""
-        _at, first_blocks, _k, _n = first
-        _at2, second_blocks, _k2, _n2 = second
+    def reaches(body, first, second, exits):
+        """Whether the token second runs after first on one path through body."""
+        first_blocks = first[1]
         for at, blocks, _kind, _name in exits:
             if first[0] < at < second[0] and blocks == first_blocks[:len(blocks)]:
                 return False
-        common = 0
-        while common < min(len(first_blocks), len(second_blocks)) \
-                and first_blocks[common] == second_blocks[common]:
-            common += 1
-        if common < len(second_blocks) and common < len(first_blocks) \
-                and second_blocks[common][1].startswith('else'):
-            return False
-        return True
+        return not other_branch(body[first[0]:second[0]])
 
     readers = {}
     for path, text, code, spans in spans_of:
@@ -1576,7 +1605,8 @@ def check_stale_reads(generated, sources, findings, read):
         for name, start, end, owner in spans:
             if name == owner or name.startswith('~'):
                 continue
-            found = tokens(code[start + 1:end - 1])
+            body = code[start + 1:end - 1]
+            found = tokens(body)
             exits = [token for token in found if token[2] == 'exit']
             flow = [token for token in found if token[2] in ('send', 'reset', 'call')]
             for index, token in enumerate(flow):
@@ -1589,7 +1619,7 @@ def check_stale_reads(generated, sources, findings, read):
                     for earlier in flow[:index]:
                         before |= sent_by(earlier, owner)
                     for later_token in flow[index + 1:]:
-                        if not reaches(token, later_token, exits):
+                        if not reaches(body, token, later_token, exits):
                             continue
                         for later in sorted(sent_by(later_token, owner)):
                             getter = setter_of.get(later)
