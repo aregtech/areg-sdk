@@ -35,7 +35,7 @@ import os
 import re
 import sys
 
-HEADER = re.compile(r'^==\s+([A-Za-z_][\w]*(?:\.[\w]+)?(?::[A-Za-z_][\w]*)?)\s*$')
+HEADER = re.compile(r'^==\s+([A-Za-z_]\w*(?:\.\w+)?(?::[A-Za-z_][\w-]*)?|[A-Za-z_][\w-]*)\s*$')
 MARKER = re.compile(r'//\s*TODO\(you\)\s+([A-Za-z_][\w]*)\s*:\s*(.*?)\s*$')
 
 # A filled body keeps its name. These two lines stand where the marker stood, so the
@@ -117,13 +117,21 @@ def read_lines(path):
         fail('cannot read {}: {}'.format(path, problem))
 
 
+def section_name(found):
+    """The marker a HEADER match names: a "-" in the name is "_", as in a scenario's slots."""
+    head, colon, name = found.group(1).rpartition(':')
+    if not colon and '.' in name:
+        return name
+    return head + colon + re.sub(r'-+', '_', name)
+
+
 def blocks_of(lines):
     """The lines as [[name, lines]], the header line included; the first name is None."""
     blocks = [[None, []]]
     for line in lines:
         found = None if note(line) else HEADER.match(line)
         if found:
-            blocks.append([found.group(1), [line]])
+            blocks.append([section_name(found), [line]])
         else:
             blocks[-1][1].append(line)
     return blocks
@@ -162,7 +170,7 @@ def read_bodies(path, lines=None):
             continue
         found = HEADER.match(line)
         if found:
-            current = (found.group(1), [], number)
+            current = (section_name(found), [], number)
             sections.append(current)
         elif current is None:
             if line.strip():

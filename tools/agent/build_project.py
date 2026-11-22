@@ -1172,7 +1172,8 @@ def write_section(path, name, body):
     lines = fill_markers.read_lines(path) if os.path.isfile(path) else []
     start = next((index for index, line in enumerate(lines)
                   if fill_markers.HEADER.match(line)
-                  and fill_markers.HEADER.match(line).group(1) == name), None)
+                  and fill_markers.section_name(fill_markers.HEADER.match(line)) == name),
+                 None)
     if start is None:
         lines += ['== {}'.format(name)] + body
     else:
