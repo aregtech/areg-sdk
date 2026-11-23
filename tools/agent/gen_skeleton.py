@@ -1260,7 +1260,7 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
         if signature:
             lines.append('#| in: {}'.format(signature))
         if name in falls:
-            lines.append('#| {}'.format(falls[name]))
+            lines.extend('#| {}'.format(line) for line in falls[name].split('\n'))
         for line in notes.get((file_name, name), notes.get(name, [])):
             lines.append('#| {}'.format(line))
         lines.append('')
@@ -1304,7 +1304,29 @@ def fall_through(steps, hold=None):
         if hold and index == hold['after'] and after:
             falls['step_' + step['name']] += '; with {}, Step::{} and Step::{} run first' \
                 .format(HOLD_FLAG, hold['lead']['enum'], hold['enum'])
+        unchecked = unchecked_answer(step, steps[index + 1:])
+        if unchecked:
+            falls['step_' + step['name']] += '\n' + unchecked
     return falls
+
+
+def unchecked_answer(step, later):
+    """The note of a step whose sent request's answer reaches no section, or None.
+
+    A step that sends and awaits another message, or sends and waits, leaves the answer
+    to a later step that only awaits it; without one no body sees the answer.
+    """
+    send = step['send']
+    mine = step['source'].response_of.get(send) if send is not None else None
+    awaits = step['awaits'][1] if step['awaits'] else None
+    if mine is None or (not step['wait'] and awaits in (None, mine)):
+        return None
+    if any(each['send'] is None and each['awaits'] and each['awaits'][1] == mine
+           and each['source'] is step['source'] and each.get('role') == step.get('role')
+           for each in later):
+        return None
+    return ('the answer to {} reaches no section: a step of its own that sends it, '
+            'before this one, checks it'.format(send))
 
 
 def section_names(text):
@@ -2789,7 +2811,9 @@ def provider_class(iface, cls, machine=None, timers=(), workers=()):
                   '    }',
                   '',
                   '    //! Releases {0}, stops its thread and waits until its current handler '
-                  'returns; {1}() then starts a new one.'.format(worker['name'], worker['start']),
+                  'returns; {1}() then starts a new one on the same {0}, whose members keep '
+                  'their values.'.format(worker['name'], worker['start']),
+                  '    //! Events the stopped thread sent still reach this component.',
                   '    inline void {}()'.format(worker['stop']),
                   '    {',
                   '        if (m{}Thread == nullptr)'.format(worker['name']),
@@ -3029,8 +3053,9 @@ def worker_args(iface, params):
 
 
 def worker_prelude(iface, worker):
-    """What the worker header declares before the class: each event's data and the event."""
-    lines = []
+    """What the worker header declares before the class: the quit helpers main() defines,
+    then each event's data and the event."""
+    lines = list(QUIT_DECLARATION)
     for event in worker['events']:
         lines += ['//! What {} carries{}.'.format(
                       event['name'], ' from {} to the provider'.format(worker['name'])
@@ -3219,8 +3244,11 @@ def worker_files(iface, worker, include_root, own=False):
     return component_files(worker['name'], worker['description'] or
                            'A worker thread of the {} provider.'.format(iface.name),
                            includes, lines, worker['slot'], worker_prelude(iface, worker),
-                           state_hint='the members this worker keeps between its calls, '
-                                      'or one // line saying none is needed')
+                           state_hint='the members this worker keeps between its calls{}, '
+                                      'or one // line saying none is needed'.format(
+                                          ' and across {}() and {}(), which reuse this '
+                                          'object'.format(worker['stop'], worker['start'])
+                                          if worker['manual'] else ''))
 
 
 def worker_registration(workers, pad):

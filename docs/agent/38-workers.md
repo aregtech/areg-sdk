@@ -104,7 +104,7 @@ provider run in threads of their own.
 
 `"start": false`: a body calls `start_sampler()`; `stop_sampler()` ends every `hold(ms)`
 a handler waits in (true: it returns), stops the thread, waits;
-stop then start replaces a stuck worker. Shutdown stops it.
+stop then start gives a stuck worker a new thread. Shutdown stops it.
 
 ## 5. Who sends to whom
 

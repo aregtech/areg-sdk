@@ -870,12 +870,15 @@ VOCABULARY = (('client', 'consumer'), ('subscriber', 'consumer'),
 
 
 def areg_words(word):
-    """The word with each other framework's term spelt as areg spells it, and the terms."""
+    """The word with each other framework's term spelt as areg spells it, and why."""
     spelt, swapped = word, []
     for theirs, ours in VOCABULARY:
         if re.search(theirs, spelt, re.IGNORECASE):
             spelt = re.sub(theirs, ours, spelt, flags=re.IGNORECASE)
-            swapped.append((theirs, ours))
+            swapped.append('calls a {} a {}'.format(theirs, ours))
+    if re.search('disconnect', spelt, re.IGNORECASE):
+        spelt = re.sub('disconnect', 'connect', spelt, flags=re.IGNORECASE)
+        swapped.append('reports a connection and its loss in one *_connected callback')
     return spelt, swapped
 
 
@@ -984,9 +987,8 @@ def main():
     if args.search:
         if not search(headers, args.search):
             spelt, swapped = areg_words(args.search)
-            print('nothing holds "{}"'.format(args.search) + ('; areg calls {}, so "{}":'.format(
-                ' and '.join('a {} a {}'.format(theirs, ours) for theirs, ours in swapped), spelt)
-                if swapped else ''))
+            print('nothing holds "{}"'.format(args.search) + ('; areg {}, so "{}":'.format(
+                ' and '.join(swapped), spelt) if swapped else ''))
             if not swapped:
                 missing += 1
             elif not search(headers, spelt):

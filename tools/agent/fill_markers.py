@@ -409,11 +409,33 @@ def resolve(name, markers, where):
             fail('{} names "{}", and no {} carries a marker "{}"'
                  .format(where, name, wanted, bare))
     if len(places) > 1:
+        shown = [os.path.basename(p[0]) for p in places]
+        if len(set(shown)) < len(shown):
+            fail('{} names "{}", which {} files of one name carry: {}. {}'
+                 .format(where, name, len(places),
+                         ', '.join(os.path.relpath(p[0]).replace(os.sep, '/')
+                                   for p in places), unbuilt_note(places)))
         fail('{} names "{}", which {} files carry: {}. Name one as '
-             '"<file>:{}"'.format(where, name, len(places),
-                                  ', '.join(os.path.basename(p[0]) for p in places),
+             '"<file>:{}"'.format(where, name, len(places), ', '.join(shown),
                                   bare or name))
     return places[0]
+
+
+def unbuilt_note(places):
+    """Which directories of same-named sources src/CMakeLists.txt does not build."""
+    try:
+        with open(os.path.join('src', 'CMakeLists.txt'), encoding='utf-8') as handle:
+            cmake = handle.read()
+    except OSError:
+        cmake = ''
+    folders = sorted(set(os.path.relpath(os.path.dirname(p[0])).replace(os.sep, '/')
+                         for p in places))
+    stale = [f for f in folders
+             if cmake and not re.search(r'[\s(]{}/'.format(re.escape(f.split('/')[-1])), cmake)]
+    if stale:
+        return ('src/CMakeLists.txt builds none of {}: it is left from an application '
+                'generated before, and deleting it leaves one'.format(', '.join(stale)))
+    return 'Only one of these directories belongs to the application'
 
 
 def owner_calls_after(lines, index, extra):

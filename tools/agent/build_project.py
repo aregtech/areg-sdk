@@ -943,25 +943,12 @@ PROGRAMS_SHAPE = '''  "programs": [
 def programs_of(specs):
     """The "programs" block of the specs, or an empty list.
 
-    A block that only restates the default shape -- one service, its provider in one
-    program and the component driving it in another, nothing used -- is the
-    application build_project.py writes without it, so it is not used.
+    A block is always used: its program, component and role names are the directories,
+    executables and roles of the application.
     """
-    found, interfaces = [], []
+    found = []
     for spec in specs:
-        loaded = gen_docs.load_spec(spec)[0]
-        found += loaded.get('programs') or []
-        interfaces += [entry for entry in loaded.get('interfaces') or []
-                       if isinstance(entry, dict)]
-    components = [component for program in found if isinstance(program, dict)
-                  for component in program.get('components') or []
-                  if isinstance(component, dict)]
-    kinds = sorted(kind for component in components
-                   for kind in gen_docs.COMPONENT_KINDS if component.get(kind))
-    if len(interfaces) == 1 and len(found) <= 2 and kinds == ['drives', 'provides'] \
-            and not any(component.get('uses') or len(component.get('roles') or []) > 1
-                        for component in components):
-        return []
+        found += gen_docs.load_spec(spec)[0].get('programs') or []
     return found
 
 

@@ -57,12 +57,12 @@ Process: {"binary": "myapp", "args": [], "expect": ["regex"], "exit": 0}
   stdin    Lines written to the process's standard input once it has started;
            the stream is closed after the last one. Without this key the process
            still gets its own standard input, which nothing writes to or closes.
-  exit     Required exit code. Omit or null to accept any. In a scenario with
-           "stop", a process other than the lead that has one is given until the
-           timeout to end on its own after the lead has ended. A process the
-           runner had to stop fails its "exit", whatever code the stop gave it.
-  lead     true to make this the process the scenario waits for. Default: the
-           last one in the list.
+  exit     Required exit code. Omit or null to accept any. A process other than
+           the lead that has one is given until the timeout to end on its own
+           after the lead has ended. A process the runner had to stop fails its
+           "exit", whatever code the stop gave it.
+  lead     true to make this the process whose end ends the scenario. Default:
+           the last one in the list.
   delay    Seconds to wait before starting the next process. Default 0.5.
 
 Stop: {"proc": "provider", "after": "consumer: ready", "signal": "term"}
@@ -906,10 +906,9 @@ def run_scenario(scenario, build_dirs, verbose, quiet, observed=None, reader_cla
                 verdict, actions = actions, []
             else:
                 pending = list(actions)
-                # After a stop, a process that declares an exit code ends on its own.
+                # A process that declares an exit code ends on its own, after the lead too.
                 own_exit = set(index for index, (spec, _) in enumerate(handles)
-                               if actions and index != lead_index
-                               and spec.get('exit') is not None)
+                               if index != lead_index and spec.get('exit') is not None)
                 reader = readers[lead_index]
                 started = time.time()
                 deadline = started + timeout
@@ -1028,15 +1027,14 @@ def run_scenario(scenario, build_dirs, verbose, quiet, observed=None, reader_cla
         if index in own_exit and getattr(handle, 'stopped_by_runner', False):
             return failed('{} was still running when the scenario ended {:.0f}s in, so the '
                           'runner stopped it: it never exited on its own, expected {}. A '
-                          'process with "exit" in a scenario with "stop" is waited for until '
-                          'the timeout; its code has to end it after the loss'
-                          .format(label, timeout, wanted))
+                          'process with "exit" is waited for until the timeout, after the '
+                          'lead has ended; its own code has to end it{}'
+                          .format(label, timeout, wanted,
+                                  ', after the loss' if actions else ''))
         if getattr(handle, 'stopped_by_runner', False):
-            return failed('{} was still running when {}, the lead, ended, so the runner '
-                          'stopped it: it never exited on its own, expected {}. Without '
-                          '"stop", only the lead is waited for; make {} the lead, or drop '
-                          'its "exit"'.format(label, proc_name(handles[lead_index][0]),
-                                              wanted, label))
+            return failed('{} was still running when the scenario ended, so the runner '
+                          'stopped it: it never exited on its own, expected {}'
+                          .format(label, wanted))
         if handle.returncode == wanted:
             continue
         late = []
@@ -1575,9 +1573,20 @@ def self_test():
                   'judged by that stop: {}'.format(detail))
             return 1
 
-        # Without a stop, one still running when the lead ends is not judged by the
-        # code the runner's stop gave it either.
-        unwaited = dict(fired, name='no-stop-and-no-exit', procs=[
+        # Without a stop, a process with "exit" that ends after the lead is waited for.
+        waited = dict(fired, name='no-stop-and-a-late-exit', procs=[
+            {'binary': late, 'name': 'watcher', 'exit': 1,
+             'expect': ['watcher: lost the provider']}, fired['procs'][1]])
+        del waited['stop']
+        passed, _, detail = run_scenario(waited, [root], False, True)
+        if not passed:
+            print('self-test FAILED: without a stop, a process with "exit" that ended '
+                  'after the lead was stopped instead of waited for: {}'.format(detail))
+            return 1
+
+        # Without a stop, one that never ends on its own is named, not judged by the
+        # code the runner's stop gave it.
+        unwaited = dict(fired, name='no-stop-and-no-exit', timeout=5, procs=[
             {'binary': provider, 'name': 'watcher', 'exit': 1}, fired['procs'][1]])
         del unwaited['stop']
         passed, _, detail = run_scenario(unwaited, [root], False, True)
@@ -1605,7 +1614,7 @@ def self_test():
                   .format(quiet, busy))
             return 1
 
-        print('self-test ok: 19 case(s): end of input, an unfired stop, a fired stop, '
+        print('self-test ok: 20 case(s): end of input, an unfired stop, a fired stop, '
               'a peer left running by a stop, '
               'an exit failure naming an open expectation, a stop on the last line of an '
               'exited lead, a stop too late for the lead, '
@@ -1613,7 +1622,7 @@ def self_test():
               'on its own failure, a stop missed by a failed lead, lines expected of '
               'the wrong process, the nearest '
               'line to a miss, a router this run did not start, a late exit after a '
-              'stop, an exit never reached after a stop and without one, a stop read in the '
+              'stop and without one, an exit never reached after a stop and without one, a stop read in the '
               'lead, a busy scenario')
         return 0
     finally:

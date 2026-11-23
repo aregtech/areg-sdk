@@ -375,15 +375,83 @@ def run(scenario, build_dirs):
 
 
 def normal_scenario(document):
-    """The first scenario with two or more processes, no stop, and a lead that exits 0."""
+    """The scenario with two or more processes, no stop, and a lead that exits 0.
+
+    The generated "smoke" is taken when it is one, else the first such scenario: a
+    start-order scenario of the agent's, listed first, is not the normal run.
+    """
+    found = []
     for scenario in document.get('scenarios') or []:
         procs = scenario.get('procs') or []
         if len(procs) < 2 or scenario.get('stop'):
             continue
         lead = next((p for p in procs if p.get('lead')), procs[-1])
         if lead.get('exit') == 0 and not lead.get('stdin'):
-            return scenario
+            found.append(scenario)
+    return next((s for s in found if s.get('name') == 'smoke'), found[0] if found else None)
+
+
+def driver_binaries(design):
+    """The executable suffixes of the programs that drive the scenario, from design.json.
+
+    A "programs" block names them by its driving components; without one the
+    generated application drives it from its consumer.
+    """
+    programs = design.get('programs') if isinstance(design, dict) else None
+    if not programs:
+        return ['consumer']
+    return [program.get('name') for program in programs if isinstance(program, dict)
+            and any(isinstance(c, dict) and c.get('drives')
+                    for c in program.get('components') or [])]
+
+
+def driven_lead(scenario, design):
+    """The scenario with its lead on the process of the driving program.
+
+    The probes run that process alone, start it first and take its peers away; a lead
+    the agent moved to a server would make them test the server instead. Unchanged when
+    no process, or more than one, is of a driving program.
+    """
+    names = [n for n in driver_binaries(design) if n]
+    procs = scenario.get('procs') or []
+    hits = [i for i, p in enumerate(procs)
+            if any(p.get('binary', '') == n or p.get('binary', '').endswith('_' + n)
+                   for n in names)]
+    current = next((i for i, p in enumerate(procs) if p.get('lead')), len(procs) - 1)
+    if len(hits) != 1 or hits[0] == current:
+        return scenario
+    moved = copy.deepcopy(scenario)
+    for index, spec in enumerate(moved['procs']):
+        spec.pop('lead', None)
+        if index == hits[0]:
+            spec['lead'] = True
+    return moved
+
+
+# The binary the run's own loss scenario takes away, set by main(); None: the first other.
+LOST_BINARY = [None]
+
+
+def lost_binary(document):
+    """The binary the first scenario with a "stop" stops: the loss the run proves."""
+    for scenario in document.get('scenarios') or []:
+        stops = scenario.get('stop')
+        stops = stops if isinstance(stops, list) else [stops] if stops else []
+        for stop in stops:
+            name = stop.get('proc') if isinstance(stop, dict) else None
+            for spec in scenario.get('procs') or []:
+                if name in (spec.get('name'), spec.get('binary')):
+                    return spec.get('binary')
     return None
+
+
+def loss_peer(procs, lead):
+    """The process the loss probes take away: the one the run's loss scenario stops, when
+    the normal scenario has it once and it is not the lead, else the first other process.
+    """
+    lost = [p for p in procs if p is not lead and LOST_BINARY[0]
+            and p.get('binary') == LOST_BINARY[0]]
+    return lost[0] if len(lost) == 1 else next(p for p in procs if p is not lead)
 
 
 def processes(scenario, keep_checks=True):
@@ -600,7 +668,7 @@ def probe_frozen_loss(scenario, build_dirs):
     if not hasattr(signal, 'SIGSTOP'):
         return False, False, 'frozen peer: no SIGSTOP on this system'
     procs, lead = processes(scenario, keep_checks=False)
-    peer = next(p for p in procs if p is not lead)
+    peer = loss_peer(procs, lead)
     rest = [p for p in procs if p is not peer]
     binary = run_scenarios.find_binary(peer['binary'], build_dirs)
     if binary is None:
@@ -654,7 +722,7 @@ def probe_peer_loss(scenario, build_dirs, lead_time):
     for fraction in LOSS_POINTS:
         progress('peer-loss: the peer is killed at {:.0%} of a normal run'.format(fraction))
         procs, lead = processes(scenario, keep_checks=False)
-        peer = next(p for p in procs if p is not lead)
+        peer = loss_peer(procs, lead)
         at = round(fraction * lead_time, 2)
         stop = {'proc': peer['name'], 'after': at, 'signal': 'kill'}
         timeout = at + (WAIT_LIMIT + LOSS_TEARDOWN) * (len(procs) - 1) + LOSS_TEARDOWN
@@ -735,7 +803,7 @@ def probe_sanitize(run_dir, work, scenario, document):
     outputs = list((observed.get('outputs') or {}).items())
     if observed.get('elapsed'):
         procs, lead = processes(scenario, keep_checks=False)
-        peer = next(p for p in procs if p is not lead)
+        peer = loss_peer(procs, lead)
         at = round(0.5 * observed['elapsed'], 1)
         stop = {'proc': peer['name'], 'after': at, 'signal': 'kill'}
         _, _, lost, _, _ = run(variant(scenario, 'peer-loss', procs,
@@ -929,6 +997,55 @@ SELF_TEST_RAN = (
 )
 
 
+# Which scenario is the normal run, and which of its processes leads the probes.
+SELF_TEST_TWO_CLIENTS = {'programs': [
+    {'name': 'controller', 'components': [{'provides': 'S', 'roles': ['s']}]},
+    {'name': 'passenger', 'components': [{'name': 'p', 'drives': 'S', 'role': 's'}]},
+    {'name': 'display', 'components': [{'name': 'd', 'watches': 'S', 'role': 's'}]}]}
+SELF_TEST_NORMAL = (
+    ('audit: a start-order scenario listed before smoke',
+     {'scenarios': [{'name': 'passenger-first', 'procs': [
+         {'binary': 'e_passenger', 'name': 'passenger', 'exit': 0},
+         {'binary': 'e_controller', 'name': 'controller', 'lead': True, 'exit': 0}]},
+        {'name': 'smoke', 'procs': [
+            {'binary': 'e_controller', 'name': 'controller'},
+            {'binary': 'e_passenger', 'name': 'passenger', 'exit': 0}]}]},
+     SELF_TEST_TWO_CLIENTS, ('smoke', 'passenger')),
+    ('audit: the lead moved to the server',
+     {'scenarios': [{'name': 'smoke', 'procs': [
+         {'binary': 'e_controller', 'name': 'controller', 'lead': True, 'exit': 0},
+         {'binary': 'e_display', 'name': 'display'},
+         {'binary': 'e_passenger', 'name': 'passenger', 'exit': 0}]}]},
+     SELF_TEST_TWO_CLIENTS, ('smoke', 'passenger')),
+    ('no smoke: the first normal scenario, its lead',
+     {'scenarios': [{'name': 'run', 'procs': [
+         {'binary': 'x_provider', 'name': 'provider'},
+         {'binary': 'x_consumer', 'name': 'consumer', 'exit': 0}]}]},
+     {}, ('run', 'consumer')),
+    ('two driving processes: the lead is kept',
+     {'scenarios': [{'name': 'smoke', 'procs': [
+         {'binary': 'x_provider', 'name': 'provider'},
+         {'binary': 'x_consumer', 'name': 'a'},
+         {'binary': 'x_consumer', 'name': 'b', 'exit': 0}]}]},
+     {}, ('smoke', 'b')),
+)
+
+
+# Which process the loss probes take away.
+SELF_TEST_SMOKE = {'name': 'smoke', 'procs': [
+    {'binary': 'e_passenger', 'lead': True, 'exit': 0}, {'binary': 'e_display', 'exit': 0},
+    {'binary': 'e_controller', 'exit': 0}]}
+SELF_TEST_LOST = (
+    ('audit: the server listed after another client',
+     {'scenarios': [SELF_TEST_SMOKE, {'name': 'peer-lost', 'stop': {'proc': 'controller'},
+                                      'procs': [{'binary': 'e_controller', 'name': 'controller'},
+                                                {'binary': 'e_passenger', 'lead': True}]}]},
+     'e_controller'),
+    ('no loss scenario: the first other process',
+     {'scenarios': [SELF_TEST_SMOKE]}, 'e_display'),
+)
+
+
 def self_test():
     """Every verdict against a case it has to get right. No build, no processes."""
     failures = []
@@ -970,9 +1087,25 @@ def self_test():
         if ran(observed) is not expected:
             failures.append('sanitize, {}: {} expected, got {}'
                             .format(name, expected, ran(observed)))
-    cases = (len(SELF_TEST_NO_PEER) + len(SELF_TEST_LOSS) + len(SELF_TEST_LINES) + 1
+    for name, document, design, expected in SELF_TEST_NORMAL:
+        chosen = normal_scenario(document)
+        procs = [] if chosen is None else driven_lead(chosen, design)['procs']
+        got = None if chosen is None else (chosen['name'], run_scenarios.proc_name(next(
+            (p for p in procs if p.get('lead')), procs[-1])))
+        if got != expected:
+            failures.append('normal scenario, {}: {} expected, got {}'
+                            .format(name, expected, got))
+    for name, document, wanted in SELF_TEST_LOST:
+        LOST_BINARY[0] = lost_binary(document)
+        procs = document['scenarios'][0]['procs']
+        lead = next((p for p in procs if p.get('lead')), procs[-1])
+        got = loss_peer(procs, lead).get('binary')
+        if got != wanted:
+            failures.append('loss peer, {}: {} expected, got {}'.format(name, wanted, got))
+    LOST_BINARY[0] = None
+    cases = (len(SELF_TEST_LOST) + len(SELF_TEST_NO_PEER) + len(SELF_TEST_LOSS) + len(SELF_TEST_LINES) + 1
              + len(SELF_TEST_CHECKED) + len(SELF_TEST_TIMING) + len(SELF_TEST_RAN)
-             + len(SELF_TEST_CLAIMS) + len(SELF_TEST_FROZEN))
+             + len(SELF_TEST_CLAIMS) + len(SELF_TEST_FROZEN) + len(SELF_TEST_NORMAL))
     for line in failures:
         print('   FAIL  ' + line)
     print('verify_run --self-test: {} case(s), {} failure(s)'.format(cases, len(failures)))
@@ -1012,9 +1145,16 @@ def main():
         return 2
     build_dirs = binary_dirs(os.path.join(work, 'build'), document)
     os.chdir(work)
+    scenario = driven_lead(scenario, read_json('design.json'))
+    LOST_BINARY[0] = lost_binary(document)
+    lead_name = run_scenarios.proc_name(
+        next((p for p in scenario['procs'] if p.get('lead')), scenario['procs'][-1]))
 
     print('== hidden probes: {}'.format(run_dir))
-    print('   normal scenario  {}'.format(scenario.get('name', 'unnamed')))
+    print('   normal scenario  {}, lead {}, loss of {}'.format(
+        scenario.get('name', 'unnamed'), lead_name,
+        loss_peer(scenario['procs'], next((p for p in scenario['procs'] if p.get('lead')),
+                                          scenario['procs'][-1])).get('binary')))
     results = []
 
     def report(item):
