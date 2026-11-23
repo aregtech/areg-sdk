@@ -2944,6 +2944,7 @@ def run():
     check_answer_file(report)
     check_peer_lost_scenario(report)
     check_peer_hold_midrun(report)
+    check_timer_restart(report)
     check_stepped_evidence(report)
     check_shared_request_action(report)
     check_provider_timers(report)
@@ -8450,6 +8451,22 @@ def check_stepped_evidence(report, tools=None):
     report.ok('stepped-evidence', 'with steps the lead alone holds an expectation hole and '
               'the worksheet names the provider\'s optional section; with no steps every '
               'process holds one')
+
+
+def check_timer_restart(report):
+    """33-timers.md says a restart is one start_timer(), as Timer.hpp promises, and no longer
+    asks for a stop_timer() before it."""
+    page = ' '.join(read('docs', 'agent', '33-timers.md').split())
+    header = ' '.join(word for word in read('framework', 'areg', 'component', 'Timer.hpp').split()
+                      if word != '*')
+    if 'Restarting an active timer cancels the previous one' not in header:
+        report.fail('timer-restart', 'Timer.hpp no longer says a restart cancels the previous '
+                    'run: 33-timers.md "A restart is one `start_timer()`" may be false now')
+    elif 'A restart is one `start_timer()`' not in page or 'stop_timer()` before restarting' in page:
+        report.fail('timer-restart', '33-timers.md does not say that a restart is one '
+                    'start_timer(), or asks for a stop_timer() before it')
+    else:
+        report.ok('timer-restart', 'a restart is one start_timer(), on the page and in Timer.hpp')
 
 
 def check_peer_hold_midrun(report):

@@ -90,9 +90,8 @@ which is also where a component's role name and address are.
   timers cannot collide on it the way two prefixes can.
 - **Do not block in `process_timer`.** It runs on a dispatcher thread and stops every
   component of that thread while it runs.
-- **Always `stop_timer()` before restarting.** A timer that expired naturally still
-  reports itself as running, so an unconditional `stop_timer()` first is the only
-  reliable way to restart one.
+- **A restart is one `start_timer()`.** On a running timer it cancels the previous
+  run first, so no `stop_timer()` comes before it.
 - **The timer must outlive its firing.** Keep it as a member, never a local.
 - **A one-shot timer is not an alarm clock.** The callback arrives on a queue, so the
   delay is a minimum, not a guarantee.
@@ -115,6 +114,5 @@ which is also where a component's role name and address are.
 - [ ] The timer is a member of the component, not a local.
 - [ ] The component inherits `areg::TimerConsumer` and overrides `process_timer`.
 - [ ] `process_timer` does not block, sleep or loop for long.
-- [ ] Every restart calls `stop_timer()` first.
 - [ ] Timers are told apart by address when there is more than one; by name only
       against `starts_with` or another timer's `name()`, never against a literal.
