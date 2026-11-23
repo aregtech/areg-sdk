@@ -1077,6 +1077,8 @@ def app_present(root, document):
 
 
 APP_STAMP = '.app-design'
+# The sources the last generation wrote, a JSON list of paths under src/.
+APP_FILES = '.app-files'
 
 
 def design_digest(specs):
@@ -1721,6 +1723,7 @@ def main():
             command += ['--machine', machine]
         for spec in specs:
             command += ['--spec', spec]
+        command += ['--manifest', os.path.join(args.build, APP_FILES)]
         before = worksheet_sections(os.path.join(root, gen_skeleton.WORKSHEET))
         if not run('application', command, root, kept=200):
             return 1

@@ -5376,6 +5376,42 @@ def exact_file(path):
     return os.path.isdir(folder or '.') and name in os.listdir(folder or '.')
 
 
+def drop_earlier(out, produced, manifest):
+    """Removes the sources the last generation wrote and this one does not, then
+    records in manifest what this one writes. manifest is a JSON list of paths under
+    out; without one nothing is removed. Returns the paths removed."""
+    if not manifest:
+        return []
+    names = [name.replace('\\', '/') for name, _ in produced]
+    try:
+        with open(manifest, encoding='utf-8') as handle:
+            earlier = json.load(handle)
+    except (OSError, ValueError):
+        earlier = []
+    top = os.path.normpath(out)
+    dropped = []
+    for name in earlier if isinstance(earlier, list) else []:
+        if not isinstance(name, str) or name in names:
+            continue
+        path = os.path.normpath(os.path.join(out, name))
+        if os.path.isabs(name) or not path.startswith(top + os.sep) or not exact_file(path):
+            continue
+        os.remove(path)
+        dropped.append(path.replace('\\', '/'))
+        folder = os.path.dirname(path)
+        if folder != top and not os.listdir(folder):
+            os.rmdir(folder)
+    for path in dropped:
+        print('removed {} -- the last generation wrote it, this design does not'
+              .format(path))
+    folder = os.path.dirname(manifest)
+    if folder:
+        os.makedirs(folder, exist_ok=True)
+    with open(manifest, 'w', encoding='utf-8') as handle:
+        json.dump(names, handle)
+    return dropped
+
+
 def update_cmake(path, sources=None, documents=None, prune=None):
     """Name the generated sources and the documents in src/CMakeLists.txt.
 
@@ -5798,6 +5834,10 @@ def main():
     parser.add_argument('--contract', action='store_true',
                         help='print the names the document generates and write no '
                              'file: what a caller needs from whoever wrote it')
+    parser.add_argument('--manifest',
+                        help='with --app: a JSON list of the sources the last '
+                             'generation wrote; one this design no longer writes is '
+                             'removed, and the list is rewritten')
     args = parser.parse_args()
     if args.todos and not args.contract:
         return report_todos(args.out or 'src', args.mode, args.scenarios)
@@ -5852,6 +5892,7 @@ def main():
                              workers_of(args.spec, iface), own_headers(args.spec))
         folders = set((PROVIDER_DIR[args.mode], CONSUMER_DIR[args.mode]))
         produced += own_sources(args.spec, folders)
+        drop_earlier(args.out, produced, args.manifest)
         retained = [(file_name,
                      write(os.path.join(args.out, file_name), text, args.force))
                     for file_name, text in produced]

@@ -895,6 +895,41 @@ def search(headers, word):
     return bool(members or classes or enums or values or constants)
 
 
+# The most declarations a search of the documentation prints whole.
+DESCRIBED_SHOWN = 6
+
+
+def search_described(headers, word):
+    """Every member whose documentation holds the word, for a word no name holds.
+
+    Each is printed with its signature and the first sentence of its documentation;
+    past DESCRIBED_SHOWN only the names follow.
+    """
+    needle = word.strip().lower()
+    if len(needle) < 3:
+        return False
+    found = []
+    for header in headers:
+        for member, owner, signature, doc in header.members:
+            if doc and needle in doc.lower():
+                found.append(('{}::{}'.format(where_of(owner, member, header).replace(
+                    'namespace ', ''), member), signature, doc, header.relative))
+    if not found:
+        return False
+    print('no name holds "{}"; the documentation of these does:'.format(word))
+    for name, signature, doc, path in found[:DESCRIBED_SHOWN]:
+        sentence = re.split(r'(?<=\.)\s', ' '.join(doc.split()), maxsplit=1)[0]
+        print('')
+        print('{}  ({})'.format(name, path))
+        print('  ' + ' '.join(signature.split()))
+        print('      ' + sentence)
+    rest = sorted(set(name for name, _, _, _ in found[DESCRIBED_SHOWN:]))
+    if rest:
+        print('')
+        print('and: ' + ', '.join(rest))
+    return True
+
+
 # The words other frameworks use for what areg names a consumer and a provider.
 VOCABULARY = (('client', 'consumer'), ('subscriber', 'consumer'),
               ('server', 'provider'), ('publisher', 'provider'))
@@ -1018,12 +1053,14 @@ def main():
     if args.search:
         if not search(headers, args.search):
             spelt, swapped = areg_words(args.search)
-            print('nothing holds "{}"'.format(args.search) + ('; areg {}, so "{}":'.format(
-                ' and '.join(swapped), spelt) if swapped else ''))
-            if not swapped:
-                missing += 1
-            elif not search(headers, spelt):
-                print('nothing holds "{}" either'.format(spelt))
+            if swapped:
+                print('nothing holds "{}"; areg {}, so "{}":'.format(
+                    args.search, ' and '.join(swapped), spelt))
+                if not search(headers, spelt) and not search_described(headers, args.search):
+                    print('nothing holds "{}" either'.format(spelt))
+                    missing += 1
+            elif not search_described(headers, args.search):
+                print('nothing holds "{}"'.format(args.search))
                 missing += 1
     for index, name in enumerate(args.names):
         if index:

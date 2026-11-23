@@ -7,6 +7,7 @@ many machines: what changes is where a component is registered, not what it does
 
 **Building an application?** Section 4. Changing an existing one:
 `docs/agent/00-cheatsheet.md` is what no tool writes.
+Paths start at the areg-sdk root, home of AGENTS.md.
 
 ---
 
@@ -104,8 +105,8 @@ command line). Nothing else differs. `-j8` is written as `-j8` everywhere, never
 
 ## 5. Tools
 
-Run these instead of writing what they produce. All are Python 3 (`python` on
-Windows), live in `tools/agent/`, and have `--help`.
+Run these instead of writing what they produce. All are Python 3, live in
+`tools/agent/`, and have `--help`.
 
 The runbook issues `setup_project.py`, `gen_docs.py`, `gen_skeleton.py` (the application
 and `worksheet.txt`), `fill_markers.py` (your `bodies.txt` into the markers),
@@ -173,7 +174,7 @@ A task is finished when the application builds and its behaviour is observed, no
 when the code looks correct.
 
 ```bash
-python3 tools/agent/build_project.py --run   # documents, build, scenarios, contract
+python3 <areg-sdk>/tools/agent/build_project.py --run
 ```
 
 Its last step is `check_contract.py . --strict`, which reports the mistakes a build

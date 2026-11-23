@@ -1167,6 +1167,7 @@ def main(argv=None):
     parser.add_argument('--out', default='src')
     parser.add_argument('--scenarios', default='scenarios.json')
     parser.add_argument('--force', action='store_true')
+    parser.add_argument('--manifest')
     args = parser.parse_args(argv)
 
     project = load_project(args.spec)
@@ -1192,6 +1193,7 @@ def main(argv=None):
         produced.append(main_file)
         hosts[program['name']] = mine
     produced += gs.own_sources(args.spec, set(program_dir(p) for p in programs))
+    gs.drop_earlier(args.out, produced, args.manifest)
 
     retained = [(name, gs.write(os.path.join(args.out, name), text, args.force))
                 for name, text in produced]

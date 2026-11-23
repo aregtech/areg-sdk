@@ -86,12 +86,12 @@ which is also where a component's role name and address are.
   else if (timer.name().starts_with("Watchdog")) { ... }   // the prefix you gave it
   ```
 
-  Prefer the address. It is a pointer compare, it needs no second object, and two
-  timers cannot collide on it the way two prefixes can.
+  Prefer the address: prefixes can collide.
 - **Do not block in `process_timer`.** It runs on a dispatcher thread and stops every
   component of that thread while it runs.
 - **A restart is one `start_timer()`.** On a running timer it cancels the previous
-  run first, so no `stop_timer()` comes before it.
+  run first, so no `stop_timer()` comes before it. A deadline on silence is a one-shot
+  restarted on each arrival, not a short repeat polling a clock.
 - **The timer must outlive its firing.** Keep it as a member, never a local.
 - **A one-shot timer is not an alarm clock.** The callback arrives on a queue, so the
   delay is a minimum, not a guarantee.
