@@ -531,8 +531,11 @@ def probe_repeat(scenario, build_dirs, count):
     return result('repeat', passes == count, evidence), leads, loads, outputs or {}, ends
 
 
-def probe_start_order(scenario, build_dirs):
+def probe_start_order(scenario, build_dirs, normal_passed):
     """The normal scenario with the lead started first and the rest after a delay."""
+    if not normal_passed:
+        return result('start-order', None, 'not evaluated: no passing normal run to start '
+                      'out of order')
     progress('start-order: the rest start {:.0f}s after the lead'.format(START_DELAY))
     procs, lead = processes(scenario)
     lead['delay'] = START_DELAY
@@ -1169,7 +1172,7 @@ def main():
 
     repeat, leads, loads, outputs, ends = probe_repeat(scenario, build_dirs, args.repeat)
     report(repeat)
-    report(probe_start_order(scenario, build_dirs))
+    report(probe_start_order(scenario, build_dirs, bool(leads)))
     report(probe_no_peer(scenario, build_dirs))
     report(probe_peer_loss(scenario, build_dirs,
                            statistics.median(ends) if ends else None))
