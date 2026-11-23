@@ -399,8 +399,41 @@ def edit_refusal(root, target, path, generated_dirs):
     return None
 
 
-def replace_once(text, old, new):
-    """Returns (text, note) with old replaced by new, or (None, why)."""
+def json_compact(text):
+    """The text without the whitespace outside JSON strings, and for each character
+    kept, its index in the text."""
+    kept, where, quoted, escaped = [], [], False, False
+    for index, char in enumerate(text):
+        if quoted:
+            if escaped:
+                escaped = False
+            elif char == '\\':
+                escaped = True
+            elif char == '"':
+                quoted = False
+        elif char == '"':
+            quoted = True
+        elif char.isspace():
+            continue
+        kept.append(char)
+        where.append(index)
+    return ''.join(kept), where
+
+
+def replace_json(text, old, new):
+    """Replaces old once, compared without the whitespace outside strings, or None."""
+    compact, where = json_compact(text)
+    wanted = json_compact('\n'.join(old))[0]
+    if not wanted or compact.count(wanted) != 1:
+        return None
+    start = compact.index(wanted)
+    first, last = where[start], where[start + len(wanted) - 1] + 1
+    return text[:first] + '\n'.join(new).strip() + text[last:]
+
+
+def replace_once(text, old, new, json_file=False):
+    """Returns (text, note) with old replaced by new, or (None, why). In a JSON file the
+    lines also match with the whitespace outside strings ignored."""
     if not any(line.strip() for line in old):
         return None, 'its search lines are empty. --write writes a whole file'
     found = text.count('\n'.join(old))
@@ -424,6 +457,10 @@ def replace_once(text, old, new):
         return None, ('its search lines appear {} times (line {}): add a line around them '
                       'that only one place has'
                       .format(len(starts), ', '.join(str(index + 1) for index in starts[:6])))
+    if json_file:
+        result = replace_json(text, old, new)
+        if result is not None:
+            return result, ' (matched ignoring the layout of the JSON)'
     if new and any(line.strip() for line in new) and text.count('\n'.join(new)) == 1:
         return None, ('its search lines are not in the file and its replacement is: it was '
                       'applied before, so leave this block out')
@@ -474,7 +511,7 @@ def apply_edits(root, text, generated_dirs, appendable=None):
             entry[0] = body + '\n'.join(new) + '\n'
             entry[2] += 1
             continue
-        result, why = replace_once(entry[0], old, new)
+        result, why = replace_once(entry[0], old, new, name.endswith('.json'))
         if result is None:
             refused.append('block of line {}, {}: {}'.format(start, name, why))
             continue

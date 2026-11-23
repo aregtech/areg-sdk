@@ -2556,7 +2556,7 @@ def provider_class(iface, cls, machine=None, timers=(), workers=()):
     if timers:
         lines.append('{}, private   areg::TimerConsumer'.format(pad))
     lines.append('{')
-    lines += ['    friend class {}<{}>;'.format(event['sink'], cls) for _, event in inbound]
+    lines += ['    friend class {}<{}>;'.format(event['sink_type'], cls) for _, event in inbound]
     lines += ['public:',
               '    {}(const areg::ComponentEntry & entry, areg::ComponentThread & owner)'.format(cls),
               '        : areg::Component(entry, owner)',
@@ -2835,7 +2835,7 @@ def provider_class(iface, cls, machine=None, timers=(), workers=()):
                       '']
     for worker, event in inbound:
         lines += ['    {}<{}> m{};    //!< Receives {} from {} on this thread.'.format(
-            event['sink'], cls, event['sink'], event['name'], worker['name']), '']
+            event['sink_type'], cls, event['sink'], event['name'], worker['name']), '']
     for worker in workers:
         lines += ['    {0} m{0};    //!< The worker thread consumer {0}.'.format(worker['name']),
                   '',
@@ -3007,6 +3007,8 @@ def workers_of(specs, iface):
                            'params': [(p['name'], p['type']) for p in event.get('params') or []],
                            'data': stem + 'Data', 'event': stem + 'Event',
                            'consumer': stem + 'EventConsumer', 'sink': stem + 'Sink',
+                           'sink_class': pascal(event['name']) + 'Sink',
+                           'sink_type': '{}::{}Sink'.format(name, pascal(event['name'])),
                            'slot': 'on_' + event['name'],
                            'description': event.get('description') or ''})
         period = entry.get('period_ms')
@@ -3027,8 +3029,7 @@ def worker_args(iface, params):
 
 
 def worker_prelude(iface, worker):
-    """What the worker header declares before the class: each event's data, the event,
-    and for each event to the provider, the sink the provider holds."""
+    """What the worker header declares before the class: each event's data and the event."""
     lines = []
     for event in worker['events']:
         lines += ['//! What {} carries{}.'.format(
@@ -3041,30 +3042,36 @@ def worker_prelude(iface, worker):
         lines += ['};', '',
                   'AREG_DECLARE_EVENT({}, {}, {})'.format(event['data'], event['event'],
                                                           event['consumer']), '']
+    return lines
+
+
+def worker_sinks(worker):
+    """The sink the provider holds for each event to it, nested in the worker class."""
+    lines = []
     for event in worker['events']:
         if event['to'] != 'provider':
             continue
         call = ', '.join('data.' + name for name, _ in event['params'])
-        lines += ['//! Receives {} on the thread its listener was added for, and calls'
+        lines += ['    //! Receives {} on the thread its listener was added for, and calls'
                   .format(event['name']),
-                  '//! on_{}() of the owner there.'.format(event['name']),
-                  'template <class Owner>',
-                  'class {} final : public {}'.format(event['sink'], event['consumer']),
-                  '{',
-                  'public:',
-                  '    explicit {}(Owner & owner)'.format(event['sink']),
-                  '        : {}()'.format(event['consumer']),
-                  '        , mOwner(owner)',
-                  '    {   }',
+                  '    //! on_{}() of the owner there.'.format(event['name']),
+                  '    template <class Owner>',
+                  '    class {} final : public {}'.format(event['sink_class'], event['consumer']),
+                  '    {',
+                  '    public:',
+                  '        explicit {}(Owner & owner)'.format(event['sink_class']),
+                  '            : {}()'.format(event['consumer']),
+                  '            , mOwner(owner)',
+                  '        {   }',
                   '',
-                  'protected:',
-                  '    void process_event(const {} & {}) final'.format(
+                  '    protected:',
+                  '        void process_event(const {} & {}) final'.format(
                       event['data'], 'data' if event['params'] else '/*data*/'),
-                  '    {{   mOwner.{}({}); }}'.format(event['slot'], call),
+                  '        {{   mOwner.{}({}); }}'.format(event['slot'], call),
                   '',
-                  'private:',
-                  '    Owner & mOwner;',
-                  '};', '']
+                  '    private:',
+                  '        Owner & mOwner;',
+                  '    };', '']
     return lines
 
 
@@ -3088,7 +3095,7 @@ def worker_class(iface, worker):
         lines.append('{}, private   areg::TimerConsumer'.format(pad))
     lines += ['{}, protected {}'.format(pad, event['consumer']) for event in inbound]
     lines += ['{',
-              'public:',
+              'public:'] + worker_sinks(worker) + [
               '    {}(const areg::String & name, areg::ComponentThread & owner)'.format(cls),
               '        : areg::WorkerThreadConsumer(name)']
     if worker['period']:
