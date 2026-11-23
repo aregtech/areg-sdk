@@ -871,8 +871,6 @@ def write_cmake(path, programs, produced, hosts=None):
     A source the caller added to a program's line is kept. The scaffold's two
     executables are replaced; a line of the caller's own is never touched.
     """
-    if not os.path.isfile(path):
-        return []
     with open(path, encoding='utf-8') as handle:
         lines = handle.read().splitlines()
     library, project = None, None
@@ -1176,6 +1174,10 @@ def main(argv=None):
     if not programs:
         fail('the design has no "programs" block')
     gen_docs.check_programs(project)
+    cmake = os.path.join(args.out, 'CMakeLists.txt')
+    if not os.path.isfile(cmake):
+        fail('{} is missing, so the project name is unknown: setup_project.py writes it'
+             .format(cmake.replace('\\', '/')))
     components, ifaces = components_of(project, args.spec, args.services)
     include_root = os.path.relpath(os.path.abspath(args.services),
                                    os.getcwd()).replace('\\', '/')
@@ -1194,8 +1196,7 @@ def main(argv=None):
     retained = [(name, gs.write(os.path.join(args.out, name), text, args.force))
                 for name, text in produced]
     drop_placeholders(args.out, produced)
-    changed, project_name = write_cmake(os.path.join(args.out, 'CMakeLists.txt'),
-                                        programs, produced, hosts)
+    changed, project_name = write_cmake(cmake, programs, produced, hosts)
     for change in changed:
         print('  {}/{}'.format(args.out.replace('\\', '/'), change))
     for path in gs.ensure_config(args.out):

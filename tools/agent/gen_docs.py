@@ -1935,8 +1935,11 @@ def check_component(project, component, here, name, services, roles, provided, d
         if used == service and (component.get('role')
                                 or consumed_role(project, service)) \
                 in used_roles:
-            fail('{} uses the role it already {}: list the other instances '
-                 'only'.format(where, kind))
+            fail('{} uses the role it already {}: list the other instances only. Its own '
+                 'role waits for its first connection as the "driver" block of "{}" says{}'
+                 .format(where, kind, service,
+                         ', or as "connect_seconds" on this component'
+                         if kind == 'watches' else ''))
 
 
 def check_consumed_roles(project, program, component, kind, service, roles):
@@ -3177,9 +3180,11 @@ EXAMPLE_PROGRAMS = {
            "client member per used role: mStock below, called as",
            "mStock.request_reserve(...), every answer a worksheet section. A client waits",
            "for its first connection without limit; \"connect_seconds\": N on a use runs its",
-           "\"gone\" section and exits 1 after N seconds without one. How long a lost one",
-           "is waited for is \"reconnect_seconds\" of that interface's \"driver\" block, one",
-           "value for every client of the service. A step with \"role\"",
+           "\"gone\" section and exits 1 after N seconds without one. The role a component",
+           "drives or watches is no use: it waits as the \"driver\" block says, a watcher",
+           "with a \"connect_seconds\" of its own as that. How long a lost one is waited for is",
+           "\"reconnect_seconds\" of that interface's \"driver\" block, one value for every",
+           "client of the service. A step with \"role\"",
            "sends to and awaits a used role: stock_left awaits the stock's Bolts, which",
            "comes in no order against the desk's answer, until 98, the 100 it starts with",
            "less the 2 ordered: the value from subscribing is the one from before the",

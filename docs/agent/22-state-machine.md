@@ -174,7 +174,8 @@ A document using a marker states `FormatVersion="1.2.0"`; one that does not stay
 
 **A restored state re-runs its `entry`.** That is what decides where the resume
 actions go: anything that must not happen twice belongs on the transition into the
-marker, not on the entry of the stage being resumed.
+marker, not on the entry of the stage being resumed. A timer the entry starts restarts
+whole; to keep the time left, an interface `"timers"` entry's `start_<name>(ms)` takes it.
 
 **A phase a consumer watches is published from each state's `entry` by one action
 that takes it**: `{"call": "publish_phase", "args": {"phase": "lit:<Enum>::<Value>"}}`,

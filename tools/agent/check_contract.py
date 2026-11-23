@@ -1418,6 +1418,44 @@ def service_messages(generated):
     return sends, getters
 
 
+LOOP_HEAD = re.compile(r'\b(for|while)\s*\(|\bdo\s*\{')
+
+
+def closing(text, at, opening, closer):
+    """The index after the bracket that closes the one at index at, or len(text)."""
+    depth = 0
+    for index in range(at, len(text)):
+        if text[index] == opening:
+            depth += 1
+        elif text[index] == closer:
+            depth -= 1
+            if depth == 0:
+                return index + 1
+    return len(text)
+
+
+def in_later_loop(body, first, second):
+    """Whether the token at second is inside a loop that starts after the token at first.
+
+    Braced and unbraced loop bodies count.
+    """
+    for head in LOOP_HEAD.finditer(body, first, second):
+        if head.group(1):
+            start = closing(body, body.index('(', head.start()), '(', ')')
+        else:
+            start = head.end() - 1
+        rest = body[start:]
+        skipped = len(rest) - len(rest.lstrip())
+        if rest[skipped:skipped + 1] == '{':
+            end = closing(body, start + skipped, '{', '}')
+        else:
+            end = body.find(';', start)
+            end = len(body) if end < 0 else end + 1
+        if start <= second < end:
+            return True
+    return False
+
+
 def other_branch(text):
     """Whether the end of text is in an else branch of an if whose other branch holds its start.
 
@@ -1467,7 +1505,9 @@ def check_stale_reads(generated, sources, findings, read):
     Calls to the project's own functions are followed on both sides, and a member an
     update handler assigns counts as that attribute. A constructor is not a sender, a
     set_ to a literal 0, false or {} is not the message a handler acts on, and two
-    attributes whose update handlers each read the other are not reported.
+    attributes whose update handlers each read the other are not reported. A set_ in a
+    loop that starts after the message sets a series of values, none of them one a
+    handler of that message can wait for, and is not reported either.
     """
     sends, getters = service_messages(generated)
     if not sends or not getters:
@@ -1635,7 +1675,8 @@ def check_stale_reads(generated, sources, findings, read):
                     for earlier in flow[:index]:
                         before |= sent_by(earlier, owner)
                     for later_token in flow[index + 1:]:
-                        if not reaches(body, token, later_token, exits):
+                        if not reaches(body, token, later_token, exits) \
+                                or in_later_loop(body, token[0], later_token[0]):
                             continue
                         for later in sorted(sent_by(later_token, owner)):
                             getter = setter_of.get(later)

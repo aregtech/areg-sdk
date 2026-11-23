@@ -103,6 +103,9 @@ class Access:
 # "using Base::Base;" and "using Base::operator =;" inside a class.
 USING = re.compile(r'^\s*using\s+(?:[\w:]*::)?(\w+)::(operator\s*=|\w+)\s*;')
 
+# A type alias on one line: "using Name = type;" or "typedef type Name;".
+ALIAS = re.compile(r'^\s*(?:using\s+([A-Za-z_]\w*)\s*=\s*[^;]+|typedef\s+[^;()]+?\b([A-Za-z_]\w*))\s*;')
+
 NOT_A_NAME = frozenset("""
 if for while switch return catch sizeof alignof decltype static_assert throw
 noexcept explicit operator delete new
@@ -200,14 +203,14 @@ NAMESPACE_HEAD = re.compile(r'^\s*namespace\s+([A-Za-z_][\w:]*)\s*(?:\{|$)')
 SCOPE = {}
 
 
-def namespaces_by_line(lines):
-    """The enclosing namespace at the start of each line, "areg" when there is none."""
+def namespaces_by_line(lines, outside='areg'):
+    """The enclosing namespace at the start of each line, outside when there is none."""
     found = []
     stack = []
     depth = 0
     pending = None
     for line in lines:
-        found.append('::'.join(name for _depth, name in stack) or 'areg')
+        found.append('::'.join(name for _depth, name in stack) or outside)
         head = NAMESPACE_HEAD.match(line)
         if head:
             pending = head.group(1)
@@ -251,6 +254,7 @@ class Header(object):
         self.private = {}        #!< name declared only in a private section -> its class
         self.bases = {}          #!< class name -> [public base class name]
         self.usings = {}         #!< class name -> {'constructors', 'operator='} it takes from a base
+        self.aliases = {}        #!< type alias name -> (owner, declaration, doc, namespace)
         self.scope = {}          #!< class, enumeration or free name -> its namespace
         self.seen = set()
         self._parse()
@@ -260,6 +264,7 @@ class Header(object):
             raw = handle.read()
         text = clean(raw)
         self._spaces = namespaces_by_line(text.splitlines())
+        spaces = namespaces_by_line(text.splitlines(), '')
         self._parse_enums(raw)
         self._parse_constants(text, raw.splitlines())
         raw_lines = raw.splitlines()
@@ -287,6 +292,13 @@ class Header(object):
                          else 'operator=' if used.group(2).startswith('operator') else None)
                 if cls and taken:
                     self.usings.setdefault(cls, set()).add(taken)
+            alias = ALIAS.match(line) if not in_body and not access.hidden() else None
+            if alias:
+                cls = next((entry[1] for entry in reversed(owners)
+                            if entry[1] and entry[1] != BODY), None)
+                self.aliases.setdefault(alias.group(1) or alias.group(2),
+                                        (cls, ' '.join(line.split()),
+                                         doc_before(raw_lines, number), spaces[number]))
             if not in_body and (buffer or ('(' in line and ';' not in line.split('(')[0])):
                 if not buffer:
                     start = number
@@ -544,6 +556,25 @@ def answer_constant(headers, name):
         print('{} -- a constant'.format(name))
         print('')
         print('{}  ({})'.format(where, header.relative))
+        print('  {}'.format(signature))
+        found = True
+    return found
+
+
+def answer_alias(headers, name):
+    """Every type alias of one name, with the header that declares it."""
+    found = False
+    for header in headers:
+        if name not in header.aliases:
+            continue
+        owner, signature, doc, space = header.aliases[name]
+        print('{} -- a type alias'.format(name))
+        if doc:
+            print('  {}'.format(short_brief(doc)))
+        print('')
+        print('{}  ({})'.format(qualified(owner) if owner else 'namespace ' + space
+                                if space else 'the global namespace',
+                                header.relative))
         print('  {}'.format(signature))
         found = True
     return found
@@ -1017,6 +1048,7 @@ def main():
                         or answer_enum(headers, name)
                         or answer_enumerator(headers, name)
                         or answer_constant(headers, name)
+                        or answer_alias(headers, name)
                         or answer_macro(headers, name))
         if not answered:
             if answer_generated(name):

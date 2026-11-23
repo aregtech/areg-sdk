@@ -485,6 +485,14 @@ def replace_once(text, old, new, json_file=False):
                           stripped[best][:80]))
 
 
+def section_names(lines):
+    """The "== <section>" names of lines that begin with one, or [] otherwise."""
+    first = next((line.strip() for line in lines if line.strip()), '')
+    if not first.startswith('== '):
+        return []
+    return [line.strip()[3:].strip() for line in lines if line.strip().startswith('== ')]
+
+
 def apply_edits(root, text, generated_dirs, appendable=None, refuse=True):
     """Applies every --edit block, or refuses them all and writes nothing. A block with
     no search lines adds its lines to the end of a file in appendable. With refuse
@@ -492,6 +500,23 @@ def apply_edits(root, text, generated_dirs, appendable=None, refuse=True):
     appendable = (fill_markers.FIX_FILE, 'bodies.txt') if appendable is None else appendable
     edits = parse_edits(text)
     files, order, refused, notes = {}, [], [], []
+
+    def load(path, name):
+        """The entry of one file: its text, whether it is CRLF, blocks applied, name."""
+        if path not in files:
+            raw = ''
+            if os.path.isfile(path):
+                with open(path, encoding='utf-8', newline='') as handle:
+                    raw = handle.read()
+            files[path] = [raw.replace('\r\n', '\n'), '\r\n' in raw, 0, name]
+            order.append(path)
+        return files[path]
+
+    def append(entry, lines):
+        body = entry[0] if not entry[0] or entry[0].endswith('\n') else entry[0] + '\n'
+        entry[0] = body + '\n'.join(lines) + '\n'
+        entry[2] += 1
+
     for target, start, old, new in edits:
         path = os.path.abspath(target if os.path.isabs(target) else os.path.join(root, target))
         name = os.path.relpath(path, root).replace(os.sep, '/')
@@ -501,21 +526,35 @@ def apply_edits(root, text, generated_dirs, appendable=None, refuse=True):
                 refused.append('block of line {}, {}: {}'.format(start, target, why))
                 files[path] = None
                 continue
-            raw = ''
-            if os.path.isfile(path):
-                with open(path, encoding='utf-8', newline='') as handle:
-                    raw = handle.read()
-            files[path] = [raw.replace('\r\n', '\n'), '\r\n' in raw, 0, name]
-            order.append(path)
-        entry = files[path]
+        entry = load(path, name)
         if entry is None:
             continue
         if not any(line.strip() for line in old) and name in appendable:
-            body = entry[0] if not entry[0] or entry[0].endswith('\n') else entry[0] + '\n'
-            entry[0] = body + '\n'.join(new) + '\n'
-            entry[2] += 1
+            append(entry, new)
             continue
         result, why = replace_once(entry[0], old, new, name.endswith('.json'))
+        if result is None and name == fill_markers.FIX_FILE:
+            # fix.txt is folded into the bodies and removed by every run, so a search
+            # of it is meant for the bodies it went into.
+            bodies = appendable[-1]
+            kept = load(os.path.join(root, bodies), bodies)
+            moved, _ = replace_once(kept[0], old, new)
+            if moved is not None:
+                kept[0] = moved
+                kept[2] += 1
+                notes.append('block of line {}: fix.txt is folded into {} by every run, so '
+                             'its search was applied to {}'.format(start, bodies, bodies))
+                continue
+            if section_names(old) and section_names(new) \
+                    and set(section_names(old)) <= set(section_names(new)):
+                append(entry, new)
+                notes.append('block of line {}: fix.txt is folded into {} by every run; its '
+                             'replacement is whole sections, sent as fix.txt as they are'
+                             .format(start, bodies))
+                continue
+            why += ('. fix.txt is folded into {} and removed by every run: whole sections go '
+                    'in a block with no search lines, and lines inside a body are searched '
+                    'in {}'.format(bodies, bodies))
         if result is None:
             refused.append('block of line {}, {}: {}'.format(start, name, why))
             continue
@@ -531,6 +570,8 @@ def apply_edits(root, text, generated_dirs, appendable=None, refuse=True):
     held = held_lists(scenarios) if scenarios in order else {}
     for path in order:
         content, crlf, count, name = files[path]
+        if not count:
+            continue
         with open(path, 'w', encoding='utf-8', newline='\r\n' if crlf else '\n') as handle:
             handle.write(content)
         print('== edit: {}, {} block(s)'.format(name, count))
@@ -1344,12 +1385,15 @@ def closing_lines(root, bodies, specs):
             first += ['  ' + line.strip() for line in block.splitlines()]
         first.append('If you take one, change design.json and run this command again before '
                      'reading {}: it is rewritten then.'.format(gen_skeleton.WORKSHEET))
+    shown = len(WORKSHEET_CHANGES) > 1
     return first + [
-            '{}: read {}{}{}, then write every section it lists into {}, apply it, '
+            '{}: {}write every section {} lists into {}, apply it, '
             'build and run the scenarios in one call:'
-            .format('Otherwise' if CHANGES_ASKED else 'Next', gen_skeleton.WORKSHEET,
-                    length, ', or only what changed' if WORKSHEET_CHANGES else '',
-                    bodies),
+            .format('Otherwise' if CHANGES_ASKED else 'Next',
+                    '' if shown else 'read {}{}{}, then '.format(
+                        gen_skeleton.WORKSHEET, length,
+                        ', or only what changed' if WORKSHEET_CHANGES else ''),
+                    gen_skeleton.WORKSHEET if shown else 'it', bodies),
             "{} --write {} --run <<'AREG_EOF'".format(same, bodies)]
 
 
@@ -1358,43 +1402,73 @@ WORKSHEET_COUNT = re.compile(r'\d+ requests (?:instead|here)')
 
 
 def worksheet_sections(path):
-    """Each section of a worksheet by name as (first line, lines), the notes before the
-    first section under '', or None without a worksheet."""
+    """Each section of a worksheet by name as (first line, lines compared, their line
+    numbers, the lines as written), the notes before the first section under '', or
+    None without a worksheet."""
     try:
         with open(path, encoding='utf-8') as handle:
             lines = handle.read().splitlines()
     except (IOError, OSError):
         return None
-    sections, name, where = {'': [1, []]}, '', ''
+    sections, name, where = {'': [1, [], [], []]}, '', ''
     for number, line in enumerate(lines, 1):
         if line.startswith('== '):
             name = line[3:].strip()
-            sections[name] = [number, []]
-        elif line.startswith('#| ---- '):
+            sections[name] = [number, [], [], [line]]
+            continue
+        if line.startswith('#| ---- '):
             where = line[8:].strip()
-        elif line.startswith('#| ' + gen_skeleton.FILLED_HEAD):
+            continue
+        if line.startswith('#| ' + gen_skeleton.FILLED_HEAD):
             name = 'the filled list of ' + where
-            sections[name] = [number, [line]]
-        else:
-            sections[name][1].append(WORKSHEET_COUNT.sub('', line))
+            sections[name] = [number, [], [], []]
+        sections[name][1].append(WORKSHEET_COUNT.sub('', line))
+        sections[name][2].append(number)
+        sections[name][3].append(line)
     return sections
 
 
+# The most lines of a rewritten worksheet printed in place of a pointer to them.
+WORKSHEET_CHANGE_LINES = 150
+
+
 def worksheet_changes(before, after):
-    """The line saying what a rewritten worksheet changed, or none."""
+    """The lines saying what a rewritten worksheet changed, with the changed text when
+    it is short, or none."""
     if before is None or after is None:
         return []
-    changed = []
+    changed, texts = [], []
+    numbers = after[''][2]
     matcher = difflib.SequenceMatcher(None, before[''][1], after[''][1], autojunk=False)
-    for tag, _, _, first, last in matcher.get_opcodes():
+    for tag, old_first, old_last, first, last in matcher.get_opcodes():
         if tag in ('replace', 'insert'):
-            changed.append('line {}'.format(first + 1) if last == first + 1
-                           else 'lines {}-{}'.format(first + 1, last))
-    changed += ['{} (line {})'.format(name, after[name][0]) for name in after
-                if name and after[name][1] != (before.get(name) or [0, None])[1]]
+            start, end = numbers[first], numbers[last - 1]
+            changed.append('line {}'.format(start) if start == end
+                           else 'lines {}-{}'.format(start, end))
+            texts.append(['-- {} of the notes before the first section:'.format(changed[-1])]
+                         + after[''][3][first:last])
+        elif tag == 'delete':
+            changed.append('{} line(s) of the notes after line {} removed'
+                           .format(old_last - old_first, numbers[first - 1] if first else 0))
+            texts.append(['-- ' + changed[-1]])
+    for name in after:
+        if name and after[name][1] != (before.get(name) or [0, None])[1]:
+            changed.append('{} (line {})'.format(name, after[name][0]))
+            texts.append(after[name][3])
+    gone = [name for name in before if name and name not in after]
+    if gone:
+        changed.append('removed: {}'.format(', '.join(gone)))
+        texts.append(['-- removed, so no body is written for them: {}'.format(', '.join(gone))])
     if not changed:
         return ['{} is rewritten and reads as before: a reading of it before this change '
                 'still holds.'.format(gen_skeleton.WORKSHEET)]
+    if sum(len(text) for text in texts) <= WORKSHEET_CHANGE_LINES:
+        lines = ['{} is rewritten. Against the one before, only these are new or changed, '
+                 'and they follow as written; the rest reads as before, so {} is not read '
+                 'again:'.format(gen_skeleton.WORKSHEET, gen_skeleton.WORKSHEET)]
+        for text in texts:
+            lines += text
+        return lines + ['-- end of the changes.']
     return ['{} is rewritten. Against the one before, only these are new or changed: {}. '
             'A reading of it before this change needs only those.'
             .format(gen_skeleton.WORKSHEET, ', '.join(changed))]

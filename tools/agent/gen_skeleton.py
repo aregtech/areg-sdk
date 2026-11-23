@@ -2569,6 +2569,23 @@ SHUTDOWN_HINT = 'what it stops before the service stops, or one // line'
 STARTUP_HINT_MACHINE = ('; the generated lines after this body call mFsm.init_fsm(&comThread), '
                         'and a second call asserts')
 SHUTDOWN_HINT_MACHINE = '; the generated lines after this body call mFsm.release_fsm()'
+
+
+def shutdown_tail(machine, timers, manual, automatic):
+    """What the generated lines after the shutdown body stop, beyond the machine."""
+    stops = (['stop its timers'] if timers else []) + \
+        ['call {}(), which waits for that thread to end'.format(worker['stop'])
+         for worker in manual]
+    tail = ''
+    if stops:
+        tail = '; {} {}'.format('they also' if machine else 'the generated lines after this body',
+                                ' and '.join(stops))
+    if automatic:
+        tail += '; {} areg::Component::shutdown_component() stops {} and waits for {} to end' \
+            .format('then' if machine or stops else 'after this body',
+                    ', '.join('the {} thread'.format(worker['name']) for worker in automatic),
+                    'it' if len(automatic) == 1 else 'each')
+    return tail
 INCLUDES_HINT = ('the #include lines of your own files or of the standard library this '
                  'provider uses, or one // line')
 
@@ -2629,6 +2646,7 @@ def provider_class(iface, cls, machine=None, timers=(), workers=()):
         lines += ['        , {}()'.format(base) for base in hosted_bases(machine)]
     if timers:
         lines.append('        , areg::TimerConsumer()')
+    lines += ['        , {}()'.format(worker['report']['consumer']) for worker in reporting]
     if machine:
         lines.append('        , mFsm({})'.format(', '.join(handler_casts(machine))))
     for timer in timers:
@@ -2639,8 +2657,7 @@ def provider_class(iface, cls, machine=None, timers=(), workers=()):
         else:
             lines.append('        , {}(static_cast<areg::TimerConsumer &>(self()), "{}")'
                          .format(timer['member'], timer['name']))
-    lines += ['        , {}()'.format(worker['report']['consumer']) for worker in reporting]
-    automatic = [worker for worker in workers if not worker['manual']]
+    automatic =[worker for worker in workers if not worker['manual']]
     manual = [worker for worker in workers if worker['manual']]
     for worker in workers:
         if worker['manual']:
@@ -2677,7 +2694,8 @@ def provider_class(iface, cls, machine=None, timers=(), workers=()):
               '',
               '    void shutdown_component(areg::ComponentThread & comThread) final',
               '    {',
-              marker('shutdown', SHUTDOWN_HINT + (SHUTDOWN_HINT_MACHINE if machine else ''))]
+              marker('shutdown', SHUTDOWN_HINT + (SHUTDOWN_HINT_MACHINE if machine else '')
+                     + shutdown_tail(machine, timers, manual, automatic))]
     for timer in timers:
         lines.append('        {}();'.format(timer['stop']) if timer['instances'] > 1
                      else '        {}.stop_timer();'.format(timer['member']))
