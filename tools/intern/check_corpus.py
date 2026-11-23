@@ -7382,16 +7382,22 @@ def check_worker_declared(report):
                   ('its tick section', worker, 'TODO(you) sampler_tick:'),
                   ('its event section', worker, 'TODO(you) on_set_paused:'),
                   ('its send helper', worker, 'inline bool send_sample(uint32_t level)'),
-                  ('the event', worker, 'AREG_DECLARE_EVENT(SamplerSampleData, '
-                   'SamplerSampleEvent, SamplerSampleEventConsumer)'),
+                  ('the event to the provider', worker, 'AREG_DECLARE_EVENT(SamplerReport, '
+                   'SamplerReportEvent, SamplerReportEventConsumer)'),
+                  ('the event to the worker', worker, 'AREG_DECLARE_EVENT(SamplerCommand, '
+                   'SamplerCommandEvent, SamplerCommandEventConsumer)'),
+                  ('the worker dispatch', worker, 'case SamplerCommand::Action::SetPaused:'),
                   ('the consumer name read from the model', provider,
                    'mSampler(entry.mWorkerThreads[0].mConsumerName, owner)'),
                   ('the consumer answered', provider, 'worker_thread_consumer('),
                   ('the worker listeners added', provider, 'mSampler.add_listeners(workerThread);'),
                   ('the worker listeners removed', provider,
                    'mSampler.remove_listeners(*mSamplerThread);'),
-                  ('the sink removed', provider, 'SamplerSampleEvent::remove_listener('
-                   'mSamplerSampleSink'),
+                  ('the provider\'s listener removed', provider,
+                   'SamplerReportEvent::remove_listener(static_cast<SamplerReportEventConsumer &>'
+                   '(self())'),
+                  ('the provider dispatch', provider,
+                   'std::get_if<SamplerReport::SampleArgs>(&report.args)'),
                   ('the provider section', provider, 'TODO(you) on_sample:'),
                   ('the provider send helper', provider, 'inline bool send_set_paused(bool paused)'),
                   ('the model line', files.get('provider/main.cpp', ''),
@@ -8447,8 +8453,9 @@ def check_stepped_evidence(report, tools=None):
 
 
 def check_peer_hold_midrun(report):
-    """The peer-lost hold follows the last send before the first step awaiting a
-    broadcast, behind a silent lead, so work the provider started shows before the loss."""
+    """The peer-lost hold comes no earlier than the last send before the first step
+    awaiting a broadcast, behind a silent lead, so work the provider started shows before
+    the loss; in a long sequence it follows the step nearest the middle."""
     sys.path.insert(0, os.path.join(ROOT, 'tools', 'agent'))
     import gen_skeleton
 
@@ -8465,6 +8472,13 @@ def check_peer_hold_midrun(report):
             if hasattr(gen_skeleton, 'HOLD_LEAD_NAME') else True:
         report.fail('peer-hold-midrun', 'the peer-lost hold does not follow the step that '
                     'starts the work behind a silent lead: {}'.format(names))
+        return
+    long_steps = [step('list', 'list', ('response', 'list'))] + \
+        [step('poll{}'.format(index), None, ('broadcast', 'readings')) for index in range(9)]
+    hold = gen_skeleton.peer_hold(long_steps)
+    if hold is None or hold['after'] != 4:
+        report.fail('peer-hold-midrun', 'in ten steps the peer-lost hold does not follow '
+                    'the step nearest the middle (index 4): {}'.format(hold and hold['after']))
 
 
 def check_peer_lost_scenario(report):

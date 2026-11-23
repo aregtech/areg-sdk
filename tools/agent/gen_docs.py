@@ -2182,6 +2182,11 @@ WORKER_TARGETS = ('provider', 'worker')
 SNAKE_NAME = re.compile(r'^[a-z][a-z0-9_]*$')
 
 
+def worker_class_name(name):
+    """The class a worker name gives, or the Action value an event name gives: PascalCase."""
+    return ''.join(part[:1].upper() + part[1:] for part in name.split('_') if part)
+
+
 def check_workers(project):
     """A provider's worker threads: names that become classes, a period or an event to
     run on, events that say which way they go, and types the documents declare."""
@@ -2210,14 +2215,17 @@ def check_workers(project):
                 fail('the workers of "{}": a worker is {{"name": "<ClassName>", "period_ms": '
                      '<ms>, "events": [...]}}; got {!r}'.format(owner, worker))
             here = 'worker "{}" of "{}"'.format(name, owner)
-            if name in seen:
-                fail('two workers of the design are named "{}". The name is the worker\'s '
-                     'class, so it is unique in the design'.format(name))
-            if name in taken:
+            cls = worker_class_name(name)
+            if cls in seen:
+                fail('two workers of the design are the class "{}". The name is the worker\'s '
+                     'class, in PascalCase, so it is unique in the design'.format(cls))
+            generated = [cls] + [cls + kind + suffix for kind in ('Command', 'Report')
+                                 for suffix in ('', 'Event', 'EventConsumer')]
+            if set(generated) & taken:
                 fail('{} is named like a service, a machine, a type or a generated class. '
-                     'The name is the worker\'s class: choose another, such as "{}Worker"'
-                     .format(here, name))
-            seen.add(name)
+                     'The name is the worker\'s class {}, and {}Command and {}Report are its '
+                     'events: choose another, such as "{}Worker"'.format(here, cls, cls, cls, cls))
+            seen.add(cls)
             if worker.get('start') not in (None, True, False):
                 fail('{} gives start {!r}: true or left out, its thread runs as long as the '
                      'provider; false, a body starts it with start_<name>() and ends or '
@@ -2234,6 +2242,7 @@ def check_workers(project):
                      'leave it out for a worker that only reacts to its events'
                      .format(here, period))
             inbound = False
+            actions = set()
             for event in listed(worker, 'events'):
                 ename = event.get('name')
                 there = 'event "{}" of {}'.format(ename, here)
@@ -2245,6 +2254,11 @@ def check_workers(project):
                          'carries one send_{}() or on_{}(), so the name is unique among its '
                          'workers'.format(there, owner, ename, ename, ename))
                 events.add(ename)
+                action = worker_class_name(ename)
+                if action in actions:
+                    fail('{}: two events of {} are both the Action value {}. Rename one of '
+                         'them'.format(there, here, action))
+                actions.add(action)
                 target = event.get('to')
                 if target not in WORKER_TARGETS:
                     fail('{} goes "to" {!r}. It is "provider": the worker sends it and the '

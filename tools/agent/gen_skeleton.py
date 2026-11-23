@@ -703,6 +703,18 @@ ANSWER_NOTE = ['no step awaits this answer, so this body sits outside the step',
 STATE_NOTE = ["this section is the private block of that class's header: a helper of",
               'your own is declared and defined here, and nowhere else']
 
+# The generated base a provider header derives from.
+PROVIDER_BASE = re.compile(r'^\s*, protected (\w+ProviderBase)\s*$', re.M)
+
+# A provider's private block: the one place a provider learns that a consumer left.
+# Formatted with the provider's base class.
+CONSUMER_LEFT_NOTE = ['a consumer that connects or leaves calls this provider\'s',
+                      'bool consumer_connected(const areg::ProxyAddress & client,',
+                      'areg::ServiceConnectionState status) override. Defined here, it starts with',
+                      'const bool result = {}::consumer_connected(client, status);',
+                      'and returns result; areg::is_service_connected(status) false is that',
+                      'consumer gone']
+
 
 # Sends a section to the bodies quoted at the top rather than to the file they are
 # in. It goes on the first section of the file they came from.
@@ -836,7 +848,8 @@ def first_sections(sections):
     return first
 
 
-def section_notes(sections, driven=(), connected=None, stepless=(), fresh=(), steps=()):
+def section_notes(sections, driven=(), connected=None, stepless=(), fresh=(), steps=(),
+                  bases=None):
     """The warnings that belong to one section, keyed by its marker name.
 
     "driven" is what driven_body() quoted and "connected" the files with a generated
@@ -892,6 +905,11 @@ def section_notes(sections, driven=(), connected=None, stepless=(), fresh=(), st
                 and not hint.startswith(OWN_HEADER):
             notes[(file_name, name)] = STATE_NOTE
             break
+    for name, _, _, file_name, _ in sections:
+        base = (bases or {}).get(file_name)
+        if name.split(':')[-1] == 'provider_state' and base:
+            notes[(file_name, name)] = notes.get((file_name, name), []) + \
+                [line.format(base) for line in CONSUMER_LEFT_NOTE]
     names = [name for name, _, _, _, _ in sections]
     if 'peer_lost' in names:
         notes['peer_lost'] = PEER_LOST_NOTE
@@ -1226,7 +1244,11 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
                    if 'Step::' not in body and 'client_connected()' not in body)
     fresh = set(file_name for file_name, body in produced
                 if file_name.endswith('.cpp') and 'mFresh' in body)
-    notes = section_notes(sections, driven, connecting(produced), stepless, fresh, steps)
+    bases = dict((file_name, found.group(1)) for file_name, found in
+                 ((file_name, PROVIDER_BASE.search(body)) for file_name, body in produced)
+                 if found and file_name.endswith('.hpp'))
+    notes = section_notes(sections, driven, connecting(produced), stepless, fresh, steps,
+                          bases)
     falls = fall_through(steps, hold)
     prefilled = filled_sections(produced, out)
     # A name more than one file carries is addressed through its file.
@@ -1392,6 +1414,10 @@ def kept_sections(text, scenarios):
     return kept
 
 
+# The most lines of a removed body printed back.
+REMOVED_LINES_SHOWN = 30
+
+
 def drop_removed_sections(known, kept):
     """Remove from bodies.txt each section of a marker the replaced worksheet had and
     this one lacks, and name every one removed."""
@@ -1407,15 +1433,27 @@ def drop_removed_sections(known, kept):
         if line.startswith('== '):
             skipping = bare(line[3:].strip()) in gone
             if skipping:
-                dropped.append(line[3:].strip())
-        if not skipping:
+                dropped.append((line[3:].strip(), []))
+                continue
+        if skipping:
+            dropped[-1][1].append(line)
+        else:
             out.append(line)
     if not dropped:
         return
     with open(BODIES, 'w', encoding='utf-8', newline='\n') as handle:
         handle.write('\n'.join(out).rstrip('\n') + '\n')
     print('  {}: removed {}, the body of a marker this design no longer has.'
-          .format(BODIES, ', '.join(dropped)))
+          .format(BODIES, ', '.join(name for name, _ in dropped)))
+    for name, body in dropped:
+        code = [line for line in body if line.strip() and not line.strip().startswith('//')]
+        if not code:
+            continue
+        print('  The code of {} now runs nowhere; what it still has to do goes into a section '
+              'this worksheet has. It was:'.format(name))
+        print('\n'.join('    ' + line for line in body[:REMOVED_LINES_SHOWN]).rstrip())
+        if len(body) > REMOVED_LINES_SHOWN:
+            print('    ... {} more line(s)'.format(len(body) - REMOVED_LINES_SHOWN))
 
 
 def fields_of(declared):
@@ -2563,13 +2601,15 @@ def provider_class(iface, cls, machine=None, timers=(), workers=()):
     is what the pair used to need, and merging them is what removes it. Given timers,
     it is their consumer: each has a member, a start and a stop helper, and a section
     in process_timer. Given workers, it owns each: the consumer, its thread once started,
-    a sink per event to the provider, and a send helper per event to the worker.
+    a send helper per event to the worker, and it is the consumer of the events to it.
     """
     pad = ' ' * (len(cls) + 13)
     inbound = [(worker, event) for worker in workers for event in worker['events']
                if event['to'] == 'provider']
     outbound = [(worker, event) for worker in workers for event in worker['events']
                 if event['to'] == 'worker']
+    reporting = [worker for worker in workers
+                 if any(event['to'] == 'provider' for event in worker['events'])]
     lines = ['class {} final : public    areg::Component'.format(cls),
              '{}, protected {}ProviderBase'.format(pad, iface.name)]
     if machine:
@@ -2577,9 +2617,10 @@ def provider_class(iface, cls, machine=None, timers=(), workers=()):
         lines += ['{}, protected {}'.format(pad, base) for base in hosted_bases(machine)]
     if timers:
         lines.append('{}, private   areg::TimerConsumer'.format(pad))
-    lines.append('{')
-    lines += ['    friend class {}<{}>;'.format(event['sink_type'], cls) for _, event in inbound]
-    lines += ['public:',
+    lines += ['{}, protected {}'.format(pad, worker['report']['consumer'])
+              for worker in reporting]
+    lines += ['{',
+              'public:',
               '    {}(const areg::ComponentEntry & entry, areg::ComponentThread & owner)'.format(cls),
               '        : areg::Component(entry, owner)',
               '        , {}ProviderBase(static_cast<areg::Component &>(*this))'.format(iface.name)]
@@ -2598,7 +2639,7 @@ def provider_class(iface, cls, machine=None, timers=(), workers=()):
         else:
             lines.append('        , {}(static_cast<areg::TimerConsumer &>(self()), "{}")'
                          .format(timer['member'], timer['name']))
-    lines += ['        , m{}(self())'.format(event['sink']) for _, event in inbound]
+    lines += ['        , {}()'.format(worker['report']['consumer']) for worker in reporting]
     automatic = [worker for worker in workers if not worker['manual']]
     manual = [worker for worker in workers if worker['manual']]
     for worker in workers:
@@ -2608,8 +2649,10 @@ def provider_class(iface, cls, machine=None, timers=(), workers=()):
             lines.append('        , m{}(entry.mWorkerThreads[{}].mConsumerName, owner)'
                          .format(worker['name'], automatic.index(worker)))
     lines.append('    {')
-    lines += ['        {}::add_listener(m{}, static_cast<areg::DispatcherThread &>(owner));'
-              .format(event['event'], event['sink']) for _, event in inbound]
+    lines += ['        {}::add_listener(static_cast<{} &>(self()), static_cast<areg::'
+              'DispatcherThread &>(owner));'.format(worker['report']['event'],
+                                                    worker['report']['consumer'])
+              for worker in reporting]
     if iface.attributes:
         lines.append(marker('initial_values', 'the value each attribute starts with; an '
                             'attribute is invalid until it is set once'))
@@ -2643,8 +2686,10 @@ def provider_class(iface, cls, machine=None, timers=(), workers=()):
         if any(event['to'] == 'worker' for event in worker['events']):
             lines += ['        if (m{0}Thread != nullptr)'.format(worker['name']),
                       '            m{0}.remove_listeners(*m{0}Thread);'.format(worker['name'])]
-    lines += ['        {}::remove_listener(m{}, static_cast<areg::DispatcherThread &>(comThread));'
-              .format(event['event'], event['sink']) for _, event in inbound]
+    lines += ['        {}::remove_listener(static_cast<{} &>(self()), static_cast<areg::'
+              'DispatcherThread &>(comThread));'.format(worker['report']['event'],
+                                                        worker['report']['consumer'])
+              for worker in reporting]
     if machine:
         lines.append('        mFsm.release_fsm();')
     lines += ['        areg::Component::shutdown_component(comThread);']
@@ -2675,8 +2720,11 @@ def provider_class(iface, cls, machine=None, timers=(), workers=()):
             lines.append('        }')
         lines += ['    }',
                   '']
+    for worker in reporting:
+        lines += worker_dispatch(worker['report'], [event for event in worker['events']
+                                                    if event['to'] == 'provider'], 'report')
     for worker, event in inbound:
-        lines += ['    void {}({})'.format(event['slot'], worker_args(iface, event['params'])[0]),
+        lines += ['    void {}({})'.format(event['slot'], worker_args(iface, event['params'])),
                   '    {',
                   marker(event['slot'], 'what the provider does with {} from {}, on its own '
                          'thread'.format(event['name'], worker['name'])),
@@ -2826,14 +2874,15 @@ def provider_class(iface, cls, machine=None, timers=(), workers=()):
                   '    }',
                   '']
     for worker, event in outbound:
-        signature, init = worker_args(iface, event['params'])
         lines += ['    //! Sends {} to {}, whose on_{} runs on its thread; false before it '
                   'started.'.format(event['name'], worker['name'], event['name']),
-                  '    inline bool send_{}({})'.format(event['name'], signature),
+                  '    inline bool send_{}({})'.format(event['name'],
+                                                    worker_args(iface, event['params'])),
                   '    {',
-                  '        return (m{0}Thread != nullptr) && {1}::send_event({2}{3}, '
-                  'static_cast<areg::DispatcherThread &>(*m{0}Thread));'
-                  .format(worker['name'], event['event'], event['data'], init),
+                  '        if (m{}Thread == nullptr)'.format(worker['name']),
+                  '            return false;',
+                  ''] + worker_send(worker['command'], event,
+                                    '*m{}Thread'.format(worker['name'])) + [
                   '    }',
                   '']
     lines += ['private:',
@@ -2857,9 +2906,6 @@ def provider_class(iface, cls, machine=None, timers=(), workers=()):
                       '    bool {}Busy{}{{}};    //!< True while an instance runs.'
                       .format(timer['member'], count),
                       '']
-    for worker, event in inbound:
-        lines += ['    {}<{}> m{};    //!< Receives {} from {} on this thread.'.format(
-            event['sink_type'], cls, event['sink'], event['name'], worker['name']), '']
     for worker in workers:
         lines += ['    {0} m{0};    //!< The worker thread consumer {0}.'.format(worker['name']),
                   '',
@@ -3008,11 +3054,13 @@ def timers_of(specs, iface):
 def workers_of(specs, iface):
     """The worker threads the specs give this service's provider, in declaration order.
 
-    Each is a dict: name (its class), slot (its state section), tick (its timer section,
-    or None), period (ms or None), description, and events, each a dict: name, to
-    ('provider' or 'worker'), params [(name, type)], data, event, consumer and sink (the
-    C++ names), slot (its on_ section). A worker with "start": false is manual: no model
-    entry, and start, stop and release name its two helpers and its release section.
+    Each is a dict: name (its class, PascalCase), slot (its state section), tick (its timer
+    section, or None), period (ms or None), description, command and report (the data,
+    event and consumer of the events to the worker and to the provider), and events, each
+    a dict: name, to ('provider' or 'worker'), params [(name, type)], action (its Action
+    value), args (its arguments struct), slot (its on_ section). A worker with "start":
+    false is manual: no model entry, and start, stop and release name its two helpers and
+    its release section.
     """
     import gen_docs
     declared = []
@@ -3023,81 +3071,104 @@ def workers_of(specs, iface):
                 declared = entry.get('workers') or []
     workers = []
     for entry in declared:
-        name = entry['name']
+        declared_name = entry['name']
+        name = pascal(declared_name)
         events = []
         for event in entry.get('events') or []:
-            stem = name + pascal(event['name'])
             events.append({'name': event['name'], 'to': event['to'],
                            'params': [(p['name'], p['type']) for p in event.get('params') or []],
-                           'data': stem + 'Data', 'event': stem + 'Event',
-                           'consumer': stem + 'EventConsumer', 'sink': stem + 'Sink',
-                           'sink_class': pascal(event['name']) + 'Sink',
-                           'sink_type': '{}::{}Sink'.format(name, pascal(event['name'])),
+                           'action': pascal(event['name']),
+                           'args': pascal(event['name']) + 'Args',
                            'slot': 'on_' + event['name'],
                            'description': event.get('description') or ''})
         period = entry.get('period_ms')
         manual = entry.get('start') is False
-        workers.append({'name': name, 'slot': snake(name) + '_state',
-                        'tick': snake(name) + '_tick' if period else None,
+        workers.append({'name': name, 'slot': snake(declared_name) + '_state',
+                        'tick': snake(declared_name) + '_tick' if period else None,
                         'period': period, 'description': entry.get('description') or '',
                         'events': events, 'manual': manual,
-                        'start': 'start_' + snake(name) if manual else None,
-                        'stop': 'stop_' + snake(name) if manual else None})
+                        'command': worker_event(name + 'Command'),
+                        'report': worker_event(name + 'Report'),
+                        'start': 'start_' + snake(declared_name) if manual else None,
+                        'stop': 'stop_' + snake(declared_name) if manual else None})
     return workers
 
 
+def worker_event(data):
+    """The C++ names of one direction of a worker's events: data, event and consumer."""
+    return {'data': data, 'event': data + 'Event', 'consumer': data + 'EventConsumer'}
+
+
 def worker_args(iface, params):
-    """The parameter list and the brace initialiser of one worker event's data."""
-    return (iface.signature(params).strip(),
-            '{{ {} }}'.format(', '.join(name for name, _ in params)) if params else '{}')
+    """The parameter list of one worker event's helper and handler."""
+    return iface.signature(params).strip()
 
 
 def worker_prelude(iface, worker):
     """What the worker header declares before the class: the quit helpers main() defines,
-    then each event's data and the event."""
+    then, for each direction that has events, its data and its event."""
     lines = list(QUIT_DECLARATION)
-    for event in worker['events']:
-        lines += ['//! What {} carries{}.'.format(
-                      event['name'], ' from {} to the provider'.format(worker['name'])
-                      if event['to'] == 'provider' else
-                      ' from the provider to {}'.format(worker['name'])),
-                  'struct {}'.format(event['data']), '{']
-        lines += ['    {} {}{{}};'.format(iface.cpp_type(type_name)[0], name)
-                  for name, type_name in event['params']]
-        lines += ['};', '',
-                  'AREG_DECLARE_EVENT({}, {}, {})'.format(event['data'], event['event'],
-                                                          event['consumer']), '']
-    return lines
-
-
-def worker_sinks(worker):
-    """The sink the provider holds for each event to it, nested in the worker class."""
-    lines = []
-    for event in worker['events']:
-        if event['to'] != 'provider':
+    for target, kind, what in (('worker', 'command', 'the provider sends to {}'),
+                               ('provider', 'report', '{} sends to the provider')):
+        events = [event for event in worker['events'] if event['to'] == target]
+        if not events:
             continue
-        call = ', '.join('data.' + name for name, _ in event['params'])
-        lines += ['    //! Receives {} on the thread its listener was added for, and calls'
-                  .format(event['name']),
-                  '    //! on_{}() of the owner there.'.format(event['name']),
-                  '    template <class Owner>',
-                  '    class {} final : public {}'.format(event['sink_class'], event['consumer']),
-                  '    {',
-                  '    public:',
-                  '        explicit {}(Owner & owner)'.format(event['sink_class']),
-                  '            : {}()'.format(event['consumer']),
-                  '            , mOwner(owner)',
-                  '        {   }',
-                  '',
-                  '    protected:',
-                  '        void process_event(const {} & {}) final'.format(
-                      event['data'], 'data' if event['params'] else '/*data*/'),
-                  '        {{   mOwner.{}({}); }}'.format(event['slot'], call),
-                  '',
-                  '    private:',
-                  '        Owner & mOwner;',
-                  '    };', '']
+        names = worker[kind]
+        lines += ['//! What {}: the event it is and its arguments.'.format(
+                      what.format(worker['name'])),
+                  'struct {}'.format(names['data']), '{',
+                  '    enum class Action : uint8_t', '    {']
+        lines += ['        {} {}    //!< {}'.format(',' if index else ' ', event['action'],
+                                                    event['name'])
+                  for index, event in enumerate(events)]
+        lines += ['    };', '']
+        for event in events:
+            if not event['params']:
+                lines += ['    struct {} {{ }};'.format(event['args']), '']
+                continue
+            lines += ['    struct {}'.format(event['args']), '    {']
+            lines += ['        {} {}{{}};'.format(iface.cpp_type(type_name)[0], name)
+                      for name, type_name in event['params']]
+            lines += ['    };', '']
+        lines += ['    Action action{{ Action::{} }};'.format(events[0]['action']),
+                  '    std::variant<{}> args{{}};'.format(
+                      ', '.join(event['args'] for event in events)),
+                  '};', '',
+                  'AREG_DECLARE_EVENT({}, {}, {})'.format(names['data'], names['event'],
+                                                          names['consumer']), '']
     return lines
+
+
+def worker_dispatch(names, events, value):
+    """process_event() of one direction: the on_ call its Action names, with its arguments."""
+    data = names['data']
+    lines = ['    void process_event(const {} & {}) final'.format(data, value),
+             '    {',
+             '        switch ({}.action)'.format(value),
+             '        {']
+    for event in events:
+        lines.append('        case {}::Action::{}:'.format(data, event['action']))
+        if event['params']:
+            lines += ['            if (const auto * args = std::get_if<{}::{}>(&{}.args))'
+                      .format(data, event['args'], value),
+                      '                {}({});'.format(event['slot'], ', '.join(
+                          'args->' + name for name, _ in event['params']))]
+        else:
+            lines.append('            {}();'.format(event['slot']))
+        lines.append('            break;')
+    lines += ['        }',
+              '    }',
+              '']
+    return lines
+
+
+def worker_send(names, event, target):
+    """The statement of a send_ helper: the data for this event, sent to target."""
+    return ['        return {}::send_event({}{{ {}::Action::{}, {}::{}{} }},'.format(
+                names['event'], names['data'], names['data'], event['action'], names['data'],
+                event['args'], '{{ {} }}'.format(', '.join(name for name, _ in event['params']))
+                if event['params'] else '{}'),
+            '                   static_cast<areg::DispatcherThread &>({}));'.format(target)]
 
 
 def hold_hint(worker):
@@ -3118,14 +3189,17 @@ def worker_class(iface, worker):
     lines = ['class {} final : public    areg::WorkerThreadConsumer'.format(cls)]
     if worker['period']:
         lines.append('{}, private   areg::TimerConsumer'.format(pad))
-    lines += ['{}, protected {}'.format(pad, event['consumer']) for event in inbound]
+    command = worker['command']
+    if inbound:
+        lines.append('{}, protected {}'.format(pad, command['consumer']))
     lines += ['{',
-              'public:'] + worker_sinks(worker) + [
+              'public:',
               '    {}(const areg::String & name, areg::ComponentThread & owner)'.format(cls),
               '        : areg::WorkerThreadConsumer(name)']
     if worker['period']:
         lines.append('        , areg::TimerConsumer()')
-    lines += ['        , {}()'.format(event['consumer']) for event in inbound]
+    if inbound:
+        lines.append('        , {}()'.format(command['consumer']))
     lines.append('        , mOwner(owner)')
     if worker['period']:
         lines.append('        , mTick(static_cast<areg::TimerConsumer &>(self()), "{}Tick")'
@@ -3148,14 +3222,13 @@ def worker_class(iface, worker):
                   '']
     if inbound:
         for verb, call in (('Adds', 'add_listener'), ('Removes', 'remove_listener')):
-            lines += ['    //! {} the listener of every event this worker receives, for its thread.'
+            lines += ['    //! {} the listener of the events this worker receives, for its thread.'
                       .format(verb),
                       '    inline void {}s(areg::WorkerThread & thread)'.format(call),
-                      '    {']
-            lines += ['        {}::{}(static_cast<{} &>(self()), static_cast<areg::DispatcherThread &>'
-                      '(thread));'.format(event['event'], call, event['consumer'])
-                      for event in inbound]
-            lines += ['    }', '']
+                      '    {',
+                      '        {}::{}(static_cast<{} &>(self()), static_cast<areg::DispatcherThread &>'
+                      '(thread));'.format(command['event'], call, command['consumer']),
+                      '    }', '']
     lines += ['protected:']
     if worker['manual']:
         lines += ['    //! Waits until {}() or ms pass; true when the worker stops, and the handler '
@@ -3186,28 +3259,21 @@ def worker_class(iface, worker):
                       if outbound else '', hold_hint(worker))),
                   '    }',
                   '']
+    if inbound:
+        lines += worker_dispatch(command, inbound, 'command')
     for event in inbound:
-        call = ', '.join('data.' + name for name, _ in event['params'])
-        lines += ['    void process_event(const {} & {}) final'.format(
-                      event['data'], 'data' if event['params'] else '/*data*/'),
-                  '    {',
-                  '        {}({});'.format(event['slot'], call),
-                  '    }',
-                  '',
-                  '    void {}({})'.format(event['slot'], worker_args(iface, event['params'])[0]),
+        lines += ['    void {}({})'.format(event['slot'], worker_args(iface, event['params'])),
                   '    {',
                   marker(event['slot'], 'what {} does with {} from the provider, on its own '
                          'thread{}'.format(cls, event['name'], hold_hint(worker))),
                   '    }',
                   '']
     for event in outbound:
-        signature, init = worker_args(iface, event['params'])
         lines += ['    //! Sends {} to the provider, whose on_{} runs on its thread; false once it '
                   'stopped listening.'.format(event['name'], event['name']),
-                  '    inline bool send_{}({})'.format(event['name'], signature),
-                  '    {',
-                  '        return {}::send_event({}{}, static_cast<areg::DispatcherThread &>(mOwner));'
-                  .format(event['event'], event['data'], init),
+                  '    inline bool send_{}({})'.format(event['name'],
+                                                    worker_args(iface, event['params'])),
+                  '    {'] + worker_send(worker['report'], event, 'mOwner') + [
                   '    }',
                   '']
     lines += ['private:',
@@ -3231,7 +3297,8 @@ def worker_class(iface, worker):
 
 WORKER_INCLUDES = ['#include "areg/component/EventTemplate.hpp"',
                    '#include "areg/component/WorkerThread.hpp"',
-                   '#include "areg/component/WorkerThreadConsumer.hpp"']
+                   '#include "areg/component/WorkerThreadConsumer.hpp"',
+                   '#include <variant>']
 
 
 def worker_files(iface, worker, include_root, own=False):
@@ -5285,12 +5352,20 @@ EXECUTABLE = re.compile(r'^(\s*macro_declare_executable\(\s*)([^\s)]+)\s+([^\s)]
 DOCUMENT = re.compile(r'^\s*(addServiceInterface|addStateMachine|addDataType)\(\s*([^\s)]+)\s+([^\s)]+)\s*\)')
 
 
+def exact_file(path):
+    """True when a file of exactly this name, its case included, is there."""
+    folder, name = os.path.split(path)
+    return os.path.isdir(folder or '.') and name in os.listdir(folder or '.')
+
+
 def update_cmake(path, sources=None, documents=None, prune=None):
     """Name the generated sources and the documents in src/CMakeLists.txt.
 
     sources maps a main file to the files its executable also compiles; a source
-    already listed stays. documents is a list of (function, path relative to the
-    project root) that must each have a line. With prune, a document line under
+    already listed stays while a file of that exact name is there, and one that is
+    gone is removed: CMake refuses a missing source. documents is a list of
+    (function, path relative to the project root) that must each have a line. With
+    prune, a document line under
     that folder whose document is not in documents is removed.
     Returns the lines changed, or None when there is no such file.
     """
@@ -5349,12 +5424,20 @@ def update_cmake(path, sources=None, documents=None, prune=None):
             if not found or main_file not in found.group(4).split():
                 continue
             listed = found.group(4).split()
+            gone = [name for name in listed if name != main_file and name not in extra
+                    and name.endswith('.cpp') and not exact_file(os.path.join(
+                        os.path.dirname(path), name))]
+            listed = [name for name in listed if name not in gone]
             missing = [name for name in extra if name not in listed]
-            if missing:
+            if missing or gone:
                 lines[index] = '{}{} {} {}{}'.format(found.group(1), found.group(2),
                                                      found.group(3),
                                                      ' '.join(listed + missing),
                                                      found.group(5))
+            if gone:
+                changed.append('removed {} from {}: no such file'.format(' '.join(gone),
+                                                                        found.group(2)))
+            if missing:
                 changed.append('listed {} in {}'.format(' '.join(missing), found.group(2)))
     if changed:
         with open(path, 'w', encoding='utf-8') as handle:
@@ -5392,10 +5475,12 @@ def held_step(steps):
 def peer_hold(steps):
     """The hold step the generated consumer carries, or None when it has no place.
 
-    It follows the last step that sends before the first step awaiting a broadcast,
-    else the first step that awaits an answer, else the first that sends or awaits
-    anything, and only when a step comes after that one. A silent lead step of
-    HOLD_LEAD_MS comes before it. Their names are ones no declared step has.
+    The earliest place is after the last step that sends before the first step awaiting
+    a broadcast, else the first step that awaits an answer, else the first that sends or
+    awaits anything, and only when a step comes after that one. From there it follows
+    the step that sends or awaits nearest the middle of the steps, the earlier of two. A
+    silent lead step of HOLD_LEAD_MS comes before it. Their names are ones no declared
+    step has.
     """
     steps = list(steps)
     finished = [index for index, step in enumerate(steps)
@@ -5407,9 +5492,13 @@ def peer_hold(steps):
                 if step['awaits'] and step['awaits'][0] == 'response'
                 and not step.get('role')]
     acting = [index for index, step in enumerate(steps) if step['awaits'] or step['send']]
-    after = (started[-1:] or answered or acting or [None])[0]
-    if after is None or after >= len(steps) - 1:
+    earliest = (started[-1:] or answered or acting or [None])[0]
+    if earliest is None or earliest >= len(steps) - 1:
         return None
+    middle = (len(steps) - 1) / 2.0
+    after = min([index for index in acting if earliest <= index < len(steps) - 1
+                 and not steps[index].get('role')] or [earliest],
+                key=lambda index: (abs(index - middle), index))
     taken = set(step['name'] for step in steps) | set(step['enum'] for step in steps)
 
     def free(base):

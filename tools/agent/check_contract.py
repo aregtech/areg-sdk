@@ -127,6 +127,18 @@ LEGACY_IE_NAMES = frozenset()
 LEGACY_NAME_RE = re.compile(r'\b(?:NE|TE)[A-Z][A-Za-z0-9]*\b')
 IE_NAME_RE = re.compile(r'\bIE[A-Z][A-Za-z0-9]*\b')
 
+
+def in_consumer_connected(lines, number):
+    """True when the nearest connection handler above this line is a provider's
+    consumer_connected(), not a consumer's service_connected()."""
+    for index in range(number, max(-1, number - 80), -1):
+        if 'consumer_connected(' in lines[index]:
+            return True
+        if 'service_connected(' in lines[index]:
+            return False
+    return False
+
+
 # The camelCase accessors that became snake_case, recovered from the commit that
 # performed the rename:
 #   git show 94d3ab57 -- 'framework/areg/base/*.hpp' 'framework/areg/component/*.hpp'
@@ -1035,6 +1047,10 @@ def check_file(path, lines, known, findings, serves=True):
                     and 'Shutdown' not in window:
                 findings.append(Finding(
                     'P-05', 'error', path, number + 1,
+                    'Disconnected, ConnectionLost and Failed are transient: the '
+                    'consumer may connect again, and consumer_connected() then '
+                    'reports it; only Rejected and Shutdown are terminal'
+                    if in_consumer_connected(lines, number) else
                     'Disconnected, ConnectionLost and Failed are transient and '
                     'the framework reconnects; only Rejected and Shutdown are '
                     'terminal'))

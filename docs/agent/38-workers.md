@@ -80,7 +80,7 @@ worker's current handler returns.
 ## 4. In a project from design.json
 
 Declare the worker on its service, beside `timers`. The generator writes its class, its
-`REGISTER_WORKER_THREAD`, one event per entry of `events` and every listener, added and
+`REGISTER_WORKER_THREAD`, the events of `events` and every listener, added and
 removed where sections 1-2 say; `gen_docs.py --example worker` prints a whole design.
 
 ```json

@@ -358,9 +358,10 @@ def split_file_edits(root, text):
     return '\n'.join(edits), '\n'.join(rest)
 
 
-def apply_file_blocks(root, target, text, made, appendable):
+def apply_file_blocks(root, target, text, made, appendable, refused=None):
     """Applies the "== <project file>" blocks of a bodies or fix text and returns the
-    rest, the sections alone."""
+    rest, the sections alone. Given a refused list, blocks that do not apply are added to
+    it instead of ending the call, and the sections are still returned."""
     edits, rest = split_file_edits(root, text)
     if not edits.strip():
         return text
@@ -369,7 +370,9 @@ def apply_file_blocks(root, target, text, made, appendable):
            for line in edits.split('\n')):
         fail('--write {}: its sections are written as they are, so a block '
              'cannot edit {} itself'.format(target, ' or '.join(appendable)))
-    apply_edits(root, edits, made, appendable)
+    found = apply_edits(root, edits, made, appendable, refuse=refused is None)
+    if refused is not None:
+        refused += found
     return rest
 
 
@@ -482,9 +485,10 @@ def replace_once(text, old, new, json_file=False):
                           stripped[best][:80]))
 
 
-def apply_edits(root, text, generated_dirs, appendable=None):
+def apply_edits(root, text, generated_dirs, appendable=None, refuse=True):
     """Applies every --edit block, or refuses them all and writes nothing. A block with
-    no search lines adds its lines to the end of a file in appendable."""
+    no search lines adds its lines to the end of a file in appendable. With refuse
+    false, the refusals are returned instead of ending the call; [] when all applied."""
     appendable = (fill_markers.FIX_FILE, 'bodies.txt') if appendable is None else appendable
     edits = parse_edits(text)
     files, order, refused, notes = {}, [], [], []
@@ -520,6 +524,8 @@ def apply_edits(root, text, generated_dirs, appendable=None):
         if why:
             notes.append('block of line {}{}'.format(start, why))
     if refused:
+        if not refuse:
+            return refused
         fail('--edit applied nothing, every file is as it was:\n  ' + '\n  '.join(refused))
     scenarios = os.path.join(root, 'scenarios.json')
     held = held_lists(scenarios) if scenarios in order else {}
@@ -532,6 +538,7 @@ def apply_edits(root, text, generated_dirs, appendable=None):
         print('   ' + note)
     if held:
         carry_lists(root, scenarios, held, appendable[-1])
+    return []
 
 
 def held_lists(scenarios):
@@ -1510,11 +1517,17 @@ def main():
         apply_edits(root, text, made, appendable)
     for target in args.write:
         text = read_input('--write')
+        refused = []
         if os.path.basename(target) in appendable:
-            text = apply_file_blocks(root, target, text, made, appendable)
-            if not text.strip():
-                continue
-        write_input(root, target, text)
+            text = apply_file_blocks(root, target, text, made, appendable, refused)
+        if text.strip():
+            write_input(root, target, text)
+        if refused:
+            fail('--write {}: {}its "== <file>" blocks applied nothing, every file they name '
+                 'is as it was:\n  {}\nSend only those blocks again, corrected: --edit, or '
+                 '--write {} with the blocks alone, which keeps the sections there now'
+                 .format(target, 'its sections are written; ' if text.strip() else '',
+                         '\n  '.join(refused), target))
     for target in appendable:
         path = os.path.join(root, target)
         if args.no_fill or not os.path.isfile(path):
