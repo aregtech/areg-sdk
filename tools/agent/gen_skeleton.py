@@ -86,18 +86,27 @@ ASK = 'answer this guard\'s question and change nothing: each guard calls it'
 
 def set_first(machine, action):
     """The values a transition's "set" gives the machine attributes before an action runs,
-    as the tail of its marker; places with the same values share one clause."""
+    as the tail of its marker; places with the same values share one clause, and a
+    transition of the same event and state with no "set" says what keeps its value."""
     places = {}
-    for where, sets in machine.set_first.get(action) or []:
+    named = {}
+    for place, sets, where in machine.set_first.get(action) or []:
         places.setdefault(sets, [])
-        if where not in places[sets]:
-            places[sets].append(where)
+        if place not in places[sets]:
+            places[sets].append(place)
+        named.setdefault(where, [])
+        named[where] += [name for name, _, _ in sets if name not in named[where]]
     tails = []
     for sets, where in places.items():
         values = ', '.join('{} is {}{}'.format(name, value or '""',
                                                ''.join(', so is argument ' + read for read in reads))
                            for name, value, reads in sets)
         tails.append('; on {} the "set" ran first: {}'.format(', '.join(where), values))
+    for place, where in getattr(machine, 'kept_at', {}).get(action) or []:
+        names = named.get(where)
+        if names:
+            tails.append('; on {} {} {} its value'.format(
+                place, ', '.join(names), 'keeps' if len(names) == 1 else 'keep'))
     return ''.join(tails)
 
 
@@ -1594,29 +1603,45 @@ class Interface:
 
         # Where each action runs: "<stimulus> in <state>", one per transition.
         self.runs_on = {}
-        # Action -> (place, ((attribute, new value, arguments reading it), ...)): the
-        # attributes its transition's "set" assigns before the action runs.
+        # Action -> (place, ((attribute, new value, arguments reading it), ...), where):
+        # the attributes its transition's "set" assigns before the action runs; a place
+        # names the guard and target of a transition whose event and state another shares.
         self.set_first = {}
-        for state in root.iter('State'):
-            for move in state.findall('./TransitionList/Transition'):
-                if not move.get('Stimulus'):
+        # Action -> [(place, where)]: transitions with no "set" at a place another shares.
+        self.kept_at = {}
+        moves = [(state, move, '{} in {}'.format(move.get('Stimulus'), state.get('Name')))
+                 for state in root.iter('State')
+                 for move in state.findall('./TransitionList/Transition')
+                 if move.get('Stimulus')]
+        shared = {}
+        for _, _, where in moves:
+            shared[where] = shared.get(where, 0) + 1
+        states = {state.get('ID'): state.get('Name') for state in root.iter('State')}
+        for state, move, where in moves:
+            place = where
+            if shared[where] > 1:
+                bits = ['guarded' if move.find('Guard') is not None else 'no guard']
+                if move.get('To'):
+                    bits.append('to ' + states.get(move.get('To'), move.get('To')))
+                place = '{} ({})'.format(where, ', '.join(bits))
+            sets = {}
+            for change in move.iter('AttributeSet'):
+                sets[change.get('Attribute')] = (change.findtext('Expression') or
+                                                 change.get('Value') or '').strip()
+            for call in move.iter('ActionCall'):
+                self.runs_on.setdefault(call.get('Action'), []).append(where)
+                if not sets:
+                    if place != where and (place, where) not in \
+                            self.kept_at.get(call.get('Action'), []):
+                        self.kept_at.setdefault(call.get('Action'), []).append((place, where))
                     continue
-                where = '{} in {}'.format(move.get('Stimulus'), state.get('Name'))
-                sets = {}
-                for change in move.iter('AttributeSet'):
-                    sets[change.get('Attribute')] = (change.findtext('Expression') or
-                                                     change.get('Value') or '').strip()
-                for call in move.iter('ActionCall'):
-                    self.runs_on.setdefault(call.get('Action'), []).append(where)
-                    if not sets:
-                        continue
-                    reads = {}
-                    for argument in call.iter('Argument'):
-                        if argument.get('Source') == 'Attribute' and argument.get('Value') in sets:
-                            reads.setdefault(argument.get('Value'), []).append(argument.get('Name'))
-                    self.set_first.setdefault(call.get('Action'), []).append(
-                        (where, tuple((name, value, tuple(reads.get(name, ())))
-                                      for name, value in sets.items())))
+                reads = {}
+                for argument in call.iter('Argument'):
+                    if argument.get('Source') == 'Attribute' and argument.get('Value') in sets:
+                        reads.setdefault(argument.get('Value'), []).append(argument.get('Name'))
+                self.set_first.setdefault(call.get('Action'), []).append(
+                    (place, tuple((name, value, tuple(reads.get(name, ())))
+                                  for name, value in sets.items()), where))
 
         # The events of a .fsml no EventSend and no OnFinal raises: a body sends them.
         raised = set(send.get('Event') for send in root.iter('EventSend'))
@@ -2574,7 +2599,8 @@ SHUTDOWN_HINT_MACHINE = '; the generated lines after this body call mFsm.release
 def shutdown_tail(machine, timers, manual, automatic):
     """What the generated lines after the shutdown body stop, beyond the machine."""
     stops = (['stop its timers'] if timers else []) + \
-        ['call {}(), which waits for that thread to end'.format(worker['stop'])
+        ['call {}(), which ends every hold() and waits for that thread to end'
+         .format(worker['stop'])
          for worker in manual]
     tail = ''
     if stops:
@@ -2876,10 +2902,12 @@ def provider_class(iface, cls, machine=None, timers=(), workers=()):
         lines += ['        return (m{}Thread != nullptr);'.format(worker['name']),
                   '    }',
                   '',
-                  '    //! Releases {0}, stops its thread and waits until its current handler '
-                  'returns; {1}() then starts a new one on the same {0}, whose members keep '
-                  'their values.'.format(worker['name'], worker['start']),
-                  '    //! Events the stopped thread sent still reach this component.',
+                  '    //! Releases {0}, which ends every hold() at once, stops its thread and '
+                  'waits until its current handler returns: only work outside hold() delays '
+                  'it.'.format(worker['name']),
+                  '    //! {1}() then starts a new one on the same {0}, whose members keep their '
+                  'values; events the stopped thread sent still reach this component.'
+                  .format(worker['name'], worker['start']),
                   '    inline void {}()'.format(worker['stop']),
                   '    {',
                   '        if (m{}Thread == nullptr)'.format(worker['name']),
@@ -3569,8 +3597,9 @@ UNTIL_HELD = '; it runs only on the arrival its "until" names, the earlier ones 
 COLLECTS = ('; it collects the answers to {}: record each by an answer field that names it '
             'and stay() until all {} are in')
 # The same, for an answer with no field a request also carries.
-COLLECTS_COUNT = ('; it collects the answers to {}: no field of this answer names its request, '
-                  'so count them and stay() until all {} are in')
+COLLECTS_COUNT = ('; it collects the answers to {}: no field of this answer repeats a field of '
+                  'its request, so tell them apart by a value of the answer, or count them, '
+                  'and stay() until all {} are in')
 
 
 def answer_names_request(source, response):
@@ -5153,7 +5182,7 @@ MAIN_INCLUDES = ['#include "areg/base/areg_global.h"',
                  '#include "areg/logging/areg_log.h"']
 
 
-# The task of a two-process application asks for the two programs in separate
+# The task of a multiprocess application asks for its programs in separate
 # folders, each with its own main(). One process keeps a flat folder: there is
 # nothing to separate it from.
 PROVIDER_DIR = {'ipc': 'provider/', 'local': ''}

@@ -496,8 +496,8 @@ macOS and `.exe` on Windows.
 ```
 src/services/         the documents; the generator reads them at configure time
 src/<Name>.hpp/.cpp   one component each, named after its class
-src/provider/main.cpp the model and main() of a process; two processes get a folder
-                      each (provider/, consumer/), one process keeps src/ flat
+src/provider/main.cpp the model and main() of a process; each process gets a folder
+                      (provider/, consumer/), one process keeps src/ flat
 areg-project.json     names the design files; build_project.py reads it when no
                       --spec is given, so an edited design still reaches the build
 CMakeLists.txt        finds or fetches the AREG SDK
@@ -706,8 +706,8 @@ def main():
                                        './<name>. A directory that already holds a project '
                                        'is not scaffolded: its AGENTS.md is pointed at the SDK')
     parser.add_argument('--mode', choices=sorted(MODES), default=None,
-                        help='local: one process. ipc: two processes. '
-                             'pubsub: local, whose interface also declares '
+                        help='local: one process. ipc: multiprocess, a provider and '
+                             'a consumer program. pubsub: local, whose interface also declares '
                              'attributes and broadcasts.')
     parser.add_argument('--sdk-root', default=None,
                         help='use this local SDK copy instead of fetching from GitHub')

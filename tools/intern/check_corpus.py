@@ -2861,6 +2861,7 @@ def run():
     check_peer_loss_branch(report)
     check_peer_lost_named(report)
     check_bodies_read_back(report)
+    check_set_first_shared(report)
     check_internal_names(report)
     check_generated_defects(report)
     check_step_driver(report)
@@ -7078,11 +7079,53 @@ def check_bodies_read_back(report):
                     'regenerable, so the next design change discards it' if clean
                     else 'edited, so a design change never reaches it'))
                 return
+        with open(os.path.join(holder, 'build', build_project.APPLIED), 'w') as out:
+            json.dump({'a.cpp:alpha': ['x += 2;'], 'beta': ['call_beta();']}, out)
+        for edit, expected in (('x += 2;', ['x += 2;']), ('x += 3;', ['x += 3;'])):
+            with open(os.path.join(holder, 'src', 'a.cpp'), 'w') as out:
+                out.write(current.replace('x += 2;', edit))
+            with open(os.path.join(holder, 'bodies.txt'), 'w') as out:
+                out.write('== a.cpp:alpha\nx += 2;\n== beta\ncall_beta();\n')
+            with contextlib.redirect_stdout(io.StringIO()):
+                build_project.read_back(holder, 'build', 'bodies.txt')
+            with open(os.path.join(holder, 'bodies.txt')) as out:
+                sections = dict(build_project.fill_markers.read_bodies(
+                    'bodies.txt', out.read().splitlines()))
+            if 'alpha' in sections or sections.get('a.cpp:alpha') != expected:
+                report.fail('read-back', 'a section spelt "a.cpp:alpha" is not found for the '
+                                         'source body of alpha: {}'.format(sections))
+                return
     finally:
         shutil.rmtree(holder, ignore_errors=True)
     report.ok('read-back', 'source bodies come back into bodies.txt, anchored or over '
                            'their marker; both edited is refused; a generated edit or an '
                            'added line is kept')
+
+
+def check_set_first_shared(report):
+    """An action's "set ran first" hint names the transition that has the "set" when
+    another transition of the same event in the same state runs it with none."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools', 'agent'))
+    try:
+        import gen_skeleton
+    except Exception as failure:                    # noqa: BLE001 - reported, not raised
+        report.fail('set-first', 'gen_skeleton.py does not import: {}'.format(failure))
+        return
+    sets = (('Tries', 'mAttrTries + 1', ()),)
+    machine = type('Machine', (), {})()
+    machine.set_first = {'fail': [('Tick in TRYING (no guard)', sets, 'Tick in TRYING')]}
+    machine.kept_at = {'fail': [('Tick in TRYING (guarded, to DONE)', 'Tick in TRYING')]}
+    shared = gen_skeleton.set_first(machine, 'fail')
+    machine.set_first = {'fail': [('Tick in TRYING', sets, 'Tick in TRYING')]}
+    machine.kept_at = {}
+    alone = gen_skeleton.set_first(machine, 'fail')
+    if '(guarded, to DONE) Tries keeps its value' not in shared or 'keeps' in alone \
+            or 'Tick in TRYING the "set" ran first: Tries is mAttrTries + 1' not in alone:
+        report.fail('set-first', 'the hint of an action two transitions of one event run, '
+                                 'one with a "set": {!r}; with one: {!r}'.format(shared, alone))
+        return
+    report.ok('set-first', 'a "set ran first" hint tells the transition with the "set" from '
+                           'one of the same event and state without it')
 
 
 def check_peer_lost_named(report):
@@ -7564,10 +7607,18 @@ def check_edit_blocks(report):
                     'written into its bodies.txt section, so the next fill undoes it: '
                     '{!r}'.format(bodies))
         return
+    twice = json.dumps({'scenarios': [{'name': 'smoke', 'procs': [{'name': 'app'}]},
+                                      {'name': 'lost', 'procs': [{'name': 'app'}]}]},
+                       indent=2)
+    _, why = module.replace_once(twice, ['          "name": "app"'], ['x'], True)
+    if '"smoke"' not in why or '"lost"' not in why:
+        report.fail('edit-blocks', 'a search block found in two scenarios does not name '
+                    'them: {}'.format(why))
+        return
     report.ok('edit-blocks', '--edit applies blocks that match once, across files, and '
-              'refuses every block when one matches nothing, twice, or a generated source; '
-              'a fix.txt block with no search lines adds its sections; an edited expect '
-              'list is written into its bodies.txt section')
+              'refuses every block when one matches nothing, twice (naming the JSON object '
+              'of each), or a generated source; a fix.txt block with no search lines adds '
+              'its sections; an edited expect list is written into its bodies.txt section')
 
 
 def check_worker_entry_name(report):

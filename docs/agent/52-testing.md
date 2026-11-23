@@ -110,7 +110,7 @@ whenever a rule, a calculation or a state decision can be lifted out of a handle
 `run_scenarios.py` starts the processes, matches the expected lines and checks the
 exit codes. It is documented in `53-scenarios.md`; a `scenarios.json` beside the project
 is what an agent runs to prove the application works. Use it for anything that needs
-`mtrouter`, two processes, or a real log database.
+`mtrouter`, several processes, or a real log database.
 
 ## 5. Wiring the project's own CI
 

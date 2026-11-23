@@ -25,8 +25,8 @@ project's own AGENTS.md and .gitignore.
 | Option | Meaning |
 |---|---|
 | `--mode local` | One process; provider and consumer in two threads |
-| `--mode ipc` | Two processes; needs `mtrouter` and writes a `run.sh` |
-| `--mode pubsub` | As `local`; its interface adds attributes and broadcasts beside requests |
+| `--mode ipc` | Multiprocess; needs `mtrouter` and writes a `run.sh` |
+| `--mode pubsub` | As `local`; its interface adds attributes and broadcasts |
 | `--sdk-root <path>` | Build against a local SDK copy instead of fetching from GitHub |
 | `--tag <tag>` | The SDK tag to fetch |
 | `--force` | Overwrite an existing directory |

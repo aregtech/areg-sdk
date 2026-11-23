@@ -434,6 +434,32 @@ def replace_json(text, old, new):
     return text[:first] + '\n'.join(new).strip() + text[last:]
 
 
+JSON_NAME = re.compile(r'"name"\s*:\s*"([^"]*)"')
+
+
+def json_owner(lines, index):
+    """The "name" of the nearest JSON object above line index that holds it, or None."""
+    depth = len(lines[index]) - len(lines[index].lstrip())
+    for line in reversed(lines[:index]):
+        found = JSON_NAME.search(line)
+        if found and len(line) - len(line.lstrip()) < depth:
+            return found.group(1)
+    return None
+
+
+def many_places(count, lines, at, json_file):
+    """The refusal of search lines found count times, at those line indexes."""
+    places = []
+    for index in at[:6]:
+        owner = json_owner(lines, index) if json_file else None
+        places.append('{}{}'.format(index + 1, ' in "{}"'.format(owner) if owner else ''))
+    named = json_file and any(' in ' in place for place in places)
+    return ('its search lines appear {} times (line {}): add a line around them that only '
+            'one place has{}'.format(count, ', '.join(places),
+                                     ', such as the "name" line of the one to change'
+                                     if named else ''))
+
+
 def replace_once(text, old, new, json_file=False):
     """Returns (text, note) with old replaced by new, or (None, why). In a JSON file the
     lines also match with the whitespace outside strings ignored."""
@@ -444,10 +470,11 @@ def replace_once(text, old, new, json_file=False):
         return text.replace('\n'.join(old), '\n'.join(new), 1), ''
     lines = text.split('\n')
     if found > 1:
-        first = old[0].strip()
-        at = [str(index + 1) for index, line in enumerate(lines) if first and first in line]
-        return None, ('its search lines appear {} times (line {}): add a line around them '
-                      'that only one place has'.format(found, ', '.join(at[:6])))
+        wanted, at, start = '\n'.join(old), [], text.find('\n'.join(old))
+        while start >= 0:
+            at.append(text.count('\n', 0, start))
+            start = text.find(wanted, start + 1)
+        return None, many_places(found, lines, at, json_file)
     size = len(old)
     stripped = [line.strip() for line in old]
     starts = [index for index in range(len(lines) - size + 1)
@@ -457,9 +484,7 @@ def replace_once(text, old, new, json_file=False):
         return '\n'.join(lines[:index] + new + lines[index + size:]), \
             ' (matched ignoring spaces at the ends of lines)'
     if len(starts) > 1:
-        return None, ('its search lines appear {} times (line {}): add a line around them '
-                      'that only one place has'
-                      .format(len(starts), ', '.join(str(index + 1) for index in starts[:6])))
+        return None, many_places(len(starts), lines, starts, json_file)
     if json_file:
         result = replace_json(text, old, new)
         if result is not None:
@@ -1258,6 +1283,18 @@ def write_section(path, name, body):
         handle.write('\n'.join(lines) + '\n')
 
 
+def spelled(sections, rel, marker, name):
+    """The key sections holds the body of marker in rel under: name, or the "<file>:marker"
+    spelling fill_markers.py also takes for it."""
+    if name in sections:
+        return name
+    for key in sections:
+        wanted, _, bare = key.rpartition(':')
+        if bare == marker and wanted and ('/' + rel).endswith('/' + wanted):
+            return key
+    return name
+
+
 def read_back(root, build, bodies, regenerate=False):
     """Takes every body written or edited in a source into bodies.txt.
 
@@ -1302,8 +1339,9 @@ def read_back(root, build, bodies, regenerate=False):
         for marker, (body, span, pad) in sorted(found.items()):
             name = marker if len(owners.get(marker, ())) < 2 else \
                 '{}:{}'.format(os.path.basename(rel), marker)
-            section = written.get(name, written.get(marker) if name == marker else None)
-            last = applied.get(name)
+            name = spelled(written, rel, marker, name)
+            section = written.get(name)
+            last = applied.get(spelled(applied, rel, marker, name))
             if section is not None and dedent(section) == body:
                 if span:
                     anchors.append((span, pad, marker))

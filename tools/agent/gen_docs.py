@@ -3436,7 +3436,7 @@ TEMPLATE = {
                    "delete it when there is none. timeout: milliseconds. repeat: how many",
                    "times it fires, 0 until stopped. start: true starts it with the component;",
                    "otherwise a body calls start_<name>(). Each gets a timer_<name> section.",
-                   "Delays that overlap: \"instances\": N, N timers of repeat 1, one per key.",
+                   "Delays that overlap: \"instances\": N (1 to 64), N timers of repeat 1, one per key.",
                    "A deadline on silence is repeat 1, started again by start_<name>() on",
                    "each arrival; never a short repeat 0 that compares clocks."],
             "name": "", "timeout": 1000, "repeat": 0, "start": False, "description": ""
