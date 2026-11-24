@@ -139,7 +139,7 @@ AREG_EOF
 `--write <file>` makes this a bulk-edit tool: it saves standard input to that file
 and builds in one call, even if a harness prefers its editor. A shell with no
 here-document writes the file and runs this in one message.
-`--edit` instead changes lines of your files in the same call: `== <file>`,
+That here-document, or `--edit`, changes lines of your files: `== <file>`,
 `<<<<<<< SEARCH`, the old lines, `=======`, the new lines, `>>>>>>> REPLACE`.
 
 Six steps, none a decision: the documents from the spec, the application from them,

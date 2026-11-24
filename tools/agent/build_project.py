@@ -59,13 +59,14 @@ def passed_lines(build, only=None):
             .format(KEPT_OUTPUT.format(build=build.replace(os.sep, '/')))]
 
 
-# The one-call form of a change of a few lines, named where a step fails.
-EDIT_HOW = ('A few lines of design.json, scenarios.json or a file of your own change in '
-            'this same command: --edit <<\'AREG_EOF\', then "== <file>", "<<<<<<< SEARCH", '
-            'the lines as they are, "=======", the lines that replace them, '
-            '">>>>>>> REPLACE"; several blocks and files in one call. A design change and '
-            'the sections it adds go in the same call: "== fix.txt", "<<<<<<< SEARCH", '
-            '"=======", the "== <section>" lines and their code, ">>>>>>> REPLACE".')
+# The one-call form of every change, named where a step fails.
+EDIT_HOW = ('Send every section you change as fix.txt with this command, in one call: '
+            '--write fix.txt <<\'AREG_EOF\'; it is folded into bodies.txt. The same '
+            'here-document carries a few lines of design.json, scenarios.json or a file of '
+            'your own: "== <file>", "<<<<<<< SEARCH", the lines as they are, "=======", the '
+            'lines that replace them, ">>>>>>> REPLACE", several blocks and files; and a '
+            'whole scenario: "== scenario <name>" and its JSON object. A design change and '
+            'the sections it adds are one call.')
 
 # What to do when a step fails. Naming the step is the whole point of a chain:
 # a failure that does not say where it happened costs more than the requests saved.
@@ -76,27 +77,21 @@ ADVICE = {
     'application': 'the documents generated, but the application could not be written '
                    'from them. The message names what the document lacks.',
     'contract': 'the sources break a rule of docs/agent/api.json. Every finding names '
-                'the file, the line and the rule. Send every section you change as '
-                'fix.txt with this command, in one call: --write fix.txt '
-                '<<\'AREG_EOF\'. It is folded into bodies.txt. ' + EDIT_HOW,
+                'the file, the line and the rule. ' + EDIT_HOW,
     'configure': 'CMake could not configure. The generator runs here, so a refused '
                  'document appears in this output; anything else is CMakeLists.txt.',
     'scenarios': 'the application built, but a scenario did not pass. Each failure '
                  'names the process, what it was expected to write and what it '
-                 'wrote. "--only <name>" iterates on one. Send every section you '
-                 'change as fix.txt with this command, in one call: --write fix.txt '
-                 '<<\'AREG_EOF\'. It is folded into bodies.txt. ' + EDIT_HOW,
+                 'wrote. "--only <name>" iterates on one. ' + EDIT_HOW,
     'final': 'the final pass does not allow an open marker. A passing scenario says '
              'nothing about the requirement behind one: no body was written for it. '
              'Send its section as fix.txt with this command, in one call: '
              '--write fix.txt <<\'AREG_EOF\'.',
     'build': 'the compiler refused a source. The errors are above, each with the '
-             'line it is on: no second command is needed to see them. Send every '
-             'body you fix as fix.txt with this command, in one call: --write fix.txt '
-             '<<\'AREG_EOF\'. Never edit the generated file. A '
-             'provider that is abstract means the document gained a request the '
-             'application has no handler for: add the handler, or --regenerate and '
-             'fill the markers again. ' + EDIT_HOW,
+             'line it is on: no second command is needed to see them. Never edit the '
+             'generated file. A provider that is abstract means the document gained a '
+             'request the application has no handler for: add the handler, or '
+             '--regenerate and fill the markers again. ' + EDIT_HOW,
 }
 
 
@@ -276,20 +271,39 @@ EDIT_SHAPE = ('"== <file>", "<<<<<<< SEARCH", the lines as they are, "=======", 
 GENERATED_SOURCE = re.compile(r'//\s*(TODO|body)\(you\)\s')
 
 
-def parse_edits(text):
-    """Returns the blocks of an --edit as [(file, line, old lines, new lines)]."""
+def opens_block(lines, index):
+    """True when the first non-empty line after lines[index] opens a block."""
+    after = next((line for line in lines[index + 1:] if line.strip()), '')
+    return bool(EDIT_OPEN.match(after))
+
+
+def parse_edits(text, root=None):
+    """Returns the blocks of an --edit as [(file, line, old lines, new lines)].
+
+    A "== <section>" line outside a block, with no block after it, starts sections:
+    they and their code, up to the next "== <file>" of a block, are one fix.txt block
+    with no search lines. A "== fix.txt" line with no block after it starts them too.
+    """
     edits, target, state, start = [], None, None, 0
     old, new = [], []
-    for number, line in enumerate(text.splitlines(), 1):
+    lines = text.splitlines()
+    for number, line in enumerate(lines, 1):
+        if state == 'sections':
+            if EDIT_FILE.match(line) and opens_block(lines, number - 1):
+                edits.append((fill_markers.FIX_FILE, start, [], new))
+                state = None
+            else:
+                new.append(line)
+                continue
         if state is None:
             named = EDIT_FILE.match(line)
+            if named and not opens_block(lines, number - 1) and (
+                    named.group(1) == fill_markers.FIX_FILE or root is None
+                    or not os.path.isfile(os.path.join(root, named.group(1)))):
+                state, start, old = 'sections', number, []
+                new = [] if named.group(1) == fill_markers.FIX_FILE else [line]
+                continue
             if named:
-                if target == fill_markers.FIX_FILE and not any(
-                        edit[0] == target for edit in edits):
-                    fail('--edit line {}: "{}" follows "== {}" outside a block. Its '
-                         'sections go inside one with no search lines: "<<<<<<< SEARCH", '
-                         '"=======", the "== <section>" lines and their code, '
-                         '">>>>>>> REPLACE"'.format(number, line.strip()[:60], target))
                 target = named.group(1)
             elif EDIT_OPEN.match(line):
                 if target is None:
@@ -315,8 +329,12 @@ def parse_edits(text):
                  'before this one'.format(number, start))
         else:
             new.append(line)
-    if state is not None:
+    if state == 'sections':
+        edits.append((fill_markers.FIX_FILE, start, [], new))
+    elif state is not None:
         fail('--edit: the block of line {} has no ">>>>>>> REPLACE" line'.format(start))
+    edits = [edit for edit in edits if edit[0] != fill_markers.FIX_FILE or edit[2]
+             or any(line.strip() for line in edit[3])]
     if not edits:
         fail('--edit: standard input holds no block. Each block is {}'.format(EDIT_SHAPE))
     return edits
@@ -518,12 +536,99 @@ def section_names(lines):
     return [line.strip()[3:].strip() for line in lines if line.strip().startswith('== ')]
 
 
+# A whole scenario of scenarios.json, given by its name and its JSON object.
+SCENARIO_LINE = re.compile(r'^==\s+scenario\s+(\S+)\s*$')
+
+
+def split_scenarios(text):
+    """Splits the "== scenario <name>" objects out of a text.
+
+    Returns ([(name, line, JSON text)], the rest). An object runs to the next "==" line.
+    """
+    found, rest, current = [], [], None
+    for number, line in enumerate(text.split('\n'), 1):
+        hit = SCENARIO_LINE.match(line)
+        if hit:
+            current = [hit.group(1), number, []]
+            found.append(current)
+            continue
+        if current is not None and EDIT_FILE.match(line):
+            current = None
+        (current[2] if current is not None else rest).append(line)
+    return [(name, line, '\n'.join(body)) for name, line, body in found], '\n'.join(rest)
+
+
+def apply_scenarios(root, found, bodies):
+    """Adds each scenario of found to scenarios.json, or replaces the one of its name,
+    or refuses them all and writes nothing."""
+    if not found:
+        return
+    path = os.path.join(root, 'scenarios.json')
+    try:
+        with open(path, encoding='utf-8') as handle:
+            document = json.load(handle)
+        listed = document['scenarios']
+    except (OSError, ValueError, KeyError, TypeError):
+        fail('"== scenario": {} is not a scenario file this tool can add to'.format(path))
+    given = []
+    for name, line, text in found:
+        try:
+            scenario = json.loads(text)
+        except ValueError as error:
+            fail('"== scenario {}" of line {}: its object is not JSON: {}. Nothing was '
+                 'written'.format(name, line, error))
+        if not isinstance(scenario, dict) or not isinstance(scenario.get('procs'), list):
+            fail('"== scenario {}" of line {}: its object needs a "procs" list. Nothing was '
+                 'written'.format(name, line))
+        if scenario.setdefault('name', name) != name:
+            fail('"== scenario {}" of line {}: its object is named "{}". Nothing was '
+                 'written'.format(name, line, scenario['name']))
+        given.append(scenario)
+    held = held_lists(path)
+    for scenario in given:
+        at = next((index for index, old in enumerate(listed)
+                   if isinstance(old, dict) and old.get('name') == scenario['name']), None)
+        if at is None:
+            listed.append(scenario)
+        else:
+            listed[at] = scenario
+        print('== scenario: "{}" {} in scenarios.json'.format(
+            scenario['name'], 'added' if at is None else 'replaced'))
+    with open(path, 'w', encoding='utf-8', newline='\n') as handle:
+        json.dump(document, handle, indent=2)
+        handle.write('\n')
+    carry_lists(root, path, held, bodies)
+
+
+# A section line of bodies.txt or fix.txt, which no JSON file holds.
+SECTION_LINE = re.compile(r'^==\s+[\w.:]+\s*$')
+
+# The project files a search block is looked up in when the file it names lacks it.
+SEARCHED_INPUTS = ('design.json', 'scenarios.json')
+
+
+def held_elsewhere(root, name, old, appendable):
+    """The one other project input that holds the search lines old, or None."""
+    others = [other for other in SEARCHED_INPUTS + tuple(appendable[-1:])
+              if other != name and other != fill_markers.FIX_FILE]
+    found = []
+    for other in others:
+        path = os.path.join(root, other)
+        if not os.path.isfile(path):
+            continue
+        with open(path, encoding='utf-8') as handle:
+            text = handle.read().replace('\r\n', '\n')
+        if replace_once(text, old, old, other.endswith('.json'))[0] is not None:
+            found.append(other)
+    return found[0] if len(found) == 1 else None
+
+
 def apply_edits(root, text, generated_dirs, appendable=None, refuse=True):
     """Applies every --edit block, or refuses them all and writes nothing. A block with
     no search lines adds its lines to the end of a file in appendable. With refuse
     false, the refusals are returned instead of ending the call; [] when all applied."""
     appendable = (fill_markers.FIX_FILE, 'bodies.txt') if appendable is None else appendable
-    edits = parse_edits(text)
+    edits = parse_edits(text, root)
     files, order, refused, notes = {}, [], [], []
 
     def load(path, name):
@@ -557,7 +662,17 @@ def apply_edits(root, text, generated_dirs, appendable=None, refuse=True):
         if not any(line.strip() for line in old) and name in appendable:
             append(entry, new)
             continue
+        section = next((line.strip() for line in new if SECTION_LINE.match(line)), None)
+        if name.endswith('.json') and section:
+            refused.append('block of line {}, {}: its replacement holds "{}", a section '
+                           'line, not JSON: end the block with ">>>>>>> REPLACE" before it, '
+                           'and the sections follow the blocks'.format(start, name, section))
+            continue
         result, why = replace_once(entry[0], old, new, name.endswith('.json'))
+        if result is None and name != fill_markers.FIX_FILE:
+            elsewhere = held_elsewhere(root, name, old, appendable)
+            if elsewhere:
+                why += '; these lines are in {}: name that file'.format(elsewhere)
         if result is None and name == fill_markers.FIX_FILE:
             # fix.txt is folded into the bodies and removed by every run, so a search
             # of it is meant for the bodies it went into.
@@ -849,6 +964,8 @@ def run(step, command, cwd, kept=2, failed_kept=40, notes=None, build=None, heal
         if build and STALE_CACHE.search(said):
             print(STALE_ADVICE.format(build=build.replace(os.sep, '/'),
                                       tried=getattr(heal, 'tried', '"{}"'.format(build))))
+        for line in WORKSHEET_CHANGES:
+            print(line)
         return False
     if notes:
         lines = collapse_notes(lines, notes)
@@ -1392,7 +1509,8 @@ def closing_lines(root, bodies, specs):
         ' '.join('--spec ' + spec for spec in specs)).replace('  ', ' ')
     still_open = gen_skeleton.open_markers(os.path.join(root, 'src'))
     if not still_open:
-        return ['Every step passed. Next, and after every fix, the same command with --run:',
+        return ['Every step passed.'] + WORKSHEET_CHANGES + [
+                'Next, and after every fix, the same command with --run:',
                 'it applies the worksheet, builds, runs the scenarios and the final check:',
                 '{} --run'.format(same)]
     if worksheet_has_code(os.path.join(root, bodies)):
@@ -1405,7 +1523,7 @@ def closing_lines(root, bodies, specs):
             except OSError:
                 pass
         return ['Every step passed. {} has no body yet for {} marker(s): {}.'
-                .format(bodies, still_open, ', '.join(names)),
+                .format(bodies, still_open, ', '.join(names))] + WORKSHEET_CHANGES + [
                 'Send those sections from {}, and any section you change, as {}; '
                 'it is folded into {}. Write, apply, build and run in one call:'
                 .format(gen_skeleton.WORKSHEET, fill_markers.FIX_FILE, bodies),
@@ -1458,6 +1576,8 @@ def worksheet_sections(path):
             continue
         if line.startswith('#| ---- '):
             where = line[8:].strip()
+            name = 'the notes of ' + where
+            sections[name] = [number, [], [], []]
             continue
         if line.startswith('#| ' + gen_skeleton.FILLED_HEAD):
             name = 'the filled list of ' + where
@@ -1465,6 +1585,9 @@ def worksheet_sections(path):
         sections[name][1].append(WORKSHEET_COUNT.sub('', line))
         sections[name][2].append(number)
         sections[name][3].append(line)
+    for name, entry in sections.items():
+        while name and entry[1] and not entry[1][-1].strip():
+            entry[1].pop()
     return sections
 
 
@@ -1472,9 +1595,9 @@ def worksheet_sections(path):
 WORKSHEET_CHANGE_LINES = 150
 
 
-def worksheet_changes(before, after):
+def worksheet_changes(before, after, kept=()):
     """The lines saying what a rewritten worksheet changed, with the changed text when
-    it is short, or none."""
+    it is short, or none. A section in kept is still filled, so its absence is no removal."""
     if before is None or after is None:
         return []
     changed, texts = [], []
@@ -1495,7 +1618,8 @@ def worksheet_changes(before, after):
         if name and after[name][1] != (before.get(name) or [0, None])[1]:
             changed.append('{} (line {})'.format(name, after[name][0]))
             texts.append(after[name][3])
-    gone = [name for name in before if name and name not in after]
+    gone = [name for name in before if name and ' ' not in name and name not in after
+            and name not in kept]
     if gone:
         changed.append('removed: {}'.format(', '.join(gone)))
         texts.append(['-- removed, so no body is written for them: {}'.format(', '.join(gone))])
@@ -1619,20 +1743,23 @@ def main():
     if len(args.write) > 1:
         fail('--write takes one file per call: standard input holds one file')
     if args.edit and args.write:
-        fail('--edit and --write both read standard input: pass --edit alone, with the '
-             'sections inside it as a "== fix.txt" block: "<<<<<<< SEARCH", "=======", '
-             'the "== <section>" lines and their code, ">>>>>>> REPLACE"')
+        fail('--edit and --write both read standard input: pass --write fix.txt alone, '
+             'with the "== <section>" lines and the "== <file>" blocks in one here-document')
     made = [(args.outdir.replace(os.sep, '/'), 'design.json')] \
         if args.spec or read_manifest(root) else []
     made.append((args.build.replace(os.sep, '/'), 'the build'))
     appendable = (fill_markers.FIX_FILE, args.bodies.replace(os.sep, '/'))
     if args.edit:
-        text = read_input('--edit')
-        apply_edits(root, text, made, appendable)
+        found, text = split_scenarios(read_input('--edit'))
+        apply_scenarios(root, found, appendable[-1])
+        if text.strip() or not found:
+            apply_edits(root, text, made, appendable)
     for target in args.write:
         text = read_input('--write')
         refused = []
         if os.path.basename(target) in appendable:
+            found, text = split_scenarios(text)
+            apply_scenarios(root, found, appendable[-1])
             text = apply_file_blocks(root, target, text, made, appendable, refused)
         if text.strip():
             write_input(root, target, text)
@@ -1648,7 +1775,9 @@ def main():
             continue
         with open(path, encoding='utf-8') as handle:
             text = handle.read()
-        rest = apply_file_blocks(root, target, text, made, appendable)
+        found, rest = split_scenarios(text)
+        apply_scenarios(root, found, appendable[-1])
+        rest = apply_file_blocks(root, target, rest, made, appendable)
         if rest != text:
             with open(path, 'w', encoding='utf-8') as handle:
                 handle.write(rest if rest.endswith('\n') else rest + '\n')
@@ -1766,7 +1895,8 @@ def main():
         if not run('application', command, root, kept=200):
             return 1
         WORKSHEET_CHANGES[:] = worksheet_changes(
-            before, worksheet_sections(os.path.join(root, gen_skeleton.WORKSHEET)))
+            before, worksheet_sections(os.path.join(root, gen_skeleton.WORKSHEET)),
+            fill_markers.expectations_of(os.path.join(root, 'scenarios.json'))[0])
         keep_pristine(root, args.build)
         if specs:
             os.makedirs(os.path.join(root, args.build), exist_ok=True)

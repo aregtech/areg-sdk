@@ -32,6 +32,7 @@ The file is `scenarios.json` unless `--file` says otherwise:
 | `router` | `true` starts `mtrouter` first. Default `false` |
 | `timeout` | seconds before the scenario is failed and killed. Default 60 |
 | `stop` | stops one process while the others run, so a peer can be seen reacting |
+| `delay` | seconds before the next process starts. Default 0.5 |
 
 ```bash
 python3 <areg-sdk>/tools/agent/run_scenarios.py               # exit 0 means it works
@@ -62,7 +63,9 @@ against the leading process's lines as they appear, a number of seconds, or abse
 ```
 
 `gen_skeleton.py --app` writes this scenario for a design whose consumer has steps and a
-reconnect deadline; its trigger, when it cannot pick one, is a worksheet section.
+reconnect deadline; its trigger, when it cannot pick one, is a worksheet section. It also
+writes `start-order`, the consumer 3 s ahead. Your own scenario is `== scenario <name>`
+and its JSON object in the `build_project.py` input: added, or replaced by name.
 
 **A scripted consumer on local IPC finishes in well under a second**, so a `stop` whose
 `after` matches a line partway through the script is read only once the lead has

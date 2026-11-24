@@ -864,7 +864,8 @@ def print_scenarios(root, mode):
         return
     if not scenarios:
         return
-    print('  scenarios.json already carries {}, and a new one is added by editing it:'
+    print('  scenarios.json already carries {}; a new one is "== scenario <name>" and its '
+          'JSON object, in a build_project.py call:'
           .format('one scenario' if len(scenarios) == 1
                   else '{} scenarios'.format(len(scenarios))))
     for scenario in scenarios:
@@ -873,8 +874,9 @@ def print_scenarios(root, mode):
         print('    "{}": {} -- the last one leads and ends it'
               .format(scenario.get('name', '?'), ', '.join(labels) or 'no process'))
     if mode == 'ipc':
-        print('    build_project.py adds "peer-lost" (the provider killed '
-              'mid-run): do not write it, and open no page for it.')
+        print('    build_project.py adds "peer-lost" (the provider killed mid-run) and, '
+              'for a consumer with steps, "start-order" (it starts first): do not write '
+              'them, and open no page for them.')
     else:
         print('    a peer going away is a scenario of its own, with "stop"; '
               'docs/agent/53-scenarios.md has its keys.')

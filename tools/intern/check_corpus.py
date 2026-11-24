@@ -507,7 +507,7 @@ TOOLS = ['setup_project.py', 'gen_skeleton.py', 'fsml_layout.py', 'run_scenarios
 # set growing one locally-justified paragraph at a time: raising this number is a
 # deliberate edit in a reviewed file, and the commit that raises it says what it bought.
 # The headroom is deliberately small: a ceiling with room in it ratchets nothing.
-CORPUS_CEILING = 204280
+CORPUS_CEILING = 204510
 
 PAGE_CEILING = 8 * KB
 # The stop the exception mechanism did not have. An entry in .budgets raises the
@@ -2945,6 +2945,8 @@ def run():
     check_tail_repeat(report)
     check_answer_file(report)
     check_peer_lost_scenario(report)
+    check_generated_proofs(report)
+    check_worksheet_changes_shown(report)
     check_peer_hold_midrun(report)
     check_timer_restart(report)
     check_stepped_evidence(report)
@@ -7222,12 +7224,14 @@ def check_peer_lost_named(report):
                         .format(fact, said[:240]))
             return
     edge = gen_skeleton.wrap_quoted('{} line `  "scenarios": [`.'.format('w' * 64), 77)
-    if not all(any('`  "scenarios": [`' in line for line in wrapped) for wrapped in (lines, edge)):
-        report.fail('peer-lost-named', 'the worksheet\'s scenario note breaks its SEARCH '
-                                       'anchor across lines')
+    if not any('"== scenario <name>"' in line for line in lines) \
+            or not any('`  "scenarios": [`' in line for line in edge):
+        report.fail('peer-lost-named', 'the worksheet\'s scenario note does not name '
+                                       '"== scenario <name>" on one line, or a quoted '
+                                       'anchor is broken across lines')
         return
     report.ok('peer-lost-named', 'the worksheet names the program a stop kills, the "proc" '
-                                 'edit that retargets it, and keeps its SEARCH anchor whole')
+                                 'edit that retargets it, and how a scenario of your own is sent')
 
 
 # What a design learns of the three message shapes, where it is decided: (place, phrase).
@@ -7249,7 +7253,7 @@ POINT_FACTS = (
     ('head', 'in a watcher the same three with watch_ in front'),
     ('head', 'an "expect_" section takes patterns only'),
     ('head', 'only the final check names them'),
-    ('head', 'A design change and its sections are one call, --edit in place of --write'),
+    ('head', 'A design change and its sections are one call: --write fix.txt'),
     ('enum', "the value's own name as declared"),
     ('state', 'A history substate goes in the states of the composite it resumes'),
     ('history', 'outside the composite names it'),
@@ -7631,7 +7635,11 @@ def check_edit_blocks(report):
             ('design and new fix.txt', block('design.json', '  "c": 2', '  "c": 3')
              + block('fix.txt', '', '== step_new\n//'), True),
             ('empty search in design.json', block('design.json', '', '  "d": 1'), False),
-            ('fix.txt sections outside a block', '== fix.txt\n== step_new\n//\n', False)):
+            ('fix.txt sections outside a block', '== fix.txt\n== step_new\n//\n', True),
+            ('design and bare sections', block('design.json', '  "c": 2', '  "c": 3')
+             + '== step_new\n//\n', True),
+            ('a section inside a design.json block',
+             block('design.json', '  "c": 2', '  "c": 3\n== step_new\n//'), False)):
         with tempfile.TemporaryDirectory() as root:
             with open(os.path.join(root, 'design.json'), 'w', newline='\n') as handle:
                 handle.write(design)
@@ -7669,6 +7677,50 @@ def check_edit_blocks(report):
                     'written into its bodies.txt section, so the next fill undoes it: '
                     '{!r}'.format(bodies))
         return
+    with tempfile.TemporaryDirectory() as root:
+        with open(os.path.join(root, 'design.json'), 'w', newline='\n') as handle:
+            handle.write(design)
+        with open(os.path.join(root, 'bodies.txt'), 'w', newline='\n') as handle:
+            handle.write('== step_go\n//\n')
+        said = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
+                module.apply_edits(root, block('bodies.txt', '  "c": 2', '  "c": 3'),
+                                   [('src/services', 'design.json')])
+        except SystemExit:
+            pass
+    if 'these lines are in design.json' not in said.getvalue():
+        report.fail('edit-blocks', 'a search block that names the wrong file does not name '
+                    'the file that holds its lines: {}'.format(said.getvalue().strip()))
+        return
+    with tempfile.TemporaryDirectory() as root:
+        with open(os.path.join(root, 'scenarios.json'), 'w', newline='\n') as handle:
+            json.dump({'scenarios': [{'name': 'smoke', 'procs': [{'name': 'app'}]},
+                                     {'name': 'late', 'procs': [{'name': 'x'}]}]}, handle)
+        with open(os.path.join(root, 'bodies.txt'), 'w', newline='\n') as handle:
+            handle.write('== step_go\n//\n')
+        found, rest = module.split_scenarios(
+            '== scenario late\n{"procs": [{"name": "app", "exit": 0}]}\n'
+            '== scenario lost\n{"procs": [{"name": "app"}]}\n== step_go\n//\n')
+        with contextlib.redirect_stdout(io.StringIO()):
+            module.apply_scenarios(root, found, 'bodies.txt')
+        with open(os.path.join(root, 'scenarios.json'), encoding='utf-8') as handle:
+            names = [(s['name'], s['procs'][0].get('exit'))
+                     for s in json.load(handle)['scenarios']]
+        try:
+            with contextlib.redirect_stdout(io.StringIO()), \
+                    contextlib.redirect_stderr(io.StringIO()):
+                module.apply_scenarios(root, module.split_scenarios(
+                    '== scenario bad\n{"procs": [}\n')[0], 'bodies.txt')
+            broken = 'applied'
+        except SystemExit:
+            broken = 'refused'
+    if names != [('smoke', None), ('late', 0), ('lost', None)] \
+            or rest != '== step_go\n//\n' or broken != 'refused':
+        report.fail('edit-blocks', '"== scenario <name>" does not replace by name, add a new '
+                    'one and keep the sections, or takes an object that is not JSON: {} {!r} {}'
+                    .format(names, rest, broken))
+        return
     twice = json.dumps({'scenarios': [{'name': 'smoke', 'procs': [{'name': 'app'}]},
                                       {'name': 'lost', 'procs': [{'name': 'app'}]}]},
                        indent=2)
@@ -7678,9 +7730,11 @@ def check_edit_blocks(report):
                     'them: {}'.format(why))
         return
     report.ok('edit-blocks', '--edit applies blocks that match once, across files, and '
-              'refuses every block when one matches nothing, twice (naming the JSON object '
-              'of each), or a generated source; a fix.txt block with no search lines adds '
-              'its sections; an edited expect list is written into its bodies.txt section')
+              'refuses every block when one matches nothing (naming the file that holds '
+              'it), twice (naming the JSON object of each), a section inside a JSON block, '
+              'or a generated source; sections outside a block, or in a fix.txt block with '
+              'no search lines, are added; an edited expect list is written into its '
+              'bodies.txt section; "== scenario <name>" adds or replaces one scenario')
 
 
 def check_worker_entry_name(report):
@@ -8729,6 +8783,121 @@ def check_peer_lost_scenario(report):
               'scenario: a stepped one is stopped at the hold its consumer makes when '
               'started with --hold, one with no steps gets the trigger as one worksheet '
               'section')
+
+
+def check_generated_proofs(report):
+    """A stepped two-process project gets a start-order scenario, its consumer first with
+    a head start and exit 0, and a design with no steps gets none; the worksheet says a
+    measured value is a pattern and how a scenario of one's own is sent; the main() that
+    reads the hold flag says so at its section."""
+    tools = os.path.join(ROOT, 'tools', 'agent')
+    sys.path.insert(0, tools)
+    import gen_skeleton
+
+    def no_steps(design):
+        for entry in design['interfaces']:
+            entry.pop('steps', None)
+
+    here = os.getcwd()
+    for edit in (None, no_steps):
+        holder = tempfile.mkdtemp()
+        try:
+            os.chdir(holder)
+            failed = lay_example_app(tools, edit)
+            if failed:
+                report.fail('generated-proofs', failed)
+                return
+            with open('scenarios.json', encoding='utf-8') as handle:
+                scenarios = json.load(handle)['scenarios']
+            ordered = [s for s in scenarios if s.get('name') == gen_skeleton.START_ORDER_SCENARIO]
+            sheet = ' '.join(open(gen_skeleton.WORKSHEET, encoding='utf-8').read()
+                             .replace('#|', ' ').split())
+            mains = [open(path, encoding='utf-8').read() for path in
+                     glob.glob(os.path.join('src', '**', 'main.cpp'), recursive=True)]
+        finally:
+            os.chdir(here)
+            shutil.rmtree(holder, ignore_errors=True)
+        if edit is no_steps:
+            if ordered:
+                report.fail('generated-proofs', 'a design with no steps gets a start-order '
+                            'scenario, which no check of its own can prove')
+                return
+            continue
+        first = ordered[0]['procs'] if ordered else []
+        if not first or not first[0].get('lead') or first[0].get('exit') != 0 \
+                or first[0].get('delay') != gen_skeleton.START_ORDER_DELAY \
+                or len(first) < 2 or any(p.get('expect') for p in first):
+            report.fail('generated-proofs', 'the stepped example gets no start-order '
+                        'scenario leading with its consumer, a head start and exit 0: {}'
+                        .format(ordered))
+            return
+        for phrase in ('is a pattern such as \\d+ ms, never the number it should come to',
+                       '"== scenario <name>" and its JSON object'):
+            if phrase not in sheet:
+                report.fail('generated-proofs', 'the worksheet does not say "{}"'.format(phrase))
+                return
+        held = [text for text in mains if '"{}"'.format(gen_skeleton.HOLD_FLAG) in text]
+        if not held or 'main() read {} before the model loaded'.format(
+                gen_skeleton.HOLD_FLAG) not in held[0]:
+            report.fail('generated-proofs', 'the main() that reads {} does not say so at its '
+                        'section'.format(gen_skeleton.HOLD_FLAG))
+            return
+    report.ok('generated-proofs', 'a stepped two-process project gets start-order, its '
+              'consumer first; the worksheet says a measured value is a pattern and how a '
+              'scenario of your own is sent; the hold-reading main() says so')
+
+
+def check_worksheet_changes_shown(report):
+    """The worksheet changes a design change made are printed after a failed step and in
+    every closing branch, not only when no body was written yet."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools', 'agent'))
+    try:
+        import build_project
+    except Exception as failure:                    # noqa: BLE001 - reported, not raised
+        report.fail('worksheet-changes', 'build_project.py does not import: {}'.format(failure))
+        return
+    kept = list(build_project.WORKSHEET_CHANGES)
+    build_project.WORKSHEET_CHANGES[:] = ['== timer_new (line 9)']
+    holder = tempfile.mkdtemp()
+    try:
+        os.makedirs(os.path.join(holder, 'src'))
+        with open(os.path.join(holder, 'src', 'P.cpp'), 'w', newline='\n') as handle:
+            handle.write('void p()\n{\n    // TODO(you) timer_new: what fires.\n}\n')
+        with open(os.path.join(holder, 'bodies.txt'), 'w', newline='\n') as handle:
+            handle.write('== request_old\nanswer();\n')
+        closing = build_project.closing_lines(holder, 'bodies.txt', ['design.json'])
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            build_project.run('scenarios', [sys.executable, '-c', 'raise SystemExit(1)'],
+                              holder)
+    finally:
+        build_project.WORKSHEET_CHANGES[:] = kept
+        shutil.rmtree(holder, ignore_errors=True)
+    missing = [where for where, text in (('the closing lines', '\n'.join(closing)),
+                                         ('a failed step', said.getvalue()))
+               if '== timer_new (line 9)' not in text]
+    holder = tempfile.mkdtemp()
+    try:
+        sheets = []
+        for text in ('#| head\n== main_run\n#| what it runs.\n\n\n#| ---- scenarios.json: '
+                     'what a run writes.\n== expect_smoke_app\n#| what app writes.\n',
+                     '#| head\n== main_run\n#| what it runs.\n'):
+            path = os.path.join(holder, 'w{}.txt'.format(len(sheets)))
+            with open(path, 'w', newline='\n') as handle:
+                handle.write(text)
+            sheets.append(build_project.worksheet_sections(path))
+    finally:
+        shutil.rmtree(holder, ignore_errors=True)
+    filled = build_project.worksheet_changes(sheets[0], sheets[1], {'expect_smoke_app'})
+    if len(filled) != 1 or 'reads as before' not in filled[0]:
+        missing.append('a filled scenario block, which it reports as changed or removed: '
+                       '{}'.format(filled))
+    if missing:
+        report.fail('worksheet-changes', 'the worksheet changes are not printed in {}, so '
+                    'the whole worksheet is read again'.format(' or '.join(missing)))
+        return
+    report.ok('worksheet-changes', 'the worksheet changes of a design change are printed '
+              'after a failed step and when bodies are written already, and a filled scenario block is no change')
 
 
 def check_scaffold_routing(report):

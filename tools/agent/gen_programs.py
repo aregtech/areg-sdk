@@ -1053,6 +1053,11 @@ def write_scenarios(path, programs, components, project_name, specs, deployments
                                           'args': ['--deployment', deployment]},
                                          **({'lead': True, 'exit': 0} if p.get('lead') else {}))
                                     for p in procs]})
+    ordered = gs.start_order(procs, procs[-1], scenarios[0]['timeout'],
+                             gs.driver_of(specs, driver.iface)['connect_seconds']) \
+        if driver and driver.steps and len(procs) > 1 else None
+    if ordered:
+        scenarios.append(ordered)
     reconnect = gs.driver_of(specs, driver.iface)['reconnect_seconds'] if driver else 0
     lost = next((c.program for c in components if c.kind == 'provides'
                  and driver.role in c.roles), None) if driver else None
@@ -1106,6 +1111,9 @@ def write_scenarios(path, programs, components, project_name, specs, deployments
           .format('A peer-lost scenario was added, and needs nothing from you.' if killed
                   else 'No peer-lost scenario was added: one is a scenario with "stop", '
                   'its keys in docs/agent/53-scenarios.md "The peer going away".'))
+    if ordered:
+        print(gs.START_ORDER_NOTE.format(gs.START_ORDER_SCENARIO, lead['name'],
+                                         gs.START_ORDER_DELAY))
     if killed:
         print('  peer-lost kills {} and expects {} to exit 1; its "stop" "proc" names'
               .format(killed, ' and '.join([lead['name']] + sorted(

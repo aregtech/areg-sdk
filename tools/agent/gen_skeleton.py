@@ -440,9 +440,9 @@ WORKSHEET_HEAD = """\
 #| in every program that uses the service. A name two files share is written
 #| <File>:<name>, as below. A run with new sections still open builds and runs
 #| the scenarios on their placeholders; only the final check names them.
-#| A design change and its sections are one call, --edit in place of --write: a
-#| "== design.json" block, then "== fix.txt", "<<<<<<< SEARCH", "=======", the
-#| sections, ">>>>>>> REPLACE".
+#| A design change and its sections are one call: --write fix.txt with the
+#| sections and a "== design.json" block, "<<<<<<< SEARCH", the lines as they
+#| are, "=======", the new lines, ">>>>>>> REPLACE", in one here-document.
 #|
 #| Writing {bodies} and running it is one request. Filling it one section at a
 #| time is {total} requests instead, and a request is billed for the whole
@@ -631,7 +631,6 @@ def scenario_runs(path):
         scenarios = json.loads(text)['scenarios']
     except (ValueError, OSError, KeyError, TypeError):
         return ''
-    anchor = next((line for line in text.splitlines() if '"scenarios": [' in line), None)
     runs, before = [], None
     for scenario in scenarios:
         procs = [spec for spec in (scenario.get('procs', []) if isinstance(scenario, dict)
@@ -657,11 +656,10 @@ def scenario_runs(path):
         before = binaries
     if not runs:
         return ''
-    said = ('This file runs {}. A scenario of your own starts these binaries, each proc '
-            'any of "binary", "lead", "stdin", "expect", "reject", "exit"').format('; '.join(runs))
-    if anchor:
-        said += ', added by a "== scenarios.json" SEARCH block after its line `{}`'.format(anchor)
-    return said + '.'
+    return ('This file runs {}. A scenario of your own starts these binaries, each proc '
+            'any of "binary", "lead", "stdin", "expect", "reject", "exit", "delay": '
+            '"== scenario <name>" and its JSON object, sent like a section, adds it, or '
+            'replaces the one of that name.').format('; '.join(runs))
 
 
 def wrap_quoted(text, width):
@@ -1349,6 +1347,8 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
         lines.append('#| The dialect is Python re, searched and not anchored, with')
         lines.append('#| MULTILINE on: ^ and $ meet every line, and a plain substring')
         lines.append('#| is a valid pattern. Escape . ( ) [ ] * + ? that mean themselves.')
+        lines.append('#| A value the run measures, a time or a count that can vary, is a')
+        lines.append('#| pattern such as \\d+ ms, never the number it should come to.')
         for line in wrap_quoted(scenario_runs(scenarios), 77):
             lines.append('#| {}'.format(line))
         for name, hint in holes:
@@ -4986,13 +4986,17 @@ def main_run(body, program=''):
     """The main() lines with the section for what the program starts once its model is
     loaded and before it waits to quit."""
     slot = 'main_run' + ('_' + program if program else '')
+    held = any('"{}"'.format(HOLD_FLAG) in line for line in body)
     lines = []
     for line in body:
         lines.append(line)
         if '::load_model(' in line:
             lines.append(marker(slot, 'what this program starts once its model is loaded, '
                                 'before it waits to quit: a thread, an event loop, a reader; '
-                                'quit_with(code) ends the program. Or one // line', 4))
+                                'quit_with(code) ends the program.{} Or one // line'.format(
+                                    ' main() read {} before the model loaded; an argument '
+                                    'of your own is read here from argv.'.format(HOLD_FLAG)
+                                    if held else ''), 4))
     return lines
 
 
@@ -5615,6 +5619,11 @@ SCENARIO_TODO = ('TODO(you) {}: one regular expression per line, each a line thi
 # while it serves the consumer, and the consumer exits 1. Its one hole is the line
 # that marks "while it serves", which only the author of the bodies knows.
 PEER_LOST_SCENARIO = 'peer-lost'
+# The scenario that starts the driving consumer first, and its head start in seconds.
+START_ORDER_SCENARIO = 'start-order'
+START_ORDER_DELAY = 3
+START_ORDER_NOTE = ('  A "{}" scenario was added: {} starts {} s before the rest and has '
+                    'to exit 0;\n  its steps are the proof, and it needs nothing from you.')
 
 # A wait at least this long holds the lead still long enough for the runner, which
 # polls every 50 ms, to kill the provider before the step after it begins.
@@ -5713,7 +5722,20 @@ def expect_slot(scenario, spec):
                                  re.sub(r'\W+', '_', proc_label(spec)).strip('_'))
 
 
-def update_scenarios(path, mode, iface, steps=(), reconnect=0):
+def start_order(procs, lead, timeout, connect):
+    """The scenario that starts the lead, a driver whose steps are the proof, before the
+    other processes; None when its connect deadline would end it first."""
+    if connect and connect <= START_ORDER_DELAY + 2:
+        return None
+    first = {'binary': lead['binary'], 'name': proc_label(lead), 'lead': True, 'exit': 0,
+             'delay': START_ORDER_DELAY}
+    return {'name': START_ORDER_SCENARIO, 'timeout': timeout + START_ORDER_DELAY,
+            'router': True,
+            'procs': [first] + [{'binary': spec['binary'], 'name': proc_label(spec)}
+                                for spec in procs if spec is not lead]}
+
+
+def update_scenarios(path, mode, iface, steps=(), reconnect=0, connect=0):
     """Point scenarios.json at the application that was just generated.
 
     The binaries and the router come from the file setup_project.py wrote, because
@@ -5752,6 +5774,14 @@ def update_scenarios(path, mode, iface, steps=(), reconnect=0):
     scenarios[0]['timeout'] = max(int(scenarios[0].get('timeout', 60)),
                                   60 + len(iface.requests) * STEP_INTERVAL_MS // 1000)
 
+    # A driver started before its provider proves it waits for it; its steps check.
+    ordered = None
+    if mode == 'ipc' and len(procs) > 1 and steps \
+            and not any(s.get('name') == START_ORDER_SCENARIO for s in scenarios):
+        ordered = start_order(procs, procs[-1], scenarios[0]['timeout'], connect)
+        if ordered:
+            scenarios.append(ordered)
+
     # A consumer that loses its provider exits 1 through the generated reconnect
     # deadline. With no deadline there is no exit to check.
     lost_written, lost_held = False, False
@@ -5786,6 +5816,9 @@ def update_scenarios(path, mode, iface, steps=(), reconnect=0):
           .format(len(procs), 'on' if scenarios[0].get('router') else 'off'))
     print('  worksheet, one regular expression per line. A scenario-level')
     print('  "stop": {"proc": "<name>", "after": "<regex>"} takes a peer away.')
+    if ordered:
+        print(START_ORDER_NOTE.format(START_ORDER_SCENARIO, proc_label(procs[-1]),
+                                      START_ORDER_DELAY))
     if lost_written:
         print('  A "{}" scenario was added: {} is killed while it serves, and {} has to'
               .format(PEER_LOST_SCENARIO, proc_label(procs[0]), proc_label(procs[-1])))
@@ -6030,7 +6063,8 @@ def main():
         for path in ensure_config(args.out):
             print('wrote  {}'.format(os.path.relpath(path).replace('\\', '/')))
         update_scenarios(args.scenarios, args.mode, iface, steps,
-                         driver_of(args.spec, iface)['reconnect_seconds'])
+                         driver_of(args.spec, iface)['reconnect_seconds'],
+                         driver_of(args.spec, iface)['connect_seconds'])
         first = not os.path.isfile(WORKSHEET)
         written = write_worksheet(retained, args.out, iface, args.doc,
                                   machine, args.machine, args.scenarios, steps)
