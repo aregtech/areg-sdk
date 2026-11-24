@@ -2882,6 +2882,7 @@ def run():
     check_shape_facts(report)
     check_point_facts(report)
     check_programs_gathered(report)
+    check_used_loss(report)
     check_late_arrival(report)
     check_self_transition(report)
     check_step_fall_through(report)
@@ -6726,6 +6727,67 @@ def check_programs_gathered(report):
         return
     report.ok('programs-gathered', 'every independent mistake of a "programs" block is '
                                    'refused in one call')
+
+
+def check_used_loss(report):
+    """A driver's steps stop while a used provider is lost and go on once it is back, and
+    that provider's deadline restarts the stall watchdog before its gone body; a client
+    of a component that drives nothing calls neither."""
+    tools = os.path.join(ROOT, 'tools', 'agent')
+    holder = tempfile.mkdtemp()
+    here = os.getcwd()
+    try:
+        project = os.path.join(holder, 'p')
+        os.makedirs(project)
+        os.chdir(project)
+        steps = [[sys.executable, os.path.join(tools, 'setup_project.py'), '--name', 'loss',
+                  '--root', '.', '--mode', 'ipc', '--sdk-root', ROOT],
+                 [sys.executable, os.path.join(tools, 'gen_docs.py'), '--example', 'programs'],
+                 [sys.executable, os.path.join(tools, 'gen_docs.py'), '--outdir',
+                  os.path.join('src', 'services'), '--force', '--chained', '--spec',
+                  'design.json'],
+                 [sys.executable, os.path.join(tools, 'gen_skeleton.py'), '--programs',
+                  '--services', os.path.join('src', 'services'), '--force', '--spec',
+                  'design.json']]
+        for index, command in enumerate(steps):
+            done = subprocess.run(command, capture_output=True, text=True)
+            if done.returncode != 0:
+                report.fail('used-loss', '{} failed: {}'.format(
+                    os.path.basename(command[1]), (done.stdout + done.stderr).strip()[-200:]))
+                return
+            if index == 1:
+                with open('design.json', 'w', encoding='utf-8', newline='\n') as handle:
+                    handle.write(done.stdout)
+        texts = {}
+        for path in glob.glob(os.path.join('src', '*', '*.cpp')):
+            with open(path, encoding='utf-8') as handle:
+                texts[os.path.relpath(path, 'src').replace('\\', '/')] = handle.read()
+    finally:
+        os.chdir(here)
+        shutil.rmtree(holder, ignore_errors=True)
+    driving = texts.get('customer/CustomerStockServiceClient.cpp', '')
+    driver = texts.get('customer/OrderServiceConsumer.cpp', '')
+    other = texts.get('desk/DeskStockServiceClient.cpp', '')
+    lost = re.search(r'ConnectionLost\)\)\s*\{(.*?)cReconnectSeconds != 0', driving, re.S)
+    gone = re.search(r'&timer == &mDeadline\)\s*\{(.*?)quit_with\(1\);', driving, re.S)
+    stops = re.search(r'::client_lost\(\)\s*\{(.*?)\n\}', driver, re.S)
+    back = re.search(r'::client_connected\(\)\s*\{(.*?)\n\}', driver, re.S)
+    problems = []
+    if not lost or 'mOwner.client_lost();' not in lost.group(1):
+        problems.append('the loss of a used provider does not call client_lost()')
+    if not gone or 'mOwner.resume_pace();' not in gone.group(1):
+        problems.append('its deadline does not restart the stall watchdog before quit_with(1)')
+    if not stops or 'mPace.stop_timer();' not in stops.group(1):
+        problems.append('client_lost() does not stop the pace')
+    if not back or 'resume_pace();' not in back.group(1):
+        problems.append('client_connected() does not resume the steps')
+    if not other or 'client_lost' in other or 'resume_pace' in other:
+        problems.append('a client of a component that drives nothing reaches the driver hooks')
+    if problems:
+        report.fail('used-loss', '; '.join(problems))
+        return
+    report.ok('used-loss', 'a lost used provider stops the steps of its driver until it is '
+                           'back, and its deadline restarts the stall watchdog')
 
 
 def check_step_driver(report):

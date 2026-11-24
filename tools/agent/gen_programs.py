@@ -266,10 +266,13 @@ def client_class(owner, iface, roles, cls, reconnect, driving=False, steps=(), c
               '                // The framework reconnects; the deadline is how long it is '
               'waited for.',
               '                if (is_quitting() == false)',
-              '                {',
+              '                {'] + (
+              ['                    mOwner.client_lost();'] if driving else []) + [
               gs.marker('lost', 'what losing this provider means to {} while it is '
-                        'waited for; the cReconnectSeconds deadline starts after it; '
-                        'never quit here'.format(owner), 20),
+                        'waited for{}; the cReconnectSeconds deadline starts after it; '
+                        'never quit here'.format(
+                            owner, '; the steps of {} wait until it is back'.format(owner)
+                            if driving else ''), 20),
               '                }',
               '',
               '                if ((cReconnectSeconds != 0) && (is_quitting() == false))',
@@ -288,7 +291,9 @@ def client_class(owner, iface, roles, cls, reconnect, driving=False, steps=(), c
               '    void process_timer(areg::Timer & timer) final',
               '    {',
               '        if (&timer == &mDeadline)',
-              '        {',
+              '        {'] + (
+              ['            // The stall watchdog of the owner counts again from here.',
+               '            mOwner.resume_pace();'] if driving else []) + [
               gs.marker('gone', 'what {} reports when this provider did not {}'
                         'within cReconnectSeconds; quit_with(1) follows, and a body that '
                         'keeps the program running returns before it'.format(
@@ -451,6 +456,26 @@ def with_clients(lines, component):
         lines[start + 3:start + 3] = ['                    {}.deliver_early();'.format(member)
                                       for member in early] + \
             ['                    ' + line for line in forget]
+        # A used provider lost stops the steps as the loss of this service does, and
+        # they go on once this service and every used provider are connected again.
+        holds = '    areg::Timer  mHold;   //!< Ends a step that waits for a time.' in lines
+        latches = '    areg::Timer  mLate;   //!< Starts replay_late() once the step has begun.' \
+            in lines
+        if '                else if (mHoldMs != 0)' in lines:
+            again = lines.index('                else if (mHoldMs != 0)')
+            lines[again] = '                else if ((mHoldMs != 0) && clients_connected())'
+        stopped = (['settle();'] if '    void settle()' in lines else []) + \
+            ['mPace.stop_timer();'] + (['mHold.stop_timer();'] if holds else []) + \
+            (['mLate.stop_timer();'] if latches else [])
+        resumed = ['        else if ((mStep != Step::Start) && (is_quitting() == false) &&',
+                   '                 is_connected() && clients_connected())',
+                   '        {',
+                   '            resume_pace();'] + (
+                  ['            if (mHoldMs != 0)',
+                   '            {',
+                   '                hold(mHoldMs);',
+                   '            }'] if holds else []) + [
+                   '        }']
         deleted = lines.index('    {}() = delete;'.format(component.cls))
         lines[deleted:deleted] = [
             '    //! True once every used provider is connected.',
@@ -468,6 +493,15 @@ def with_clients(lines, component):
             '            begin(Step::{});'.format(component.steps[0]['enum'])] + [
             '            {}.deliver_early();'.format(member) for member in early] + [
             '            ' + line for line in forget] + [
+            '        }'] + resumed + [
+            '    }',
+            '',
+            '    //! Stops the steps while a used provider is lost, once they have begun.',
+            '    void client_lost()',
+            '    {',
+            '        if (mStep != Step::Start)',
+            '        {'] + [
+            '            ' + line for line in stopped] + [
             '        }',
             '    }',
             '']

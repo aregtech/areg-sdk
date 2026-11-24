@@ -117,10 +117,20 @@ def answers_on(machine, iface, action):
         stimulus, _, state = place.partition(' in ')
         if stimulus in iface.response_of and any(stimulus == name for name, _ in iface.requests):
             states.setdefault(stimulus, []).append(state)
-    return ''.join('; request {} runs it (in {}) and is answered only when a body calls {}'
-                   .format(name, ', '.join(where),
-                           iface.spell('response', iface.response_of[name]))
-                   for name, where in states.items())
+    answered = ''.join('; request {} runs it (in {}) and is answered only when a body calls {}'
+                       .format(name, ', '.join(where),
+                               iface.spell('response', iface.response_of[name]))
+                       for name, where in states.items())
+    entered = {}
+    for place, target, calls in getattr(machine, 'before_entry', {}).get(action) or []:
+        stimulus, _, state = place.partition(' in ')
+        if stimulus in states:
+            where = entered.setdefault((stimulus, target, tuple(calls)), [])
+            if state not in where:
+                where.append(state)
+    return answered + ''.join('; on {} in {} it runs before {}\'s entry calls {}'.format(
+        stimulus, ', '.join(where), target, ', '.join(calls))
+        for (stimulus, target, calls), where in entered.items())
 
 
 # A line written only so the skeleton runs before any rule is filled in. It belongs to
@@ -256,7 +266,7 @@ def defined_names(text, cls=None):
 INTERNAL = re.compile(r'^(?:mIdleTicks|cStallTicks|resume_pace|mTrailCount|print_trail|mRan|'
                       r'cTrailMost|mEnding|mHoldMs|mJumped|mReplaying|mSettling|replay_late|'
                       r'settle|mNext|mHeld|mHoldOnce|mLate|mHold|mPace|mEarly|deliver_early|'
-                      r'client_connected|mConnected|stalled|begin|'
+                      r'client_connected|client_lost|mConnected|stalled|begin|'
                       r'arm_connect_deadline|mLate[A-Z]\w*|forget_late\w*)$')
 
 
@@ -482,16 +492,28 @@ FILLED_HEAD = ('filled with a // line already, which does nothing. A section of 
                'name replaces only that line, and any step_ check after it still runs: ')
 
 
+# What areg does around the framework callback a slot written filled sits in, by callback.
+FILLED_RUNS = {'unregister_event_consumers': 'runs on the worker thread as it stops, after '
+                                             'its last event'}
+
+
 def filled_sections(produced, out):
-    """Every slot written filled, as (name, path, file), in file order."""
+    """Every slot written filled, as (name, path, file, signature), in file order."""
     found = []
     for file_name, text in produced:
         path = os.path.join(out, file_name).replace('\\', '/')
-        for line in text.splitlines():
+        lines = text.splitlines()
+        for index, line in enumerate(lines):
             hit = FILLED.match(line)
             if hit:
-                found.append((hit.group(1), path, file_name))
+                found.append((hit.group(1), path, file_name, enclosing(lines, index)))
     return found
+
+
+def filled_run(signature):
+    """What areg does around the callback a filled slot sits in, or ''."""
+    called = re.search(r'(\w+)\s*\(', signature or '')
+    return FILLED_RUNS.get(called.group(1), '') if called else ''
 
 
 def filled_names(text):
@@ -797,7 +819,8 @@ PEER_LOST_NOTE = ['after this body the reconnect deadline starts: a provider not
 
 WATCH_LOST_NOTE = ['after this body the reconnect deadline starts: a provider not back within',
                    'cReconnectSeconds ends the run with exit 1, so the body only reports the',
-                   'loss. A reconnect_seconds of 0 waits for ever instead']
+                   'loss. A reconnect_seconds of 0 waits for ever instead. While the provider',
+                   'is connected no deadline runs: the watcher waits for ever between updates']
 
 # Added to the first update_ section of a file whose attributes carry a mFresh flag.
 FRESH_NOTE = ['mFresh<Name> is true in the body of the value subscribing delivers, on',
@@ -1276,8 +1299,12 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
         return name if counts[name] == 1 else '{}:{}'.format(os.path.basename(file_name), name)
 
     written = {}
-    for name, path, file_name in prefilled:
+    runs = {}
+    for name, path, file_name, signature in prefilled:
         written.setdefault(path, []).append(address(name, file_name))
+        if filled_run(signature):
+            runs.setdefault(path, []).append('#| {} is in {}: it {}.'.format(
+                address(name, file_name), signature, filled_run(signature)))
     paths = [os.path.join(out, file_name).replace('\\', '/') for file_name, _ in produced]
     for path in written:
         if not any(path == entry[2] for entry in sections):
@@ -1290,6 +1317,7 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
             current = path
             if path in written:
                 lines.append('#| {}{}'.format(FILLED_HEAD, ', '.join(written[path])))
+                lines.extend(runs.get(path, []))
                 lines.append('')
         if name is None:
             continue
@@ -1624,6 +1652,18 @@ class Interface:
         for _, _, where in moves:
             shared[where] = shared.get(where, 0) + 1
         states = {state.get('ID'): state.get('Name') for state in root.iter('State')}
+        entries = {state.get('ID'): [call.get('Action') for call in
+                                     state.findall('./EntryList/ActionCall')]
+                   for state in root.iter('State')}
+        # Action -> [(where, target, entry actions)]: a transition into another state whose
+        # entry calls actions, which run after this action.
+        self.before_entry = {}
+        for state, move, where in moves:
+            target = move.get('To')
+            if target and target != state.get('ID') and entries.get(target):
+                for call in move.iter('ActionCall'):
+                    self.before_entry.setdefault(call.get('Action'), []).append(
+                        (where, states.get(target, target), entries[target]))
         for state, move, where in moves:
             place = where
             if shared[where] > 1:
