@@ -458,8 +458,9 @@ WORKSHEET_HEAD = """\
 #| of this project carries its log scope already, so a section that logs, a
 #| "*_state" helper included, adds no include; each program writes its lines to
 #| logs/ beside its executable, and a scenario's "expect" matches them. Every
-#| header has <vector>, <map>, <unordered_map>, <deque> and <list> from areg's
-#| own headers, so a "*_state" keeping one adds no include either.
+#| header has <vector>, <map>, <unordered_map>, <deque>, <list>, <string>,
+#| <chrono>, <algorithm>, <functional> and <memory> from areg's own headers, so
+#| a "*_state" or body using one adds no include either.
 """
 
 def worksheet_sections(produced, out):
@@ -688,7 +689,9 @@ STEPS_NOTE = ['a step_ section runs only while its step is current. fail("why") 
               'go_to() take effect when the body is left, the one called last. fail()',
               'does not leave the body: return right after it, or what follows still',
               'runs. A step with nothing to check still takes one line: a //',
-              'comment saying so']
+              'comment saying so. A time a step measures between arrivals includes',
+              'their delivery, a few ms either way, so it differs from the provider\'s',
+              'own timing by that much']
 
 
 # The same contract as STEPS_NOTE, short enough to repeat on every later step_
@@ -2107,9 +2110,10 @@ def forward_reach(entry):
     brief = entry.get('brief', '')
     active, state = FORWARD_ACTIVE.search(brief), FORWARD_STATE.search(brief)
     if active:
-        return '   -- the {} instance active now; false if none'.format(active.group(1))
+        return ('   -- the {} instance active now; false if none: nothing ran, so a request '
+                'body answers its caller itself'.format(active.group(1)))
     if state:
-        return '   -- only the one {} hosts'.format(state.group(1))
+        return '   -- only the one {0} hosts; false when {0} is not active'.format(state.group(1))
     return ''
 
 
@@ -2524,12 +2528,23 @@ def default_expr(iface, type_name):
 def pooled_timer_helpers(timer):
     """The start and stop helpers of a timer with instances, one instance per key."""
     member, size = timer['member'], timer['instances']
-    return ['    //! Starts a free {} instance for key: it fires once, {} ms after the call; an ms '
-            'passed replaces the {}.'.format(timer['name'], timer['timeout'], timer['timeout']),
-            '    //! Returns false when all {} run: nothing is started.'.format(size),
+    return ['    //! Starts the {} instance of key again from now, or a free one when none runs for '
+            'key: it fires once, at least {} ms after the call; an ms passed replaces the {}.'
+            .format(timer['name'], timer['timeout'], timer['timeout']),
+            '    //! Returns false when all {} run for other keys: nothing is started.'.format(size),
             '    inline bool {}(uint32_t key, uint32_t ms = {})'.format(timer['start'],
                                                                      timer['timeout']),
             '    {',
+            '        for (uint32_t i = 0; i < {}; ++i)'.format(size),
+            '        {',
+            '            if ({0}Busy[i] && ({0}Key[i] == key))'.format(member),
+            '            {',
+            '                {0}[i].start_timer(ms, static_cast<areg::DispatcherThread &>'
+            '(master_thread()), 1);'.format(member),
+            '                return true;',
+            '            }',
+            '        }',
+            '',
             '        for (uint32_t i = 0; i < {}; ++i)'.format(size),
             '        {',
             '            if ({}Busy[i] == false)'.format(member),
@@ -2867,7 +2882,7 @@ def provider_class(iface, cls, machine=None, timers=(), workers=()):
             continue
         every = 'every {} ms until stopped'.format(timer['timeout']) \
             if timer['count'].endswith('CONTINUOUSLY') \
-            else 'once, {} ms after the call'.format(timer['timeout']) \
+            else 'once, at least {} ms after the call'.format(timer['timeout']) \
             if timer['count'] == '1' \
             else '{} times, every {} ms'.format(timer['count'], timer['timeout'])
         lines += ['    //! Starts {} again from now: it fires {}; an ms passed replaces the {}.'
@@ -2902,9 +2917,9 @@ def provider_class(iface, cls, machine=None, timers=(), workers=()):
         lines += ['        return (m{}Thread != nullptr);'.format(worker['name']),
                   '    }',
                   '',
-                  '    //! Releases {0}, which ends every hold() at once, stops its thread and '
-                  'waits until its current handler returns: only work outside hold() delays '
-                  'it.'.format(worker['name']),
+                  '    //! Stops {0}\'s thread, drops the events still queued for it, ends every '
+                  'hold() at once and waits until its current handler returns: only work '
+                  'outside hold() delays it.'.format(worker['name']),
                   '    //! {1}() then starts a new one on the same {0}, whose members keep their '
                   'values; events the stopped thread sent still reach this component.'
                   .format(worker['name'], worker['start']),
@@ -2912,6 +2927,7 @@ def provider_class(iface, cls, machine=None, timers=(), workers=()):
                   '    {',
                   '        if (m{}Thread == nullptr)'.format(worker['name']),
                   '            return;',
+                  '        m{}Thread->trigger_exit();'.format(worker['name']),
                   '        m{}.release();'.format(worker['name'])]
         if listens:
             lines.append('        m{0}.remove_listeners(*m{0}Thread);'.format(worker['name']))
@@ -3299,10 +3315,15 @@ def worker_class(iface, worker):
                   '',
                   '    void process_timer(areg::Timer & timer) final',
                   '    {',
-                  marker(worker['tick'], 'what {} does every {} ms on its own thread{}{}'.format(
+                  marker(worker['tick'], 'what {} does every {} ms on its own thread{}{}{}'.format(
                       cls, worker['period'], ': read, then {} to the provider'.format(
                           ' or '.join('send_{}(...)'.format(event['name']) for event in outbound))
-                      if outbound else '', hold_hint(worker))),
+                      if outbound else '', hold_hint(worker),
+                      '; mTick repeats from the thread\'s start and does not drift: restarted '
+                      'here, every period grows by this body\'s time{}'.format(
+                          '. Ticks due while a handler is in hold() run back to back after it, '
+                          'unless {}() ended it'.format(worker['stop'])
+                          if worker['manual'] else ''))),
                   '    }',
                   '']
     if inbound:
@@ -4556,6 +4577,9 @@ def consumer_class(iface, cls, steps=(), driver=None, hold=None):
             hint = 'what this broadcast means in every step'
         if dispatch:
             hint += '; it runs before the step_ check of the same broadcast'
+        if latch:
+            hint += ('; one kept for a later step that awaits it runs here once, on arrival, '
+                     'and later reaches only that step\'s check')
         said = marker(iface.spell('broadcast', name), hint, 12 if latch else 8)
         lines.append('    {')
         lines += replayed(said, 8) if latch else [said]

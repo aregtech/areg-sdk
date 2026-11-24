@@ -3221,7 +3221,7 @@ EXAMPLE_PROGRAMS = {
 }
 
 # A timed piece of behaviour reused by a machine, printed by --example submachine.
-EXAMPLE_ALIASES = {'machine': 'submachine'}
+EXAMPLE_ALIASES = {'machine': 'submachine', 'workers': 'worker'}
 EXAMPLE_MACHINE = {
     NOTE: ["A press that feeds a part before every pass. Feed is one hosted machine, timed",
            "and limited to two tries, used from two states of Press. Each hosting state",
@@ -3685,11 +3685,35 @@ def delivered_features(spec_path):
     return named if isinstance(named, list) else None
 
 
+def without_notes(node):
+    """A template block with its notes taken out."""
+    if isinstance(node, dict):
+        return {key: without_notes(value) for key, value in node.items() if key != NOTE}
+    if isinstance(node, list):
+        return [without_notes(value) for value in node]
+    return node
+
+
+def feature_shape(feature):
+    """Where each block of one feature goes in design.json, and its keys."""
+    if feature == 'machine':
+        return ['shape: gen_docs.py --example machine']
+    lines = []
+    for block in FEATURES[feature]:
+        node = TEMPLATE[block[0]] if len(block) == 1 else TEMPLATE[block[0]][0][block[1]]
+        lines.append('shape, {}: {}'.format(
+            'at the top' if len(block) == 1 else 'a key of its interface',
+            render({block[-1]: without_notes(node)})))
+    return lines
+
+
 def print_rules(features):
-    """The template's rules of each feature named, wrapped."""
+    """The template's rules of each feature named, wrapped, then the shape of its blocks."""
     for feature in features:
         print('== {}'.format(feature))
         for line in textwrap.wrap(feature_rules(feature), 88):
+            print(line)
+        for line in feature_shape(feature):
             print(line)
 
 
@@ -3840,14 +3864,16 @@ def main():
                         help='a JSON description; pass it once per spec file')
     parser.add_argument('--outdir', help='the directory the documents are written to')
     parser.add_argument('--example', nargs='*', action='extend',
-                        choices=['service', 'programs', 'submachine', 'machine', 'worker'],
+                        choices=['service', 'programs', 'submachine', 'machine', 'worker',
+                                 'workers', 'timers', 'steps', 'sources'],
                         help='print a whole spec to copy, and write nothing; several names '
                              'print several in one call, "service" when none is named. '
                              '"programs" prints one of several services in several '
                              'programs: roles, uses, threads and deployments. "submachine" '
                              '("machine" too) prints a timed machine hosted from two states '
                              'and run N times; "service" already holds a machine. "worker" '
-                             'prints a provider with a worker thread')
+                             'prints a provider with a worker thread; "timers", "steps" and '
+                             '"sources" print their rules and shape, as --rules does')
     parser.add_argument('--template', metavar='PATH',
                         help='write a spec with every key present and empty, each section '
                              'with its note, to fill in. A file there that carries work is '
@@ -3877,6 +3903,9 @@ def main():
         names = list(dict.fromkeys(EXAMPLE_ALIASES.get(name, name)
                                    for name in args.example or ['service']))
         for name in names:
+            if name in FEATURES:
+                print_rules([name])
+                continue
             if len(names) > 1:
                 print('== gen_docs.py --example {}'.format(name))
             print(render({'service': EXAMPLE, 'programs': EXAMPLE_PROGRAMS,

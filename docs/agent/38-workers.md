@@ -102,9 +102,9 @@ A provider body calls `send_set_paused(paused)`; it returns false until the work
 started. No `startup`, `shutdown` or `includes` line is needed. Two roles of such a
 provider run in threads of their own.
 
-`"start": false`: a body calls `start_sampler()`; `stop_sampler()` ends every `hold()`
-a handler waits in, stops the thread and waits only for work outside `hold()`; stop
-then start gives a stuck worker a new thread. Shutdown stops it.
+`"start": false`: a body calls `start_sampler()`; `stop_sampler()` drops its queued
+events, ends every `hold()`, stops the thread and waits only for work outside `hold()`;
+stop then start replaces a stuck worker's thread. Shutdown stops it.
 
 ## 5. Who sends to whom
 

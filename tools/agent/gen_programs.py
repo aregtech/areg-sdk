@@ -1155,7 +1155,9 @@ def wiring(programs, components, deployments=()):
                                          for _, rs, _ in c.clients for r in rs))),
                   'connected fails at once: request_<name>_failed(ServiceUnavailable). Hold',
                   'such a request for that client\'s connected section, answer the caller',
-                  'with an error, or retry later, as the application needs.']
+                  'with an error, or retry later, as the application needs.',
+                  'A client\'s request_<name>_failed is generated and only logs the reason:',
+                  'a caller held for that request gets no answer from it.']
     return lines
 
 

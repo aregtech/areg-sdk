@@ -124,7 +124,7 @@ refusal in section 4 and **have no use before that moment**; one reached for ear
 costs a turn.
 
 **Nothing else under `tools/` is yours**: the rest checks this repository's own
-corpus and tells you nothing about your application.
+corpus.
 
 `docs/agent/api.json` states the same contract machine-readably: the naming
 transforms, the connection states, and every section 6 rule with its detection hint.
@@ -146,12 +146,13 @@ redesign, not an edit; know them first.
 - **Never call a request in a constructor.** Any later handler may send one; sent before
   connecting, it fails at once: `request_<name>_failed(ServiceUnavailable)`.
 - **Never treat a disconnect as fatal.** `Disconnected`, `ConnectionLost` and `Failed`
-  reconnect on their own; only `Rejected` and `Shutdown` are terminal.
+  reconnect on their own; only `Rejected` and `Shutdown` are terminal. To give up,
+  use the `reconnect_seconds` deadline.
 - **Never block inside a request, response, broadcast or update handler.** Blocking a
   dispatcher thread stops every component in it. Use a timer or a worker thread.
 - **Never override a `broadcast_*` or `on_*_update` without subscribing.** The handler
   runs only after `notify_on_...(true)`; without it the application waits for ever.
-- **Never use exceptions.** AREG does not throw and does not catch. Return `bool`,
+- **Never use exceptions.** AREG neither throws nor catches. Return `bool`,
   `std::optional`, or an error code.
 
 The other twelve are one-line fixes: a `REGISTER_WORKER_THREAD` consumer name the

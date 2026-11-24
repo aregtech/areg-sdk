@@ -1,7 +1,8 @@
 # Periodic and delayed work
 
-A generated provider declares its own in `design.json`, as `"timers"` of its interface:
-the generator writes the rest, and a `timer_<name>` worksheet section.
+A generated provider declares its own in `design.json`, as `"timers"` of its interface,
+`[{"name": "Retry", "timeout": 500, "repeat": 1, "start": false}]`: the generator writes
+the rest, and a `timer_<name>` worksheet section.
 
 A component that has to do something repeatedly, or after a delay, owns a
 `areg::Timer` and inherits `areg::TimerConsumer`. The timer fires on a dispatcher
@@ -51,14 +52,14 @@ private:
 | `start_timer(ms, thread, count)` | Fires on the named dispatcher thread |
 | `stop_timer()` | Stops it; safe whether or not it is running |
 
-`count` is how many times it fires: `areg::TimerBase::CONTINUOUSLY` until stopped, or
-`areg::TimerBase::ONE_TIME` for a single delayed call.
+`count` is how many times it fires: `areg::TimerBase::CONTINUOUSLY` until stopped,
+without drift, or `areg::TimerBase::ONE_TIME` for one delayed call; one restarted in its
+callback adds the callback's time to each period.
 
-Prefer the three argument form inside a component and pass the owning
-`ComponentThread`. It states where the callback runs instead of depending on which
-thread happened to call. The constructor is handed that thread; anywhere else, a
-component reaches its own with `master_thread()` -- `42-runtime-api.md` section 3,
-which is also where a component's role name and address are.
+In a component prefer the three argument form with the owning `ComponentThread`:
+it states where the callback runs. The constructor is handed that thread; anywhere
+else, a component reaches its own with `master_thread()` -- `42-runtime-api.md` section 3,
+which also gives a component's role name and address.
 
 ---
 
@@ -114,5 +115,4 @@ which is also where a component's role name and address are.
 - [ ] The timer is a member of the component, not a local.
 - [ ] The component inherits `areg::TimerConsumer` and overrides `process_timer`.
 - [ ] `process_timer` does not block, sleep or loop for long.
-- [ ] Timers are told apart by address when there is more than one; by name only
-      against `starts_with` or another timer's `name()`, never against a literal.
+- [ ] Several timers are told apart by address, never by a literal name.
