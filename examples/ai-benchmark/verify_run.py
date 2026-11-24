@@ -93,7 +93,7 @@ REQUIREMENTS = {
 # How a task names its programs, and how an agent reports its checklist.
 PROGRAMS_RE = re.compile(r'\b(two|three|four|five)\s+separate\s+programs\b', re.IGNORECASE)
 PROGRAM_COUNT = {'two': 2, 'three': 3, 'four': 4, 'five': 5}
-CLAIM_RE = re.compile(r'acceptance items passing\s*\|([^|\n]*)', re.IGNORECASE)
+CLAIM_RE = re.compile(r'\|\s*\**acceptance\b[^|\n]*\|([^|\n]*)', re.IGNORECASE)
 COUNT_RE = re.compile(r'(\d+)(?:\s+of\s+(?:the\s+)?|\s*/\s*)(\d+)')
 # The lines a task says its programs print: a fenced block with the info string "lines".
 LINES_RE = re.compile(r'^```lines[ \t]*\n(.*?)^```', re.MULTILINE | re.DOTALL)

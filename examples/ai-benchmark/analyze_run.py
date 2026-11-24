@@ -734,6 +734,9 @@ def main():
         m = e.get("message")
         if not isinstance(m, dict) or e.get("type") != "assistant":
             continue
+        # A "<synthetic>" message is written by the CLI itself, not by an API request.
+        if m.get("model") == "<synthetic>":
+            continue
         mid = m.get("id")
         u = m.get("usage") or {}
         names = []
@@ -800,7 +803,16 @@ def main():
                     r["said"].extend(said)
                     break
     if not requests:
-        sys.exit("no assistant request in %s" % tr)
+        stop = result.get("terminal_reason") or "unknown"
+        if result.get("api_error_status"):
+            stop += " %s" % result.get("api_error_status")
+        if args.record:
+            record(run, meta, {"stop": stop, "prefix": "none", "ttl": "none"})
+        print("== %s" % run)
+        print("   INCOMPLETE: no API request was answered; the run stopped on %s" % stop)
+        if result.get("result"):
+            print("   %s" % result["result"])
+        sys.exit(1)
 
     fresh = tot["input_tokens"] + tot["output_tokens"]
     base = (tot["input_tokens"] * PRICE_IN + tot["cache_read_input_tokens"] * PRICE_READ +

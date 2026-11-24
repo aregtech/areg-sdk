@@ -1056,7 +1056,8 @@ def main():
             if swapped:
                 print('nothing holds "{}"; areg {}, so "{}":'.format(
                     args.search, ' and '.join(swapped), spelt))
-                if not search(headers, spelt) and not search_described(headers, args.search):
+                if (not search(headers, spelt) and not search_described(headers, spelt)
+                        and not search_described(headers, args.search)):
                     print('nothing holds "{}" either'.format(spelt))
                     missing += 1
             elif not search_described(headers, args.search):

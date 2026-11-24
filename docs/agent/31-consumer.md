@@ -167,11 +167,11 @@ if (areg::is_service_connected(status))
 ```
 
 An attribute handler is called at once on subscribing with the value the proxy holds,
-not valid on a first subscription; then with the provider's current value; then on
-every change. A request sent right after subscribing reaches the provider after that
-current value is sent, so the first value that arrives after the request is the state
-before it: a request's result is read from its response or a broadcast. Outside the
-handler, a consumer reads the value as `x(state)`: its getter always takes the state.
+invalid unless another consumer of the proxy stayed subscribed; then with the provider's
+current value; then on every change. A request sent right after subscribing reaches the
+provider after that value is sent, so the first value arriving after the request is the
+state before it: a request's result is read from its response or a broadcast. Outside
+the handler, the getter is `x(state)`: it always takes the state.
 Always check the `areg::DataState` argument: the value is meaningful only when
 it is `areg::DataState::DataIsOK`. The other states are `DataIsInvalid`,
 `DataIsUnavailable`, `DataUnexpectedError` and `DataIsUndefined`.
