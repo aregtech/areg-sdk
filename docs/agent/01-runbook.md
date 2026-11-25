@@ -247,8 +247,10 @@ lines -- `find`, `ls -R`, a raw compiler run -- is piped through `grep` or `head
 
 ## 8. Fix -- bounded, then stop
 
-You are finished when it builds **and** the scenario exits 0, every requirement of
-the task printed by the check that compared it. Keep going until it does, within:
+You are finished when it builds **and** every scenario passes, each requirement a run
+can show printed by the check that compared it. One no run can show -- a long deadline,
+a failure exit -- is implemented and reported as not shown, never proven by another
+revision; one the code lacks is a fix. Keep going until then, within:
 
 - at most **3 build-and-fix cycles**
 - at most **3 run-and-fix cycles**

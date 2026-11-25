@@ -67,8 +67,8 @@ Process: {"binary": "myapp", "args": [], "expect": ["regex"], "exit": 0}
 
 Stop: {"proc": "provider", "after": "consumer: ready", "signal": "term"}
   proc     The process to stop, by its name.
-  after    A regular expression: the process is stopped once this matches the
-           lead's lines. A number instead waits that many seconds. Omitted, the
+  after    A regular expression: the process is stopped once this matches a
+           line of any process. A number instead waits that many seconds. Omitted, the
            process is stopped as soon as it is running.
   signal   "term" (default) or "kill". "kill" is an abrupt loss of the peer.
   A list of these runs them in order.
@@ -659,14 +659,15 @@ def resolve_stops(scenario, handles, index_of):
     return pending
 
 
-def fire_stops(pending, started, text):
-    """Stop every process whose trigger has come true. Returns what is left."""
+def fire_stops(pending, started, texts):
+    """Stop every process whose trigger has come true in any of texts. Returns what is left."""
     left = []
     for entry in pending:
         after = entry['after']
         ready = (after is None
                  or (isinstance(after, (int, float)) and time.time() - started >= after)
-                 or (isinstance(after, str) and re.search(after, text, re.MULTILINE)))
+                 or (isinstance(after, str)
+                     and any(re.search(after, text, re.MULTILINE) for text in texts)))
         if ready:
             entry['handle'].stopped_by_scenario = True
             entry['fired_at'] = time.time() - started
@@ -712,7 +713,7 @@ def stops_missed(pending, lead=None, code=None, output='', seen=''):
     if isinstance(after, (int, float)):
         why = 'the run ended before {}s'.format(after)
     else:
-        why = 'nothing matched {!r} in the lines of {}{}'.format(after, lead, seen)
+        why = 'nothing matched {!r} in the lines of any process{}'.format(after, seen)
     if code:
         last = [line.strip() for line in output.splitlines() if line.strip()]
         return ('the stop on {} never fired: {}, and {} exited {} before it with nothing '
@@ -733,7 +734,7 @@ def stops_missed(pending, lead=None, code=None, output='', seen=''):
 
 
 def elsewhere(entry, lead_index, handles, readers):
-    """Where a stop's trigger was printed when the lead's lines did not hold it."""
+    """The lead's line nearest to a stop's trigger that no process printed."""
     after = entry['after']
     if not isinstance(after, str):
         return ''
@@ -746,10 +747,9 @@ def stop_unmatched(entry, lead_index, handles, readers):
     after = entry['after']
     if not isinstance(after, str):
         return 'the stop on {} never fired'.format(entry['proc'])
-    return ('the stop on {} never fired: nothing matched {!r} in the lines of {}, the lead, '
-            'whose lines alone a stop\'s "after" is matched against{}'.format(
-                entry['proc'], after, proc_name(handles[lead_index][0]),
-                elsewhere(entry, lead_index, handles, readers)))
+    return ('the stop on {} never fired: nothing matched {!r} in the lines of any '
+            'process{}'.format(entry['proc'], after,
+                               elsewhere(entry, lead_index, handles, readers)))
 
 
 # A stop that fires less than this before the lead exits came too late to be the cause.
@@ -910,12 +910,16 @@ def run_scenario(scenario, build_dirs, verbose, quiet, observed=None, reader_cla
                 own_exit = set(index for index, (spec, _) in enumerate(handles)
                                if index != lead_index and spec.get('exit') is not None)
                 reader = readers[lead_index]
+
+                def texts():
+                    return [other.text() for other in readers.values()]
+
                 started = time.time()
                 deadline = started + timeout
                 lead_done = False
                 while True:
                     if not lead_done:
-                        pending = fire_stops(pending, started, reader.text())
+                        pending = fire_stops(pending, started, texts())
                     for index, (_, handle) in enumerate(handles):
                         if index not in ended and handle.poll() is not None:
                             ended[index] = time.time() - launched[index]
@@ -928,7 +932,7 @@ def run_scenario(scenario, build_dirs, verbose, quiet, observed=None, reader_cla
                         at_lead_end = dict((index, other.text())
                                            for index, other in readers.items())
                         waiting = pending
-                        pending = fire_stops(pending, started, reader.text())
+                        pending = fire_stops(pending, started, texts())
                         for entry in waiting:
                             if entry not in pending:
                                 entry['late'] = True
@@ -1365,6 +1369,16 @@ def self_test():
                   'its last line: {}'.format(detail if not passed else caught.getvalue()))
             return 1
 
+        # A trigger printed by a process other than the lead fires the stop too.
+        by_peer = dict(watched, name='stop-on-a-peer-line',
+                       stop={'proc': 'watcher', 'after': 'provider: serving',
+                             'signal': 'kill'})
+        passed, _, detail = run_scenario(by_peer, [root], False, True)
+        if not passed:
+            print('self-test FAILED: a stop whose trigger a peer printed did not fire: {}'
+                  .format(detail))
+            return 1
+
         # An exit-code failure also names the expectations still open.
         unfilled = dict(scenario, name='exit-and-open-expectation')
         unfilled['procs'] = [dict(scenario['procs'][0],
@@ -1595,15 +1609,15 @@ def self_test():
                   'ended was judged by the runner\'s stop: {}'.format(detail))
             return 1
 
-        # A timeout with a stop still pending names whose lines the trigger is read in.
-        unmatched = {'name': 'stop-read-in-the-lead', 'timeout': 5,
-                     'stop': dict(fired['stop']),
+        # A timeout with a stop still pending says no process printed its trigger.
+        unmatched = {'name': 'stop-never-printed', 'timeout': 5,
+                     'stop': dict(fired['stop'], after='NEVER_PRINTED'),
                      'procs': [fired['procs'][0], fired['procs'][1],
                                {'binary': provider, 'name': 'server', 'lead': True}]}
         passed, _, detail = run_scenario(unmatched, [root], False, True)
-        if passed or 'consumer printed it' not in detail or 'timed out' not in detail:
-            print('self-test FAILED: a timeout with a stop pending did not name where its '
-                  'trigger was printed: {}'.format(detail))
+        if passed or 'any process' not in detail or 'timed out' not in detail:
+            print('self-test FAILED: a timeout with a stop pending did not say that no '
+                  'process printed its trigger: {}'.format(detail))
             return 1
 
         quiet = busy_verdict(0.3, 10.0, {'a': 'step one\n'}) or \
@@ -1614,16 +1628,16 @@ def self_test():
                   .format(quiet, busy))
             return 1
 
-        print('self-test ok: 20 case(s): end of input, an unfired stop, a fired stop, '
-              'a peer left running by a stop, '
+        print('self-test ok: 21 case(s): end of input, an unfired stop, a fired stop, '
+              'a peer left running by a stop, a stop on a peer\'s line, '
               'an exit failure naming an open expectation, a stop on the last line of an '
               'exited lead, a stop too late for the lead, '
               'output pressure, a scenario that asserts nothing, a lead that stopped '
               'on its own failure, a stop missed by a failed lead, lines expected of '
               'the wrong process, the nearest '
               'line to a miss, a router this run did not start, a late exit after a '
-              'stop and without one, an exit never reached after a stop and without one, a stop read in the '
-              'lead, a busy scenario')
+              'stop and without one, an exit never reached after a stop and without one, a stop no process '
+              'triggered, a busy scenario')
         return 0
     finally:
         shutil.rmtree(root, ignore_errors=True)

@@ -260,6 +260,38 @@ def defined_names(text, cls=None):
     return members, helpers
 
 
+def restricted_names(text, cls, helpers):
+    """The helpers of cls declared protected or private, and its friend classes."""
+    lines = text.splitlines()
+    head = 'class {} '.format(cls)
+    start = next((index for index, line in enumerate(lines) if line.startswith(head)), 0)
+    hidden, friends, public = [], [], False
+    for line in lines[start:]:
+        if line.strip() in ACCESS:
+            public = line.strip() == 'public:'
+            continue
+        friend = FRIEND.match(line)
+        if friend:
+            friends.append(friend.group(1))
+            continue
+        spelt = ' '.join(line.split()).rstrip('{;').strip()
+        if not public and spelt in helpers and spelt not in hidden:
+            hidden.append(spelt)
+    return hidden, friends
+
+
+def held_elsewhere(cls, carried):
+    """True when another listed class holds a cls by value, not by reference."""
+    held = re.compile(r'(?:^|[\s<(,])(?:\w+::)*{}\s+m[A-Z]\w*'.format(re.escape(cls)))
+    return any(other != cls and any(held.search(spelt) for spelt, _ in members)
+               for other, members, *_ in carried.values())
+
+
+# The access specifiers of a class body, and a friend declaration in it.
+ACCESS = ('public:', 'protected:', 'private:')
+FRIEND = re.compile(r'^\s*friend\s+class\s+(\w+)\s*;')
+
+
 # The generated members and helpers that only generated code reads: the driver's
 # bookkeeping, the stall watchdog, the trail, the late and early arrival store, and the
 # first-connect deadline. The worksheet names them without a description.
@@ -1143,10 +1175,12 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
     carried = {}
     for file_name, text in produced:
         if file_name.endswith('.hpp'):
-            members, helpers = defined_names(text, os.path.basename(file_name)[:-4])
+            cls = os.path.basename(file_name)[:-4]
+            members, helpers = defined_names(text, cls)
+            hidden, friends = restricted_names(text, cls, helpers)
             if members or helpers:
                 carried[file_name] = (os.path.basename(file_name)[:-4], members, helpers,
-                                      helper_docs(text))
+                                      helper_docs(text), hidden, friends)
 
     total = len(sections) + len(holes)
     files = len(set(file_name for _, _, _, file_name, _ in sections)) + (1 if holes else 0)
@@ -1160,7 +1194,7 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
                      '#| that reads the wrong one, not at the declaration. A helper is\n'
                      '#| listed with what it does, so a body calls it without reading\n'
                      '#| the generated file it is declared in:\n#|')
-        for _, (cls, members, helpers, docs) in sorted(carried.items()):
+        for _, (cls, members, helpers, docs, hidden, friends) in sorted(carried.items()):
             lines.append('#|   {}'.format(cls))
             internal = []
             for spelt, note in members:
@@ -1181,6 +1215,13 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
             if internal:
                 for line in textwrap.wrap('generator state no body reads: ' + ', '.join(
                         dict.fromkeys(internal)), 79):
+                    lines.append('#|     {}'.format(line))
+            hidden = [spelt_name(spelt) + '()' for spelt in hidden if not is_internal(spelt)]
+            if hidden and held_elsewhere(cls, carried):
+                for line in textwrap.wrap('protected or private, so only sections of {} '
+                                          'call: {}'.format(' and '.join([cls] + friends),
+                                                            ', '.join(dict.fromkeys(hidden))),
+                                          79):
                     lines.append('#|     {}'.format(line))
         lines.append('#|')
     hold = peer_hold(steps) if steps else None

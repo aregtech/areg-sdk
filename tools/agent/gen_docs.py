@@ -3466,7 +3466,9 @@ TEMPLATE = {
                    "otherwise a body calls start_<name>(). Each gets a timer_<name> section.",
                    "<name> there is the name in snake_case: SessionDeadline gives",
                    "start_session_deadline(), stop_session_deadline(), timer_session_deadline.",
-                   "Delays that overlap: \"instances\": N (1 to 64), N timers of repeat 1, one per key.",
+                   "Delays that overlap: \"instances\": N (1 to 64), N timers of repeat 1, one per key:",
+                   "start_<name>(key) is false when all N run for other keys, stop_<name>(key),",
+                   "and timer_<name> reads key, the one start_<name>() took.",
                    "A deadline on silence is repeat 1, started again by start_<name>() on",
                    "each arrival; never a short repeat 0 that compares clocks."],
             "name": "", "timeout": 1000, "repeat": 0, "start": False, "description": ""

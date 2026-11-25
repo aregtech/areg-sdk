@@ -50,7 +50,7 @@ prints what the process wrote. Never start the processes by hand with `&`, `slee
 ## The peer going away
 
 `stop` ends one process while the rest run on. `after` is a regular expression matched
-against the leading process's lines as they appear, a number of seconds, or absent for
+against every process's lines as they appear, a number of seconds, or absent for
 "as soon as it is running"; `"signal": "kill"` is an abrupt loss, `"term"` the default:
 
 ```json

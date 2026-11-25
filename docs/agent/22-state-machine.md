@@ -318,7 +318,6 @@ taking the same arguments. `build_project.py --spec` writes both.
 - Never edit `*FSM.*`, `*ActionHandler.*` or `*Defs.*`. Change the `.fsml`.
 - Never target a `Kind="Start"`, nor a `Kind="History"` from inside its own level.
 - Never leave a trigger that carries a request without a transition in a state the
-  machine can be in. The stimulus is dropped, no action answers the caller, and the
-  consumer waits until its deadline for a response that was never sent. A state that
-  should turn the request down still needs its own transition, calling that request's
-  own refusal action.
+  machine can be in, unless the request body answers when the trigger returns `false`.
+  Otherwise the stimulus is dropped, no action answers the caller, and the consumer
+  waits until its deadline for a response that was never sent.

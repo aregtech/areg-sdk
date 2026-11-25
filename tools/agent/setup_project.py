@@ -484,9 +484,9 @@ the lines the scenario expects and stops every process it started. These two com
 are the whole route, on both systems, and nothing else here starts a process.
 
 **`--run` exiting 0 is what done means**, and the lines it prints are the evidence to
-report. Every acceptance item belongs in `scenarios.json`, the peer going away as a
-scenario-level `"stop"`. Never start the processes by hand with `&`, `sleep`, `pkill`
-or `ps`.
+report. Every acceptance item a run can show belongs in `scenarios.json`, the peer
+going away as a scenario-level `"stop"`. Never start the processes by hand with `&`,
+`sleep`, `pkill` or `ps`.
 {manual}
 Executables are written to `build/bin/`. The suffix is `.elf` on Linux, `.mac` on
 macOS and `.exe` on Windows.

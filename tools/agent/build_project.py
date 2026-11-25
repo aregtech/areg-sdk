@@ -2002,7 +2002,7 @@ def main():
                        explain=lambda lines: body_sections(root, args.bodies, lines)):
                 return 1
         print('')
-        for line in passed_lines(args.build, args.only):
+        for line in passed_lines(args.build, args.only) + WORKSHEET_CHANGES:
             print(line)
         return 0
 
