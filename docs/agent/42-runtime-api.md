@@ -199,7 +199,7 @@ a safe state. A `Lock` or `ScopedLock` that cannot take its object calls
 `areg::report_lock_failure(reason)` (`FatalError.hpp:60`) and continues, or ends the
 process when the environment sets `AREG_LOCK_FAILURE_FATAL=1`. `std::mutex` is allowed;
 the framework's own waits and timeouts use the areg types. Never wait on any of them in a
-handler: `AGENTS.md` section 6 forbids blocking there.
+handler: `check_contract.py` reports blocking there (P-06).
 
 ---
 

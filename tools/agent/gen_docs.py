@@ -1295,23 +1295,23 @@ def check_codegen(documents, prefix, imported=()):
     written. What it refuses is reported in its own words: a name C++ cannot carry, a
     keyword, two attributes with one accessor. An imported document is checked with
     the documents that host it."""
-    import hashlib
+    import shutil
     import tempfile
     everything = [(prefix + name, text) for name, text in documents] + list(imported)
-    digest = hashlib.sha1('\n'.join(name + '\n' + text for name, text in everything)
-                          .encode('utf-8')).hexdigest()
-    holder = os.path.join(tempfile.gettempdir(), 'areg-gen-docs', digest)
-    paths = []
-    for name, text in everything:
-        path = os.path.abspath(os.path.join(holder, name))
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, 'w', encoding='utf-8', newline='\n') as handle:
-            handle.write(text)
-        paths.append(path)
+    holder = tempfile.mkdtemp(prefix='areg-gen-docs-')
     try:
+        paths = []
+        for name, text in everything:
+            path = os.path.abspath(os.path.join(holder, name))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, 'w', encoding='utf-8', newline='\n') as handle:
+                handle.write(text)
+            paths.append(path)
         report = codegen_names.refusal(paths, holder)
     except codegen_names.CodegenError as error:
         fail(str(error))
+    finally:
+        shutil.rmtree(holder, True)
     if report:
         fail('codegen.jar refuses the documents this design describes. Nothing was '
              'written to --outdir: the documents were generated into a scratch '
@@ -3206,7 +3206,10 @@ EXAMPLE_PROGRAMS = {
            "and at run time, each space or dash in it as \"_\": role_name(), the log and an",
            "expect pattern say a_b for \"a b\". \"uses\" gives any component a",
            "client member per used role: mStock below, called as",
-           "mStock.request_reserve(...), every answer a worksheet section. A client waits",
+           "mStock.request_reserve(...), every answer a worksheet section. A service used",
+           "under several roles, one \"uses\" entry each, is also reached by role name:",
+           "StockService gives stock_service_client(role), nullptr for a role not used.",
+           "A client waits",
            "for its first connection without limit; \"connect_seconds\": N on a use runs its",
            "\"gone\" section and exits 1 after N seconds without one. The role a component",
            "drives or watches is no use: it waits as the \"driver\" block says, a watcher",
@@ -3466,9 +3469,10 @@ TEMPLATE = {
                    "otherwise a body calls start_<name>(). Each gets a timer_<name> section.",
                    "<name> there is the name in snake_case: SessionDeadline gives",
                    "start_session_deadline(), stop_session_deadline(), timer_session_deadline.",
-                   "Delays that overlap: \"instances\": N (1 to 64), N timers of repeat 1, one per key:",
+                   "Delays that overlap: \"instances\": N (2 to 64), N timers of repeat 1, one per key:",
                    "start_<name>(key) is false when all N run for other keys, stop_<name>(key),",
-                   "and timer_<name> reads key, the one start_<name>() took.",
+                   "and timer_<name> reads key, the one start_<name>() took. 1, the default,",
+                   "is one timer without a key.",
                    "A deadline on silence is repeat 1, started again by start_<name>() on",
                    "each arrival; never a short repeat 0 that compares clocks."],
             "name": "", "timeout": 1000, "repeat": 0, "start": False, "description": ""
@@ -3506,7 +3510,8 @@ TEMPLATE = {
                    "exits 1 when no consumer connected within connect_seconds of its start,",
                    "or none came back within reconnect_seconds of a lost one: its process",
                    "died or its connection broke. A consumer that released its client starts",
-                   "no deadline. Sections consumer_left and consumers_gone say what it reports."],
+                   "no deadline. Section consumer_left runs for each consumer that left,",
+                   "consumers_gone when a deadline ran out."],
             "connect_seconds": 0, "reconnect_seconds": 0
         },
         "steps": [{

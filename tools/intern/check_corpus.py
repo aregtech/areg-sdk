@@ -517,14 +517,10 @@ PAGE_CEILING = 8 * KB
 # moved into the schema, and the exception mechanism cannot decide otherwise.
 PAGE_HARD_CEILING = 20 * KB
 ENTRY_TARGET = 10 * KB
-# What AGENTS.md is allowed while it is over the target, and why. Everything that is
-# stated at its point of use has come out: the worksheet format, which the worksheet
-# prints; the two lookup tools, described once at the refusal they answer; the
-# requirements check-env runs; the runbook routed twice. What is left is the routing
-# table, the tool table and section 6, whose ten one-line rules --audit-prohibitions
-# matches against api.json one by one. Over this size is a failure, not a warning:
+# What AGENTS.md is allowed. It is a router: the routing table, the installation, the
+# golden path, the tools and where the rules are listed. Over this size is a failure:
 # the page may shrink without a commit here and may not grow.
-ENTRY_ALLOWED = 11776
+ENTRY_ALLOWED = ENTRY_TARGET
 RULE_SUMMARY_TARGET = 300
 DUPLICATION_TARGET = 0.02
 
@@ -956,53 +952,26 @@ def check_prohibitions(report):
             continue
         report.fail('prohibition', '{} is detected, but no repair task proves it '
                     'still fires'.format(rule['id']))
-    # AGENTS.md states how many rules the checker reports. A rule added to
-    # api.json and not to that sentence leaves the entry file understating itself.
-    stated = data.get('prohibitions', [])
-    words = ('zero one two three four five six seven eight nine ten eleven twelve '
-             'thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty'
-             ).split()
-    count = len(stated)
-    spelled = words[count] if count < len(words) else str(count)
-    entry = read('AGENTS.md')
-    if 'all {}'.format(spelled) not in entry:
-        report.fail('prohibition', 'AGENTS.md does not say check_contract.py reports '
-                    'all {} rules api.json states'.format(spelled))
+    # AGENTS.md lists no rule but the generated-file one: it routes to the checker,
+    # whose --list prints every prohibition of api.json, and to api.json itself.
+    section = re.search(r'\n## 6\.(.*?)\n## 7\.', read('AGENTS.md'), re.DOTALL)
+    routes = ('check_contract.py --list', '"prohibitions"', 'docs/agent/api.json')
+    if section is None or any(route not in section.group(1) for route in routes):
+        report.fail('prohibition', 'AGENTS.md section 6 does not route to {}, the full '
+                    'list of rules'.format(' and '.join(routes)))
     else:
-        report.ok('prohibition', 'AGENTS.md states the {} rules api.json carries'
-                  .format(spelled))
-
-    # A reader who counts finds the two groups section 6 splits itself into, not the
-    # total. The 2026-09-14 audit counted 18 where the sentence said nineteen: the
-    # groups have to add up to it, and the first group has to be the bullets there
-    # actually are.
-    section = entry[entry.find('## 6. Never'):]
-    section = section[:section.find('\n## ')] if '\n## ' in section else section
-    bullets = len(re.findall(r'^- ', section, re.M))
-    first = re.search(r'The (\w+) below', section)
-    rest = re.search(r'The other (\w+) are', section)
-    if not first or not rest:
-        report.fail('prohibition', 'section 6 of AGENTS.md no longer says how many '
-                                   'rules each of its two groups carries, so a reader '
-                                   'counting them cannot reach the stated total')
-    elif first.group(1) not in words or rest.group(1) not in words:
-        report.fail('prohibition', 'section 6 of AGENTS.md counts its groups as "{}" '
-                    'and "{}", which are not numbers a reader can add'
-                    .format(first.group(1), rest.group(1)))
-    else:
-        named = words.index(first.group(1))
-        others = words.index(rest.group(1))
-        if named != bullets:
-            report.fail('prohibition', 'section 6 of AGENTS.md says "{}" rules stand '
-                        'below it and writes {} bullet(s)'.format(first.group(1), bullets))
-        elif named + others != count:
-            report.fail('prohibition', 'section 6 of AGENTS.md splits its rules into {} '
-                        'and {}, which is {}; api.json states {}'
-                        .format(named, others, named + others, count))
+        listed = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'agent',
+                                                              'check_contract.py'), '--list'],
+                                capture_output=True, text=True).stdout
+        absent = [r['id'] for r in data.get('prohibitions', [])
+                  if not re.search(r'^{}\s'.format(re.escape(r['id'])), listed, re.M)]
+        if absent:
+            report.fail('prohibition', 'check_contract.py --list, where AGENTS.md section 6 '
+                        'routes, omits {}'.format(', '.join(absent)))
         else:
-            report.ok('prohibition', 'the {} bullets and the {} one-line fixes of '
-                      'AGENTS.md section 6 add up to the {} rules api.json states'
-                      .format(named, others, count))
+            report.ok('prohibition', 'AGENTS.md section 6 routes to check_contract.py '
+                      '--list, which prints all {} prohibitions of api.json'
+                      .format(len(data.get('prohibitions', []))))
 
     report.ok('prohibition', '{} of {} rules are stated, detected and proven'
               .format(len(proven & {r['id'] for r in rules}), len(rules)))
@@ -6805,6 +6774,9 @@ def watch_problems(provider, scenarios, killed, leader):
                         'consumer from one that released its client')
     if 'consumer_left' not in provider or 'consumers_gone' not in provider:
         problems.append('the provider lacks the consumer_left or consumers_gone section')
+    left = provider.find('consumer_left:')
+    if left < 0 or 'if (mConsumers.empty()' in provider[:left].rsplit('mConsumers.erase', 1)[-1]:
+        problems.append('consumer_left runs only when the last consumer left, not for each one')
     gone = re.search(r'&timer == &mConsumerWait\)\s*\{(.*?)return;', provider, re.S)
     if not gone or 'quit_with(1);' not in gone.group(1):
         problems.append('the consumers deadline does not end the run with quit_with(1)')

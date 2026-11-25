@@ -689,7 +689,9 @@ def scenario_runs(path):
     if not runs:
         return ''
     return ('This file runs {}. A scenario of your own starts these binaries, each proc '
-            'any of "binary", "lead", "stdin", "expect", "reject", "exit", "delay": '
+            'any of "binary", "lead", "stdin" (lines written once it starts, then closed), '
+            '"expect", "reject", "exit", "delay" (seconds before the next proc starts, '
+            '0.5 by default): '
             '"== scenario <name>" and its JSON object, sent like a section, adds it, or '
             'replaces the one of that name.').format('; '.join(runs))
 
@@ -785,7 +787,7 @@ CONSUMER_LEFT_NOTE = ['a consumer that connects or leaves calls this provider\'s
 
 # The same place in a provider whose interface has a "consumers" block: the override is generated.
 CONSUMERS_NOTE = ['consumer_connected() is generated: mConsumers holds the consumers connected',
-                  'now, consumer_left runs when the last one left and consumers_gone when the',
+                  'now, consumer_left runs for each one that left and consumers_gone when the',
                   'deadline ran out. A request body names its caller as',
                   'areg::ProxyAddress(*current_event()->header()), equal to an entry of it']
 
@@ -2792,14 +2794,15 @@ def consumers_watch(iface, cls):
             '        else if (found != mConsumers.end())',
             '        {',
             '            mConsumers.erase(found);',
-            '            if (mConsumers.empty() && (is_quitting() == false))',
+            '            if (is_quitting() == false)',
             '            {',
             '                [[maybe_unused]] const bool lost{ areg::is_connection_lost(status) };',
-            marker('consumer_left', 'what {} does when its last consumer left: lost is true '
-                   'when that consumer\'s process died or its connection broke, false when it '
-                   'released its client; after a lost one the cConsumerReconnectSeconds deadline '
-                   'starts'.format(cls), 16),
-            '                if (lost && (cConsumerReconnectSeconds != 0))',
+            marker('consumer_left', 'what {} does when a consumer left: lost is true when '
+                   'that consumer\'s process died or its connection broke, false when it '
+                   'released its client; mConsumers holds the ones still connected, empty when '
+                   'it was the last, and after the last lost one the cConsumerReconnectSeconds '
+                   'deadline starts'.format(cls), 16),
+            '                if (mConsumers.empty() && lost && (cConsumerReconnectSeconds != 0))',
             '                {',
             '                    mConsumerWait.stop_timer();',
             '                    mConsumerWait.start_timer(cConsumerReconnectSeconds * 1000, '
@@ -5797,7 +5800,7 @@ SCENARIO_TODO = ('TODO(you) {}: one regular expression per line, each a line thi
 PEER_LOST_SCENARIO = 'peer-lost'
 # The scenario that kills the consumers of a provider that watches them, and what it says.
 CONSUMER_LOST_SCENARIO = 'consumer-lost'
-CONSUMER_LOST_NOTE = ('  A "{}" scenario was added: {} is killed once {} logs its first consumer,\n'
+CONSUMER_LOST_NOTE = ('  A "{}" scenario was added: it kills {} once {} logs its first consumer,\n'
                       '  and {} has to exit 1 within the reconnect_seconds of its "consumers" block;\n'
                       '  it needs nothing from you.')
 # The same scenario, printed when scenarios.json is the user's and does not hold it.

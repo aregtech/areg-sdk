@@ -435,8 +435,8 @@ def write_agents(root, name, mode, sdk_root, binaries):
              .format(sdk if tools == sdk + '/tools' else tools, moved_tools(sdk, tools)))
     never = prohibition_bullets()
     if never is None:
-        never = ('- The full list is section 6 of `{}/AGENTS.md`; api.json could not be '
-                 'read when this project was created.'.format(sdk))
+        never = ('- `python3 {}/agent/check_contract.py --list` prints the full list; '
+                 'api.json could not be read when this project was created.'.format(tools))
     if MODES[mode]['router']:
         manual = ('\n`./run.sh`, and `run.bat` on Windows, start the same processes '
                   'outside a scenario\nwhen one has to be watched live. They are the '

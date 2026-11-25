@@ -269,6 +269,7 @@ EDIT_SHAPE = ('"== <file>", "<<<<<<< SEARCH", the lines as they are, "=======", 
 
 # A body lives in bodies.txt; a source holding one of these lines is written from it.
 GENERATED_SOURCE = re.compile(r'//\s*(TODO|body)\(you\)\s')
+WRITTEN_FROM_BODIES = 'it is written from bodies.txt'
 
 
 def opens_block(lines, index):
@@ -388,7 +389,10 @@ def apply_file_blocks(root, target, text, made, appendable, refused=None):
            for line in edits.split('\n')):
         fail('--write {}: its sections are written as they are, so a block '
              'cannot edit {} itself'.format(target, ' or '.join(appendable)))
-    found = apply_edits(root, edits, made, appendable, refuse=refused is None)
+    # The sections of a bodies text replace the bodies file after the blocks applied.
+    kept = os.path.basename(target) != os.path.basename(appendable[-1]) or not rest.strip()
+    found = apply_edits(root, edits, made, appendable, refuse=refused is None,
+                        redirect=kept)
     if refused is not None:
         refused += found
     return rest
@@ -412,12 +416,59 @@ def edit_refusal(root, target, path, generated_dirs):
     for where, what in generated_dirs:
         if rel.startswith(where.rstrip('/') + '/'):
             return 'it is generated from {}: change that instead'.format(what)
-    if rel.endswith(('.cpp', '.hpp', '.h')):
-        with open(path, encoding='utf-8', errors='replace') as handle:
-            if GENERATED_SOURCE.search(handle.read()):
-                return ('it is written from bodies.txt: change its section in bodies.txt, '
-                        'or send it as fix.txt')
+    if body_names(path) is not None:
+        return WRITTEN_FROM_BODIES
     return None
+
+
+def body_names(path):
+    """The section names of the bodies a source file is written from, or None when
+    no body or marker of bodies.txt is in it."""
+    if not path.endswith(('.cpp', '.hpp', '.h')) or not os.path.isfile(path):
+        return None
+    with open(path, encoding='utf-8', errors='replace') as handle:
+        text = handle.read()
+    if not GENERATED_SOURCE.search(text):
+        return None
+    names = []
+    for line in text.split('\n'):
+        found = fill_markers.BODY_OPEN.search(line) or fill_markers.MARKER.search(line)
+        if found and found.group(1) not in names:
+            names.append(found.group(1))
+    return names
+
+
+def section_above(text, at):
+    """The "== <section>" name of a bodies text that holds the character at, or None."""
+    for line in reversed(text[:at].split('\n')):
+        found = fill_markers.HEADER.match(line)
+        if found:
+            return found.group(1)
+    return None
+
+
+def body_columns(text, old, new):
+    """old and new moved left to the column the bodies text holds those lines at, which
+    is left of the source file when a body is written from column one."""
+    stripped = [line.strip() for line in old]
+    first = next((index for index, line in enumerate(stripped) if line), None)
+    lines = text.split('\n')
+    starts = [index for index in range(len(lines) - len(old) + 1)
+              if [line.strip() for line in lines[index:index + len(old)]] == stripped]
+    if first is None or len(starts) != 1:
+        return old, new
+    have, got = old[first], lines[starts[0] + first]
+    cut = (len(have) - len(have.lstrip())) - (len(got) - len(got.lstrip()))
+    if cut <= 0:
+        return old, new
+    move = [line[min(cut, len(line) - len(line.lstrip())):] for line in old + new]
+    return move[:len(old)], move[len(old):]
+
+
+def bodies_refusal(bodies, names, why):
+    """The refusal of a block for a source written from bodies, naming its sections."""
+    return 'it is written from {}, its sections {}; {}. A whole section goes in fix.txt' \
+        .format(bodies, ', '.join('"== {}"'.format(name) for name in names) or 'none', why)
 
 
 def json_compact(text):
@@ -623,13 +674,16 @@ def held_elsewhere(root, name, old, appendable):
     return found[0] if len(found) == 1 else None
 
 
-def apply_edits(root, text, generated_dirs, appendable=None, refuse=True):
+def apply_edits(root, text, generated_dirs, appendable=None, refuse=True, redirect=True):
     """Applies every --edit block, or refuses them all and writes nothing. A block with
     no search lines adds its lines to the end of a file in appendable. With refuse
-    false, the refusals are returned instead of ending the call; [] when all applied."""
+    false, the refusals are returned instead of ending the call; [] when all applied.
+    With redirect, a block for a source written from the bodies file is applied to the
+    bodies file instead."""
     appendable = (fill_markers.FIX_FILE, 'bodies.txt') if appendable is None else appendable
     edits = parse_edits(text, root)
     files, order, refused, notes = {}, [], [], []
+    redirected = {}
 
     def load(path, name):
         """The entry of one file: its text, whether it is CRLF, blocks applied, name."""
@@ -650,12 +704,34 @@ def apply_edits(root, text, generated_dirs, appendable=None, refuse=True):
     for target, start, old, new in edits:
         path = os.path.abspath(target if os.path.isabs(target) else os.path.join(root, target))
         name = os.path.relpath(path, root).replace(os.sep, '/')
-        if path not in files:
+        if path not in files and path not in redirected:
             why = edit_refusal(root, target, path, generated_dirs)
-            if why:
+            names = body_names(path) if why == WRITTEN_FROM_BODIES else None
+            if names is not None and redirect:
+                redirected[path] = names
+            elif why:
+                if names is not None:
+                    why = bodies_refusal(appendable[-1], names, 'this call writes {} whole, '
+                                         'so change the section there'.format(appendable[-1]))
                 refused.append('block of line {}, {}: {}'.format(start, target, why))
                 files[path] = None
                 continue
+        if path in redirected:
+            bodies = appendable[-1]
+            kept = load(os.path.join(root, bodies), bodies)
+            moved, how = replace_once(kept[0], *body_columns(kept[0], old, new))
+            if moved is None:
+                refused.append('block of line {}, {}: {}'.format(
+                    start, name, bodies_refusal(bodies, redirected[path],
+                                                'the block was searched there: ' + how)))
+                continue
+            section = section_above(moved, len(os.path.commonprefix([kept[0], moved])))
+            kept[0] = moved
+            kept[2] += 1
+            notes.append('block of line {}: {} is written from {}, so its search was applied '
+                         'to {}{}'.format(start, name, bodies, bodies,
+                                          ' section "== {}"'.format(section) if section else ''))
+            continue
         entry = load(path, name)
         if entry is None:
             continue
@@ -780,6 +856,34 @@ CHANGE_NOTE = re.compile(r'is only ever set from its own value|'
 CHANGES_ASKED = []
 # What a rewritten worksheet changed against the one it replaced.
 WORKSHEET_CHANGES = []
+# The same changes as one line naming each changed section and its line.
+WORKSHEET_POINTER = []
+# The most characters one call prints with the worksheet changes written out whole.
+OUTPUT_BUDGET = 18000
+
+
+class Counted:
+    """A stream that counts the characters written to it."""
+
+    def __init__(self, stream):
+        self.stream = stream
+        self.written = 0
+
+    def write(self, text):
+        self.written += len(text)
+        return self.stream.write(text)
+
+    def __getattr__(self, name):
+        return getattr(self.stream, name)
+
+
+def shown_changes():
+    """The worksheet changes, or their one-line list when printing them whole takes the
+    output of this call past OUTPUT_BUDGET."""
+    size = sum(len(line) + 1 for line in WORKSHEET_CHANGES)
+    if WORKSHEET_POINTER and getattr(sys.stdout, 'written', 0) + size > OUTPUT_BUDGET:
+        return WORKSHEET_POINTER
+    return WORKSHEET_CHANGES
 
 
 def collapse_notes(lines, record):
@@ -964,7 +1068,7 @@ def run(step, command, cwd, kept=2, failed_kept=40, notes=None, build=None, heal
         if build and STALE_CACHE.search(said):
             print(STALE_ADVICE.format(build=build.replace(os.sep, '/'),
                                       tried=getattr(heal, 'tried', '"{}"'.format(build))))
-        for line in WORKSHEET_CHANGES:
+        for line in shown_changes():
             print(line)
         return False
     if notes:
@@ -1507,9 +1611,10 @@ def closing_lines(root, bodies, specs):
     same = '  python3 {} {}'.format(
         os.path.join(HERE, 'build_project.py'),
         ' '.join('--spec ' + spec for spec in specs)).replace('  ', ' ')
+    changes = shown_changes()
     still_open = gen_skeleton.open_markers(os.path.join(root, 'src'))
     if not still_open:
-        return ['Every step passed.'] + WORKSHEET_CHANGES + [
+        return ['Every step passed.'] + changes + [
                 'Next, and after every fix, the same command with --run:',
                 'it applies the worksheet, builds, runs the scenarios and the final check:',
                 '{} --run'.format(same)]
@@ -1523,7 +1628,7 @@ def closing_lines(root, bodies, specs):
             except OSError:
                 pass
         return ['Every step passed. {} has no body yet for {} marker(s): {}.'
-                .format(bodies, still_open, ', '.join(names))] + WORKSHEET_CHANGES + [
+                .format(bodies, still_open, ', '.join(names))] + changes + [
                 'Send those sections from {}, and any section you change, as {}; '
                 'it is folded into {}. Write, apply, build and run in one call:'
                 .format(gen_skeleton.WORKSHEET, fill_markers.FIX_FILE, bodies),
@@ -1535,7 +1640,7 @@ def closing_lines(root, bodies, specs):
     except OSError:
         pass
     first = ['Every step passed. {} marker(s) are open, so the application does nothing '
-             'yet.'.format(still_open)] + WORKSHEET_CHANGES
+             'yet.'.format(still_open)] + changes
     if CHANGES_ASKED:
         first.append('{} design note(s) ask for a change to design.json:'
                      .format(len(CHANGES_ASKED)))
@@ -1543,14 +1648,14 @@ def closing_lines(root, bodies, specs):
             first += ['  ' + line.strip() for line in block.splitlines()]
         first.append('If you take one, change design.json and run this command again before '
                      'reading {}: it is rewritten then.'.format(gen_skeleton.WORKSHEET))
-    shown = len(WORKSHEET_CHANGES) > 1
+    shown = len(changes) > 1
     return first + [
             '{}: {}write every section {} lists into {}, apply it, '
             'build and run the scenarios in one call:'
             .format('Otherwise' if CHANGES_ASKED else 'Next',
                     '' if shown else 'read {}{}{}, then '.format(
                         gen_skeleton.WORKSHEET, length,
-                        ', or only what changed' if WORKSHEET_CHANGES else ''),
+                        ', or only what changed' if changes else ''),
                     gen_skeleton.WORKSHEET if shown else 'it', bodies),
             "{} --write {} --run <<'AREG_EOF'".format(same, bodies)]
 
@@ -1595,9 +1700,10 @@ def worksheet_sections(path):
 WORKSHEET_CHANGE_LINES = 150
 
 
-def worksheet_changes(before, after, kept=()):
+def worksheet_changes(before, after, kept=(), pointer=False):
     """The lines saying what a rewritten worksheet changed, with the changed text when
-    it is short, or none. A section in kept is still filled, so its absence is no removal."""
+    it is short and pointer is false, or none. A section in kept is still filled, so its
+    absence is no removal."""
     if before is None or after is None:
         return []
     changed, texts = [], []
@@ -1626,7 +1732,7 @@ def worksheet_changes(before, after, kept=()):
     if not changed:
         return ['{} is rewritten and reads as before: a reading of it before this change '
                 'still holds.'.format(gen_skeleton.WORKSHEET)]
-    if sum(len(text) for text in texts) <= WORKSHEET_CHANGE_LINES:
+    if not pointer and sum(len(text) for text in texts) <= WORKSHEET_CHANGE_LINES:
         lines = ['{} is rewritten. Against the one before, only these are new or changed, '
                  'and they follow as written; the rest reads as before, so {} is not read '
                  'again:'.format(gen_skeleton.WORKSHEET, gen_skeleton.WORKSHEET)]
@@ -1688,6 +1794,7 @@ def write_manifest(root, specs):
 
 
 def main():
+    sys.stdout = Counted(sys.stdout)
     parser = argparse.ArgumentParser(
         description='Generate the documents and the application, then configure and '
                     'build the project.')
@@ -1894,9 +2001,10 @@ def main():
         before = worksheet_sections(os.path.join(root, gen_skeleton.WORKSHEET))
         if not run('application', command, root, kept=200):
             return 1
-        WORKSHEET_CHANGES[:] = worksheet_changes(
-            before, worksheet_sections(os.path.join(root, gen_skeleton.WORKSHEET)),
-            fill_markers.expectations_of(os.path.join(root, 'scenarios.json'))[0])
+        after = worksheet_sections(os.path.join(root, gen_skeleton.WORKSHEET))
+        filled = fill_markers.expectations_of(os.path.join(root, 'scenarios.json'))[0]
+        WORKSHEET_CHANGES[:] = worksheet_changes(before, after, filled)
+        WORKSHEET_POINTER[:] = worksheet_changes(before, after, filled, pointer=True)
         keep_pristine(root, args.build)
         if specs:
             os.makedirs(os.path.join(root, args.build), exist_ok=True)
@@ -2002,7 +2110,7 @@ def main():
                        explain=lambda lines: body_sections(root, args.bodies, lines)):
                 return 1
         print('')
-        for line in passed_lines(args.build, args.only) + WORKSHEET_CHANGES:
+        for line in passed_lines(args.build, args.only) + shown_changes():
             print(line)
         return 0
 

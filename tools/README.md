@@ -87,7 +87,7 @@ into two jobs.
 
 | Tool / Script | Purpose |
 |---|---|
-| `check_contract.py` | Checks sources against `docs/agent/api.json`, before a build. `--audit-prohibitions` compares the three lists of rules; `--audit-legacy` checks the removed-name lists |
+| `check_contract.py` | Checks sources against `docs/agent/api.json`, before a build. `--audit-prohibitions` compares the two lists of rules, api.json and the checks; `--list` prints every rule; `--audit-legacy` checks the removed-name lists |
 
 ## `tools/intern/` -- tools for developing areg
 

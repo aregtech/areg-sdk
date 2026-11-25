@@ -78,7 +78,7 @@ if ( gAnswered.fetch_add( 1 ) + 1 == _expected )
 
 **Never sleep to wait for an answer.** A sleep long enough to be reliable makes the
 suite slow, and a sleep short enough to be fast makes it flaky. The count is the
-signal. `AGENTS.md` section 6 forbids blocking in a handler, and a test handler is a
+signal. `check_contract.py` reports blocking in a handler (P-06), and a test handler is a
 handler.
 
 **Give the test a timeout from outside**, so a component that never answers fails

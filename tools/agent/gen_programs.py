@@ -1178,9 +1178,9 @@ def write_scenarios(path, programs, components, project_name, specs, deployments
         print(gs.START_ORDER_NOTE.format(gs.START_ORDER_SCENARIO, lead['name'],
                                          gs.START_ORDER_DELAY))
     for program, scenario in watched:
-        killed = scenario['stop'] if isinstance(scenario['stop'], list) else [scenario['stop']]
+        stops = scenario['stop'] if isinstance(scenario['stop'], list) else [scenario['stop']]
         print(gs.CONSUMER_LOST_NOTE.format(scenario['name'],
-                                           ' and '.join(stop['proc'] for stop in killed),
+                                           ' and '.join(stop['proc'] for stop in stops),
                                            program['name'], program['name']))
     if killed:
         print('  peer-lost kills {} and expects {} to exit 1; its "stop" "proc" names'

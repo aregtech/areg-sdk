@@ -2,7 +2,7 @@
 """Check an application's sources against the AREG agent contract.
 
 The contract is `docs/agent/api.json`, the machine-readable form of the rules
-stated in `AGENTS.md` section 6 and in `docs/agent/`. This tool reads that file
+`--list` prints and `docs/agent/` states. This tool reads that file
 and reports the places where a source tree breaks one of them.
 
 It is meant for code an agent has just written, before the first build. Most of
@@ -2120,17 +2120,6 @@ def audit_words(text):
 
 AUDIT_SPREAD = 4    #!< a word more entries than this use says nothing about pairing
 
-# A clause of the closing paragraph shorter than this is a connective, not a rule.
-AUDIT_CLAUSE = 20
-
-# Entries of AGENTS.md section 6 that state two rules in one sentence. It is zero,
-# and keeping it there is the point: while it is zero the entries a reader can count
-# are the rules api.json states, and the sentence above them that gives a number is
-# true however the reader checks it. Raise it only when an entry has to cover two
-# rules; the count is what reports a rule added to api.json and never written on the
-# page.
-AUDIT_MERGED = 0
-
 
 def audit_weights(texts):
     """How much each word says about which two entries are the same rule.
@@ -2151,57 +2140,6 @@ def audit_overlap(left, right, weight):
     """What two rules share that the rest of the list does not."""
     return sum(weight.get(word, 0.0)
                for word in audit_words(left) & audit_words(right))
-
-
-def audit_bullets(text):
-    """Section 6 of AGENTS.md as entries, or None when there is no section.
-
-    Section 6 does not spend a bullet on every rule. It gives the ones that cost a
-    redesign a bullet each, names the rest in a closing paragraph, and puts two
-    rules in one bullet where one sentence covers both. That compression is what
-    keeps the page inside the entry toll, so an entry here is a bullet or a clause
-    of the closing paragraph, and the count is not the number of rules.
-    """
-    section = re.search(r'\n## 6\.(.*?)\n## 7\.', text, re.DOTALL)
-    if section is None:
-        return None
-    found = []
-    for block in re.split(r'^- \*\*', section.group(1), flags=re.MULTILINE)[1:]:
-        bullet, _, trailing = block.partition('\n\n')
-        found.append(' '.join(bullet.replace('*', ' ').replace('`', ' ').split()))
-        _lead, colon, named = trailing.partition(':')
-        for clause in re.split(r',| and ', named if colon else trailing):
-            clause = ' '.join(clause.replace('*', ' ').replace('`', ' ').split())
-            if len(clause) >= AUDIT_CLAUSE:
-                found.append(clause)
-    return found
-
-
-def audit_coverage(stated, entries, problems):
-    """Is every prohibition still named in AGENTS.md section 6, and nothing else.
-
-    The ids cannot be compared: section 6 carries no rule numbers, and it names
-    fourteen rules in fewer entries than that. What can be compared is the wording.
-    A rule that shares no wording of its own with any entry has dropped out of the
-    page, and an entry that shares none with any rule is text section 6 has grown
-    that no rule states. Either one breaks the claim the page makes about itself.
-    """
-    weight = audit_weights([sentence for _identifier, sentence in stated] + entries)
-    for identifier, sentence in stated:
-        if not any(audit_overlap(sentence, entry, weight) > 0.0 for entry in entries):
-            problems.append('%s is stated in api.json and section 6 of AGENTS.md '
-                            'names no rule with wording of its own in common: "%s"'
-                            % (identifier, sentence[:60]))
-    for entry in entries:
-        if not any(audit_overlap(sentence, entry, weight) > 0.0
-                   for _identifier, sentence in stated):
-            problems.append('section 6 of AGENTS.md states a rule api.json does not: '
-                            '"%s"' % entry[:60])
-    if len(entries) + AUDIT_MERGED != len(stated):
-        problems.append(
-            'section 6 of AGENTS.md has %d entry(s) and %d of them state two rules, '
-            'which names %d of the %d prohibition(s) api.json states'
-            % (len(entries), AUDIT_MERGED, len(entries) + AUDIT_MERGED, len(stated)))
 
 
 def audit_pairing(stated, written, what, problems, labels=None):
@@ -2235,13 +2173,10 @@ def audit_pairing(stated, written, what, problems, labels=None):
 def audit_prohibitions(api_path):
     """Do the three lists of prohibitions agree.
 
-    A prohibition is written down three times: as a bullet in AGENTS.md section 6,
-    as an entry in api.json, and as a rule in CHECKS. AGENTS.md says of its bullets
-    that this checker reports all of them, which is only true while the three agree,
-    and the same hand writes all three. Nothing else compares them.
-
-    The ids are compared exactly, and the wording is compared as well: each rule has
-    to read more like the bullet and the summary standing in its own position than
+    A prohibition is written down twice: as an entry in api.json and as a rule in
+    CHECKS. --list prints them as one, which is only true while the two agree, and
+    the same hand writes both. The ids are compared exactly, and the wording as well:
+    each rule has to read more like the summary standing in its own position than
     like any other.
     """
     problems = []
@@ -2277,24 +2212,9 @@ def audit_prohibitions(api_path):
                       'CHECKS summary', problems,
                       labels=[identifier for identifier, _ in detects])
 
-    agents = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-                          'AGENTS.md')
-    bullets = None
-    if os.path.isfile(agents):
-        with open(agents, 'r', encoding='utf-8') as handle:
-            text = handle.read()
-        entries = audit_bullets(text)
-        if entries is None:
-            problems.append('AGENTS.md has no section 6 to compare')
-        else:
-            bullets = len(entries)
-            audit_coverage(named, entries, problems)
-
     for problem in problems:
         print('error: ' + problem)
-    print('%d prohibition(s) in api.json, %d implemented, %s in AGENTS.md section 6'
-          % (len(stated), len(checked),
-             '%d entry(s)' % bullets if bullets is not None else 'not read'))
+    print('%d prohibition(s) in api.json, %d implemented' % (len(stated), len(checked)))
     return 1 if problems else 0
 
 
@@ -2317,7 +2237,7 @@ def main():
     parser.add_argument('--audit-legacy', metavar='FRAMEWORK',
                         help='check the removed-name lists against a framework tree')
     parser.add_argument('--audit-prohibitions', action='store_true',
-                        help='check AGENTS.md section 6, api.json and CHECKS agree')
+                        help='check api.json and CHECKS agree')
     args = parser.parse_args()
 
     if args.audit_prohibitions:
