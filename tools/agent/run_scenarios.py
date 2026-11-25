@@ -101,6 +101,8 @@ ROUTER_READY_SECONDS = 10.0
 STALE_TOLERANCE_SECONDS = 30.0
 OUTPUT_TAIL_LINES = 40
 PASS_TAIL_LINES = 150
+# A heading of the trail a generated consumer logs after fail(); its entries are indented under it.
+TRAIL_HEAD = re.compile(r'^  (?:how each step ended:|the last \d+ arrivals, oldest first:)$')
 # How many unmet expectations a failed verdict names.
 MISSES_NAMED = 4
 # The most CPU a scenario's processes may use together, in cores, averaged over the
@@ -1084,7 +1086,7 @@ def run_scenario(scenario, build_dirs, verbose, quiet, observed=None, reader_cla
             sys.stdout.write('      {:<20} {}\n'.format(label, line.strip()[:100]))
         # The lead's own lines are the steps it took and what each check saw.
         report_output([handles[lead_index]], {0: outputs.get(lead_index)}, quiet,
-                      tail=PASS_TAIL_LINES, scenario=name)
+                      tail=PASS_TAIL_LINES, scenario=name, trail=False)
         if actions:
             report_survivors(handles, at_lead_end, ended, lead_index)
     if not keep:
@@ -1097,12 +1099,13 @@ _PRINTED_FAILURES = {}
 
 
 def report_output(handles, outputs, quiet, full=False, tail=OUTPUT_TAIL_LINES,
-                  scenario=None):
+                  scenario=None, trail=True):
     """Print what every process said, so a failure needs no second run.
 
     Every process is printed, not only the one an expectation failed on: the output
     that explains a failure is usually the peer's. full prints it untruncated. With
     scenario, output identical to one an earlier scenario printed is named, not repeated.
+    Without trail, the trail a generated consumer logs after fail() is left out.
     """
     if quiet:
         return
@@ -1110,7 +1113,7 @@ def report_output(handles, outputs, quiet, full=False, tail=OUTPUT_TAIL_LINES,
         output = (outputs.get(index) or '').rstrip()
         if not output:
             continue
-        lines = output.splitlines()
+        lines = output.splitlines() if trail else without_trail(output.splitlines())
         head = '--- {} ---'.format(proc_name(spec))
         if not full and len(lines) > tail:
             head += ' (last {} of {} lines)'.format(tail, len(lines))
@@ -1123,6 +1126,20 @@ def report_output(handles, outputs, quiet, full=False, tail=OUTPUT_TAIL_LINES,
                 continue
             _PRINTED_FAILURES[key] = scenario
         sys.stdout.write(head + '\n' + '\n'.join(lines) + '\n')
+
+
+def without_trail(lines):
+    """The lines without the headings TRAIL_HEAD matches and the entries indented under them."""
+    kept, inside = [], False
+    for line in lines:
+        if TRAIL_HEAD.match(line):
+            inside = True
+            continue
+        if inside and line.startswith('    '):
+            continue
+        inside = False
+        kept.append(line)
+    return kept
 
 
 def report_survivors(handles, outputs, ended, lead_index):

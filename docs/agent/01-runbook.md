@@ -19,7 +19,7 @@ that already holds a project: then **stop and report it**, and write nothing.
 
 ## 2. Scaffold first
 
-Run this before you open any other page:
+Run it in one request with section 3's reads:
 
 ```
 python3 <areg-sdk>/tools/agent/setup_project.py --name <project> --root . --mode <mode> --sdk-root <areg-sdk> --features <list>
@@ -55,10 +55,10 @@ a request is answered by its response. Publish-subscribe: a consumer subscribes 
 attribute (each value), a broadcast (each event) or a response (each answer, whoever
 asked). Both work alike in `local` and `ipc`.
 
-Read these in one request, right after the scaffold, each a call of its own: a harness
-cuts chained output.
+Read these in one request, the scaffold's, each a call of its own: a harness cuts
+chained output.
 
-1. `design.json`.
+1. `gen_docs.py --template - --features <list>`: the scaffold's `design.json`, printed.
 2. `gen_docs.py --example service`, adding `programs` when the task has more than two
    programs, more than one service or parts on threads of their own, and `submachine`
    when a machine hosts another (the service example already holds a machine). A single
@@ -194,10 +194,8 @@ section per open marker, in file order, each naming its function, the names its 
 carries, and the contract the body is written against. **No generated file has to be
 opened to write a body.** Read the worksheet whole, then write `bodies.txt` -- each
 `== <marker>` line with its code under it -- and send it in one call: section 7's
-command applies it before it compiles.
-
-**The whole implementation is two requests**: read the worksheet, send `bodies.txt`.
-An edit per body, or a rewritten file, costs the most.
+command applies it before it compiles. An edit per body, or a rewritten file, costs
+the most.
 
 A line tagged `// placeholder(you)` -- a default `response_`, a `return false;` --
 stands until the marker above it is filled, which removes it. An untagged line under a
@@ -269,7 +267,8 @@ within:
 - at most **3 run-and-fix cycles**
 
 Fix the cause, not the symptom. Widening a timeout, adding a sleep, retrying,
-deleting an assertion or loosening what the scenario expects is not a fix.
+retiming the code under test, deleting an assertion or loosening what the scenario
+expects is not a fix.
 
 Failing after the third cycle of either kind: **stop and report** what fails, the
 exact output, what you tried, the cause you suspect. "This did not converge" is a
@@ -308,6 +307,6 @@ tools' job. Stop only for this:
 
 ## 11. Done
 
-Finished is section 7's command passing; its last step, `check_contract.py . --strict`,
-allows no open marker, so run nothing again by hand. Report what the scenarios proved,
-from the lines they printed. Measure nothing for it.
+Finished is section 8's condition. Section 7's command ends on
+`check_contract.py . --strict`, which allows no open marker: never run it again by hand.
+Report what the scenarios proved, from the lines they printed. Measure nothing for it.

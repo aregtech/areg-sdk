@@ -52,9 +52,13 @@ KEPT_OUTPUT = '{build}/scenarios/'
 def passed_lines(build, only=None):
     """The lines a passing --run ends on; the last one names where the output is kept."""
     ran = 'scenario "{}"'.format(only) if only else 'the scenarios'
-    return ['Every step passed, {} included. Report from the lines printed above;'.format(ran),
-            'each process\'s whole output is {}<scenario>/<n>-<process>.log, n its place '
-            'in "procs" from 0: grep there, never run again.'
+    return ['Every step passed, {} included. A requirement of the task a run can show'
+            .format(ran),
+            'is proven only by a line above: one no line shows is a step or a scenario to add, '
+            'in one fix.txt call; one no run can show is reported as not shown.',
+            'Report from the lines printed above; each process\'s whole output is '
+            '{}<scenario>/<n>-<process>.log, n its place in "procs" from 0: grep there '
+            'instead of running again.'
             .format(KEPT_OUTPUT.format(build=build.replace(os.sep, '/')))]
 
 
@@ -1667,8 +1671,9 @@ def closing_lines(root, bodies, specs):
             length = ' ({} lines)'.format(sum(1 for _ in handle))
     except OSError:
         pass
+    holes = len(gen_skeleton.scenario_holes(os.path.join(root, 'scenarios.json')))
     first = ['Every step passed. {} marker(s) are open, so the application does nothing '
-             'yet.'.format(still_open)] + changes
+             'yet.'.format(still_open + holes)] + changes
     if CHANGES_ASKED:
         first.append('{} design note(s) ask for a change to design.json:'
                      .format(len(CHANGES_ASKED)))
@@ -1726,14 +1731,62 @@ def worksheet_sections(path):
 
 # The most lines of a rewritten worksheet printed in place of a pointer to them.
 WORKSHEET_CHANGE_LINES = 150
+# The file under the build directory that holds what a rewritten worksheet changed.
+WORKSHEET_CHANGES_FILE = 'worksheet-changes.txt'
 
 
-def worksheet_changes(before, after, kept=(), pointer=False):
+def worksheet_changes(before, after, kept=(), pointer=False, written=None):
     """The lines saying what a rewritten worksheet changed, with the changed text when
     it is short and pointer is false, or none. A section in kept is still filled, so its
-    absence is no removal."""
+    absence is no removal. written is (path, lines) of the file holding the changed
+    text, which the pointer names."""
     if before is None or after is None:
         return []
+    changed, texts = worksheet_diff(before, after, kept)
+    if not changed:
+        return ['{} is rewritten and reads as before: a reading of it before this change '
+                'still holds.'.format(gen_skeleton.WORKSHEET)]
+    if not pointer and sum(len(text) for text in texts) <= WORKSHEET_CHANGE_LINES:
+        lines = ['{} is rewritten. Against the one before, only these are new or changed, '
+                 'and they follow as written; the rest reads as before, so {} is not read '
+                 'again:'.format(gen_skeleton.WORKSHEET, gen_skeleton.WORKSHEET)]
+        for text in texts:
+            lines += text
+        return lines + ['-- end of the changes.']
+    line = ('{} is rewritten. Against the one before, only these are new or changed: {}. '
+            'A reading of it before this change needs only those.'
+            .format(gen_skeleton.WORKSHEET, ', '.join(changed)))
+    if written:
+        line += (' They are written out as they stand in {} ({} lines): read that file '
+                 'whole, in one call, instead of {}.'
+                 .format(written[0], written[1], gen_skeleton.WORKSHEET))
+    return [line]
+
+
+def write_worksheet_changes(path, before, after, kept=()):
+    """Writes what a rewritten worksheet changed to path, as worksheet_changes() prints
+    it whole, and returns its line count; with no change it removes path and returns 0."""
+    changed, texts = ([], []) if before is None or after is None \
+        else worksheet_diff(before, after, kept)
+    if not changed:
+        if os.path.isfile(path):
+            os.remove(path)
+        return 0
+    lines = ['#| What {} changed in the last design change, each part as it stands there.'
+             .format(gen_skeleton.WORKSHEET)]
+    for text in texts:
+        lines += text
+    lines.append('-- end of the changes.')
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'w', encoding='utf-8', newline='\n') as handle:
+        handle.write('\n'.join(lines) + '\n')
+    return len(lines)
+
+
+def worksheet_diff(before, after, kept=()):
+    """What a rewritten worksheet changed: a name for each change, and the lines of each
+    as the new worksheet holds them. A section in kept is still filled, so its absence
+    is no removal."""
     changed, texts = [], []
     numbers = after[''][2]
     matcher = difflib.SequenceMatcher(None, before[''][1], after[''][1], autojunk=False)
@@ -1757,19 +1810,7 @@ def worksheet_changes(before, after, kept=(), pointer=False):
     if gone:
         changed.append('removed: {}'.format(', '.join(gone)))
         texts.append(['-- removed, so no body is written for them: {}'.format(', '.join(gone))])
-    if not changed:
-        return ['{} is rewritten and reads as before: a reading of it before this change '
-                'still holds.'.format(gen_skeleton.WORKSHEET)]
-    if not pointer and sum(len(text) for text in texts) <= WORKSHEET_CHANGE_LINES:
-        lines = ['{} is rewritten. Against the one before, only these are new or changed, '
-                 'and they follow as written; the rest reads as before, so {} is not read '
-                 'again:'.format(gen_skeleton.WORKSHEET, gen_skeleton.WORKSHEET)]
-        for text in texts:
-            lines += text
-        return lines + ['-- end of the changes.']
-    return ['{} is rewritten. Against the one before, only these are new or changed: {}. '
-            'A reading of it before this change needs only those.'
-            .format(gen_skeleton.WORKSHEET, ', '.join(changed))]
+    return changed, texts
 
 
 def worksheet_has_code(path):
@@ -2031,8 +2072,13 @@ def main():
             return 1
         after = worksheet_sections(os.path.join(root, gen_skeleton.WORKSHEET))
         filled = fill_markers.expectations_of(os.path.join(root, 'scenarios.json'))[0]
-        WORKSHEET_CHANGES[:] = worksheet_changes(before, after, filled)
-        WORKSHEET_POINTER[:] = worksheet_changes(before, after, filled, pointer=True)
+        held = '{}/{}'.format(args.build.replace(os.sep, '/').rstrip('/'),
+                              WORKSHEET_CHANGES_FILE)
+        count = write_worksheet_changes(os.path.join(root, held), before, after, filled)
+        written = (held, count) if count else None
+        WORKSHEET_CHANGES[:] = worksheet_changes(before, after, filled, written=written)
+        WORKSHEET_POINTER[:] = worksheet_changes(before, after, filled, pointer=True,
+                                                 written=written)
         keep_pristine(root, args.build)
         if specs:
             os.makedirs(os.path.join(root, args.build), exist_ok=True)

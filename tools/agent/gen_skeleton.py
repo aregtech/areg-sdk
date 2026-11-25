@@ -186,6 +186,15 @@ WORKSHEET_NOTE = (
     '  markers left as the sections that fill them.')
 
 
+# What a step check that measures the time between arrivals allows for.
+STEP_TIMING = ('A check that times arrivals counts from the point it names: N arrivals one '
+               'period apart span N - 1 periods from the first of them, and N from the '
+               'request that started them. A timer fires up to one system timer tick late '
+               '(15.6 ms on Windows by default), and later under load, so the time between '
+               'two arrivals varies by that much: a bound equal to the span it should come '
+               'to fails at random.')
+
+
 # The worksheet rewritten by a later generation.
 WORKSHEET_AGAIN = (
     '  {total} hole(s) in {files} file(s). {path} is rewritten from this design,\n'
@@ -1254,6 +1263,7 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
                         'the next step_ section.' if any(step['wait'] and not step['awaits']
                                                          for step in steps) else ''), 74):
                 lines.append('#| ' + line)
+        lines += ['#| ' + line for line in textwrap.wrap(STEP_TIMING, 74)]
         lines.append('#|')
         listed = with_hold(steps, hold)
         width = max(len(step['enum']) for step in listed) + 6
@@ -1407,9 +1417,10 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
         lines.append('#| of the one line [] expects nothing of that process. A pattern')
         lines.append('#| matches the message of a log line, without its time, thread and priority.')
         lines.append('#| One line per acceptance item of the task, logged by the body')
-        lines.append('#| that proves it. A run that passes with every line matched is')
-        lines.append('#| final: nothing is added to prove it again. An item no run can')
-        lines.append('#| show is implemented and reported as not shown.')
+        lines.append('#| that proves it. A run that passes with such a line matched for')
+        lines.append('#| every item a run can show is final: nothing is added to prove it')
+        lines.append('#| again. An item no run can show is implemented and reported as')
+        lines.append('#| not shown.')
         lines.append('#| The dialect is Python re, searched and not anchored, with')
         lines.append('#| MULTILINE on: ^ and $ meet every line, and a plain substring')
         lines.append('#| is a valid pattern. Escape . ( ) [ ] * + ? that mean themselves.')
@@ -2160,9 +2171,10 @@ def hosted_bases(machine):
                               for inner, _, _ in machine.all_imports()))
 
 
-def hosted_overrides(machine, indent=4):
+def hosted_overrides(machine, indent=4, service=None):
     """The actions and conditions of every hosted machine: one body serves every
-    instance. A name the host already declares is written once."""
+    instance. A name the host already declares is written once. With service, the
+    interface of the provider, an action names the requests its trigger leaves open."""
     done = set(machine.spell('action', name) for name, _ in machine.actions)
     done.update(machine.spell('condition', name) for name, _, _ in machine.conditions
                 if machine.generated().has('condition', name))
@@ -2193,7 +2205,8 @@ def hosted_overrides(machine, indent=4):
             lines += ['{}void {}({}) final'.format(pad, spelled,
                                                    inner.generated_params('action', name)),
                       pad + '{',
-                      marker(spelled, 'perform the effect; ' + where + set_first(inner, name),
+                      marker(spelled, 'perform the effect; ' + where + set_first(inner, name)
+                             + (answers_on(inner, service, name) if service else ''),
                              indent + 4),
                       pad + '}',
                       '']
@@ -3087,7 +3100,7 @@ def provider_class(iface, cls, machine=None, timers=(), workers=(), consumers=No
                              + set_first(machine, name) + answers_on(machine, iface, name)),
                       '    }',
                       '']
-        lines += hosted_overrides(machine)
+        lines += hosted_overrides(machine, service=iface)
 
     for timer in timers:
         if timer['instances'] > 1:

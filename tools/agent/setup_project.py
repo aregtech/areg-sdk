@@ -827,10 +827,11 @@ def main():
     if template == 'work':
         print('  design.json already carries a design, so it was left as it is.')
     else:
-        print('  design.json is the one file to read. AGENTS.md restates the runbook, and the')
-        print('  worksheet carries what scenarios.json needs. design.json holds every key of')
-        print('  a design{}, empty: fill it, then'.format(
+        print('  design.json is the one file to read, unless gen_docs.py --template - printed')
+        print('  it already. AGENTS.md restates the runbook, and the worksheet carries what')
+        print('  scenarios.json needs. design.json holds every key of a design{}, empty:'.format(
             '' if features is None else ' with ' + (', '.join(features) or 'no optional block')))
+        print('  fill it, then')
     print('  python3 {}/build_project.py --spec design.json'.format(tools))
     print('    that first call compiles the framework too: give it a command timeout')
     print('    of 10 minutes (600000 ms). Every later call takes seconds.')

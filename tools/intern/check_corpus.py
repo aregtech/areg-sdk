@@ -4708,6 +4708,9 @@ def runbook_section(number):
     return ''
 
 
+# The most bytes one printed call carries before the Copilot harness saves it to a file.
+TEMPLATE_PRINTED_MOST = 20224
+
 # Text that sends a run past the design request: (file, phrase, what it does).
 DESIGN_DETOURS = (
     (('AGENTS.md',), '05-design.md`, before writing any file',
@@ -4731,13 +4734,28 @@ def check_design_request(report):
                     'of its own, although the scaffold command checks the root')
         return
     design = runbook_section(3)
-    missing = [name for name in ('in one request', 'gen_docs.py --example', '05-design.md',
+    missing = [name for name in ('in one request', 'the scaffold\'s',
+                                 'gen_docs.py --template - --features <list>',
+                                 'gen_docs.py --example', '05-design.md',
                                  '22-state-machine.md', 'depends on what came before',
                                  'Open nothing else')
                if name not in design]
     if missing:
         report.fail('design-request', '01-runbook.md section 3 does not name the design '
                     'request; it lacks: {}'.format(', '.join(missing)))
+        return
+    sys.path.insert(0, os.path.join(ROOT, 'tools', 'agent'))
+    try:
+        import gen_docs
+    except Exception as failure:                    # noqa: BLE001 - reported, not raised
+        report.fail('design-request', 'gen_docs.py does not import: {}'.format(failure))
+        return
+    printed = len((gen_docs.render(gen_docs.template_for(None)) + '\n').encode('utf-8'))
+    if printed > TEMPLATE_PRINTED_MOST:
+        report.fail('design-request', 'gen_docs.py --template - prints {} bytes with every '
+                    'feature, over the {} a harness keeps in the conversation: the design '
+                    'request then reads it back from a file'
+                    .format(printed, TEMPLATE_PRINTED_MOST))
         return
     if not all(phrase in runbook_section(4) for phrase in ('whole', '--write design.json')):
         report.fail('design-request', '01-runbook.md section 4 does not say design.json '
@@ -4781,8 +4799,9 @@ def check_design_request(report):
         report.fail('design-request', 'the scaffold does not name design.json as the one '
                     'file of the project to read')
         return
-    report.ok('design-request', 'the runbook names one design request after the scaffold, '
-              'the scaffold refuses a root inside the SDK, and no page routes past it')
+    report.ok('design-request', 'the runbook names one design request, the scaffold\'s, '
+              'with the template printed under {} bytes; the scaffold refuses a root inside '
+              'the SDK, and no page routes past it'.format(TEMPLATE_PRINTED_MOST))
 
 
 # The scenario rules, each where it is used: (where, phrase).

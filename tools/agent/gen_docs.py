@@ -3950,7 +3950,7 @@ def main():
     parser.add_argument('--template', metavar='PATH',
                         help='write a spec with every key present and empty, each section '
                              'with its note, to fill in. A file there that carries work is '
-                             'never replaced')
+                             'never replaced. "-" prints it and writes nothing')
     parser.add_argument('--features', metavar='LIST',
                         help='with --template, the optional blocks it holds, comma-separated: '
                              'machine, timers, workers, steps, sources; an empty list writes '
@@ -3989,6 +3989,9 @@ def main():
         return 0
     if args.template:
         features = None if args.features is None else features_of(args.features)
+        if args.template == '-':
+            print(render(template_for(features)))
+            return 0
         if write_template(args.template, features) == 'work':
             fail('{} already carries a design, and a template never replaces one. Fill '
                  'that file, or name another path.'.format(args.template))

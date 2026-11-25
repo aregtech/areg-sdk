@@ -138,4 +138,5 @@ Done is behaviour observed, not code that looks correct:
   tested without the window (`docs/agent/52-testing.md`). One that no run can show is
   implemented and named as not shown.
 
-On the golden path, `build_project.py --run` passing is both.
+On the golden path, `build_project.py --run` passing is the first, and the second for
+each requirement a line it printed shows.
