@@ -2729,8 +2729,7 @@ def shutdown_tail(machine, timers, manual, automatic):
     """What the generated lines after the shutdown body stop, beyond the machine."""
     stops = (['stop its timers'] if timers else []) + \
         ['call {}(), which ends every hold() and waits for that thread to end, its {} '
-         'section last on it, where a send returns false and reaches nothing'
-         .format(worker['stop'], worker['exit'])
+         'section last on it'.format(worker['stop'], worker['exit'])
          for worker in manual]
     tail = ''
     if stops:
@@ -2739,10 +2738,12 @@ def shutdown_tail(machine, timers, manual, automatic):
     if automatic:
         tail += '; {} areg::Component::shutdown_component() stops {} and waits for {} to end' \
             .format('then' if machine or stops else 'after this body',
-                    ', '.join('the {} thread, its {} section last on it, where a send '
-                              'returns false and reaches nothing'
+                    ', '.join('the {} thread, its {} section last on it'
                               .format(worker['name'], worker['exit']) for worker in automatic),
                     'it' if len(automatic) == 1 else 'each')
+    if manual or automatic:
+        tail += '; a send from {} there returns false and reaches nothing'.format(
+            ' or '.join(worker['exit'] for worker in list(manual) + list(automatic)))
     return tail
 INCLUDES_HINT = ('the #include lines of your own files or of the standard library this '
                  'provider uses, or one // line')
