@@ -1084,7 +1084,7 @@ def run_scenario(scenario, build_dirs, verbose, quiet, observed=None, reader_cla
             sys.stdout.write('      {:<20} {}\n'.format(label, line.strip()[:100]))
         # The lead's own lines are the steps it took and what each check saw.
         report_output([handles[lead_index]], {0: outputs.get(lead_index)}, quiet,
-                      tail=PASS_TAIL_LINES)
+                      tail=PASS_TAIL_LINES, scenario=name)
         if actions:
             report_survivors(handles, at_lead_end, ended, lead_index)
     if not keep:
@@ -1092,7 +1092,7 @@ def run_scenario(scenario, build_dirs, verbose, quiet, observed=None, reader_cla
     return True, name, 'ok'
 
 
-# The failure output already printed in this run: (process, its lines) -> scenario.
+# The output already printed in this run: (process, its lines) -> scenario.
 _PRINTED_FAILURES = {}
 
 

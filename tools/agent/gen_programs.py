@@ -1070,17 +1070,7 @@ def write_scenarios(path, programs, components, project_name, specs, deployments
     def binary(program):
         return '{}_{}'.format(project_name, program['name'])
 
-    if not first.pop('scaffold', False):
-        print('  kept   {} -- its expectations are yours, not the scaffold\'s'.format(path))
-        names = set(s.get('name') for s in document['scenarios'] if isinstance(s, dict))
-        missing = consumer_lost(components, specs, order, binary, driver)
-        for program, scenario in missing:
-            if len(missing) > 1:
-                scenario['name'] = '{}-{}'.format(gs.CONSUMER_LOST_SCENARIO, program['name'])
-            scenario['timeout'] += int(first.get('timeout', 60))
-            if scenario['name'] not in names:
-                print(gs.CONSUMER_LOST_MISSING.format(scenario['name'], json.dumps(scenario)))
-        return
+    kept = not first.pop('scaffold', False)
 
     def kinds(program):
         return set(c.kind for c in components if c.program is program)
@@ -1160,6 +1150,21 @@ def write_scenarios(path, programs, components, project_name, specs, deployments
             scenario['name'] = '{}-{}'.format(gs.CONSUMER_LOST_SCENARIO, program['name'])
         scenario['timeout'] += scenarios[0]['timeout']
         scenarios.append(scenario)
+    if kept:
+        # The user's scenarios stay as written; a generated run they lack is added.
+        print('  kept   {} -- its expectations are yours, not the scaffold\'s'.format(path))
+        names = set(s.get('name') for s in document['scenarios'] if isinstance(s, dict))
+        added = [s for s in scenarios[1:] if s['name'] not in names
+                 and (s['name'] == gs.START_ORDER_SCENARIO
+                      or s['name'] == gs.PEER_LOST_SCENARIO and 'TODO' not in json.dumps(s)
+                      or s['name'].startswith(gs.CONSUMER_LOST_SCENARIO))]
+        if added:
+            document['scenarios'].extend(added)
+            with open(path, 'w', encoding='utf-8') as handle:
+                json.dump(document, handle, indent=2)
+                handle.write('\n')
+            print(gs.KEPT_ADDED_NOTE.format(', '.join('"{}"'.format(s['name']) for s in added)))
+        return
     document['scenarios'] = scenarios + [s for s in document['scenarios'][1:]
                                          if s.get('name') not in
                                          set(x['name'] for x in scenarios)

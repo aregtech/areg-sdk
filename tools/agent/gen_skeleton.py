@@ -526,7 +526,8 @@ FILLED_HEAD = ('filled with a // line already, which does nothing. A section of 
 
 # What areg does around the framework callback a slot written filled sits in, by callback.
 FILLED_RUNS = {'unregister_event_consumers': 'runs on the worker thread as it stops, after '
-                                             'its last event'}
+                                             'its last event; during shutdown_component a '
+                                             'send from it returns false and reaches nothing'}
 
 
 def filled_sections(produced, out):
@@ -678,9 +679,13 @@ def scenario_runs(path):
         if isinstance(stop, dict) and isinstance(stop.get('proc'), str):
             killed = next((spec.get('binary') for spec in procs
                            if stop['proc'] in (spec.get('name'), spec.get('binary'))), None)
-            said += ', killing {}mid-run; a "== scenarios.json" block replacing its "proc": ' \
+            after = stop.get('after') if isinstance(stop.get('after'), str) \
+                and 'TODO' not in stop['after'] else None
+            said += ', killing {}{}; a "== scenarios.json" block replacing its "proc": ' \
                     '"{}" kills another program instead'.format(
-                        killed + ' ' if killed else '', stop['proc'])
+                        killed + ' ' if killed else '',
+                        'once a line matches {}'.format(after) if after else 'mid-run',
+                        stop['proc'])
             exits = [spec for spec in procs if 'exit' in spec]
             if exits == [lead]:
                 said += '. Only its lead has an "exit"; "exit": 1 added to another process ' \
@@ -2724,7 +2729,8 @@ def shutdown_tail(machine, timers, manual, automatic):
     """What the generated lines after the shutdown body stop, beyond the machine."""
     stops = (['stop its timers'] if timers else []) + \
         ['call {}(), which ends every hold() and waits for that thread to end, its {} '
-         'section last on it'.format(worker['stop'], worker['exit'])
+         'section last on it, where a send returns false and reaches nothing'
+         .format(worker['stop'], worker['exit'])
          for worker in manual]
     tail = ''
     if stops:
@@ -2733,7 +2739,8 @@ def shutdown_tail(machine, timers, manual, automatic):
     if automatic:
         tail += '; {} areg::Component::shutdown_component() stops {} and waits for {} to end' \
             .format('then' if machine or stops else 'after this body',
-                    ', '.join('the {} thread, its {} section last on it'
+                    ', '.join('the {} thread, its {} section last on it, where a send '
+                              'returns false and reaches nothing'
                               .format(worker['name'], worker['exit']) for worker in automatic),
                     'it' if len(automatic) == 1 else 'each')
     return tail
@@ -3129,6 +3136,8 @@ def provider_class(iface, cls, machine=None, timers=(), workers=(), consumers=No
                   'values; events the stopped thread sent still reach this component, in the '
                   'order sent, what {2} sends last, after the handler that stopped it '
                   'returns: one that must not act after a stop tests the state the stop set.'
+                  ' In shutdown_component this component takes no event: a send there '
+                  'returns false and reaches nothing, which is not a failure.'
                   .format(worker['name'], worker['start'], worker['exit']),
                   '    inline void {}()'.format(worker['stop']),
                   '    {',
@@ -5818,9 +5827,9 @@ CONSUMER_LOST_SCENARIO = 'consumer-lost'
 CONSUMER_LOST_NOTE = ('  A "{}" scenario was added: it kills {} once {} logs its first consumer,\n'
                       '  and {} has to exit 1 within the reconnect_seconds of its "consumers" block;\n'
                       '  it needs nothing from you.')
-# The same scenario, printed when scenarios.json is the user's and does not hold it.
-CONSUMER_LOST_MISSING = ('  scenarios.json has no "{0}" run, and a provider here watches its consumers.\n'
-                         '  It is one block of the next --write call:\n  == scenario {0}\n  {1}')
+# Printed when scenarios.json is the user's and generated runs it lacked were added to it.
+KEPT_ADDED_NOTE = ('  added  {} to scenarios.json: the design asks for these runs and they need\n'
+                   '  nothing from you; every scenario already there is unchanged.')
 
 
 def consumer_lost_scenario(name, provider, consumers, provider_cls, timeout, reconnect,
@@ -5979,28 +5988,71 @@ def update_scenarios(path, mode, iface, steps=(), reconnect=0, connect=0, consum
         print('  kept   {} -- it is not the file setup_project.py wrote'.format(path))
         return
 
+    def generated_runs(procs):
+        """The runs this design proves without a line from you, each None when it does
+        not apply or scenarios.json holds one of that name: (start-order, peer-lost,
+        consumer-lost), and for peer-lost the step its loss starts on (True: a hole)
+        and whether that step is the --hold one."""
+        first = scenarios[0]
+        # A driver started before its provider proves it waits for it; its steps check.
+        ordered = None
+        if mode == 'ipc' and len(procs) > 1 and steps \
+                and not any(s.get('name') == START_ORDER_SCENARIO for s in scenarios):
+            ordered = start_order(procs, procs[-1], first['timeout'], connect)
+        # A consumer that loses its provider exits 1 through the generated reconnect
+        # deadline. With no deadline there is no exit to check.
+        lost, lost_written, lost_held = None, False, False
+        if mode == 'ipc' and len(procs) > 1 and reconnect \
+                and not any(s.get('name') == PEER_LOST_SCENARIO or 'stop' in s
+                            for s in scenarios):
+            lead = procs[-1]
+            hold = peer_hold(steps)
+            held = hold or held_step(list(steps))
+            trigger = '^step {}$'.format(re.escape(held['name'])) if held \
+                else STOP_TODO.format(stop_slot(PEER_LOST_SCENARIO))
+            leader = {'binary': lead['binary'], 'name': proc_label(lead)}
+            if hold:
+                leader['args'] = [HOLD_FLAG]
+            leader.update({'lead': True, 'exit': 1})
+            lost = {'name': PEER_LOST_SCENARIO,
+                    'timeout': first['timeout'] + reconnect,
+                    'router': first.get('router', True),
+                    'stop': {'proc': proc_label(procs[0]), 'after': trigger, 'signal': 'kill'},
+                    'procs': [{'binary': spec['binary'], 'name': proc_label(spec)}
+                              for spec in procs[:-1]] + [leader]}
+            lost_written = held['name'] if held else True
+            lost_held = bool(hold)
+        # A provider that watches its consumers exits 1 once the consumer is killed and
+        # not back within its reconnect deadline.
+        watched = None
+        if mode == 'ipc' and len(procs) > 1 and consumer_reconnect \
+                and not any(s.get('name') == CONSUMER_LOST_SCENARIO for s in scenarios):
+            consumer = {'binary': procs[-1]['binary'], 'name': proc_label(procs[-1])}
+            if steps and peer_hold(steps):
+                consumer['args'] = [HOLD_FLAG]
+            provider = {'binary': procs[0]['binary'], 'name': proc_label(procs[0])}
+            watched = consumer_lost_scenario(CONSUMER_LOST_SCENARIO, provider, [consumer],
+                                             provider_name(iface), first['timeout'],
+                                             consumer_reconnect, first.get('router', True))
+        return ordered, lost, lost_written, lost_held, watched
+
     # An expectation that is not the scaffold's was written by whoever is using this
     # tool, and is never overwritten: regenerating a source file must not discard the
-    # evidence the run is checked against.
-    def watch_scenario():
-        """The consumer-lost run of a provider that watches its consumer, or None."""
-        if mode != 'ipc' or len(procs) < 2 or not consumer_reconnect \
-                or any(s.get('name') == CONSUMER_LOST_SCENARIO for s in scenarios):
-            return None
-        consumer = {'binary': procs[-1]['binary'], 'name': proc_label(procs[-1])}
-        if steps and peer_hold(steps):
-            consumer['args'] = [HOLD_FLAG]
-        provider = {'binary': procs[0]['binary'], 'name': proc_label(procs[0])}
-        return consumer_lost_scenario(CONSUMER_LOST_SCENARIO, provider, [consumer],
-                                      provider_name(iface), scenarios[0]['timeout'],
-                                      consumer_reconnect, scenarios[0].get('router', True))
-
+    # evidence the run is checked against. A generated run it lacks is added beside it.
     if not scenarios[0].pop('scaffold', False):
         print('  kept   {} -- its expectations are yours, not the scaffold\'s'
               .format(path))
-        missing = watch_scenario()
-        if missing:
-            print(CONSUMER_LOST_MISSING.format(CONSUMER_LOST_SCENARIO, json.dumps(missing)))
+        lead = next((spec for spec in procs if spec.get('lead')), procs[-1])
+        ordered, lost, lost_written, _, watched = generated_runs(
+            [spec for spec in procs if spec is not lead] + [lead])
+        added = [run for run in (ordered, lost if lost_written is not True else None, watched)
+                 if run]
+        if added:
+            scenarios.extend(added)
+            with open(path, 'w', encoding='utf-8') as handle:
+                json.dump(document, handle, indent=2)
+                handle.write('\n')
+            print(KEPT_ADDED_NOTE.format(', '.join('"{}"'.format(run['name']) for run in added)))
         return
     # With steps the lead prints what each step saw, so it alone holds a hole.
     for index, spec in enumerate(procs):
@@ -6015,46 +6067,9 @@ def update_scenarios(path, mode, iface, steps=(), reconnect=0, connect=0, consum
     scenarios[0]['timeout'] = max(int(scenarios[0].get('timeout', 60)),
                                   60 + len(iface.requests) * STEP_INTERVAL_MS // 1000)
 
-    # A driver started before its provider proves it waits for it; its steps check.
-    ordered = None
-    if mode == 'ipc' and len(procs) > 1 and steps \
-            and not any(s.get('name') == START_ORDER_SCENARIO for s in scenarios):
-        ordered = start_order(procs, procs[-1], scenarios[0]['timeout'], connect)
-        if ordered:
-            scenarios.append(ordered)
-
-    # A consumer that loses its provider exits 1 through the generated reconnect
-    # deadline. With no deadline there is no exit to check.
-    lost_written, lost_held = False, False
     no_lost = mode == 'ipc' and len(procs) > 1 and steps and not reconnect
-    if mode == 'ipc' and len(procs) > 1 and reconnect \
-            and not any(s.get('name') == PEER_LOST_SCENARIO or 'stop' in s
-                        for s in scenarios):
-        lead = procs[-1]
-        hold = peer_hold(steps)
-        held = hold or held_step(list(steps))
-        trigger = '^step {}$'.format(re.escape(held['name'])) if held \
-            else STOP_TODO.format(stop_slot(PEER_LOST_SCENARIO))
-        leader = {'binary': lead['binary'], 'name': proc_label(lead)}
-        if hold:
-            leader['args'] = [HOLD_FLAG]
-        leader.update({'lead': True, 'exit': 1})
-        scenarios.append({'name': PEER_LOST_SCENARIO,
-                          'timeout': scenarios[0]['timeout'] + reconnect,
-                          'router': scenarios[0].get('router', True),
-                          'stop': {'proc': proc_label(procs[0]),
-                                   'after': trigger,
-                                   'signal': 'kill'},
-                          'procs': [{'binary': spec['binary'], 'name': proc_label(spec)}
-                                    for spec in procs[:-1]] + [leader]})
-        lost_written = held['name'] if held else True
-        lost_held = bool(hold)
-
-    # A provider that watches its consumers exits 1 once the consumer is killed and not
-    # back within its reconnect deadline.
-    watched = watch_scenario()
-    if watched:
-        scenarios.append(watched)
+    ordered, lost, lost_written, lost_held, watched = generated_runs(procs)
+    scenarios.extend(run for run in (ordered, lost, watched) if run)
 
     with open(path, 'w', encoding='utf-8') as handle:
         json.dump(document, handle, indent=2)

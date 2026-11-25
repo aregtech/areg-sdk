@@ -2853,6 +2853,7 @@ def run():
     check_programs_gathered(report)
     check_used_loss(report)
     check_consumers_watch(report)
+    check_kept_scenarios_gain_runs(report)
     check_late_arrival(report)
     check_self_transition(report)
     check_step_fall_through(report)
@@ -6877,6 +6878,104 @@ def check_consumers_watch(report):
     report.ok('consumers-watch', 'a "consumers" block that waits writes the provider\'s consumer '
                                  'tracking, consumer_left, consumers_gone and a consumer-lost run '
                                  'killing every consumer program; without it nothing changes')
+
+
+def check_kept_scenarios_gain_runs(report):
+    """A design change on a scenarios.json that is already the user's adds the generated
+    runs it now lacks, start-order and consumer-lost, in a design of two processes and
+    one of programs, and leaves every scenario already there as it was."""
+    tools = os.path.join(ROOT, 'tools', 'agent')
+    watch = {'consumers': {'connect_seconds': 0, 'reconnect_seconds': 4}}
+    mine = ['^a line of my own$']
+    here = os.getcwd()
+    holder = tempfile.mkdtemp(prefix='areg-kept-')
+    problems = []
+
+    def call(*args):
+        done = subprocess.run([sys.executable] + list(args), capture_output=True, text=True)
+        if done.returncode != 0:
+            problems.append('{} failed: {}'.format(os.path.basename(args[0]),
+                                                   (done.stdout + done.stderr).strip()[-200:]))
+        return done.stdout
+
+    def make_mine():
+        """Gives smoke an expectation of the user's and drops start-order; the runs left."""
+        with open('scenarios.json', encoding='utf-8') as handle:
+            document = json.load(handle)
+        document['scenarios'][0]['procs'][-1]['expect'] = list(mine)
+        document['scenarios'] = [s for s in document['scenarios']
+                                 if s.get('name') != 'start-order']
+        with open('scenarios.json', 'w', encoding='utf-8', newline='\n') as handle:
+            json.dump(document, handle, indent=2)
+        return [s.get('name') for s in document['scenarios']]
+
+    def judge(label, before, printed):
+        with open('scenarios.json', encoding='utf-8') as handle:
+            runs = json.load(handle)['scenarios']
+        names = [s.get('name') for s in runs]
+        if runs[0]['procs'][-1].get('expect') != mine:
+            problems.append('{}: the user\'s smoke expectation was rewritten'.format(label))
+        if names[:len(before)] != before:
+            problems.append('{}: the scenarios already there changed: {}'.format(label, names))
+        for name in ('start-order', 'consumer-lost'):
+            if names.count(name) != 1:
+                problems.append('{}: {} "{}" run(s) after the change'.format(
+                    label, names.count(name), name))
+        if 'added ' not in printed or 'one block of the next' in printed:
+            problems.append('{}: the generator does not say it added the runs'.format(label))
+
+    try:
+        project = os.path.join(holder, 'two')
+        os.makedirs(project)
+        os.chdir(project)
+        made = generate_application(tools, 'gen', STEP_SAMPLE)
+        if not os.path.isfile(made):
+            report.fail('kept-scenarios', made)
+            return
+        before = make_mine()
+        with open('design.json', encoding='utf-8') as handle:
+            design = json.load(handle)
+        design['interfaces'][0].update(watch)
+        with open('design.json', 'w', encoding='utf-8', newline='\n') as handle:
+            json.dump(design, handle, indent=2)
+        call(os.path.join(tools, 'gen_docs.py'), '--outdir', 'src/services', '--force',
+             '--chained', '--spec', 'design.json')
+        command = [os.path.join(tools, 'gen_skeleton.py'), '--doc',
+                   sorted(glob.glob(os.path.join('src', 'services', '*.siml')))[0],
+                   '--app', '--mode', 'ipc', '--force', '--spec', 'design.json']
+        machines = sorted(glob.glob(os.path.join('src', 'services', '*.fsml')))
+        if machines:
+            command += ['--machine', machines[0]]
+        judge('two processes', before, call(*command))
+
+        project = os.path.join(holder, 'programs')
+        os.makedirs(project)
+        os.chdir(project)
+        call(os.path.join(tools, 'setup_project.py'), '--name', 'kept', '--root', '.',
+             '--mode', 'ipc', '--sdk-root', ROOT)
+        design = json.loads(call(os.path.join(tools, 'gen_docs.py'), '--example', 'programs'))
+        for watched in (False, True):
+            for entry in design['interfaces']:
+                if watched and entry['name'] == 'StockService':
+                    entry.update(watch)
+            with open('design.json', 'w', encoding='utf-8', newline='\n') as handle:
+                json.dump(design, handle, indent=2)
+            call(os.path.join(tools, 'gen_docs.py'), '--outdir', os.path.join('src', 'services'),
+                 '--force', '--chained', '--spec', 'design.json')
+            printed = call(os.path.join(tools, 'gen_skeleton.py'), '--programs', '--services',
+                           os.path.join('src', 'services'), '--force', '--spec', 'design.json')
+            if not watched:
+                before = make_mine()
+        judge('programs', before, printed)
+    finally:
+        os.chdir(here)
+        shutil.rmtree(holder, ignore_errors=True)
+    if problems:
+        report.fail('kept-scenarios', '; '.join(problems))
+        return
+    report.ok('kept-scenarios', 'a design change on a scenarios.json of the user\'s adds the '
+                                'start-order and consumer-lost runs it lacks, says so, and keeps '
+                                'every scenario already there')
 
 
 def check_step_driver(report):

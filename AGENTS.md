@@ -118,10 +118,10 @@ change the `.siml`, `.fsml` or `.dtml` it came from.
 
 Every other rule is a mistake that compiles cleanly and fails later, and
 `tools/agent/check_contract.py` reports each at its file and line with its fix, from the
-sources and documents you write. `build_project.py` runs it as its last step; on a hand
-path run `check_contract.py . --strict` before you build. `check_contract.py --list`
-prints every rule, and without Python they are the `"prohibitions"` of
-`docs/agent/api.json`.
+sources and documents you write. `build_project.py` runs it before the build and as its
+last step; on a hand path run `check_contract.py . --strict` before you build.
+`check_contract.py --list` prints every rule, and without Python they are the
+`"prohibitions"` of `docs/agent/api.json`.
 
 ---
 

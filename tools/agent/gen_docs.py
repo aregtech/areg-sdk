@@ -2914,6 +2914,22 @@ def states_without(spec, trigger):
     return walk(spec.get('states'))[0]
 
 
+def hosts_taking(project, spec, trigger):
+    """{state: hosted machine} for each state of `spec` hosting a machine of the design
+    that has a transition on `trigger`."""
+    machines = dict((entry.get('name'), entry) for entry in project.get('machines') or []
+                    if isinstance(entry, dict))
+    found = {}
+    for state in all_states(spec.get('states')):
+        inner = machines.get(state.get('submachine')) if isinstance(state, dict) else None
+        if inner is not None and inner is not spec and any(
+                isinstance(move, dict) and move.get('on') == trigger
+                for hosted in all_states(inner.get('states'))
+                for move in hosted.get('transitions') or []):
+            found[state['name']] = inner['name']
+    return found
+
+
 def moves_without_do(spec, trigger):
     """Each transition on `trigger` that runs no "do", as "STATE -> TARGET"."""
     found = []
@@ -3879,12 +3895,23 @@ def review(project, skipped):
                                                 ', '.join(states) or 'NO STATE'))
             for name in unanswered_requests(project, spec):
                 where = states_without(spec, name)
+                hosting = hosts_taking(project, spec, name)
+                hosted = [state for state in where if state in hosting]
+                where = [state for state in where if state not in hosting]
                 if where:
                     print('  note  {0}: request "{1}" reaches it through {1}(), and no '
                           'transition takes it in {2}: sent there, it is never answered '
                           'unless request_{1} answers when {1}() returns false. Give it '
                           'a transition in those states, a refusal too.'
                           .format(spec.get('name', '?'), name, ', '.join(where)))
+                if hosted:
+                    print('  note  {0}: request "{1}" in {2} is taken by the machine each '
+                          'hosts ({3}), not by {1}(), which returns false there: '
+                          'request_{1} then calls that state\'s forwarder, mFsm.{1}_<state>(...) '
+                          'as the worksheet spells it. A transition of {0} on "{1}" in those '
+                          'states would take it from the hosted machine.'
+                          .format(spec.get('name', '?'), name, ', '.join(hosted),
+                                  ', '.join(sorted(set(hosting[state] for state in hosted)))))
     # The documents are legitimate, so this is a note and not a refusal. It is said
     # in the words build_project.py refuses with, several steps later, and it is said
     # on both paths: build_project.py passes --chained, so a note only the bare call
