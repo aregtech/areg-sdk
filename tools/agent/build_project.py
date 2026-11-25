@@ -49,17 +49,42 @@ INPUT_WAIT = 10
 KEPT_OUTPUT = '{build}/scenarios/'
 
 
-def passed_lines(build, only=None):
-    """The lines a passing --run ends on; the last one names where the output is kept."""
-    ran = 'scenario "{}"'.format(only) if only else 'the scenarios'
-    return ['Every step passed, {} included. A requirement of the task a run can show'
-            .format(ran),
-            'is proven only by a line above: one no line shows is a step or a scenario to add, '
-            'in one fix.txt call; one no run can show is reported as not shown.',
-            'Report from the lines printed above; each process\'s whole output is '
-            '{}<scenario>/<n>-<process>.log, n its place in "procs" from 0: grep there '
-            'instead of running again.'
-            .format(KEPT_OUTPUT.format(build=build.replace(os.sep, '/')))]
+# The file under the build directory that records a passing --run of every scenario.
+PASSED_RECORD = '.run-passed'
+
+
+def passed_lines(build, only=None, again=False):
+    """The lines a passing --run ends on; the last one names where the output is kept.
+    Only the first full pass asks for the lines a requirement still lacks; again is a
+    full pass after one already recorded."""
+    if only:
+        lines = ['Every step passed, scenario "{}" included.'.format(only)]
+    elif again:
+        lines = ['Every step passed, the scenarios included. An earlier pass asked for the '
+                 'lines still missing, so this pass is final: a requirement no line above '
+                 'shows is reported as not shown.']
+    else:
+        lines = ['Every step passed, the scenarios included. A requirement of the task a run '
+                 'can show is proven only by a line above: add every one no line shows, as '
+                 'steps or scenarios, in one fix.txt call. This is asked once: the next pass '
+                 'is final. One no run can show is reported as not shown.']
+    return lines + [
+        'Report from the lines printed above; each process\'s whole output is '
+        '{}<scenario>/<n>-<process>.log, n its place in "procs" from 0: grep there '
+        'instead of running again.'
+        .format(KEPT_OUTPUT.format(build=build.replace(os.sep, '/')))]
+
+
+def record_pass(root, build):
+    """Records a full pass under the build directory; true when one was recorded before."""
+    path = os.path.join(root, build, PASSED_RECORD)
+    again = os.path.isfile(path)
+    try:
+        with open(path, 'w', encoding='utf-8') as handle:
+            handle.write('passed\n')
+    except OSError:
+        pass
+    return again
 
 
 # The one-call form of every change, named where a step fails.
@@ -2184,7 +2209,8 @@ def main():
                        explain=lambda lines: body_sections(root, args.bodies, lines)):
                 return 1
         print('')
-        for line in passed_lines(args.build, args.only) + shown_changes():
+        again = False if args.only else record_pass(root, args.build)
+        for line in passed_lines(args.build, args.only, again) + shown_changes():
             print(line)
         return 0
 

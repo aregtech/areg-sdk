@@ -258,10 +258,10 @@ raw compiler run -- through `grep` or `head`.
 ## 8. Fix -- bounded, then stop
 
 You are finished when it builds **and** every scenario passes, each requirement a run
-can show printed by the check that compared it. A requirement no run can show -- a long
-deadline, a failure exit -- is implemented and reported as not shown, never proven by
-another revision; a requirement the code lacks is a fix. Keep fixing until finished,
-within:
+can show printed by the check that compared it. One no run can show -- a long deadline,
+a failure exit -- is implemented and reported as not shown; one the code lacks is a
+fix. Lines the first pass lacks are added once: the next pass is final. Keep fixing
+until finished, within:
 
 - at most **3 build-and-fix cycles**
 - at most **3 run-and-fix cycles**
@@ -309,4 +309,4 @@ tools' job. Stop only for this:
 
 Finished is section 8's condition. Section 7's command ends on
 `check_contract.py . --strict`, which allows no open marker: never run it again by hand.
-Report what the scenarios proved, from the lines they printed. Measure nothing for it.
+Report what the scenarios proved, from their lines. Measure nothing for it.

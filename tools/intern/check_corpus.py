@@ -2830,6 +2830,7 @@ def run():
     check_peer_loss_branch(report)
     check_peer_lost_named(report)
     check_bodies_read_back(report)
+    check_section_spelling(report)
     check_set_first_shared(report)
     check_internal_names(report)
     check_generated_defects(report)
@@ -7369,6 +7370,77 @@ def check_bodies_read_back(report):
     report.ok('read-back', 'source bodies come back into bodies.txt, anchored or over '
                            'their marker; both edited is refused; a generated edit or an '
                            'added line is kept')
+
+
+def check_section_spelling(report):
+    """A fix section replaces the body of its marker spelt with or without its file; a
+    class a design change renamed keeps its bodies; only the first full pass asks for
+    the lines a requirement lacks."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools', 'agent'))
+    try:
+        import build_project
+        import fill_markers
+        import gen_skeleton
+    except Exception as failure:                    # noqa: BLE001 - reported, not raised
+        report.fail('section-spelling', 'a tool does not import: {}'.format(failure))
+        return
+    for bodies, fix in ((['== b.cpp:beta', 'old();'], ['== beta', 'new();']),
+                        (['== beta', 'old();'], ['== b.cpp:beta', 'new();'])):
+        lines = fill_markers.fold(bodies, fix)[0]
+        heads = [line for line in lines if line.startswith('== ')]
+        if heads != ['== b.cpp:beta'] or 'new();' not in lines or 'old();' in lines:
+            report.fail('section-spelling', 'fix {} on bodies {} folds to {}'
+                        .format(fix[0], bodies[0], lines))
+            return
+    old = ('#| ---- src/desk/PayClient.hpp\n== pay_client_state\n'
+           '#| ---- src/desk/PayClient.cpp\n== PayClient.cpp:connected\n== response_charge\n')
+    new = ('#| ---- src/desk/DeskPayClient.hpp\n== desk_pay_client_state\n'
+           '#| ---- src/desk/DeskPayClient.cpp\n== DeskPayClient.cpp:connected\n'
+           '== DeskPayClient.cpp:response_charge\n'
+           '#| ---- src/shop/ShopPayClient.cpp\n== ShopPayClient.cpp:connected\n')
+    renamed = {'pay_client_state': 'desk_pay_client_state',
+               'PayClient.cpp:connected': 'DeskPayClient.cpp:connected',
+               'response_charge': 'DeskPayClient.cpp:response_charge'}
+    holder, here = tempfile.mkdtemp(), os.getcwd()
+    try:
+        os.chdir(holder)
+        for before, after, names in ((old, new, renamed),
+                                     (new, old, dict((b, a) for a, b in renamed.items()))):
+            with open(gen_skeleton.BODIES, 'w', encoding='utf-8') as out:
+                out.write(''.join('== {}\nkept();\n'.format(name) for name in names))
+            with contextlib.redirect_stdout(io.StringIO()):
+                gen_skeleton.carry_renamed_sections(gen_skeleton.file_sections(before),
+                                                    gen_skeleton.file_sections(after))
+            with open(gen_skeleton.BODIES, encoding='utf-8') as out:
+                heads = [line[3:] for line in out.read().splitlines() if line.startswith('== ')]
+            if heads != list(names.values()):
+                report.fail('section-spelling', 'a renamed class leaves bodies.txt with {}, '
+                            'not {}'.format(heads, list(names.values())))
+                return
+        with open(gen_skeleton.BODIES, 'w', encoding='utf-8') as out:
+            out.write('== ShopPayClient.cpp:connected\nlost();\n== PayClient.cpp:connected\n'
+                      'kept();\n')
+        with contextlib.redirect_stdout(io.StringIO()):
+            gen_skeleton.drop_removed_sections(set(gen_skeleton.section_names(new)),
+                                               gen_skeleton.section_names(old),
+                                               ['ShopPayClient.cpp'])
+        with open(gen_skeleton.BODIES, encoding='utf-8') as out:
+            left = out.read()
+        if 'lost();' in left or 'kept();' not in left:
+            report.fail('section-spelling', 'a section of a file the design removed stays in '
+                        'bodies.txt, or another goes with it: {!r}'.format(left))
+            return
+    finally:
+        os.chdir(here)
+        shutil.rmtree(holder, ignore_errors=True)
+    first, again = build_project.passed_lines('out'), build_project.passed_lines('out', again=True)
+    if 'asked once' not in ' '.join(first) or 'add every one' in ' '.join(again) \
+            or 'final' not in again[0]:
+        report.fail('section-spelling', 'a later pass asks again for missing lines, or the '
+                    'first does not say it asks once: {} / {}'.format(first[0], again[0]))
+        return
+    report.ok('section-spelling', 'a fix replaces its marker however spelt; a renamed class '
+                                  'keeps its bodies; only the first pass asks for more lines')
 
 
 def check_set_first_shared(report):

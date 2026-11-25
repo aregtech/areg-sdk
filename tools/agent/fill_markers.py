@@ -137,6 +137,16 @@ def blocks_of(lines):
     return blocks
 
 
+def same_marker(one, other):
+    """True when two section names differ only in that one names its file and the other
+    does not."""
+    if not one or not other or one == other:
+        return False
+    first, _, bare = one.rpartition(':')
+    second, _, also = other.rpartition(':')
+    return bare == also and not (first and second)
+
+
 def fold(lines, fixes):
     """The bodies lines with each fix section that carries code in place of the section
     of its name, or added at the end, as (lines, replaced, added)."""
@@ -147,6 +157,13 @@ def fold(lines, fixes):
             continue
         body = trim(list(text))
         hits = [block for block in blocks[1:] if block[0] == name]
+        alike = [block for block in blocks[1:] if same_marker(block[0], name)]
+        if not hits and len(alike) == 1:
+            hits = alike
+            if ':' not in name:
+                body[0] = hits[0][1][0]
+            hits[0][0] = section_name(HEADER.match(body[0]))
+            name = hits[0][0]
         if hits:
             hits[0][1] = body + hits[0][1][len(trim(list(hits[0][1]))):]
             blocks = [block for block in blocks if not any(block is h for h in hits[1:])]

@@ -1520,7 +1520,12 @@ def write_worksheet(produced, out, iface, document, machine, machine_doc,
     with open(WORKSHEET, 'w', encoding='utf-8', newline='\n') as handle:
         handle.write('\n'.join(lines).rstrip() + '\n')
     if known is not None:
-        drop_removed_sections(known, kept_sections('\n'.join(lines), scenarios))
+        old_files, new_files = file_sections(text), file_sections('\n'.join(lines))
+        carried = carry_renamed_sections(old_files, new_files)
+        added = [name for name in added if name not in carried]
+        lost = (set(os.path.basename(path) for path in old_files.values()) -
+                set(os.path.basename(path) for path in new_files.values()))
+        drop_removed_sections(known, kept_sections('\n'.join(lines), scenarios), lost)
     if os.path.exists(BODIES) and worksheet_pristine(BODIES):
         os.remove(BODIES)
     return added
@@ -1536,24 +1541,100 @@ def kept_sections(text, scenarios):
     return kept
 
 
+def file_sections(text):
+    """Each "== " section of a worksheet's text, mapped to the source file the "#| ---- "
+    line above it names."""
+    found, path = {}, None
+    for line in text.splitlines():
+        if line.startswith('#| ---- '):
+            path = line[8:].split(':')[0].strip()
+        elif line.startswith('== ') and path:
+            found[line[3:].strip()] = path
+    return found
+
+
+def renamed_sections(before, after):
+    """The section names of each source the replaced worksheet has and this one lacks,
+    mapped to the same marker in the new source of the same folder whose file name is the
+    lost one's with the program's prefix added or removed, keyed by (file name, bare
+    marker) and by (None, section). A state slot takes the new class's prefix."""
+    def bare(name):
+        return name.rpartition(':')[2]
+    lost = set(before.values()) - set(after.values())
+    fresh = set(after.values()) - set(before.values())
+    renamed = {}
+    for path in lost:
+        folder, name = os.path.split(path)
+        prefix = pascal(os.path.basename(folder))
+        names = [prefix + name] + ([name[len(prefix):]] if name.startswith(prefix) else [])
+        hits = [new for new in fresh if os.path.dirname(new) == folder and
+                os.path.basename(new) in names]
+        if len(hits) != 1:
+            continue
+        old_prefix = snake(os.path.splitext(name)[0]) + '_'
+        new_prefix = snake(os.path.splitext(os.path.basename(hits[0]))[0]) + '_'
+        targets = dict((bare(section), section) for section, where in after.items()
+                       if where == hits[0])
+        for section, where in before.items():
+            if where != path:
+                continue
+            marker = bare(section)
+            if marker.startswith(old_prefix):
+                marker = new_prefix + marker[len(old_prefix):]
+            if marker in targets:
+                renamed[(name, bare(section))] = targets[marker]
+                renamed[(None, section)] = targets[marker]
+    return renamed
+
+
+def carry_renamed_sections(before, after):
+    """Renames in bodies.txt each section of a source a design change renamed, so its
+    body fills the same marker of the renamed class. Returns the new names carried."""
+    renamed = renamed_sections(before, after)
+    if not renamed or not os.path.exists(BODIES):
+        return set()
+    with open(BODIES, encoding='utf-8', errors='replace') as handle:
+        lines = handle.read().splitlines()
+    carried = []
+    for index, line in enumerate(lines):
+        if not line.startswith('== '):
+            continue
+        name = line[3:].strip()
+        qualifier, _, marker = name.rpartition(':')
+        target = renamed.get((None, name)) or (renamed.get((qualifier, marker))
+                                               if qualifier else None)
+        if target and target != name:
+            lines[index] = '== ' + target
+            carried.append((name, target))
+    if not carried:
+        return set()
+    with open(BODIES, 'w', encoding='utf-8', newline='\n') as handle:
+        handle.write('\n'.join(lines).rstrip('\n') + '\n')
+    print('  {}: a class this design renamed keeps its bodies: {}.'
+          .format(BODIES, ', '.join('{} is now {}'.format(old, new) for old, new in carried)))
+    return set(new for _, new in carried)
+
+
 # The most lines of a removed body printed back.
 REMOVED_LINES_SHOWN = 30
 
 
-def drop_removed_sections(known, kept):
+def drop_removed_sections(known, kept, lost=()):
     """Remove from bodies.txt each section of a marker the replaced worksheet had and
-    this one lacks, and name every one removed."""
+    this one lacks, or spelt with a file name in lost, and name every one removed."""
     def bare(name):
         return name.rpartition(':')[2]
     gone = set(bare(name) for name in known) - set(bare(name) for name in kept)
-    if not gone or not os.path.exists(BODIES):
+    lost = set(lost)
+    if not (gone or lost) or not os.path.exists(BODIES):
         return
     with open(BODIES, encoding='utf-8', errors='replace') as handle:
         lines = handle.read().splitlines()
     out, dropped, skipping = [], [], False
     for line in lines:
         if line.startswith('== '):
-            skipping = bare(line[3:].strip()) in gone
+            name = line[3:].strip()
+            skipping = bare(name) in gone or name.rpartition(':')[0] in lost
             if skipping:
                 dropped.append((line[3:].strip(), []))
                 continue
