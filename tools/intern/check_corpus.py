@@ -8276,9 +8276,11 @@ def check_command_coverage(report):
     for document in check_commands.AGENT_DOCS:
         if not os.path.isfile(os.path.join(ROOT, document)):
             continue
-        for _number, command in check_commands.blocks(document):
+        for _number, command, elsewhere in check_commands.blocks(document):
             command = check_commands.substitute(command)
             total += 1
+            if elsewhere:
+                continue
             for deep in (False, True):
                 if check_commands.classify(command, deep)[0] == 'RUN':
                     counts[deep] += 1
