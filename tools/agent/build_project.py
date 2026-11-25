@@ -40,9 +40,8 @@ import gen_docs  # noqa: E402
 import fill_markers  # noqa: E402
 import gen_skeleton  # noqa: E402
 
-# A fixed job count is right on every machine the corpus has to describe, and it
-# costs no page: $(nproc) is absent on macOS and spelled differently on Windows.
-DEFAULT_JOBS = 8
+# Parallel compile jobs: every processor of this machine.
+DEFAULT_JOBS = os.cpu_count() or 1
 # Seconds standard input may stay silent before --write or --edit stops waiting for it.
 INPUT_WAIT = 10
 
@@ -632,8 +631,9 @@ def apply_scenarios(root, found, bodies):
             fail('"== scenario {}" of line {}: its object needs a "procs" list. Nothing was '
                  'written'.format(name, line))
         if scenario.setdefault('name', name) != name:
-            fail('"== scenario {}" of line {}: its object is named "{}". Nothing was '
-                 'written'.format(name, line, scenario['name']))
+            print('   note  "== scenario {}" of line {}: its object said "{}"; the "==" line '
+                  'names it'.format(name, line, scenario['name']))
+            scenario['name'] = name
         given.append(scenario)
     held = held_lists(path)
     for scenario in given:
@@ -674,6 +674,28 @@ def held_elsewhere(root, name, old, appendable):
     return found[0] if len(found) == 1 else None
 
 
+def read_text(path):
+    """The text of a file with LF line ends, or '' when it cannot be read."""
+    try:
+        with open(path, encoding='utf-8', newline='') as handle:
+            return handle.read().replace('\r\n', '\n')
+    except (OSError, ValueError):
+        return ''
+
+
+def json_problem(text):
+    """Why text is not JSON, quoting the line around the error, or None when it is."""
+    try:
+        json.loads(text)
+    except ValueError as problem:
+        if not isinstance(problem, json.JSONDecodeError):
+            return str(problem)
+        before = problem.doc[:problem.pos].split('\n')[-1][-60:]
+        after = problem.doc[problem.pos:problem.pos + 20].split('\n')[0]
+        return '{}, in: {}{}'.format(problem, before, after)
+    return None
+
+
 def apply_edits(root, text, generated_dirs, appendable=None, refuse=True, redirect=True):
     """Applies every --edit block, or refuses them all and writes nothing. A block with
     no search lines adds its lines to the end of a file in appendable. With refuse
@@ -683,7 +705,7 @@ def apply_edits(root, text, generated_dirs, appendable=None, refuse=True, redire
     appendable = (fill_markers.FIX_FILE, 'bodies.txt') if appendable is None else appendable
     edits = parse_edits(text, root)
     files, order, refused, notes = {}, [], [], []
-    redirected = {}
+    redirected, starts = {}, {}
 
     def load(path, name):
         """The entry of one file: its text, whether it is CRLF, blocks applied, name."""
@@ -776,8 +798,14 @@ def apply_edits(root, text, generated_dirs, appendable=None, refuse=True, redire
             continue
         entry[0] = result
         entry[2] += 1
+        starts.setdefault(path, []).append(start)
         if why:
             notes.append('block of line {}{}'.format(start, why))
+    for path, lines in starts.items():
+        broken = json_problem(files[path][0]) if files[path][3].endswith('.json') else None
+        if broken and not json_problem(read_text(path)):
+            refused.append('block(s) of line {}, {}: the file they leave is not JSON: {}'
+                           .format(', '.join(map(str, lines)), files[path][3], broken))
     if refused:
         if not refuse:
             return refused

@@ -1004,7 +1004,8 @@ def run_scenario(scenario, build_dirs, verbose, quiet, observed=None, reader_cla
                                for entry in actions]
 
     def failed(detail):
-        report_output(handles, outputs, quiet, full=verbose)
+        report_output(handles, outputs, quiet, full=verbose,
+                      scenario=None if verbose else name)
         report_status(handles, outputs, ended, lead_index, quiet)
         if not quiet:
             logs = [reader.path() for _, reader in sorted(readers.items())]
@@ -1091,11 +1092,17 @@ def run_scenario(scenario, build_dirs, verbose, quiet, observed=None, reader_cla
     return True, name, 'ok'
 
 
-def report_output(handles, outputs, quiet, full=False, tail=OUTPUT_TAIL_LINES):
+# The failure output already printed in this run: (process, its lines) -> scenario.
+_PRINTED_FAILURES = {}
+
+
+def report_output(handles, outputs, quiet, full=False, tail=OUTPUT_TAIL_LINES,
+                  scenario=None):
     """Print what every process said, so a failure needs no second run.
 
     Every process is printed, not only the one an expectation failed on: the output
-    that explains a failure is usually the peer's. full prints it untruncated.
+    that explains a failure is usually the peer's. full prints it untruncated. With
+    scenario, output identical to one an earlier scenario printed is named, not repeated.
     """
     if quiet:
         return
@@ -1108,6 +1115,13 @@ def report_output(handles, outputs, quiet, full=False, tail=OUTPUT_TAIL_LINES):
         if not full and len(lines) > tail:
             head += ' (last {} of {} lines)'.format(tail, len(lines))
             lines = lines[-tail:]
+        if scenario is not None:
+            key = (proc_name(spec), '\n'.join(lines))
+            if key in _PRINTED_FAILURES:
+                sys.stdout.write('{} the same lines as in "{}"\n'
+                                 .format(head, _PRINTED_FAILURES[key]))
+                continue
+            _PRINTED_FAILURES[key] = scenario
         sys.stdout.write(head + '\n' + '\n'.join(lines) + '\n')
 
 

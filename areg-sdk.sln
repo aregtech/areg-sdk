@@ -1148,6 +1148,37 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "test-prompts", "test-prompt
 		examples\ai-benchmark\prompt-washer.md = examples\ai-benchmark\prompt-washer.md
 	EndProjectSection
 EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "agent", "agent", "{A8010F01-1352-44B7-9258-4D52645B4EB4}"
+	ProjectSection(SolutionItems) = preProject
+		docs\agent\00-cheatsheet.md = docs\agent\00-cheatsheet.md
+		docs\agent\01-runbook.md = docs\agent\01-runbook.md
+		docs\agent\05-design.md = docs\agent\05-design.md
+		docs\agent\10-new-project.md = docs\agent\10-new-project.md
+		docs\agent\20-service-interface.md = docs\agent\20-service-interface.md
+		docs\agent\21-data-types.md = docs\agent\21-data-types.md
+		docs\agent\22-state-machine.md = docs\agent\22-state-machine.md
+		docs\agent\23-events.md = docs\agent\23-events.md
+		docs\agent\24-component.md = docs\agent\24-component.md
+		docs\agent\30-provider.md = docs\agent\30-provider.md
+		docs\agent\31-consumer.md = docs\agent\31-consumer.md
+		docs\agent\32-model.md = docs\agent\32-model.md
+		docs\agent\33-timers.md = docs\agent\33-timers.md
+		docs\agent\34-logging.md = docs\agent\34-logging.md
+		docs\agent\35-sqlog.md = docs\agent\35-sqlog.md
+		docs\agent\36-config.md = docs\agent\36-config.md
+		docs\agent\37-threads.md = docs\agent\37-threads.md
+		docs\agent\38-workers.md = docs\agent\38-workers.md
+		docs\agent\39-console.md = docs\agent\39-console.md
+		docs\agent\40-base-api.md = docs\agent\40-base-api.md
+		docs\agent\42-runtime-api.md = docs\agent\42-runtime-api.md
+		docs\agent\50-running.md = docs\agent\50-running.md
+		docs\agent\51-debug.md = docs\agent\51-debug.md
+		docs\agent\52-testing.md = docs\agent\52-testing.md
+		docs\agent\53-scenarios.md = docs\agent\53-scenarios.md
+		docs\agent\api.json = docs\agent\api.json
+		docs\agent\members.json = docs\agent\members.json
+	EndProjectSection
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Win32 = Debug|Win32
@@ -2141,6 +2172,7 @@ Global
 		{51F437EE-1E65-477E-95A4-FD980CF3997C} = {07BFF46A-D4BC-4FAD-9727-D959755BFBAC}
 		{F5E9EA4E-8E18-4269-9659-926C48A63D16} = {51F437EE-1E65-477E-95A4-FD980CF3997C}
 		{C9504D14-D07B-494F-AA07-6B796BD1B386} = {51F437EE-1E65-477E-95A4-FD980CF3997C}
+		{A8010F01-1352-44B7-9258-4D52645B4EB4} = {1D3709F1-9915-4CEA-A9F6-4D3FDFD79965}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {1034084F-74DD-4B33-86E3-D8038C748F48}

@@ -44,7 +44,7 @@ One cold agent run, measured, against a clean snapshot of this checkout.
                         template.txt beside this script)
   --project NAME     C identifier: directory and CMake project name
                        (default: <key> of the task, e.g. coffeemachine)
-  --mode MODE        ipc | local | pubsub, areg only      (default: ipc)
+  --mode MODE        ipc | local, areg only               (default: ipc)
   --model NAME       model ID or alias accepted by the selected CLI; not a whitelist
                        (default: sonnet for Claude; the CLI default otherwise)
   --effort LEVEL     low | medium | high, one vocabulary for every CLI: it becomes
@@ -365,7 +365,7 @@ main()
     [ -n "${PROJECT}" ] || PROJECT="${KEY//[!A-Za-z0-9_]/}"
 
     case "${FRAMEWORK}" in areg|grpc) ;; *) die "--framework must be areg or grpc, not '${FRAMEWORK}'" ;; esac
-    case "${MODE}"     in ipc|local|pubsub) ;; *) die "--mode must be ipc, local or pubsub, not '${MODE}'" ;; esac
+    case "${MODE}"     in ipc|local) ;; *) die "--mode must be ipc or local, not '${MODE}'" ;; esac
     case "${AGENT}"    in claude|copilot|codex|gemini) ;; *) die "--agent must be claude, copilot, codex or gemini, not '${AGENT}'" ;; esac
     case "${EFFORT}"   in ''|low|medium|high) ;; *) die "--effort must be low, medium or high, not '${EFFORT}'" ;; esac
     case "${CACHE_TTL}" in ''|1h|5m) ;; *) die "--cache-ttl must be 1h or 5m, not '${CACHE_TTL}'" ;; esac

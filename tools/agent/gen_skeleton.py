@@ -663,7 +663,7 @@ def scenario_runs(path):
         scenarios = json.loads(text)['scenarios']
     except (ValueError, OSError, KeyError, TypeError):
         return ''
-    runs, before = [], None
+    runs, before, first = [], None, None
     for scenario in scenarios:
         procs = [spec for spec in (scenario.get('procs', []) if isinstance(scenario, dict)
                                    else []) if isinstance(spec, dict)]
@@ -672,6 +672,7 @@ def scenario_runs(path):
                     for spec in procs]
         if not binaries:
             continue
+        first = first or procs[0].get('binary')
         said = 'the same' if binaries == before else ', '.join(binaries)
         stop = scenario.get('stop')
         if isinstance(stop, dict) and isinstance(stop.get('proc'), str):
@@ -688,12 +689,16 @@ def scenario_runs(path):
         before = binaries
     if not runs:
         return ''
-    return ('This file runs {}. A scenario of your own starts these binaries, each proc '
-            'any of "binary", "lead", "stdin" (lines written once it starts, then closed), '
-            '"expect", "reject", "exit", "delay" (seconds before the next proc starts, '
-            '0.5 by default): '
-            '"== scenario <name>" and its JSON object, sent like a section, adds it, or '
-            'replaces the one of that name.').format('; '.join(runs))
+    return ('This file runs {}. A scenario of your own is "== scenario <name>" and its '
+            'JSON object, sent like a section: it adds one, or replaces the one of that '
+            'name, and the "==" line names it. Each proc takes any of "binary", "name", '
+            '"args", "lead", "stdin" (lines written once it starts, then closed), "expect", '
+            '"reject", "exit", "delay" (seconds before the next proc starts, 0.5 by '
+            'default); `"stop": {{"proc": "<name>", "after": "<regex>", "signal": "kill"}}` '
+            'beside "procs" takes one away mid-run. For example:\n'
+            '== scenario alone\n'
+            '{{"router": true, "timeout": 30, "procs": [{{"binary": "{}", "lead": true, '
+            '"exit": 0}}]}}').format('; '.join(runs), first)
 
 
 def wrap_quoted(text, width):
@@ -757,9 +762,9 @@ STEP_BRIEF = ['stay() holds the step, go_to(Step::Name) redirects, fail("why") e
 # A response no step awaits gets no step machinery at all, and the generated file is
 # where that was read until it was written here.
 ANSWER_NOTE = ['no step awaits this answer, so this body sits outside the step',
-               'sequence and nothing in it ends a step. complete() moves on only',
-               'when no stay() is outstanding: the first complete() after a stay()',
-               'clears it and returns. A step that has to react to this answer',
+               'sequence and ends no step on its own. Once it has tested mStep',
+               '(mOwner.mStep in a client of the driver), end_step() ends that step,',
+               'held by stay() or not. A step that has to react to this answer',
                'awaits it in design.json, which puts its check in a step_ section.',
                'With nothing to do here, one // line closes it']
 
@@ -1238,7 +1243,8 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
             for line in textwrap.wrap(
                     'A check while such a step runs, a wait, goes in the section of what it '
                     'watches, testing mStep == Step::<Name>; a client of the driver tests '
-                    'mOwner.mStep == {}::Step::<Name>.{}'.format(
+                    'mOwner.mStep == {}::Step::<Name>. Such a section ends the step it '
+                    'tested with end_step(), held by stay() or not.{}'.format(
                         driver_cls, ' No section runs as a wait ends: what follows it goes in '
                         'the next step_ section.' if any(step['wait'] and not step['awaits']
                                                          for step in steps) else ''), 74):
@@ -1397,13 +1403,15 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
         lines.append('#| matches the message of a log line, without its time, thread and priority.')
         lines.append('#| One line per acceptance item of the task, logged by the body')
         lines.append('#| that proves it. A run that passes with every line matched is')
-        lines.append('#| final: nothing is added to prove it again.')
+        lines.append('#| final: nothing is added to prove it again. An item no run can')
+        lines.append('#| show is implemented and reported as not shown.')
         lines.append('#| The dialect is Python re, searched and not anchored, with')
         lines.append('#| MULTILINE on: ^ and $ meet every line, and a plain substring')
         lines.append('#| is a valid pattern. Escape . ( ) [ ] * + ? that mean themselves.')
         lines.append('#| A value the run measures, a time or a count that can vary, is a')
         lines.append('#| pattern such as \\d+ ms, never the number it should come to.')
-        for line in wrap_quoted(scenario_runs(scenarios), 77):
+        note, _, example = scenario_runs(scenarios).partition('\n')
+        for line in wrap_quoted(note, 77) + example.splitlines():
             lines.append('#| {}'.format(line))
         for name, hint in holes:
             lines.append('== {}'.format(name))
@@ -3118,8 +3126,10 @@ def provider_class(iface, cls, machine=None, timers=(), workers=(), consumers=No
                   'hold() at once and waits until its current handler returns: only work '
                   'outside hold() delays it.'.format(worker['name']),
                   '    //! {1}() then starts a new one on the same {0}, whose members keep their '
-                  'values; events the stopped thread sent still reach this component.'
-                  .format(worker['name'], worker['start']),
+                  'values; events the stopped thread sent still reach this component, in the '
+                  'order sent, what {2} sends last, after the handler that stopped it '
+                  'returns: one that must not act after a stop tests the state the stop set.'
+                  .format(worker['name'], worker['start'], worker['exit']),
                   '    inline void {}()'.format(worker['stop']),
                   '    {',
                   '        if (m{}Thread == nullptr)'.format(worker['name']),
@@ -4308,6 +4318,11 @@ def driver_lines(steps, holds, cls, iface=None, latches=None):
               '    //! Keeps the current step for the next arrival it awaits.',
               '    void stay()',
               '    {   mHeld = true; }',
+              '',
+              '    //! Ends the current step, held by stay() or not, and begins the next.',
+              '    //! For a body outside the step\'s check, after it has tested mStep.',
+              '    void end_step()',
+              '    {   mHeld = false; complete(); }',
               '',
               '    //! Makes this the next step instead of the one listed after the current.',
               '    void go_to(Step step)',
@@ -5825,6 +5840,12 @@ def consumer_lost_scenario(name, provider, consumers, provider_cls, timeout, rec
 
 # The scenario that starts the driving consumer first, and its head start in seconds.
 START_ORDER_SCENARIO = 'start-order'
+
+# Printed when a stepped consumer gets no generated peer-lost scenario.
+NO_PEER_LOST_NOTE = ('  No "{}" scenario was added: the driver\'s reconnect_seconds is 0, so '
+                     'the generated consumer waits for a lost provider for ever. One that '
+                     'ends on the loss proves it in a scenario of its own with "stop", its '
+                     'shape in the worksheet\'s scenarios.json note.')
 START_ORDER_DELAY = 3
 START_ORDER_NOTE = ('  A "{}" scenario was added: {} starts {} s before the rest and has '
                     'to exit 0;\n  its steps are the proof, and it needs nothing from you.')
@@ -6005,6 +6026,7 @@ def update_scenarios(path, mode, iface, steps=(), reconnect=0, connect=0, consum
     # A consumer that loses its provider exits 1 through the generated reconnect
     # deadline. With no deadline there is no exit to check.
     lost_written, lost_held = False, False
+    no_lost = mode == 'ipc' and len(procs) > 1 and steps and not reconnect
     if mode == 'ipc' and len(procs) > 1 and reconnect \
             and not any(s.get('name') == PEER_LOST_SCENARIO or 'stop' in s
                         for s in scenarios):
@@ -6045,6 +6067,8 @@ def update_scenarios(path, mode, iface, steps=(), reconnect=0, connect=0, consum
     if ordered:
         print(START_ORDER_NOTE.format(START_ORDER_SCENARIO, proc_label(procs[-1]),
                                       START_ORDER_DELAY))
+    if no_lost:
+        print(NO_PEER_LOST_NOTE.format(PEER_LOST_SCENARIO))
     if lost_written:
         print('  A "{}" scenario was added: {} is killed while it serves, and {} has to'
               .format(PEER_LOST_SCENARIO, proc_label(procs[0]), proc_label(procs[-1])))

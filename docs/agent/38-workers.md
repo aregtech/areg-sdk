@@ -104,7 +104,8 @@ provider run in threads of their own.
 
 `"start": false`: a body calls `start_sampler()`; `stop_sampler()` drops its queued
 events, ends every `hold()`, stops the thread and waits only for work outside `hold()`;
-stop then start replaces a stuck worker's thread. Shutdown stops it.
+stop then start replaces a stuck worker's thread. Shutdown stops it. What it sent still
+arrives, in order, after the stopping handler: test the state the stop set.
 
 ## 5. Who sends to whom
 

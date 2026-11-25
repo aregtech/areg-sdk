@@ -8,8 +8,8 @@ settings, and every "<name>" below means exactly the value you gave it.
   task      what the software must do, and the checklist you are scored on:
             prompt-coffeemachine.md beside this file.
   project   a C identifier. The directory name and the CMake project name.
-  mode      ipc = two processes (use this unless the task says otherwise),
-            local = one process, pubsub = attributes and broadcasts.
+  mode      ipc = two or more processes (use this unless the task says
+            otherwise), local = one process.
 
 This file is the areg wrapper for prompt-coffeemachine.md. That task names no framework,
 so the same task can be given to another framework with a wrapper of its own:
@@ -38,8 +38,8 @@ recursive listing, nothing recursive outside your own project.
 
 areg-sdk is read only: never write into it, never modify it, never cd into it.
 
-"project" is the directory and CMake project name. "mode" is ipc for two processes,
-local for one, pubsub for attributes and broadcasts.
+"project" is the directory and CMake project name. "mode" is ipc for two or more
+processes, local for one.
 
 Do this:
 

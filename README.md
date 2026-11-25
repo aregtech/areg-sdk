@@ -427,8 +427,8 @@ cd myapp && cmake -B build && cmake --build build -j
 ./build/bin/myapp.elf
 ```
 
-`--mode ipc` creates the provider and the consumer as two processes with a `run.sh` that starts them with `mtrouter`;
-`--mode pubsub` adds attributes and broadcasts. On Windows: `setup-project.bat`.
+`--mode ipc` creates the provider and the consumer as two processes with a `run.sh` that starts them with `mtrouter`.
+On Windows: `setup-project.bat`.
 [All options](./docs/wiki/02a-quick-project-setup.md) · existing CMake project: [CMake integration](./docs/wiki/02b-cmake-integrate.md) ·
 the whole SDK: [CMake](./docs/wiki/01b-cmake-build.md), [Visual Studio](./docs/wiki/01c-msvc-build.md), [WSL](./docs/wiki/01d-wsl-build.md).
 

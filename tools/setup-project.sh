@@ -7,7 +7,7 @@
 #  the recipes under docs/agent/recipes/, copied and renamed. The agent files
 #  (AGENTS.md, design.json, scenarios.json) are written by the Python tool only.
 #
-#  Usage:  tools/setup-project.sh [--name NAME] [--root DIR] [--mode local|ipc|pubsub]
+#  Usage:  tools/setup-project.sh [--name NAME] [--root DIR] [--mode local|ipc]
 #                                 [--sdk-root DIR] [--tag TAG] [--force]
 #  Asks for a missing name, mode or directory when run on a terminal.
 #  Exit:   0 = created, 1 = bad argument or refused, 2 = a required tool is missing.
@@ -25,16 +25,16 @@ fail() {
 
 usage() {
     cat <<'EOF'
-usage: setup-project.sh [--name NAME] [--root DIR] [--mode local|ipc|pubsub]
+usage: setup-project.sh [--name NAME] [--root DIR] [--mode local|ipc]
                         [--sdk-root DIR] [--tag TAG] [--force]
 
 Create a ready-to-build Areg project.
 
   --name NAME      project name; a C identifier
   --root DIR       directory to create; defaults to ./<name>
-  --mode MODE      local: one process, two threads. ipc: two processes.
-                   pubsub: local, whose interface also declares attributes
-                   and broadcasts
+  --mode MODE      local: one process. ipc: two or more processes connected
+                   through mtrouter; the scaffold writes a provider and a
+                   consumer program
   --sdk-root DIR   use this local SDK copy instead of fetching from GitHub
   --tag TAG        SDK git tag to fetch
   --force          scaffold into a directory that is not empty; files of the
@@ -51,10 +51,6 @@ mode_recipe() {
                TOKENS="hello_provider={name}_provider
 hello_consumer={name}_consumer
 hello_ipc={name}" ;;
-        pubsub) RECIPE="03-attributes-and-broadcast"
-               TOKENS='gen_monitor=gen_{name}
-"monitor"="{name}"
-macro_declare_executable(monitor =macro_declare_executable({name} ' ;;
         *)     return 1 ;;
     esac
 }
@@ -108,7 +104,7 @@ DEFAULT_TAG=$(sed -n 's/.*"fetch_ref"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p
 
 if [ -t 0 ]; then
     [ -n "$NAME" ] || NAME=$(ask "Project name" "areg_hello")
-    [ -n "$MODE" ] || MODE=$(ask "Mode (local, ipc, pubsub)" "local")
+    [ -n "$MODE" ] || MODE=$(ask "Mode (local, ipc)" "local")
     [ -n "$ROOT" ] || ROOT=$(ask "Project directory" "./$NAME")
 else
     [ -n "$NAME" ] || fail "--name is required when there is no terminal to ask on"
@@ -116,7 +112,7 @@ else
     [ -n "$ROOT" ] || ROOT="./$NAME"
 fi
 
-mode_recipe "$MODE" || fail "unknown mode: $MODE (local, ipc or pubsub)"
+mode_recipe "$MODE" || fail "unknown mode: $MODE (local or ipc)"
 
 case "$NAME" in
     ''|[0-9]*|*[!A-Za-z0-9_]*) fail "project name \"$NAME\" is not a C identifier; it becomes a CMake target" ;;

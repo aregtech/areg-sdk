@@ -9,27 +9,25 @@ python3 <areg-sdk>/tools/agent/build_project.py
 ./build/bin/myapp.elf
 ```
 
-The directory the session started in is the project root. Scaffold into `.`: do not
-create a directory for the project, do not `cd` anywhere, and do not move the work
-under your home directory. If that directory is inside the SDK, or already holds an
-unrelated project, stop and say so.
+The project root is the directory the session started in: scaffold into `.`, never
+create a directory for the project and never `cd`. If that directory is inside the SDK
+or already holds a project, stop and report it.
 
 On Windows the same three commands are `python` instead of `python3` and
 `build\bin\myapp.exe` instead of the last line. Needed before any of it: CMake 3.20+,
 a Java 17+ runtime and a C++17 compiler. Without Python, copy a recipe from
 `recipes/` by hand instead; they are ordinary project files.
 
-It copies one of the recipes in `recipes/`, renames it, and writes the new
-project's own AGENTS.md and .gitignore.
+`setup_project.py` copies one of the recipes in `recipes/`, renames it, and writes the
+new project's own AGENTS.md and .gitignore.
 
 | Option | Meaning |
 |---|---|
 | `--mode local` | One process; provider and consumer in two threads |
-| `--mode ipc` | Multiprocess; needs `mtrouter` and writes a `run.sh` |
-| `--mode pubsub` | As `local`; its interface adds attributes and broadcasts |
+| `--mode ipc` | Two or more processes through `mtrouter`; the scaffold writes a provider, a consumer and `run.sh` |
 | `--sdk-root <path>` | Build against a local SDK copy instead of fetching from GitHub |
 | `--tag <tag>` | The SDK tag to fetch |
-| `--force` | Overwrite an existing directory |
+| `--force` | Scaffold into a directory that is not empty: files of the same name are overwritten, nothing is deleted |
 
 The rest of this page describes what it writes, for when a project has to be built
 by hand or an existing one has to be changed.
@@ -40,7 +38,8 @@ one service, its provider program and its consumer program, and at most one mach
 with those it hosts -- folded into the provider. A design of several services, several
 instances of one, a component that provides one service and uses another, or a third
 program says in `"programs"` which program runs what (`gen_docs.py --example
-programs`), and every program is generated. Worker plumbing is yours (`38-workers.md`);
+programs`), and every program is generated. A provider's worker is a `"workers"` entry
+of its service; any other worker is yours (`38-workers.md`);
 `32-model.md` registers components; recipes `05`, `09` and `11` show the shapes.
 
 ---

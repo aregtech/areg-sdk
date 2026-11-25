@@ -113,16 +113,6 @@ MODES = {
         'router': True,
         'expect': [['provider: hello,'], ['consumer: greeted']],
     },
-    'pubsub': {
-        'recipe': '03-attributes-and-broadcast',
-        'tokens': [('gen_monitor', 'gen_{name}'),
-                   ('"monitor"', '"{name}"'),
-                   ('macro_declare_executable(monitor ', 'macro_declare_executable({name} ')],
-        'binaries': ['{name}'],
-        'router': False,
-        'expect': [['consumer: temperature is 45', 'consumer: alarm at 45',
-                    'consumer: measurement taken']],
-    },
 }
 
 NAME_PATTERN = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
@@ -495,9 +485,9 @@ macOS and `.exe` on Windows.
 
 ```
 src/services/         the documents; the generator reads them at configure time
-src/<Name>.hpp/.cpp   one component each, named after its class
+src/<Name>.hpp/.cpp   one component each, named after its class, in its process's folder
 src/provider/main.cpp the model and main() of a process; each process gets a folder
-                      (provider/, consumer/), one process keeps src/ flat
+                      (provider/, consumer/, or the names of "programs"); local is flat
 areg-project.json     names the design files; build_project.py reads it when no
                       --spec is given, so an edited design still reaches the build
 CMakeLists.txt        finds or fetches the AREG SDK
@@ -519,9 +509,9 @@ src/CMakeLists.txt    names the documents and each executable's sources
 | `areg::String` and the containers | the worksheet's list, else `docs/agent/40-base-api.md` before the first line |
 | The signature of one framework name | `python3 {tools}/agent/api_help.py <name>` -- never a page, never a header |
 | Implement a provider, a consumer, or the model | nothing: `gen_skeleton.py --app` wrote all three. Open `docs/agent/30-provider.md`, `docs/agent/31-consumer.md` or `docs/agent/32-model.md` only at a numbered section `51-debug.md` or `05-design.md` names; several services in one component: `docs/agent/24-component.md` |
-| Periodic or delayed work | the consumer already owns a stepping timer; for a second timer `docs/agent/33-timers.md` |
+| Periodic or delayed work | a provider's: `timers` of its service in `design.json`; any other timer: `docs/agent/33-timers.md` |
 | A custom event between threads | `docs/agent/23-events.md` |
-| Worker threads; watchdogs, a run-time model | `docs/agent/38-workers.md`; `docs/agent/37-threads.md` |
+| Worker threads; watchdogs, a run-time model | a provider's worker: `workers` of its service in `design.json`; otherwise `docs/agent/38-workers.md`; `docs/agent/37-threads.md` |
 | The application, components, time, files | `docs/agent/42-runtime-api.md` |
 | Log from application code | `docs/agent/34-logging.md` |
 | `mtrouter`, `logcollector`, `logobserver` by hand | `docs/agent/50-running.md` |
@@ -533,7 +523,7 @@ src/CMakeLists.txt    names the documents and each executable's sources
 
 ## Tools
 
-The three commands above are the whole path; `docs/agent/01-runbook.md` sections 3 to 7
+The two commands above are the whole path; `docs/agent/01-runbook.md` sections 3 to 7
 carry them step by step and nothing else has to be run by hand. These answer a
 question those two cannot, and **reaching for one before you have that question costs
 a turn**:
@@ -706,9 +696,9 @@ def main():
                                        './<name>. A directory that already holds a project '
                                        'is not scaffolded: its AGENTS.md is pointed at the SDK')
     parser.add_argument('--mode', choices=sorted(MODES), default=None,
-                        help='local: one process. ipc: multiprocess, a provider and '
-                             'a consumer program. pubsub: local, whose interface also declares '
-                             'attributes and broadcasts.')
+                        help='where the components run. local: one process. ipc: two or '
+                             'more processes connected through mtrouter; the scaffold writes '
+                             'a provider and a consumer program.')
     parser.add_argument('--sdk-root', default=None,
                         help='use this local SDK copy instead of fetching from GitHub')
     parser.add_argument('--tag', default=None,
@@ -750,7 +740,7 @@ def main():
             fail('--name is required when there is no terminal to ask on')
         name = ask('Project name', 'areg_hello')
     if mode is None:
-        mode = ask('Mode (local, ipc, pubsub)', 'local') if interactive else 'local'
+        mode = ask('Mode (local, ipc)', 'local') if interactive else 'local'
     if mode not in MODES:
         fail('unknown mode: {}'.format(mode))
     if root is None:
@@ -874,8 +864,9 @@ def print_scenarios(root, mode):
         print('    "{}": {} -- the last one leads and ends it'
               .format(scenario.get('name', '?'), ', '.join(labels) or 'no process'))
     if mode == 'ipc':
-        print('    build_project.py adds "peer-lost" (the provider killed mid-run), '
-              'for a consumer with steps "start-order" (it starts first), and for an '
+        print('    build_project.py adds "peer-lost" (the provider killed mid-run) for a '
+              'consumer with steps and a reconnect_seconds deadline, for a consumer with '
+              'steps "start-order" (it starts first), and for an '
               'interface whose "consumers" block waits "consumer-lost" (its consumers '
               'killed): do not write them, and open no page for them.')
     else:

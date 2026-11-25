@@ -185,7 +185,7 @@ A third framework needs a value in both scripts, its staging and its cold-start 
 | `--framework` | `areg` or `grpc` | `areg` |
 | `--agent`, `--model`, `--effort` | the CLI, its model, the reasoning effort | `claude`, `sonnet`, `medium` |
 | `--task` | the task prompt; `prompt-<key>.md` also sets the project name and the wrapper. Given several times, the tasks run in order, each with every other option | `prompt-coffeemachine.md` |
-| `--wrapper`, `--project`, `--mode` | another wrapper; the project name; the areg shape `ipc`, `local` or `pubsub` | by name; `<key>`; `ipc` |
+| `--wrapper`, `--project`, `--mode` | another wrapper; the project name; where the areg components run, `ipc` or `local` | by name; `<key>`; `ipc` |
 | `--attempts` | the build-and-fix and run-and-fix bound, the same for both arms; `0` removes it | `15` |
 | `--repeat` | N runs of the same arm and their band | `1` |
 | `--debrief` | a pass after the report: what the run could not find. Costs requests; never compare with a normal run | off |

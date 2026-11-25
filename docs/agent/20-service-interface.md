@@ -47,11 +47,10 @@ addServiceInterface(gen_myproject src/services/HelloService.siml)
 - Every `DataType` you reference must be predefined (`bool`, `uint32`, `String`, ...),
   declared in this document's `DataTypeList`, or imported from a `.dtml` document.
 
-`../../tools/schema_help.py <name> --document siml` reads the grammar out one name at a
-time, and it says only what an element may contain. Ask it to settle a spelling nothing
-here gives, never to look up a meaning and never for a refused document: every rule an
-application meets is on this page or is `tools/explain_rule.py <number>`, which reads
-out the registry the findings are numbered from.
+`../../tools/schema_help.py <name> --document siml` reads the grammar one name at a
+time, and only what an element may contain: ask it for a spelling nothing here gives,
+never for a meaning or a refused document. Every rule an application meets is on this
+page or is `tools/explain_rule.py <number>`.
 
 ---
 
@@ -79,7 +78,7 @@ Provider class inherits `<Name>ProviderBase`. Consumer class inherits `<Name>Con
 |---|---|---|
 | `Request foo(a)` | **must override** `void request_foo(a) final` (pure virtual) | **calls** `request_foo(a)` |
 | ... and it fails | - | **may override** `void request_foo_failed(areg::ResultType reason) final` |
-| `Response foo(b)` | **calls** `response_foo(b)` to answer | **may override** `void response_foo(b) final` |
+| `Response foo(b)` | **calls** `response_foo(b)` to answer | **may override** `void response_foo(b) final`, **subscribes** without asking with `notify_on_response_foo(true)` |
 | `Broadcast bar(c)` | **calls** `broadcast_bar(c)` | **may override** `void broadcast_bar(c) final`, **subscribes** with `notify_on_broadcast_bar(true)` |
 | `Attribute Baz` of type `T` | **calls** `set_baz(value)`; also `is_baz_valid()`, `invalidate_baz()` | **reads** `baz(state)`, **may override** `void on_baz_update(T Baz, areg::DataState state) final`, **subscribes** with `notify_on_baz_update(true)` |
 | `Constant Qux` | `<Name>::Qux` | `<Name>::Qux` |

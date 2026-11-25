@@ -17,7 +17,7 @@ names are kept as written.
 |---|---|---|
 | `Request foo(a)` | **must override** `void request_foo(a) final` | **calls** `request_foo(a)` |
 | ... it failed | - | **may override** `void request_foo_failed(areg::ResultType) final` |
-| `Response foo(b)` | **calls** `response_foo(b)` | **may override** `void response_foo(b) final` |
+| `Response foo(b)` | **calls** `response_foo(b)` | **may override** `void response_foo(b) final`; **subscribe** without asking `notify_on_response_foo(true)` |
 | `Broadcast bar(c)` | **calls** `broadcast_bar(c)` | **overrides** `void broadcast_bar(c) final`; **subscribe** `notify_on_broadcast_bar(true)` |
 | `Attribute Baz` (`T`) | `set_baz(v)`, `is_baz_valid()`, `invalidate_baz()` | read `baz(state)`; **override** `void on_baz_update(T Baz, areg::DataState state) final`; **subscribe** `notify_on_baz_update(true)` |
 

@@ -90,7 +90,7 @@ values accepted), a spelling with `tools/schema_help.py <name>`; never read
 **On Windows**, every page here means `python x.py` for `python3 x.py`,
 `build\bin\n.exe` for `./build/bin/n.elf`, and `start "" prog` for `prog --service &`
 (no `--service`: on Windows it means the Service Control Manager and fails from a
-command line). Nothing else differs. `-j8` is written as `-j8` everywhere, never
+command line). Nothing else differs. A build command written by hand uses `-j8`, never
 `$(nproc)`, which macOS does not have.
 
 ---

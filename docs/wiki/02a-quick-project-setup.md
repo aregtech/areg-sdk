@@ -112,7 +112,7 @@ The three tools take the same options.
 | Option | Meaning | Default |
 |--------|---------|---------|
 | `--name NAME` | Project name, a C identifier. It becomes the directory, the CMake project and the executable names | asked on a terminal, otherwise required |
-| `--mode MODE` | `local`: one process, two threads. `ipc`: two processes. `pubsub`: attributes and broadcasts, one process | `local` |
+| `--mode MODE` | Where the components run. `local`: one process, two threads. `ipc`: two or more processes, connected through `mtrouter`; the scaffold writes two | `local` |
 | `--root DIR` | Directory to create | `./NAME` |
 | `--sdk-root DIR` | Build against this local Areg SDK copy instead of fetching it from GitHub | fetch from GitHub |
 | `--tag TAG` | The Areg SDK git tag to fetch | the tag this SDK documents |
@@ -143,15 +143,19 @@ sh areg-sdk/tools/setup-project.sh --name chat --mode ipc --root ~/dev/chat --sd
 
 ## Project Modes
 
-| Aspect                | `local`                     | `ipc`                                 | `pubsub`                            |
-| --------------------- | --------------------------- | ------------------------------------- | ----------------------------------- |
-| **Executables**       | 1                           | 2: `NAME_provider`, `NAME_consumer`   | 1                                   |
-| **Communication**     | in-process, between threads | between processes, through `mtrouter` | in-process, between threads         |
-| **Service shows**     | request and response        | request and response                  | attributes and broadcasts           |
-| **Service interface** | `Category="Private"`        | `Category="Public"`                   | `Category="Private"`                |
-| **Requires mtrouter** | No                          | Yes                                   | No                                  |
-| **Start script**      | --                          | `run.sh` and `run.bat`                | --                                  |
-| **Recipe**            | `01-local-single-process`   | `02-ipc-two-processes`                | `03-attributes-and-broadcast`       |
+| Aspect                | `local`                     | `ipc`                                   |
+| --------------------- | --------------------------- | --------------------------------------- |
+| **Executables**       | 1                           | 2 or more; the scaffold writes `NAME_provider`, `NAME_consumer` |
+| **Communication**     | in-process, between threads | between processes, through `mtrouter`   |
+| **Service interface** | `Category="Private"`        | `Category="Public"`                     |
+| **Requires mtrouter** | No                          | Yes                                     |
+| **Start script**      | --                          | `run.sh` and `run.bat`                  |
+| **Recipe**            | `01-local-single-process`   | `02-ipc-two-processes`                  |
+
+A mode says only where the components run. How they talk is the service interface's
+choice, the same in both modes: **request-reply** (a request answered by its response)
+and **publish-subscribe** (a consumer subscribes to an attribute, a broadcast or a
+response). The recipe `03-attributes-and-broadcast` shows publish-subscribe.
 
 ### `local`: one process
 
@@ -167,7 +171,7 @@ sh areg-sdk/tools/setup-project.sh --name chat --mode ipc --root ~/dev/chat --sd
 
 The provider and the consumer run in two threads of one executable. No `mtrouter`.
 
-### `ipc`: two processes
+### `ipc`: two or more processes
 
 ```
 ┌─────────────┐         ┌──────────┐         ┌─────────────┐
@@ -177,12 +181,7 @@ The provider and the consumer run in two threads of one executable. No `mtrouter
 ```
 
 The provider and the consumer are separate executables connected by `mtrouter`, on one
-machine or across a network.
-
-### `pubsub`: attributes and broadcasts
-
-One executable with a provider and a consumer thread, like `local`. The provider publishes
-attributes and broadcasts; the consumer subscribes to them and reacts to every update.
+machine or across a network. A project adds as many programs as it needs.
 
 > [!NOTE]
 > The component code of `local` and `ipc` is the same. What differs is the model in each

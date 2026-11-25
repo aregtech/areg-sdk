@@ -8,9 +8,8 @@ A consumer is your class inheriting `areg::Component` and the generated
 requests and handles what comes back.
 
 Complete, working consumer for the `HelloService` document in `20-service-interface.md`:
-> `gen_skeleton.py --app` writes this class already, split the way the project is
-> laid out: the declaration in `<Class>.hpp` and the bodies in `<Class>.cpp`, both in
-> the process's own folder. The one block below is for reading, not for copying.
+> `gen_skeleton.py --app` writes this class already, as `<Class>.hpp` and `<Class>.cpp`
+> in the process's folder. Read the block below; do not copy it.
 
 
 ```cpp
@@ -139,6 +138,7 @@ your scenario needs: the consumer then reports `FAIL:` and exits non-zero.
 |---|---|
 | `request_<name>(params)` | **Call** it to ask the provider to do something |
 | `void response_<name>(params)` | **Override** to receive the answer |
+| `void notify_on_response_<name>(bool)` | **Call** to receive every answer without asking |
 | `void request_<name>_failed(areg::ResultType reason)` | **Override** to handle a request that could not run |
 | `void broadcast_<name>(params)` | **Override** to receive a broadcast |
 | `void invalid_response(<Name>::ResponseIDs)`, `invalid_broadcast(...)` | **Override** for invalid data, which `response_`/`broadcast_` never receive |

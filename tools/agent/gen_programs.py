@@ -1173,7 +1173,10 @@ def write_scenarios(path, programs, components, project_name, specs, deployments
     print('  "expect" hole is a section of the worksheet. {}'
           .format('A peer-lost scenario was added, and needs nothing from you.' if killed
                   else 'No peer-lost scenario was added: one is a scenario with "stop", '
-                  'its keys in docs/agent/53-scenarios.md "The peer going away".'))
+                  'its keys in docs/agent/53-scenarios.md "The peer going away".'
+                  if not (driver and driver.steps and not reconnect) else ''))
+    if driver and driver.steps and not reconnect:
+        print(gs.NO_PEER_LOST_NOTE.format(gs.PEER_LOST_SCENARIO))
     if ordered:
         print(gs.START_ORDER_NOTE.format(gs.START_ORDER_SCENARIO, lead['name'],
                                          gs.START_ORDER_DELAY))
