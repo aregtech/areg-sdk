@@ -159,8 +159,10 @@ private:
      * \brief   Closes the connection of a source and unregisters its providers and consumers.
      *
      * \param   cookie      The cookie of the source connection.
+     * \param   reason      ClientConnectionLost when the connection broke, which unregisters them as lost;
+     *                      any other value unregisters them as disconnected.
      **/
-    void disconnect_source(const ITEM_ID & cookie);
+    void disconnect_source(const ITEM_ID & cookie, areg::DisconnectReason reason);
 
     /**
      * \brief   Triggered when the check time of the held providers comes.

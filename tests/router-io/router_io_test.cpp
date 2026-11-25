@@ -712,8 +712,8 @@ namespace
         Client & survivor{ providerLeaves ? client : server };
         if (!expect_registration(survivor, providerLeaves ? areg::CallType::UnregisterProvider
                                                          : areg::CallType::UnregisterConsumer,
-                                 provider, consumer, providerLeaves ? areg::DisconnectReason::ProviderDisconnected
-                                                                  : areg::DisconnectReason::ConsumerDisconnected))
+                                 provider, consumer, providerLeaves ? areg::DisconnectReason::ProviderLost
+                                                                  : areg::DisconnectReason::ConsumerLost))
             return false;
 
         Client replacement;

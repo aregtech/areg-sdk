@@ -96,8 +96,9 @@ KEYS = {
     'datatypes': ('name', 'description', 'version', 'declare', 'includes'),
     'interface': ('name', 'category', 'description', 'version', 'types', 'attributes',
                   'requests', 'responses', 'broadcasts', 'constants', 'includes',
-                  'machine', 'steps', 'driver', 'timers', 'workers'),
+                  'machine', 'steps', 'driver', 'consumers', 'timers', 'workers'),
     'driver': ('connect_seconds', 'reconnect_seconds', 'stall_ticks'),
+    'consumers': ('connect_seconds', 'reconnect_seconds'),
     'machine': ('name', 'description', 'version', 'threading', 'types', 'attributes',
                 'constants', 'triggers', 'timers', 'events', 'actions', 'conditions',
                 'submachines', 'includes', 'initial', 'states'),
@@ -147,8 +148,8 @@ SHAPES = dict(
         'kind', 'location', 'name', 'namespace', 'notify', 'object', 'of', 'on', 'path',
         'return', 'send', 'stop', 'threading', 'to', 'type', 'provides', 'drives',
         'watches', 'role', 'service', 'thread', 'file')] +
-    [(key, (dict, 'an object, {...}')) for key in ('datatypes', 'driver', 'set', 'until',
-                                                     'place')])
+    [(key, (dict, 'an object, {...}')) for key in ('datatypes', 'driver', 'consumers', 'set',
+                                                     'until', 'place')])
 SINGULAR = {'attributes': 'attribute', 'requests': 'request', 'responses': 'response',
             'broadcasts': 'broadcast', 'constants': 'constant', 'includes': 'include',
             'params': 'parameter', 'answer': 'answer parameter', 'declare': 'type',
@@ -1142,6 +1143,9 @@ def check_shape(project):
         if isinstance(spec.get('driver'), dict):
             check_keys(spec['driver'], KEYS['driver'],
                        'the driver of "{}"'.format(spec.get('name', '?')))
+        if isinstance(spec.get('consumers'), dict):
+            check_keys(spec['consumers'], KEYS['consumers'],
+                       'the consumers block of "{}"'.format(spec.get('name', '?')))
         for key, kind in (('attributes', 'service attribute'), ('requests', 'request'),
                           ('responses', 'method'), ('broadcasts', 'method'),
                           ('constants', 'constant'), ('includes', 'include'),
@@ -2141,6 +2145,30 @@ def check_drivers(project):
                 fail('{} gives "{}" as {!r}. It is a whole number of {}, and 0 turns it '
                      'off'.format(where, key, value,
                                   'ticks' if key == 'stall_ticks' else 'seconds'))
+
+
+def consumers_of(spec):
+    """How long the provider of one interface waits for its consumers, every key present."""
+    settings = {'connect_seconds': 0, 'reconnect_seconds': 0}
+    given = spec.get('consumers') if isinstance(spec, dict) else None
+    if isinstance(given, dict):
+        settings.update((key, value) for key, value in given.items() if key != NOTE)
+    return settings
+
+
+def check_consumers(project):
+    """A provider's waits for its consumers are whole numbers of seconds."""
+    for spec in project['interfaces']:
+        given = spec.get('consumers') if isinstance(spec, dict) else None
+        if given is None:
+            continue
+        where = 'the consumers block of "{}"'.format(spec.get('name', '?'))
+        if not isinstance(given, dict):
+            fail('{} is an object of connect_seconds and reconnect_seconds'.format(where))
+        for key, value in sorted(consumers_of(spec).items()):
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                fail('{} gives "{}" as {!r}. It is a whole number of seconds, and 0 turns it '
+                     'off'.format(where, key, value))
 
 
 def check_service_timers(project):
@@ -3436,6 +3464,8 @@ TEMPLATE = {
                    "delete it when there is none. timeout: milliseconds. repeat: how many",
                    "times it fires, 0 until stopped. start: true starts it with the component;",
                    "otherwise a body calls start_<name>(). Each gets a timer_<name> section.",
+                   "<name> there is the name in snake_case: SessionDeadline gives",
+                   "start_session_deadline(), stop_session_deadline(), timer_session_deadline.",
                    "Delays that overlap: \"instances\": N (1 to 64), N timers of repeat 1, one per key.",
                    "A deadline on silence is repeat 1, started again by start_<name>() on",
                    "each arrival; never a short repeat 0 that compares clocks."],
@@ -3467,6 +3497,15 @@ TEMPLATE = {
                    "awaits, one tick a second. The generator makes it the largest of 20,",
                    "reconnect_seconds and each step's wait in seconds + 2."],
             "connect_seconds": 10, "reconnect_seconds": 10
+        },
+        "consumers": {
+            NOTE: ["What the provider of this interface does when its consumers are gone;",
+                   "with both 0, as here, nothing: it serves whoever connects. Otherwise it",
+                   "exits 1 when no consumer connected within connect_seconds of its start,",
+                   "or none came back within reconnect_seconds of a lost one: its process",
+                   "died or its connection broke. A consumer that released its client starts",
+                   "no deadline. Sections consumer_left and consumers_gone say what it reports."],
+            "connect_seconds": 0, "reconnect_seconds": 0
         },
         "steps": [{
             NOTE: ["For a consumer that drives a scenario and then exits, branching included;",
@@ -3606,7 +3645,7 @@ FEATURES = {
     'machine': [('machines',)],
     'timers': [('interfaces', 'timers')],
     'workers': [('interfaces', 'workers')],
-    'steps': [('interfaces', 'driver'), ('interfaces', 'steps')],
+    'steps': [('interfaces', 'driver'), ('interfaces', 'consumers'), ('interfaces', 'steps')],
     'sources': [('sources',)],
 }
 FEATURE_FILE = 'areg-project.json'
@@ -3950,7 +3989,7 @@ def main():
     check_unique_names(project)
     cross_check(project)
     problems = []
-    for check in (check_sequences, check_drivers, check_service_timers, check_workers,
+    for check in (check_sequences, check_drivers, check_consumers, check_service_timers, check_workers,
                   check_final_entry, check_programs):
         with gathering(problems), contextlib.suppress(Refused):
             check(project)

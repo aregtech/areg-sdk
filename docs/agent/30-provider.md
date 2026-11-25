@@ -83,6 +83,7 @@ state machine -- which runs after every base.
 | `void set_<attribute>(value)` | Call it to publish a new attribute value. |
 | `bool is_<attribute>_valid()` | Ask whether the attribute has been set at least once. |
 | `void invalidate_<attribute>()` | Mark the attribute invalid; subscribers are told. |
+| `bool consumer_connected(const areg::ProxyAddress & client, areg::ServiceConnectionState status)` | May override; call the base first and return its result. Runs for each consumer that connects or leaves: `Disconnected` when it released its client, `ConnectionLost` (`areg::is_connection_lost`) when its process died or its connection broke. A generated provider gets it from the `"consumers"` block of its interface in `design.json`. |
 
 Names come from the rule in `20-service-interface.md` section 3. Do not open the
 generated header to find them.

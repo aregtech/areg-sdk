@@ -108,15 +108,15 @@ is true for `Connected` and for nothing else.
 | `Connected` | The provider is reachable | Call requests, subscribe |
 | `Pending` | Waiting for the provider | Nothing. Wait. |
 | `Unknown` | State not established yet | Nothing. Wait. |
-| `Disconnected` | The provider went away | **Nothing. The framework reconnects.** |
-| `ConnectionLost` | The link dropped | **Nothing. The framework reconnects.** |
+| `Disconnected` | The provider left in order | **Nothing. The framework reconnects.** |
+| `ConnectionLost` | The provider's process died or the connection broke | **Nothing. The framework reconnects.** |
 | `Failed` | The connection attempt failed | Nothing. The framework retries. |
 | `Rejected` | Version or interface mismatch | Terminal. Report and quit. |
 | `Shutdown` | The system is shutting down | Terminal. Clean up and quit. |
 
 **Quitting on `Disconnected` or `ConnectionLost` is the most common consumer defect.**
-Those states are transient. A consumer that quits on them turns a one second provider
-restart into a dead application.
+A consumer that quits on them turns a one second provider restart into a dead
+application.
 
 Starting a consumer before its provider is normal and supported. It waits.
 

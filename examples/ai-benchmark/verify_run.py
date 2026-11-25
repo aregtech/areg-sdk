@@ -300,7 +300,12 @@ def judge_checked(wanted, bodies_text, design):
             bodies, untils = list(sections.values()), []
         have = compared_values(bodies, untils)
         missing = []
+        stated = set()
         for word, value, *millis in stated_values(sections[name], wanted):
+            # One value stated twice in a line, as "20 frames, 1 to 20", is one comparison.
+            if value in stated:
+                continue
+            stated.add(value)
             near = [value] + millis + ([str(int(value) - 1), str(int(value) + 1)]
                                        if value.isdigit() and int(value) >= 10 else [])
             match = next((one for one in near if one in have), None)
@@ -950,6 +955,10 @@ SELF_TEST_CHECKED = (
     ('a string in a fail message is no check', CHECK_LINE,
      '== step_start\nif (bolt != 10) fail("nut 5 gear 3");\n'
      'std::cout << "step 1: bolt 10, nut 5, gear 3";\n', [{'name': 'start'}], False),
+    ('one value stated twice, compared once', ['step 2: 20 frames intact, 1 to 20'],
+     '== step_first\nif (sequence != count + 1 || first != 1) { fail("x"); return; }\n'
+     'if (++count < 20) { stay(); return; }\nGLOBAL_INFO("step 2: 20 frames intact, 1 to 20");\n',
+     [{'name': 'first'}], True),
     ('no bodies.txt', CHECK_LINE, None, [], None),
 )
 

@@ -416,6 +416,21 @@ TEST_F(StubBaseContractTest, disconnect_clears_only_the_matching_service_consume
     EXPECT_TRUE(mStub.exist(ATTRIBUTES[0], mSecond));
 }
 
+/**
+ * \brief   A consumer whose connection is lost loses its subscriptions exactly like one that disconnected,
+ *          and the other consumer keeps its own.
+ **/
+TEST_F(StubBaseContractTest, lost_consumer_clears_only_its_own_subscriptions)
+{
+    ASSERT_TRUE(mStub.add_notification_listener(ATTRIBUTES[0], mFirst));
+    ASSERT_TRUE(mStub.add_notification_listener(RESPONSES[0], mFirst));
+    ASSERT_TRUE(mStub.add_notification_listener(ATTRIBUTES[0], mSecond));
+    EXPECT_TRUE(mStub.consumer_connected(mFirst, ServiceConnectionState::ConnectionLost));
+    EXPECT_FALSE(mStub.exist(ATTRIBUTES[0], mFirst));
+    EXPECT_FALSE(mStub.exist(RESPONSES[0], mFirst));
+    EXPECT_TRUE(mStub.exist(ATTRIBUTES[0], mSecond));
+}
+
 TEST_F(StubBaseContractTest, busy_request_is_refused_without_replacing_the_pending_caller)
 {
     ASSERT_TRUE(mStub.begin_request(mFirst, 41));

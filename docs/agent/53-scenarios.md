@@ -62,9 +62,9 @@ against the leading process's lines as they appear, a number of seconds, or abse
       "expect": ["service lost, waiting"], "reject": ["crash"] } ] }
 ```
 
-`gen_skeleton.py --app` writes this scenario for a design whose consumer has steps and a
-reconnect deadline; its trigger, when it cannot pick one, is a worksheet section. It also
-writes `start-order`, the consumer 3 s ahead. Your own scenario is `== scenario <name>`
+`gen_skeleton.py --app` writes it for a consumer with steps and a reconnect deadline (a
+trigger it cannot pick is a worksheet section), `start-order`, the consumer 3 s ahead, and
+`consumer-lost` for a `"consumers"` block. Your own scenario is `== scenario <name>`
 and its JSON object in the `build_project.py` input: added, or replaced by name.
 
 **A scripted consumer on local IPC finishes in well under a second**, so a `stop` whose

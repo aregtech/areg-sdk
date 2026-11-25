@@ -37,15 +37,6 @@ shows three steps. An argument is written as the value reads and the generator s
 it in C++: it quotes a `String` and qualifies a field of an enumeration, so
 `"mode": "Eco"` is enough. `"raw:<c++>"` passes C++ through.
 
-A value the parameter cannot take is refused before the build, rather than silently
-ignored by the provider while the step awaits an update nothing sends: a name that
-enumeration has no field of, or, where the legal values are a set, one outside the
-`"values"` the parameter lists.
-
-What such a consumer gives up after is `"driver"` of the same interface:
-`connect_seconds` and `reconnect_seconds`, 0 for never; leave `stall_ticks` out and
-it is derived. The generator declares them, so no marker asks for one.
-
 ## Timer and log
 
 ```cpp

@@ -2883,6 +2883,7 @@ def run():
     check_point_facts(report)
     check_programs_gathered(report)
     check_used_loss(report)
+    check_consumers_watch(report)
     check_late_arrival(report)
     check_self_transition(report)
     check_step_fall_through(report)
@@ -4121,7 +4122,8 @@ def check_feature_router(report):
                                 'every feature: {}'.format(', '.join(unnamed) or 'the flag'))
         return
     optional = {('machines',), ('interfaces', 'timers'), ('interfaces', 'workers'),
-                ('interfaces', 'driver'), ('interfaces', 'steps'), ('sources',)}
+                ('interfaces', 'driver'), ('interfaces', 'consumers'), ('interfaces', 'steps'),
+                ('sources',)}
     routed = set(block for blocks in gen_docs.FEATURES.values() for block in blocks)
     if routed != optional:
         report.fail('features', 'the feature blocks are not the optional ones; core cut: '
@@ -5120,10 +5122,11 @@ def check_generated_defects(report):
         shutil.rmtree(holder, ignore_errors=True)
 
 
-def generate_application(tools, name='gen', steps=None):
+def generate_application(tools, name='gen', steps=None, keys=None):
     """Lay out a project in the working directory and write the application into it.
 
-    Steps, when given, are declared on the first interface of the example design.
+    Steps, when given, are declared on the first interface of the example design, and so
+    are the keys of the dict keys.
 
     Returns the path of the generated consumer source, or a sentence naming the step
     that stopped.
@@ -5139,6 +5142,7 @@ def generate_application(tools, name='gen', steps=None):
     if steps is not None:
         parsed = json.loads(design)
         parsed['interfaces'][0]['steps'] = steps
+        parsed['interfaces'][0].update(keys or {})
         design = json.dumps(parsed, indent=2)
     with open('design.json', 'w', encoding='utf-8', newline='\n') as handle:
         handle.write(design)
@@ -5673,10 +5677,10 @@ def check_late_arrival(report):
         replay = body_of('::replay_late()')
         wanted = (
             ('an update dropped on another step is latched',
-             re.search(r'dropped\(\);\s*mLateWidth = true;', width)),
+             re.search(r'dropped\(\);\s*mKeptWidth = true;', width)),
             ('a broadcast dropped on another step keeps its arguments',
-             re.search(r'dropped\(\);\s*mLateGateMoved = true;\s*'
-                       r'mLateGateMovedWidth = width;\s*mLateGateMovedReading = reading;',
+             re.search(r'dropped\(\);\s*mKeptGateMoved = true;\s*'
+                       r'mKeptGateMovedWidth = width;\s*mKeptGateMovedReading = reading;',
                        moved)),
             ('the arrival body is not run again on a replay',
              re.search(r'if \(mReplaying == false\)\s*\{\s*// TODO\(you\) update_width',
@@ -5685,7 +5689,7 @@ def check_late_arrival(report):
              re.search(r'case Step::Reopen:[^;]*;\s*forget_late\(\);\s*request_open\(1200\);',
                        begin)),
             ('a step that awaits without sending replays what is latched',
-             re.search(r'case Step::WatchWidth:[^;]*;\s*if \(mLateWidth\)\s*\{\s*'
+             re.search(r'case Step::WatchWidth:[^;]*;\s*if \(mKeptWidth\)\s*\{\s*'
                        r'mLate\.start_timer\(', begin)),
             ('the replay hands the held value to the check',
              re.search(r'case Step::WatchWidth:.*?width\(lateState\).*?on_width_update\(',
@@ -5694,14 +5698,14 @@ def check_late_arrival(report):
              not re.search(r'\b(?:auto|areg::DataState)\s+[a-z_0-9]+\b', replay)),
             ('the replay hands the kept arguments to the check',
              re.search(r'case Step::WatchMoved:.*?broadcast_gate_moved\('
-                       r'mLateGateMovedWidth, mLateGateMovedReading\)', replay, re.S)),
+                       r'mKeptGateMovedWidth, mKeptGateMovedReading\)', replay, re.S)),
         )
         for what, found in wanted:
             if not found:
                 report.fail('late-arrival', 'the step driver does not hold a late arrival: '
                             'nothing generated shows that ' + what)
                 return
-        if 'mLateRecent' in source:
+        if 'mKeptRecent' in source:
             report.fail('late-arrival', 'an attribute awaited only by a step that sends '
                                         'is latched, and nothing replays it')
             return
@@ -5739,7 +5743,8 @@ def check_late_arrival(report):
         os.chdir(holder)
         made = generate_application(tools, 'prompt', LATE_SAMPLE[:1])
         with open(made, encoding='utf-8') as handle:
-            if 'mLate' in handle.read():
+            text = handle.read()
+            if 'mLate' in text or 'mKept' in text:
                 report.fail('late-arrival', 'a design with no step awaiting without a '
                                             'request still gets the latch')
                 return
@@ -6578,7 +6583,7 @@ def check_answer_until(report):
         os.chdir(here)
         shutil.rmtree(holder, ignore_errors=True)
     live = re.search(r'case Step::Refused:.*?if \(!\(\(accepted == false\)\)\)\s*\{\s*'
-                     r'if \((mLate\w+Count) < 2\)\s*\{\s*(mLate\w+)\[\1\+\+\]', source, re.S)
+                     r'if \((mKept\w+Count) < 2\)\s*\{\s*(mKept\w+)\[\1\+\+\]', source, re.S)
     if live is None:
         report.fail('answer-until', 'an answer a collecting step\'s "until" does not match is '
                                     'dropped instead of kept for the later steps')
@@ -6646,7 +6651,7 @@ def check_answer_queue(report):
             source = handle.read()
         with open(made[:-4] + '.hpp', encoding='utf-8') as handle:
             header = handle.read()
-        kept = re.search(r'default:\s*if \((mLate\w+Count) < 2\)\s*\{\s*(mLate\w+)\[\1\+\+\]',
+        kept = re.search(r'default:\s*if \((mKept\w+Count) < 2\)\s*\{\s*(mKept\w+)\[\1\+\+\]',
                          source)
         if kept is None or '{}[2]'.format(kept.group(2)) not in header:
             report.fail('answer-queue', 'an answer arriving while a sending step waits is '
@@ -6790,6 +6795,116 @@ def check_used_loss(report):
         return
     report.ok('used-loss', 'a lost used provider stops the steps of its driver until it is '
                            'back, and its deadline restarts the stall watchdog')
+
+
+def watch_problems(provider, scenarios, killed, leader):
+    """What a provider with a "consumers" block and its consumer-lost run lack."""
+    problems = []
+    if 'consumer_connected(' not in provider or 'areg::is_connection_lost(status)' not in provider:
+        problems.append('the provider has no generated consumer_connected() that tells a lost '
+                        'consumer from one that released its client')
+    if 'consumer_left' not in provider or 'consumers_gone' not in provider:
+        problems.append('the provider lacks the consumer_left or consumers_gone section')
+    gone = re.search(r'&timer == &mConsumerWait\)\s*\{(.*?)return;', provider, re.S)
+    if not gone or 'quit_with(1);' not in gone.group(1):
+        problems.append('the consumers deadline does not end the run with quit_with(1)')
+    run = next((s for s in scenarios if s.get('name') == 'consumer-lost'), None)
+    if run is None:
+        problems.append('no consumer-lost scenario was written')
+    else:
+        stops = run['stop'] if isinstance(run['stop'], list) else [run['stop']]
+        lead = [p for p in run['procs'] if p.get('lead')]
+        if sorted(stop['proc'] for stop in stops) != sorted(killed) or \
+                any(stop.get('signal') != 'kill' for stop in stops):
+            problems.append('consumer-lost kills {}, not {}'.format(
+                sorted(stop['proc'] for stop in stops), sorted(killed)))
+        if len(lead) != 1 or lead[0].get('name') != leader or lead[0].get('exit') != 1:
+            problems.append('consumer-lost is not led by {} with exit 1'.format(leader))
+    return problems
+
+
+def check_consumers_watch(report):
+    """A "consumers" block that waits gives its provider the consumer tracking, its two
+    sections and a consumer-lost run, in a design of two processes and one of programs;
+    a design without it gets none of them."""
+    tools = os.path.join(ROOT, 'tools', 'agent')
+    watch = {'consumers': {'connect_seconds': 0, 'reconnect_seconds': 4}}
+    here = os.getcwd()
+    holder = tempfile.mkdtemp(prefix='areg-consumers-')
+    found = {}
+    try:
+        for label, keys in (('plain', None), ('watched', watch)):
+            project = os.path.join(holder, label)
+            os.makedirs(project)
+            os.chdir(project)
+            made = generate_application(tools, 'gen', STEP_SAMPLE, keys)
+            if not os.path.isfile(made):
+                report.fail('consumers-watch', made)
+                return
+            with open(sorted(glob.glob(os.path.join('src', 'provider', '*Provider.cpp')))[0],
+                      encoding='utf-8') as handle:
+                provider = handle.read()
+            with open('scenarios.json', encoding='utf-8') as handle:
+                scenarios = json.load(handle)['scenarios']
+            found[label] = (provider, scenarios)
+            os.chdir(holder)
+        project = os.path.join(holder, 'programs')
+        os.makedirs(project)
+        os.chdir(project)
+        steps = [[sys.executable, os.path.join(tools, 'setup_project.py'), '--name', 'watch',
+                  '--root', '.', '--mode', 'ipc', '--sdk-root', ROOT],
+                 [sys.executable, os.path.join(tools, 'gen_docs.py'), '--example', 'programs'],
+                 [sys.executable, os.path.join(tools, 'gen_docs.py'), '--outdir',
+                  os.path.join('src', 'services'), '--force', '--chained', '--spec',
+                  'design.json'],
+                 [sys.executable, os.path.join(tools, 'gen_skeleton.py'), '--programs',
+                  '--services', os.path.join('src', 'services'), '--force', '--spec',
+                  'design.json']]
+        for index, command in enumerate(steps):
+            done = subprocess.run(command, capture_output=True, text=True)
+            if done.returncode != 0:
+                report.fail('consumers-watch', '{} failed: {}'.format(
+                    os.path.basename(command[1]), (done.stdout + done.stderr).strip()[-200:]))
+                return
+            if index == 1:
+                design = json.loads(done.stdout)
+                for entry in design['interfaces']:
+                    if entry['name'] == 'StockService':
+                        entry.update(watch)
+                with open('design.json', 'w', encoding='utf-8', newline='\n') as handle:
+                    json.dump(design, handle, indent=2)
+        texts = {}
+        for path in glob.glob(os.path.join('src', '*', '*Provider.cpp')):
+            with open(path, encoding='utf-8') as handle:
+                texts[os.path.relpath(path, 'src').replace('\\', '/')] = handle.read()
+        with open('scenarios.json', encoding='utf-8') as handle:
+            found['programs'] = (texts, json.load(handle)['scenarios'])
+    finally:
+        os.chdir(here)
+        shutil.rmtree(holder, ignore_errors=True)
+    problems = []
+    plain, plain_runs = found['plain']
+    if 'mConsumerWait' in plain or 'consumer_left' in plain or \
+            any(s.get('name') == 'consumer-lost' for s in plain_runs):
+        problems.append('a design without a "consumers" block gets consumer tracking')
+    provider, runs = found['watched']
+    consumer = runs[0]['procs'][-1]
+    problems += ['two processes: ' + text for text in watch_problems(
+        provider, runs, [consumer.get('name') or consumer['binary']],
+        runs[0]['procs'][0].get('name') or runs[0]['procs'][0]['binary'])]
+    texts, runs = found['programs']
+    desk = texts.get('desk/OrderServiceProvider.cpp', '')
+    if 'mConsumerWait' in desk:
+        problems.append('programs: a provider without the block watches its consumers')
+    problems += ['programs: ' + text for text in watch_problems(
+        texts.get('warehouse/StockServiceProvider.cpp', ''), runs,
+        ['desk', 'customer', 'board'], 'warehouse')]
+    if problems:
+        report.fail('consumers-watch', '; '.join(problems))
+        return
+    report.ok('consumers-watch', 'a "consumers" block that waits writes the provider\'s consumer '
+                                 'tracking, consumer_left, consumers_gone and a consumer-lost run '
+                                 'killing every consumer program; without it nothing changes')
 
 
 def check_step_driver(report):
@@ -7049,7 +7164,7 @@ def check_internal_names(report):
             'static constexpr uint32_t cReconnectSeconds{ 10 };',
             'static constexpr uint32_t cConnectSeconds{ 20 };', 'inline Unit & self()')
     hidden = [spelt for spelt in used if gen_skeleton.is_internal(spelt)]
-    shown = [spelt for spelt in ('void print_trail()', 'bool mLateLevel{ false };',
+    shown = [spelt for spelt in ('void print_trail()', 'bool mKeptLevel{ false };',
                                  'uint32_t mIdleTicks{ 0 };', 'void forget_late_bay_1()')
              if not gen_skeleton.is_internal(spelt)]
     if hidden or shown:
@@ -9875,8 +9990,8 @@ def check_role_steps(report):
         report.fail('role-step', 'the stock client does not hand Bolts to the driver\'s check '
                                  'of the step that awaits it with "role"')
         return
-    if not re.search(r'default:\s*dropped\(\);\s*mLateStockBolts = true;',
-                     driver) or not re.search(r'case Step::StockLeft:[^}]*if \(mLateStockBolts\)',
+    if not re.search(r'default:\s*dropped\(\);\s*mKeptStockBolts = true;',
+                     driver) or not re.search(r'case Step::StockLeft:[^}]*if \(mKeptStockBolts\)',
                                               driver):
         report.fail('role-step', 'a Bolts update that arrives before its step is not kept '
                                  'for it: the stock and the desk send in no order')
@@ -9889,8 +10004,8 @@ def check_role_steps(report):
         report.fail('role-step', 'an unknown role is not refused naming the used ones: {}'
                     .format(refusal.strip()[-200:] or 'accepted'))
         return
-    if not re.search(r'default:\s*if \(mLateStockReserveCount < 1\)', collected) \
-            or not re.search(r'case Step::Got:[^}]*mLateStockReserveCount', collected):
+    if not re.search(r'default:\s*if \(mKeptStockReserveCount < 1\)', collected) \
+            or not re.search(r'case Step::Got:[^}]*mKeptStockReserveCount', collected):
         report.fail('role-step', 'an answer of the stock to a request sent with "wait" is '
                                  'dropped, so the later step of that role collecting it '
                                  'stalls')

@@ -77,8 +77,8 @@ All names below have CTest prefix `areg-router-io-test.` and suffix `.0` / `.4`.
 | `registration-two-proxies-one-source` | Two consumer threads on one source each reach the provider; provider availability is sent once to that source |
 | `registration-truncated-provider` | EOF one byte before the end of provider registration cannot leave a phantom provider |
 | `registration-truncated-consumer` | Truncated consumer registration cannot leave a phantom consumer |
-| `registration-provider-disconnect` | Socket loss unregisters a connected provider and a new source reconnects its consumer |
-| `registration-consumer-disconnect` | Socket loss unregisters a consumer without removing its provider |
+| `registration-provider-disconnect` | Socket loss unregisters a connected provider as lost (`ProviderLost`) and a new source reconnects its consumer |
+| `registration-consumer-disconnect` | Socket loss unregisters a consumer as lost (`ConsumerLost`) without removing its provider |
 | `registration-same-source` | Local provider/consumer registrations in both orders produce no remote notifications; later remote registration works |
 | `duplicate-role` | A living owner retains its role; both sources receive duplicate notices and the challenger is rejected |
 | `name-collision-provider` | Two role names with one number: the challenger is rejected and each source receives the name check of the other provider |

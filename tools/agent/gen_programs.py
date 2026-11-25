@@ -185,13 +185,15 @@ def forwards(steps, roles, kind, name, indent):
     return lines
 
 
-def client_class(owner, iface, roles, cls, reconnect, driving=False, steps=(), connect=0):
+def client_class(owner, iface, roles, cls, reconnect, driving=False, steps=(), connect=0,
+                 shared=False):
     """The client of one used service: a consumer base, subscribed, every answer a marker.
 
     A provider that goes away is waited for reconnect seconds, the "driver" setting of
     that service, and the section that runs then decides; 0 waits for ever. With connect
     seconds, the first connection is waited for that long once the owner starts. A
-    message a step awaits with "role" goes on to the driver's check of that step.
+    message a step awaits with "role" goes on to the driver's check of that step. Shared
+    says the owner waits for other providers too, each on a deadline of its own.
     """
     pad = ' ' * (len(cls) + 13)
     lines = ['class {} final : public    {}ConsumerBase'.format(cls, iface.name),
@@ -296,9 +298,13 @@ def client_class(owner, iface, roles, cls, reconnect, driving=False, steps=(), c
                '            mOwner.resume_pace();'] if driving else []) + [
               gs.marker('gone', 'what {} reports when this provider did not {}'
                         'within cReconnectSeconds; quit_with(1) follows, and a body that '
-                        'keeps the program running returns before it'.format(
+                        'keeps the program running returns before it{}'.format(
                             owner, 'connect within cConnectSeconds or come back '
-                            if connect else 'come back '), 12),
+                            if connect else 'come back ',
+                            '. Each provider {} waits for has its own deadline, and the '
+                            'first to run out ends the program: a loss expected after this '
+                            'one is reported only if this body returns'.format(owner)
+                            if shared else ''), 12),
               gs.placeholder('            GLOBAL_ERR("FAIL: %s did not {}", mRole.as_string());'
                              .format('connect or come back' if connect else 'come back')),
               '            quit_with(1);',
@@ -659,7 +665,7 @@ def component_classes(component, specs, include_root):
     machine = component.machine
     if component.kind == 'provides':
         lines = gs.provider_class(iface, component.cls, machine, gs.timers_of(specs, iface),
-                                  component.workers)
+                                  component.workers, gs.consumers_of(specs, iface))
         if len(component.roles) > 1:
             lines = [line.replace('an attribute is invalid until it is set once',
                                   'an attribute is invalid until it is set once; '
@@ -701,7 +707,8 @@ def component_classes(component, specs, include_root):
         bases.append(gs.includes_marker(slot, 'consumer' if component.kind == 'drives'
                                         else 'watcher'))
     lines = with_clients(lines, component)
-    includes = gs.class_includes(iface, machine) + gs.timer_includes(lines) + [''] + bases
+    includes = gs.class_includes(iface, machine) + gs.timer_includes(lines) + \
+        gs.consumer_includes(lines) + [''] + bases
     includes += ['#include "{}.hpp"'.format(name) for _, _, name in component.clients]
     files = gs.component_files(component.cls, brief, includes, lines, slot,
                                prelude, **({'state_hint': hint} if hint else {}))
@@ -714,7 +721,8 @@ def component_classes(component, specs, include_root):
                               gs.driver_of(specs, used)['reconnect_seconds'],
                               component.kind == 'drives' and bool(component.steps),
                               component.steps if component.kind == 'drives' else (),
-                              component.connects.get(used.name, 0))
+                              component.connects.get(used.name, 0),
+                              len(component.clients) > 1 or component.kind != 'provides')
         client_includes = gs.class_includes(used) + gs.timer_includes(client) + [
             '', '#include "{}/{}ConsumerBase.hpp"'.format(include_root, used.name)] + (
             [gs.includes_marker(name_slot(name), 'client')] if own else [])
@@ -1004,6 +1012,46 @@ def clients_of(components, specs, lost):
     return found
 
 
+def consumer_lost(components, specs, order, binary, driver):
+    """(program, scenario) for each program whose provider watches its consumers.
+
+    Every other program that consumes it is killed once it logged its first consumer; a
+    program that drives steps itself is left out, as its lead exit is the steps' own.
+    The timeout is the reconnect deadline only, the caller adds the normal run's.
+    """
+    found = []
+    for program in order:
+        here = [c for c in components if c.program is program]
+        watching = [c for c in here if c.kind == 'provides'
+                    and gs.consumers_of(specs, c.iface)['reconnect_seconds']]
+        if not watching or any(c.kind == 'drives' for c in here):
+            continue
+        provided = set((c.iface.name, role) for c in watching for role in c.roles)
+
+        def consumes(other):
+            reached = [(c.iface.name, c.role) for c in components if c.program is other
+                       and c.kind in ('drives', 'watches')]
+            reached += [(iface.name, role) for c in components if c.program is other
+                        for iface, roles in c.uses for role in roles]
+            return any(pair in provided for pair in reached)
+
+        users, others = [], []
+        for other in order:
+            if other is program:
+                continue
+            spec = {'binary': binary(other), 'name': other['name']}
+            if driver and other is driver.program and driver.hold:
+                spec['args'] = [gs.HOLD_FLAG]
+            (users if consumes(other) else others).append(spec)
+        if not users:
+            continue
+        reconnect = max(gs.consumers_of(specs, c.iface)['reconnect_seconds'] for c in watching)
+        found.append((program, gs.consumer_lost_scenario(
+            gs.CONSUMER_LOST_SCENARIO, {'binary': binary(program), 'name': program['name']},
+            users, watching[0].cls, 0, reconnect, True, others)))
+    return found
+
+
 def write_scenarios(path, programs, components, project_name, specs, deployments=()):
     """The normal run of every program, and a peer loss."""
     if not os.path.exists(path):
@@ -1015,15 +1063,24 @@ def write_scenarios(path, programs, components, project_name, specs, deployments
     except (ValueError, OSError, KeyError, IndexError, TypeError):
         print('  kept   {} -- it is not the file setup_project.py wrote'.format(path))
         return
-    if not first.pop('scaffold', False):
-        print('  kept   {} -- its expectations are yours, not the scaffold\'s'.format(path))
-        return
     driver = next((c for c in components if c.kind == 'drives'), None)
     lead = driver.program if driver else programs[-1]
     order = [p for p in programs if p is not lead] + [lead]
 
     def binary(program):
         return '{}_{}'.format(project_name, program['name'])
+
+    if not first.pop('scaffold', False):
+        print('  kept   {} -- its expectations are yours, not the scaffold\'s'.format(path))
+        names = set(s.get('name') for s in document['scenarios'] if isinstance(s, dict))
+        missing = consumer_lost(components, specs, order, binary, driver)
+        for program, scenario in missing:
+            if len(missing) > 1:
+                scenario['name'] = '{}-{}'.format(gs.CONSUMER_LOST_SCENARIO, program['name'])
+            scenario['timeout'] += int(first.get('timeout', 60))
+            if scenario['name'] not in names:
+                print(gs.CONSUMER_LOST_MISSING.format(scenario['name'], json.dumps(scenario)))
+        return
 
     def kinds(program):
         return set(c.kind for c in components if c.program is program)
@@ -1097,6 +1154,12 @@ def write_scenarios(path, programs, components, project_name, specs, deployments
                               'stop': {'proc': lost['name'], 'after': trigger,
                                        'signal': 'kill'},
                               'procs': lost_procs})
+    watched = consumer_lost(components, specs, order, binary, driver)
+    for index, (program, scenario) in enumerate(watched):
+        if len(watched) > 1:
+            scenario['name'] = '{}-{}'.format(gs.CONSUMER_LOST_SCENARIO, program['name'])
+        scenario['timeout'] += scenarios[0]['timeout']
+        scenarios.append(scenario)
     document['scenarios'] = scenarios + [s for s in document['scenarios'][1:]
                                          if s.get('name') not in
                                          set(x['name'] for x in scenarios)
@@ -1114,6 +1177,11 @@ def write_scenarios(path, programs, components, project_name, specs, deployments
     if ordered:
         print(gs.START_ORDER_NOTE.format(gs.START_ORDER_SCENARIO, lead['name'],
                                          gs.START_ORDER_DELAY))
+    for program, scenario in watched:
+        killed = scenario['stop'] if isinstance(scenario['stop'], list) else [scenario['stop']]
+        print(gs.CONSUMER_LOST_NOTE.format(scenario['name'],
+                                           ' and '.join(stop['proc'] for stop in killed),
+                                           program['name'], program['name']))
     if killed:
         print('  peer-lost kills {} and expects {} to exit 1; its "stop" "proc" names'
               .format(killed, ' and '.join([lead['name']] + sorted(
