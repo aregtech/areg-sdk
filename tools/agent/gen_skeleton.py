@@ -1134,6 +1134,7 @@ BASE_API_CONTAINERS = [
 BASE_API_BUFFER = [
     '',
     '  areg::SharedBuffer, the BinaryBuffer of the contracts below, b one of them:',
+    '  areg::SharedBuffer b            empty: size_used() is 0',
     '  areg::SharedBuffer b(bytes, n)  a copy of n bytes from a const uint8_t *',
     '  b.buffer(), b.size_used()       const uint8_t * to the bytes; how many there are',
     '  b.write(bytes, n), b.reset()    appends n bytes; rewinds the read position',

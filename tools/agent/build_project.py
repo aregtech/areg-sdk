@@ -61,13 +61,14 @@ def passed_lines(build, only=None, again=False):
         lines = ['Every step passed, scenario "{}" included.'.format(only)]
     elif again:
         lines = ['Every step passed, the scenarios included. An earlier pass asked for the '
-                 'lines still missing, so this pass is final: a requirement no line above '
-                 'shows is reported as not shown.']
+                 'lines still missing, so the proof is final: a requirement no line above '
+                 'shows is reported as not shown. A defect found in the code is still '
+                 'fixed, within the bound of runbook section 8.']
     else:
         lines = ['Every step passed, the scenarios included. A requirement of the task a run '
                  'can show is proven only by a line above: add every one no line shows, as '
-                 'steps or scenarios, in one fix.txt call. This is asked once: the next pass '
-                 'is final. One no run can show is reported as not shown.']
+                 'steps or scenarios, in one fix.txt call. This is asked once: no later pass '
+                 'asks again. One no run can show is reported as not shown.']
     return lines + [
         'Report from the lines printed above; each process\'s whole output is '
         '{}<scenario>/<n>-<process>.log, n its place in "procs" from 0: grep there '
