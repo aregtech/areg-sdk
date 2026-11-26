@@ -888,11 +888,20 @@ def search(headers, word):
         for constant in header.constants:
             if needle in constant.lower():
                 constants.add(constant)
+    answered = members if len(members) <= SEARCH_ANSWERED else set()
     for label, names in (('class', classes), ('enum', enums), ('enum value', values),
-                         ('constant', constants), ('member', members)):
+                         ('constant', constants), ('member', members - answered)):
         if names:
             print('{}: {}'.format(label, ', '.join(sorted(names))))
+    for index, member in enumerate(sorted(answered)):
+        if index or classes or enums or values or constants:
+            print('')
+        answer_member(headers, member, False)
     return bool(members or classes or enums or values or constants)
+
+
+# The most member names a search prints with their declarations.
+SEARCH_ANSWERED = 3
 
 
 # The most declarations a search of the documentation prints whole.
@@ -1042,7 +1051,8 @@ def main():
                         help='read the name as a scoped enumeration')
     parser.add_argument('--full', action='store_true',
                         help='add the documentation block each declaration carries')
-    parser.add_argument('--search', help='find a name holding this word')
+    parser.add_argument('--search', help='find a name holding this word; up to {} member names '
+                        'come with their declarations'.format(SEARCH_ANSWERED))
     args = parser.parse_args()
 
     if not args.names and not args.search:

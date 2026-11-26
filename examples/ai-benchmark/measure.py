@@ -272,8 +272,13 @@ def generated_split(root, sdk):
     if written is None:
         return None
     total = sum(len(text.splitlines()) for text in sources.values())
-    interface = sorted(glob.glob(os.path.join(src, "services", "*.siml")))[0]
-    return total - written, written, os.path.basename(interface)
+    if os.path.isdir(os.path.join(root, analyze_run.PRISTINE)):
+        baseline = "build_project.py's copy of its last generation, %s" % analyze_run.PRISTINE
+    else:
+        interface = sorted(glob.glob(os.path.join(src, "services", "*.siml")))[0]
+        baseline = ("gen_skeleton.py run again on %s and the project's design.json"
+                    % os.path.basename(interface))
+    return total - written, written, baseline
 
 
 def report_sources(root, sdk=None):
@@ -295,8 +300,8 @@ def report_sources(root, sdk=None):
     if split:
         print("   %-28s %s" % ("lines the generator wrote", format(split[0], ",")))
         print("   %-28s %s" % ("lines written by hand", format(split[1], ",")))
-        print("   Split by running gen_skeleton.py again on %s and the project's" % split[2])
-        print("   design.json: a line matching its output counts as generated.")
+        print("   Split against %s:" % split[2])
+        print("   a line matching it counts as generated.")
 
 
 # (case, usage file, rows the report must print, rows it must not print)

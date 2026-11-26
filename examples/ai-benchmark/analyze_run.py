@@ -288,9 +288,10 @@ def wall_minutes(result, path):
 CLASS_DEF = re.compile(r"^(?:class|struct)\s+(\w+)(?:\s+final)?\s*(?::[^;]*)?$", re.M)
 
 
-def layout_findings(sources):
+def layout_findings(sources, generated=None):
     """One class per file named after it, none beside main(), and a folder each with
-    its own main.cpp for two processes."""
+    its own main.cpp for two processes. A class the tool generates in that file is the
+    tool's layout and is not counted."""
     found = []
     mains = sorted(n for n in sources if os.path.basename(n) == "main.cpp"
                    or "int main(" in sources[n])
@@ -303,7 +304,8 @@ def layout_findings(sources):
             found.append("each process has a folder but not a main.cpp: %s"
                          % ", ".join(mains))
     for name, text in sorted(sources.items()):
-        classes = CLASS_DEF.findall(text)
+        tools = set(CLASS_DEF.findall((generated or {}).get(name, "")))
+        classes = [c for c in CLASS_DEF.findall(text) if c not in tools]
         if "int main(" in text and classes:
             found.append("%s defines %s beside main()" % (name, ", ".join(classes)))
         elif len(classes) > 1:
@@ -313,8 +315,24 @@ def layout_findings(sources):
     return found
 
 
-def hand_written(src, sources, sdk):
-    """Lines of src/ that a regeneration of the run's own documents does not produce."""
+# Where build_project.py keeps src/ as it generated it, before any body was filled.
+PRISTINE = os.path.join("build", "pristine")
+
+
+def generated_sources(src, sources, sdk):
+    """The sources the tools generated, by path under src/, or None when unknown.
+
+    build_project.py's own copy of its last generation comes first; without one, the
+    run's documents are generated again."""
+    kept = os.path.join(os.path.dirname(os.path.abspath(src)), PRISTINE)
+    generated = {}
+    for root, dirs, names in os.walk(kept):
+        for n in names:
+            if n.endswith((".hpp", ".cpp")):
+                path = os.path.join(root, n)
+                generated[os.path.relpath(path, kept)] = open(path, errors="ignore").read()
+    if generated:
+        return generated
     services = os.path.join(src, "services")
     siml = sorted(glob.glob(os.path.join(services, "*.siml")))
     if not siml:
@@ -345,6 +363,15 @@ def hand_written(src, sources, sdk):
                     generated[key] = open(os.path.join(root, n), errors="ignore").read()
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+    return generated
+
+
+def hand_written(src, sources, sdk, generated=None):
+    """Lines of src/ that a regeneration of the run's own documents does not produce."""
+    if generated is None:
+        generated = generated_sources(src, sources, sdk)
+    if generated is None:
+        return None
     written = 0
     for name, text in sources.items():
         before = generated.get(name, "").splitlines()
@@ -647,8 +674,9 @@ def code_facts(run, sdk):
              "lines": sum(len(t.splitlines()) for t in sources.values()),
              "hand": None, "layout": [], "specs": 0}
     if framework == "areg":
-        facts["hand"] = hand_written(src, sources, sdk)
-        facts["layout"] = layout_findings(sources)
+        generated = generated_sources(src, sources, sdk)
+        facts["hand"] = hand_written(src, sources, sdk, generated)
+        facts["layout"] = layout_findings(sources, generated)
     else:
         # Nothing here is generated from a document the run wrote: protoc output goes
         # to the build directory, which is not walked.
@@ -933,7 +961,7 @@ def main():
     if code["framework"] == "areg":
         written = code["hand"]
         print("   %-26s %s" % ("  hand-written",
-                                 "%d  (not in a regeneration of the same documents)" % written
+                                 "%d  (not in what the tools generated)" % written
                                  if written is not None else "unknown (regeneration failed)"))
         for finding in code["layout"]:
             print("   %-26s %s" % ("LAYOUT", finding))

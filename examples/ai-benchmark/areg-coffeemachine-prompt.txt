@@ -60,4 +60,5 @@ Rules for this task, above anything a page suggests:
 
 - **One class, one .hpp and one .cpp, named after the class.** Every service component
   -- provider, consumer, and anything else you add -- gets its own pair of files. Never
-  put two components in one file and never define a class inside a main().
+  put two components in one file and never define a class inside a main(). A type
+  a tool generates beside a class stays in the file the tool put it in.
