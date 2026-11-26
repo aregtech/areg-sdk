@@ -1833,6 +1833,11 @@ def main():
                           'results': results}, indent=2))
     else:
         print('{} passed, {} failed'.format(len(results) - len(failed), len(failed)))
+        # A failure that later scenarios printed past is repeated, so the last lines name it.
+        for result in failed:
+            if result is not results[-1]:
+                print('      {:24} failed above: {}'.format(
+                    result['name'], str(result['detail']).split('\n')[0]))
         if not failed and not still_open:
             root = os.path.dirname(os.path.abspath(args.file)) or '.'
             changed = newer_than_binaries(scenarios, build_dirs, root)

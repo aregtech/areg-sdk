@@ -414,10 +414,14 @@ def resolve(name, markers, where):
         near = difflib.get_close_matches(bare or name, sorted(markers), 3, 0.6)
         fail('{} names "{}", which is neither an open marker of this project nor a '
              'body it has written -- it is spelt differently, or the source it '
-             'belonged to was regenerated.{}'
+             'belonged to was regenerated.{}{}'
              .format(where, name,
                      ' Did you mean: {}?'.format(', '.join(near)) if near else
-                     ' gen_skeleton.py --todos lists every marker left.'))
+                     ' gen_skeleton.py --todos lists every marker left.',
+                     '' if os.path.basename(where) == FIX_FILE else
+                     ' Its "== {}" line is renamed or removed by a "== {}" search/replace '
+                     'block, sent with the sections of {}.'
+                     .format(name, os.path.basename(where), FIX_FILE)))
     if wanted:
         places = [p for p in places
                   if os.path.basename(p[0]) == wanted or

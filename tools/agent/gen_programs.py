@@ -669,7 +669,8 @@ def component_classes(component, specs, include_root):
         if len(component.roles) > 1:
             lines = [line.replace('an attribute is invalid until it is set once',
                                   'an attribute is invalid until it is set once; '
-                                  'role_name() says which instance this is')
+                                  'role_name(), a const areg::String &, says which instance '
+                                  'this is')
                      for line in lines]
         bases = ['#include "{}/{}ProviderBase.hpp"'.format(include_root, iface.name)]
         if machine:
@@ -1195,7 +1196,8 @@ def write_scenarios(path, programs, components, project_name, specs, deployments
               .format(killed, ' and '.join([lead['name']] + sorted(
                   name for name in clients if name != lead['name']))))
         print('  any other program, and "exit": 1 on a process expects its exit too. Both change')
-        print('  in the --write bodies.txt call: a "== scenarios.json" line, then SEARCH/REPLACE blocks.')
+        print('  in the --write bodies.txt call: the "== {}" section the worksheet prints, sent changed.'
+              .format('scenario ' + gs.PEER_LOST_SCENARIO))
 
 
 def wiring(programs, components, deployments=()):

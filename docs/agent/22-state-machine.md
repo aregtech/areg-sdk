@@ -92,7 +92,8 @@ Everything this page describes has a field: `"submachines"` and a state's
 `"do"`. A guard is `[left, "lt", right]`, or `{"all": [...]}`, `{"any": [...]}`,
 `{"not": ...}` nested as deep as it needs; each operand is a bare declared name, or
 `param:`/`attr:`/`const:`/`lit:`/`raw:` when it has to be spelled out, as is a `"set"`
-value: `"raw:mAttrTries + 1"` counts. An action's `"args"` take the same forms, and the
+value. In `raw:` an attribute is `mAttrX`, a constant or trigger parameter its own name:
+`"raw:mAttrTries + 1"` counts. An action's `"args"` take the same forms, and the
 text of a String is written bare and quoted for you: `"lit:wrong PIN"`.
 
 This page is what a machine *means*. The rest of it still applies, and a document you

@@ -690,11 +690,11 @@ def scenario_runs(path):
                            if stop['proc'] in (spec.get('name'), spec.get('binary'))), None)
             after = stop.get('after') if isinstance(stop.get('after'), str) \
                 and 'TODO' not in stop['after'] else None
-            said += ', killing {}{}; a "== scenarios.json" block replacing its "proc": ' \
-                    '"{}" kills another program instead'.format(
+            said += ', killing {}{}; its "== scenario {}" section below, replacing its ' \
+                    '"proc": "{}", kills another program instead'.format(
                         killed + ' ' if killed else '',
                         'once a line matches {}'.format(after) if after else 'mid-run',
-                        stop['proc'])
+                        scenario.get('name', '?'), stop['proc'])
             exits = [spec for spec in procs if 'exit' in spec]
             if exits == [lead]:
                 said += '. Only its lead has an "exit"; "exit": 1 added to another process ' \
@@ -1482,8 +1482,9 @@ def unchecked_answer(step, later):
            and each['source'] is step['source'] and each.get('role') == step.get('role')
            for each in later):
         return None
-    return ('the answer to {} reaches no section: a step of its own that sends it, '
-            'before this one, checks it'.format(send))
+    return ('the answer to {} reaches no step_ section, only response_{} outside the '
+            'steps: a step of its own that sends it, before this one, checks it'
+            .format(send, mine))
 
 
 def section_names(text):
@@ -2650,7 +2651,8 @@ def contract_lines(iface, document, serviced=()):
     if list(iface.attributes):
         out.append('  Only a set_ call changes an attribute and notifies; a consumer value '
                    'holds only')
-        out.append('  when its state is areg::DataState::DataIsOK.')
+        out.append('  when its state is areg::DataState::DataIsOK. The other states: DataIsInvalid,')
+        out.append('  DataIsUnavailable, DataIsUndefined, DataUnexpectedError.')
     # Which of these a consumer handler can trust is not readable from the signatures,
     # and the page that states it is not on the path a project takes.
     attributes = len(list(iface.attributes))
@@ -4942,6 +4944,9 @@ def consumer_class(iface, cls, steps=(), driver=None, hold=None):
         if latch:
             hint += ('; one kept for a later step that awaits it runs here once, on arrival, '
                      'and later reaches only that step\'s check')
+            if 'queue' in latch:
+                hint += ('; the last {} are kept, one per step that awaits it, and one more '
+                         'arriving drops the oldest'.format(latch['queue']))
         said = marker(iface.spell('broadcast', name), hint, 12 if latch else 8)
         lines.append('    {')
         lines += replayed(said, 8) if latch else [said]

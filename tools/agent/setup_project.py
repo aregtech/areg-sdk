@@ -862,6 +862,11 @@ def print_scenarios(root, mode):
     for scenario in scenarios:
         labels = [spec.get('name') or spec.get('binary', '?')
                   for spec in scenario.get('procs') or []]
+        if scenario.get('scaffold'):
+            print('    "{}": the placeholder programs {}; build_project.py writes it again with '
+                  'the programs of design.json, so it is neither read nor edited'
+                  .format(scenario.get('name', '?'), ', '.join(labels) or 'none'))
+            continue
         print('    "{}": {} -- the last one leads and ends it'
               .format(scenario.get('name', '?'), ', '.join(labels) or 'no process'))
     if mode == 'ipc':

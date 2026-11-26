@@ -58,6 +58,8 @@ call.
 
 `std::printf` needs no include in a generated file: `areg/base/String.hpp` brings
 `<cstdio>`. Output to a pipe is buffered; `std::fflush(stdout)` after a line a test waits for.
+A `GLOBAL_INFO` line goes to the program's log file (`34-logging.md`), not to the console:
+what a person reads there is printed.
 
 ---
 

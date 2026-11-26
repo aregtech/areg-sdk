@@ -411,11 +411,18 @@ def apply_file_blocks(root, target, text, made, appendable, refused=None):
     edits, rest = split_file_edits(root, text)
     if not edits.strip():
         return text
+    # A fix text is folded into the bodies file after its blocks applied, so only a
+    # bodies text, which replaces that file whole, refuses a block on it.
+    closed = appendable if os.path.basename(target) == os.path.basename(appendable[-1]) \
+        else (os.path.basename(target),)
     if any(EDIT_FILE.match(line) and os.path.basename(
-            EDIT_FILE.match(line).group(1)) in appendable
+            EDIT_FILE.match(line).group(1)) in closed
            for line in edits.split('\n')):
         fail('--write {}: its sections are written as they are, so a block '
-             'cannot edit {} itself'.format(target, ' or '.join(appendable)))
+             'cannot edit {} itself{}'.format(
+                 target, ' or '.join(closed),
+                 '; a block on {} goes in --write {}'.format(appendable[-1], appendable[0])
+                 if len(closed) > 1 else ''))
     # The sections of a bodies text replace the bodies file after the blocks applied.
     kept = os.path.basename(target) != os.path.basename(appendable[-1]) or not rest.strip()
     found = apply_edits(root, edits, made, appendable, refuse=refused is None,
