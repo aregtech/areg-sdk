@@ -51,7 +51,7 @@ replacement of a removed one and reports a method the framework declares nowhere
 | Integrate areg into an existing CMake project | `docs/wiki/02b-cmake-integrate.md` |
 | Work out why it does not work | `docs/agent/51-debug.md` |
 | Test the application, a library, or a component on its own | copy `docs/agent/recipes/12-testing/`; `docs/agent/52-testing.md` |
-| A `scenarios.json` key `--app` did not write | `docs/agent/53-scenarios.md` |
+| A scenario key the worksheet does not name | `docs/agent/53-scenarios.md` |
 | `mtrouter`, `logcollector`, `logobserver` by hand; collect logs | `docs/agent/50-running.md` |
 | A console program: read a command, print a result | `docs/agent/39-console.md` |
 | Read or query a `.sqlog` log database | `docs/agent/35-sqlog.md` |

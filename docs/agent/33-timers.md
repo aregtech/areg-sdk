@@ -2,7 +2,8 @@
 
 A generated provider declares its own in `design.json`, as `"timers"` of its interface,
 `[{"name": "Retry", "timeout": 500, "repeat": 1, "start": false}]`: the generator writes
-the rest, and a `timer_<name>` worksheet section.
+the rest, and a `timer_<name>` worksheet section. Delays that overlap, one per key such
+as a request's session, are its `"instances"`: `gen_docs.py --rules timers`.
 
 A component that has to do something repeatedly, or after a delay, owns a
 `areg::Timer` and inherits `areg::TimerConsumer`. The timer fires on a dispatcher
@@ -103,10 +104,10 @@ which also gives a component's role name and address.
 
 | Use it for | Do not use it for |
 |---|---|
-| Polling something that has no notification | Waiting for a response; that arrives on its own |
+| Polling something that has no notification | Polling for a response; it arrives on its own |
 | Retrying after a failed request | Sleeping inside a handler |
 | Publishing an attribute on a schedule | Long computation; that belongs on its own thread |
-| Giving up on something that took too long | Ordering messages; the framework preserves order |
+| Giving up on what took too long, a response too | Ordering messages; the framework preserves order |
 
 ---
 

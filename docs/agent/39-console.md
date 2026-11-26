@@ -65,10 +65,9 @@ what a person reads there is printed.
 
 ## 3. Testing it
 
-A scenario (`53-scenarios.md`) writes the command with `stdin`, on the lead of a
-scenario of its own; on any other process the command is read at once and that process
-quits before its peers are served. The scenario is a block of the bodies call, and a
-regeneration keeps it:
+A scenario writes the command with `stdin`, on the lead of a scenario of its own; on
+any other process the command is read at once and that process quits before its peers
+are served. The scenario is a block of the bodies call, and a regeneration keeps it:
 
 ```text
 == scenario quit

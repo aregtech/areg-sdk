@@ -162,7 +162,7 @@ handler is a base, every action is declared, and there is no separate host compo
 write, merge or delete.
 
 The application is the whole of `src/`: each component in a `.hpp` and `.cpp` named
-after its class, and a `main.cpp` holding only the model and `main()`. In `ipc` each
+after its class, and a `main.cpp` holding the model and `main()`. In `ipc` each
 program has a folder (`src/provider/`, `src/consumer/`, or the names of `"programs"`);
 in `local` the files are flat. The mode is read from `scenarios.json`, so no later
 command repeats it.

@@ -8,9 +8,6 @@ A consumer is your class inheriting `areg::Component` and the generated
 requests and handles what comes back.
 
 Complete, working consumer for the `HelloService` document in `20-service-interface.md`:
-> `gen_skeleton.py --app` writes this class already, as `<Class>.hpp` and `<Class>.cpp`
-> in the process's folder. Read the block below; do not copy it.
-
 
 ```cpp
 #include "areg/base/areg_global.h"
@@ -84,7 +81,9 @@ the model. With several dependencies, index them in the order they are declared.
 ## 2. `service_connected` is where work starts
 
 Never call a request in the constructor. Later, any handler may send one; sent before
-the service connects, or open when it leaves, it fails: `ServiceUnavailable`.
+the service connects, or open when it leaves, it fails: `ServiceUnavailable`. While it
+stays connected nothing times a request out: a wait that must end is a timer
+(`33-timers.md`).
 
 The pattern above is the correct one, and its three parts all matter:
 
