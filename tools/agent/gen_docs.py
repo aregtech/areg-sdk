@@ -3613,6 +3613,7 @@ TEMPLATE = {
                "action performs an effect, and every decision is a guard here.",
                "Every name a state uses is declared in a list of this machine. A trigger, a",
                "timer and an event never share a name; a state name is unique across levels.",
+               "Attribute X has accessors x() and set_x(), so no trigger is named X, x or set_x.",
                "attributes: what guards compare and set assigns, each with its initial value;",
                "a contract attribute of the same name is another value, set by provider code.",
                "conditions: a question a guard asks the code. actions: an effect the code runs."],

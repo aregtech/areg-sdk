@@ -565,6 +565,9 @@ ${stray}"
     # not be told that one exists anywhere.
     local GUIDE="the runbook"
     [ "${FRAMEWORK}" != "grpc" ] && [ "${LAYER}" != "off" ] || GUIDE="the task file"
+    # Where a fix bound of 3 is written: the procedure and the task file.
+    local BOUND_IN="${GUIDE}"
+    [ "${GUIDE}" = "the task file" ] || BOUND_IN="${GUIDE}, the task file"
     local ADD_DIR="${SNAP}" RULES=""
     if [ "${FRAMEWORK}" = "grpc" ]; then
         # The task and runner share the isolated directory granted to the agent.
@@ -598,13 +601,13 @@ ${stray}"
     if [ "${ATTEMPTS}" = "0" ]; then
         RULES="${RULES}
 
-- **This task has no fix bound.** Wherever ${GUIDE} or this prompt says at most 3
+- **This task has no fix bound.** Wherever ${BOUND_IN} or this prompt says at most 3
   build-and-fix or run-and-fix cycles, there is no limit. Fix the cause, never the
   symptom, and never loosen what a scenario expects."
     elif [ "${ATTEMPTS}" != "3" ]; then
         RULES="${RULES}
 
-- **The maximum fix bound for this task is ${ATTEMPTS}.** Wherever ${GUIDE} or this
+- **The maximum fix bound for this task is ${ATTEMPTS}.** Wherever ${BOUND_IN} or this
   prompt says at most 3 build-and-fix cycles or at most 3 run-and-fix cycles, read
   ${ATTEMPTS}. Everything else about the bound is unchanged: fix the cause, never the
   symptom, and never loosen what a scenario expects."

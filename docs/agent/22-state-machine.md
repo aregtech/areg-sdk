@@ -258,8 +258,7 @@ Decide it per value before the spec: who reads it decides.
 | neither: only the component that computes it | nothing. A plain C++ member | itself |
 
 A machine attribute is a member of the machine: `x()` reads it with no parameter,
-`set_x()` writes it, and a change notifies nobody. A trigger named `X`, `x` or `set_x`
-is `error[32/RULE_ATTRIBUTE_STIMULUS]`.
+`set_x()` writes it, and a change notifies nobody.
 
 ### Guarding a transition
 

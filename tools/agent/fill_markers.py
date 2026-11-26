@@ -401,9 +401,9 @@ def held_expectations(path, place):
     return scenario['procs'][place[1]].get('expect', [])
 
 
-def resolve(name, markers, where):
+def resolve(name, markers, where, expectations=()):
     """The one marker or written body this section names, or a refusal that says how
-    to say it."""
+    to say it. expectations are the scenario sections a near name may have meant."""
     wanted, _, bare = name.rpartition(':')
     places = markers.get(bare or name)
     if not places and '.' in name and ':' not in name:
@@ -411,7 +411,8 @@ def resolve(name, markers, where):
              'its code. A "== <file>" line names a file of the project and a "<<<<<<< '
              'SEARCH" block follows it'.format(where, name))
     if not places:
-        near = difflib.get_close_matches(bare or name, sorted(markers), 3, 0.6)
+        near = difflib.get_close_matches(bare or name,
+                                         sorted(set(markers) | set(expectations)), 3, 0.6)
         fail('{} names "{}", which is neither an open marker of this project nor a '
              'body it has written -- it is spelt differently, or the source it '
              'belonged to was regenerated.{}{}'
@@ -662,7 +663,8 @@ def main():
                     changed.append(name)
             continue
         path, index, line, extra = resolve(name, addressable,
-                                           fix if name in fixed else args.bodies)
+                                           fix if name in fixed else args.bodies,
+                                           expectations)
         if (path, index) in claimed:
             fail('{} fills the same marker twice, as "{}" and as "{}"'
                  .format(args.bodies, claimed[(path, index)], name))

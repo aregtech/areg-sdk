@@ -665,8 +665,27 @@ def scenario_holes(path):
     return holes
 
 
-def scenario_runs(path):
-    """What each scenario of a scenario file starts, as one note: its binaries, the lead marked."""
+# The line a generated consumer writes when no provider connected within its deadline.
+CONNECT_FAIL = 'no provider connected within the connect deadline'
+
+
+def own_scenario(procs, connect):
+    """The example scenario of the note: the lead alone when its connect deadline ends
+    it with exit 1, else the processes of the first scenario as they run."""
+    lead = next((spec for spec in procs if spec.get('lead')), procs[-1])
+    if connect > 0 and len(procs) > 1:
+        return ('alone', {'router': True, 'timeout': max(30, connect + 10),
+                          'procs': [{'binary': lead.get('binary'), 'lead': True, 'exit': 1,
+                                     'expect': [CONNECT_FAIL]}]})
+    keys = ('binary', 'name', 'lead', 'exit')
+    return ('variant', {'router': True, 'timeout': 60,
+                        'procs': [{key: spec[key] for key in keys if key in spec}
+                                  for spec in procs]})
+
+
+def scenario_runs(path, connect=0):
+    """What each scenario of a scenario file starts, as one note: its binaries, the lead
+    marked. connect is the lead's connect deadline in seconds, 0 for none."""
     try:
         with open(path, encoding='utf-8') as handle:
             text = handle.read()
@@ -682,7 +701,7 @@ def scenario_runs(path):
                     for spec in procs]
         if not binaries:
             continue
-        first = first or procs[0].get('binary')
+        first = first or procs
         said = 'the same' if binaries == before else ', '.join(binaries)
         stop = scenario.get('stop')
         if isinstance(stop, dict) and isinstance(stop.get('proc'), str):
@@ -709,12 +728,16 @@ def scenario_runs(path):
                 slot = slot or expect_slot(scenario['name'], lead)
     if not runs:
         return ''
+    name, example = own_scenario(first, connect)
     held = ' For example:'
     if stopped:
         held = (' Lines a process writes in any scenario go in a section '
-                '`== expect_<scenario>_<process>`, such as `== {}`, and replace no scenario. '
+                '`== expect_<scenario>_<process>`, <process> its "name", else its "binary", '
+                'such as `== {}`, and replace no scenario. '
                 'Below, each scenario a "stop" ends, as this file holds it, to send back '
                 'changed, then one of your own:').format(slot)
+    if name == 'alone':
+        held = held[:-1] + ', the lead started alone and ended by its connect deadline:'
     return ('This file runs {}. A scenario of your own is "== scenario <name>" and its '
             'JSON object, sent like a section: it adds one, or replaces the one of that '
             'name, and the "==" line names it. Each proc takes any of "binary", "name", '
@@ -722,10 +745,9 @@ def scenario_runs(path):
             '"reject", "exit", "delay" (seconds before the next proc starts, 0.5 by '
             'default); `"stop": {{"proc": "<name>", "after": "<regex>", "signal": "kill"}}` '
             'beside "procs" takes one away mid-run.{}\n{}'
-            '== scenario alone\n'
-            '{{"router": true, "timeout": 30, "procs": [{{"binary": "{}", "lead": true, '
-            '"exit": 0}}]}}').format('; '.join(runs), held,
-                                     ''.join(entry + '\n' for entry in stopped), first)
+            '== scenario {}\n{}').format('; '.join(runs), held,
+                                         ''.join(entry + '\n' for entry in stopped),
+                                         name, json.dumps(example))
 
 
 def wrap_quoted(text, width):
@@ -1200,7 +1222,7 @@ def one_driven(lines, wanted, keep):
 
 
 def worksheet_lines(produced, out, iface, document, machine, machine_doc,
-                    scenarios=None, steps=(), contracts=None, extra=()):
+                    scenarios=None, steps=(), contracts=None, extra=(), connect=0):
     """The whole worksheet, ready to write."""
     sections = worksheet_sections(produced, out)
     holes = scenario_holes(scenarios) if scenarios else []
@@ -1439,7 +1461,7 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
         lines.append('#| is a valid pattern. Escape . ( ) [ ] * + ? that mean themselves.')
         lines.append('#| A value the run measures, a time or a count that can vary, is a')
         lines.append('#| pattern such as \\d+ ms, never the number it should come to.')
-        note, _, example = scenario_runs(scenarios).partition('\n')
+        note, _, example = scenario_runs(scenarios, connect).partition('\n')
         for line in wrap_quoted(note, 77) + example.splitlines():
             lines.append('#| {}'.format(line))
         for name, hint in holes:
@@ -1504,7 +1526,7 @@ def fall_lines(text):
 
 
 def write_worksheet(produced, out, iface, document, machine, machine_doc,
-                    scenarios=None, steps=(), contracts=None, extra=()):
+                    scenarios=None, steps=(), contracts=None, extra=(), connect=0):
     """Write the worksheet. It carries no work, so it is rewritten every time.
 
     A bodies file holding only notes and empty sections is removed: it is the
@@ -1516,7 +1538,7 @@ def write_worksheet(produced, out, iface, document, machine, machine_doc,
     there is no worksheet to write.
     """
     lines = worksheet_lines(produced, out, iface, document, machine, machine_doc,
-                            scenarios, steps, contracts, extra)
+                            scenarios, steps, contracts, extra, connect)
     if not lines:
         return None
     before, known = {}, None
@@ -6465,7 +6487,9 @@ def main():
                          consumers_of(args.spec, iface)['reconnect_seconds'])
         first = not os.path.isfile(WORKSHEET)
         written = write_worksheet(retained, args.out, iface, args.doc,
-                                  machine, args.machine, args.scenarios, steps)
+                                  machine, args.machine, args.scenarios, steps,
+                                  connect=driver_of(args.spec, iface)['connect_seconds']
+                                  if args.mode == 'ipc' else 0)
         print_todos(retained, args.out, written is not None,
                     len(scenario_holes(args.scenarios)), args.scenarios, first,
                     written or ())

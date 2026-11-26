@@ -1341,7 +1341,9 @@ def main(argv=None):
                                  driver.steps if driver else (),
                                  contracts=contracts,
                                  extra=wiring(programs, components,
-                                              project.get('deployments') or []))
+                                              project.get('deployments') or []),
+                                 connect=gs.driver_of(args.spec, driver.iface)['connect_seconds']
+                                 if driver else 0)
     gs.print_todos(retained, args.out, written is not None,
                    len(gs.scenario_holes(args.scenarios)), args.scenarios, first,
                    written or ())

@@ -9070,8 +9070,10 @@ def check_peer_lost_scenario(report):
 def check_generated_proofs(report):
     """A stepped two-process project gets a start-order scenario, its consumer first with
     a head start and exit 0, and a design with no steps gets none; the worksheet says a
-    measured value is a pattern and how a scenario of one's own is sent; the main() that
-    reads the hold flag says so at its section."""
+    measured value is a pattern and how a scenario of one's own is sent, its example the
+    lead alone ending with exit 1 on its connect deadline; a misspelt expect_ section is
+    offered the scenario section it meant; the main() that reads the hold flag says so at
+    its section."""
     tools = os.path.join(ROOT, 'tools', 'agent')
     sys.path.insert(0, tools)
     import gen_skeleton
@@ -9096,6 +9098,13 @@ def check_generated_proofs(report):
                              .replace('#|', ' ').split())
             mains = [open(path, encoding='utf-8').read() for path in
                      glob.glob(os.path.join('src', '**', 'main.cpp'), recursive=True)]
+            near = ''
+            if edit is None:
+                with open('bodies.txt', 'w', encoding='utf-8') as handle:
+                    handle.write('== expect_smoke_consumer\nx\n')
+                near = subprocess.run([sys.executable, os.path.join(tools, 'fill_markers.py'),
+                                       '--bodies', 'bodies.txt'],
+                                      capture_output=True, text=True).stderr
         finally:
             os.chdir(here)
             shutil.rmtree(holder, ignore_errors=True)
@@ -9118,6 +9127,17 @@ def check_generated_proofs(report):
             if phrase not in sheet:
                 report.fail('generated-proofs', 'the worksheet does not say "{}"'.format(phrase))
                 return
+        alone = '== scenario alone {{"router": true, "timeout": 30, "procs": [{{"binary": ' \
+                '"sheet_consumer", "lead": true, "exit": 1, "expect": ["{}"]}}]}}' \
+            .format(gen_skeleton.CONNECT_FAIL)
+        if alone not in sheet:
+            report.fail('generated-proofs', 'the worksheet example is not the lead alone, '
+                        'exit 1 on its connect deadline: {}'.format(alone))
+            return
+        if 'Did you mean: expect_smoke_sheet_consumer' not in near:
+            report.fail('generated-proofs', 'a misspelt expect_ section is not offered the '
+                        'scenario section it meant: {}'.format(near.strip()[-300:]))
+            return
         held = [text for text in mains if '"{}"'.format(gen_skeleton.HOLD_FLAG) in text]
         if not held or 'main() read {} before the model loaded'.format(
                 gen_skeleton.HOLD_FLAG) not in held[0]:
@@ -9126,7 +9146,8 @@ def check_generated_proofs(report):
             return
     report.ok('generated-proofs', 'a stepped two-process project gets start-order, its '
               'consumer first; the worksheet says a measured value is a pattern and how a '
-              'scenario of your own is sent; the hold-reading main() says so')
+              'scenario of your own is sent, its example the lead alone; a misspelt expect_ '
+              'section is offered the right one; the hold-reading main() says so')
 
 
 def check_worksheet_changes_shown(report):
