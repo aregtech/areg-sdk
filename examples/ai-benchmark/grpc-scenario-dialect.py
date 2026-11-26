@@ -31,3 +31,7 @@ NOTHING_TO_REBUILD = 'another build would rebuild nothing and run the same scena
 
 # Markers left open.
 FILL_MARKERS = 'Write the code in place of the marker and delete its line.'
+
+# The scenario file in --help: no "router" key, and "expect" matches standard output.
+HELP_ROUTER = ''
+HELP_WRITTEN = 'its standard output'

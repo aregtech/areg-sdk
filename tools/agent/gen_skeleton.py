@@ -2342,14 +2342,16 @@ def forwarded(machine):
     return sorted(entries, key=lambda item: not FORWARD_ACTIVE.search(item[1].get('brief', '')))
 
 
+def forward_call(name, entry):
+    """The call of one forwarded trigger, with its parameter names."""
+    return 'mFsm.{}({})'.format(name, ', '.join(
+        part.split()[-1].lstrip('&*') for part in
+        codegen_names.split_params(entry['params']['call'])))
+
+
 def forward_calls(machine):
     """How a request handler reaches the hosted instances, as comment lines."""
-    lines = []
-    for name, entry in forwarded(machine):
-        lines.append('    //   mFsm.{}({});'.format(name, ', '.join(
-            part.split()[-1].lstrip('&*') for part in
-            codegen_names.split_params(entry['params']['call']))))
-    return lines
+    return ['    //   {};'.format(forward_call(name, entry)) for name, entry in forwarded(machine)]
 
 
 def machine_files(iface, class_name, include_root):
@@ -3153,13 +3155,26 @@ def provider_class(iface, cls, machine=None, timers=(), workers=(), consumers=No
     if machine and machine.imports:
         lines.append('    // A hosted machine\'s trigger, forwarded by the host:')
         lines += forward_calls(machine)
+    raised = {}
+    if machine:
+        for name, entry in forwarded(machine) if machine.imports else []:
+            raised[name] = forward_call(name, entry)
+        for name, params in machine.triggers:
+            raised[name] = 'mFsm.{}({})'.format(machine.spell('trigger', name),
+                                                ', '.join(pname for pname, _ in params))
     for name, params in iface.requests:
         spelled = iface.spell('request', name)
         lines.append('    void {}({}) final'.format(spelled,
                                                     iface.generated_params('request', name)))
         lines.append('    {')
-        lines.append(marker(spelled,
-                            'the rule this request carries out'))
+        if name in raised:
+            rule = 'raise {} and decide nothing'.format(raised[name])
+            if name in answered:
+                rule += (': the action it runs answers, and this body answers only when '
+                         'it returns false')
+        else:
+            rule = 'the rule this request carries out'
+        lines.append(marker(spelled, rule))
         if name in answered:
             args = ', '.join(default_expr(iface, t) for _, t in answered[name])
             lines.append(placeholder('        {}({});'

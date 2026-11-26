@@ -14,6 +14,7 @@
 # Exit code 0 when every scenario passed, 1 otherwise, 2 on a bad file.
 # ===========================================================================
 import argparse
+import collections
 import contextlib
 import difflib
 import glob
@@ -42,8 +43,7 @@ SCHEMA = """Scenario file: {"scenarios": [ { ... }, ... ]}
   procs     Processes, started in the listed order. The last one leads: the
             scenario ends when it ends.
   timeout   Seconds before the scenario is failed and killed. Default 60.
-  router    true to start mtrouter first. Default false.
-  stop      Stop one process while the others keep running, so the peers can be
+@ROUTER@  stop      Stop one process while the others keep running, so the peers can be
             seen reacting to it. See below.
 
 Process: {"binary": "myapp", "args": [], "expect": ["regex"], "exit": 0}
@@ -51,8 +51,7 @@ Process: {"binary": "myapp", "args": [], "expect": ["regex"], "exit": 0}
   name     Label for this process, for reports and for "stop". Default: binary.
   args     Command line arguments.
   expect   Regular expressions that all have to match the lines the process wrote:
-           the messages of its log file under logs/ beside the executable, without
-           their time, thread and priority, and its standard output.
+           @WRITTEN@.
   reject   Regular expressions that must not match those lines.
   stdin    Lines written to the process's standard input once it has started;
            the stream is closed after the last one. Without this key the process
@@ -376,6 +375,12 @@ def dialect(name, neutral):
     return getattr(DIALECT, name, neutral) if DIALECT is not None else neutral
 
 
+# The "router" key of the scenario file in --help, and what "expect" matches.
+HELP_ROUTER = '  router    true to start mtrouter first. Default false.\n'
+HELP_WRITTEN = ('the messages of its log file under logs/ beside the executable, without\n'
+                '           their time, thread and priority, and its standard output')
+
+
 # A router port served by a process that is not the project's own router.
 FOREIGN_ROUTER_HINT = dialect('FOREIGN_ROUTER',
                               'a router from another build is not supported and the '
@@ -508,6 +513,39 @@ TAIL_LIMIT = 4 * 1024 * 1024
 LOG_PREFIX = re.compile(r'^[^\n]*? >>> \] ')
 # Seconds a log file is read on after its process ended, for lines still being written.
 LOG_SETTLE_SECONDS = 0.5
+# Lines of one stream still waiting for their copy in the other stream.
+PAIR_WINDOW = 1000
+# The two streams of one process.
+STREAM_OUT, STREAM_LOG = 0, 1
+
+
+class LinePairs(object):
+    """Pairs a line a process prints with the same line in its log file."""
+
+    def __init__(self):
+        self._waiting = (collections.deque(), collections.deque())
+        self._counts = (collections.Counter(), collections.Counter())
+
+    def keep(self, line, stream):
+        """False when line is the copy of a line the other stream already gave."""
+        text = line.rstrip('\r\n')
+        other = 1 - stream
+        if text in self._counts[other]:
+            self._waiting[other].remove(text)
+            self._forget(other, text)
+            return False
+        waiting = self._waiting[stream]
+        waiting.append(text)
+        self._counts[stream][text] += 1
+        if len(waiting) > PAIR_WINDOW:
+            self._forget(stream, waiting.popleft())
+        return True
+
+    def _forget(self, stream, text):
+        counts = self._counts[stream]
+        counts[text] -= 1
+        if counts[text] <= 0:
+            del counts[text]
 
 
 def log_file_of(log_dir, mark, since):
@@ -544,6 +582,7 @@ class OutputReader(object):
         self._size = 0
         self._dropped = 0
         self._lock = threading.Lock()
+        self._pairs = LinePairs()
         self._spool = open(path, 'w', encoding='utf-8', errors='replace')
         self._thread = threading.Thread(target=self._pump)
         self._thread.daemon = True
@@ -556,7 +595,7 @@ class OutputReader(object):
 
     def _pump(self):
         for line in iter(self._handle.stdout.readline, ''):
-            self._take(line)
+            self._take(line, STREAM_OUT)
         try:
             self._handle.stdout.close()
         except (OSError, ValueError):
@@ -589,7 +628,7 @@ class OutputReader(object):
                     pending += chunk
                     if pending.endswith('\n'):
                         if mark not in pending:
-                            self._take(LOG_PREFIX.sub('', pending, count=1))
+                            self._take(LOG_PREFIX.sub('', pending, count=1), STREAM_LOG)
                         pending = ''
                     continue
                 if self._handle.poll() is not None:
@@ -598,11 +637,13 @@ class OutputReader(object):
                         break
                 time.sleep(0.05)
         if pending and mark not in pending:
-            self._take(LOG_PREFIX.sub('', pending, count=1) + '\n')
+            self._take(LOG_PREFIX.sub('', pending, count=1) + '\n', STREAM_LOG)
 
-    def _take(self, line):
-        """Spools one line and keeps it in the tail."""
+    def _take(self, line, stream):
+        """Spools one line and keeps it in the tail, once when both streams carry it."""
         with self._lock:
+            if not self._pairs.keep(line, stream):
+                return
             if not self._spool.closed:
                 self._spool.write(line)
             self._lines.append(line)
@@ -637,9 +678,9 @@ class OutputReader(object):
 class LaggingReader(OutputReader):
     """An OutputReader that hands every line over late. The self-test uses it."""
 
-    def _take(self, line):
+    def _take(self, line, stream):
         time.sleep(0.2)
-        OutputReader._take(self, line)
+        OutputReader._take(self, line, stream)
 
 
 def resolve_stops(scenario, handles, index_of):
@@ -1094,7 +1135,7 @@ def run_scenario(scenario, build_dirs, verbose, quiet, observed=None, reader_cla
     return True, name, 'ok'
 
 
-# The output already printed in this run: (process, its lines) -> scenario.
+# The output already printed in this run: (process, its lines sorted) -> (scenario, its lines).
 _PRINTED_FAILURES = {}
 
 
@@ -1104,7 +1145,7 @@ def report_output(handles, outputs, quiet, full=False, tail=OUTPUT_TAIL_LINES,
 
     Every process is printed, not only the one an expectation failed on: the output
     that explains a failure is usually the peer's. full prints it untruncated. With
-    scenario, output identical to one an earlier scenario printed is named, not repeated.
+    scenario, output holding the lines an earlier scenario printed is named, not repeated.
     Without trail, the trail a generated consumer logs after fail() is left out.
     """
     if quiet:
@@ -1119,12 +1160,13 @@ def report_output(handles, outputs, quiet, full=False, tail=OUTPUT_TAIL_LINES,
             head += ' (last {} of {} lines)'.format(tail, len(lines))
             lines = lines[-tail:]
         if scenario is not None:
-            key = (proc_name(spec), '\n'.join(lines))
+            key = (proc_name(spec), '\n'.join(sorted(lines)))
             if key in _PRINTED_FAILURES:
-                sys.stdout.write('{} the same lines as in "{}"\n'
-                                 .format(head, _PRINTED_FAILURES[key]))
+                earlier, order = _PRINTED_FAILURES[key]
+                sys.stdout.write('{} the same lines as in "{}"{}\n'.format(
+                    head, earlier, '' if order == lines else ', in another order'))
                 continue
-            _PRINTED_FAILURES[key] = scenario
+            _PRINTED_FAILURES[key] = (scenario, lines)
         sys.stdout.write(head + '\n' + '\n'.join(lines) + '\n')
 
 
@@ -1310,6 +1352,20 @@ echo provider: serving
 set LINE=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 for /l %%i in (1,1,2100) do echo %LINE%
 echo provider: drained
+"""
+
+# A process that prints lines and writes them to a log file of its own as well.
+SELF_TEST_PRINT_AND_LOG = """#!/bin/sh
+log="$(dirname "$0")/logs/selftestprint.log"
+mkdir -p "$(dirname "$log")"
+echo "selftestprint with ID [ $$ ]" > "$log"
+echo "printer: ready"
+echo "0 >>> ] printer: ready" >> "$log"
+echo "0 >>> ] printer: logged only" >> "$log"
+echo "printer: printed twice"
+echo "printer: printed twice"
+echo "0 >>> ] printer: printed twice" >> "$log"
+sleep 1
 """
 
 # What a self-test fixture is named and what it holds. The name carries the
@@ -1651,6 +1707,43 @@ def self_test():
                   'process printed its trigger: {}'.format(detail))
             return 1
 
+        # A line both printed and logged is kept once; a repeat on one stream stays.
+        pairs = LinePairs()
+        fed = (('a\n', STREAM_OUT), ('b\n', STREAM_LOG), ('a\n', STREAM_LOG),
+               ('a\n', STREAM_OUT), ('a\r\n', STREAM_OUT), ('a\n', STREAM_LOG))
+        kept = [line for line, stream in fed if pairs.keep(line, stream)]
+        if kept != ['a\n', 'b\n', 'a\n', 'a\r\n']:
+            print('self-test FAILED: a line both printed and logged is not kept once: {}'
+                  .format(kept))
+            return 1
+        shown = io.StringIO()
+        with contextlib.redirect_stdout(shown):
+            for scenario_name, text in (('first', 'a\nb\n'), ('second', 'b\na\n')):
+                report_output([({'name': 'p'}, None)], {0: text}, False,
+                              scenario=scenario_name, trail=False)
+        _PRINTED_FAILURES.clear()
+        if 'the same lines as in "first", in another order' not in shown.getvalue():
+            print('self-test FAILED: the lines an earlier scenario printed, in another '
+                  'order, are repeated: {}'.format(shown.getvalue()))
+            return 1
+        if platform.system() != 'Windows':
+            printer = os.path.join(root, 'selftestprint' + SELF_TEST_SUFFIX)
+            with open(printer, 'w', encoding='utf-8', newline='\n') as handle:
+                handle.write(SELF_TEST_PRINT_AND_LOG)
+            os.chmod(printer, 0o755)
+            observed = {}
+            both = {'name': 'print-and-log', 'timeout': 10,
+                    'procs': [{'binary': printer, 'name': 'printer', 'lead': True,
+                               'exit': 0, 'expect': ['printer: logged only']}]}
+            passed, _, detail = run_scenario(both, [root], False, True, observed=observed)
+            text = (observed.get('outputs') or {}).get('printer', '')
+            counts = [text.splitlines().count('printer: ' + word)
+                      for word in ('ready', 'logged only', 'printed twice')]
+            if not passed or counts != [1, 1, 2]:
+                print('self-test FAILED: a process that prints and logs a line shows it '
+                      'other than once: {} {}'.format(counts, detail))
+                return 1
+
         quiet = busy_verdict(0.3, 10.0, {'a': 'step one\n'}) or \
             busy_verdict(0.25, 0.3, {'a': 'step one\n'})
         busy = busy_verdict(8.0, 10.0, {'a': 'x\nstep two\nstep two\n', 'b': 'y\n'})
@@ -1659,7 +1752,7 @@ def self_test():
                   .format(quiet, busy))
             return 1
 
-        print('self-test ok: 21 case(s): end of input, an unfired stop, a fired stop, '
+        print('self-test ok: 23 case(s): end of input, an unfired stop, a fired stop, '
               'a peer left running by a stop, a stop on a peer\'s line, '
               'an exit failure naming an open expectation, a stop on the last line of an '
               'exited lead, a stop too late for the lead, '
@@ -1668,7 +1761,8 @@ def self_test():
               'the wrong process, the nearest '
               'line to a miss, a router this run did not start, a late exit after a '
               'stop and without one, an exit never reached after a stop and without one, a stop no process '
-              'triggered, a busy scenario')
+              'triggered, a line both printed and logged, output repeated in another order, '
+              'a busy scenario')
         return 0
     finally:
         shutil.rmtree(root, ignore_errors=True)
@@ -1715,7 +1809,8 @@ def newer_than_binaries(scenarios, build_dirs, root):
 def main():
     parser = argparse.ArgumentParser(
         description='Run application scenarios.',
-        epilog=SCHEMA,
+        epilog=SCHEMA.replace('@ROUTER@', dialect('HELP_ROUTER', HELP_ROUTER))
+                     .replace('@WRITTEN@', dialect('HELP_WRITTEN', HELP_WRITTEN)),
         formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--file', default='scenarios.json', help='the scenario file')
     parser.add_argument('--build', action='append', default=None,

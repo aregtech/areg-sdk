@@ -1032,14 +1032,15 @@ def picked(lines, pattern, budget, context=6, skip=None):
 
     Each match brings the lines under it that belong to it -- the source line, the
     caret, the candidates -- so one finding arrives whole. Matches are taken from
-    the first, because a later one is usually a consequence of the first. A gap
-    between two matches is one None entry.
+    the first, because a later one is usually a consequence of the first. A finding
+    already kept word for word, a header's error in each source including it, is
+    kept once. A gap between two matches is one None entry.
     """
     hits = [i for i, line in enumerate(lines)
             if pattern.search(line) and not (skip and skip.search(line))]
     if not hits:
         return None
-    kept, last = [], -1
+    kept, last, seen = [], -1, set()
     for i in hits:
         if len(kept) >= budget:
             break
@@ -1047,6 +1048,10 @@ def picked(lines, pattern, budget, context=6, skip=None):
         while (end < len(lines) and end - i <= context and FOLLOWS.search(lines[end])
                and not pattern.search(lines[end])):
             end += 1
+        finding = tuple(lines[i:end])
+        if finding in seen:
+            continue
+        seen.add(finding)
         start = max(i, last + 1)
         if start > last + 1 and last >= 0:
             kept.append(None)

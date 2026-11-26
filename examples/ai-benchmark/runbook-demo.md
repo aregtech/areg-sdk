@@ -20,5 +20,5 @@ to it, so every run is scored on the procedure a user's own agent follows.
   typed at the console, read as `docs/agent/39-console.md` shows (open it in the
   request of the runbook's section 3), in each program the task says accepts it, and
   proven by a scenario of its own with `"stdin"`. A line the task says
-  a program prints is logged with `GLOBAL_INFO`: a scenario's `expect` matches it, and
-  `--verbose` shows it.
+  a program prints is printed, as `docs/agent/39-console.md` section 2 shows: a
+  scenario's `expect` matches it, and `--verbose` shows it.

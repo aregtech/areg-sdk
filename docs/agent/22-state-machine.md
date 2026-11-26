@@ -96,8 +96,7 @@ value. In `raw:` an attribute is `mAttrX`, a constant or trigger parameter its o
 `"raw:mAttrTries + 1"` counts. An action's `"args"` take the same forms, and the
 text of a String is written bare and quoted for you: `"lit:wrong PIN"`.
 
-This page is what a machine *means*. The rest of it still applies, and a document you
-were handed is read with the same rules.
+A document you were handed is read with this page's rules.
 
 **State names are unique across the whole document, not per level.** Every level is
 flattened into one C++ enumeration, so a substate of one composite collides with a
@@ -259,7 +258,8 @@ Decide it per value before the spec: who reads it decides.
 | neither: only the component that computes it | nothing. A plain C++ member | itself |
 
 A machine attribute is a member of the machine: `x()` reads it with no parameter,
-`set_x()` writes it, and a change notifies nobody.
+`set_x()` writes it, and a change notifies nobody. A trigger named `X`, `x` or `set_x`
+is `error[32/RULE_ATTRIBUTE_STIMULUS]`.
 
 ### Guarding a transition
 
