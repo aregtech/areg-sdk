@@ -92,7 +92,8 @@ Everything this page describes has a field: `"submachines"` and a state's
 `"do"`. A guard is `[left, "lt", right]`, or `{"all": [...]}`, `{"any": [...]}`,
 `{"not": ...}` nested as deep as it needs; each operand is a bare declared name, or
 `param:`/`attr:`/`const:`/`lit:`/`raw:` when it has to be spelled out, as is a `"set"`
-value: `"raw:mAttrTries + 1"` counts.
+value: `"raw:mAttrTries + 1"` counts. An action's `"args"` take the same forms, and the
+text of a String is written bare and quoted for you: `"lit:wrong PIN"`.
 
 This page is what a machine *means*. The rest of it still applies, and a document you
 were handed is read with the same rules.
@@ -224,13 +225,15 @@ the project already holds, named by `"path"` from the project root and not repea
            {"name": "RETRYING", "submachine": "Inner", "final_event": "RetryDone"}]
 ```
 
-- **Each hosting state runs its own instance**, started at its initial state on entry
-  and stopped on exit. Its attributes keep their value between visits: to count per
-  visit, the `entry` of its initial state sends an event, and a transition of that
-  state on it, with no `to`, sets the count to `lit:0`. A host transition cannot.
+- **Each hosting state runs its own instance**, started at its initial state on entry,
+  after the state's own `entry`, and stopped on exit. Its attributes keep their value
+  between visits: to count per visit, the `entry` of its initial state sends an event,
+  and a transition of that state on it, with no `to`, sets the count to `lit:0`. A host
+  transition cannot.
 - **Its triggers are called on the host**: `mFsm.<trigger>(...)` reaches the active
-  instance, `mFsm.<trigger>_<state>(...)` one state's, as the worksheet spells them. A
-  host declaring the same trigger keeps only the second form.
+  instance, `mFsm.<trigger>_<state>(...)` one state's, as the worksheet spells them;
+  with no such state active it returns `false`. A host declaring the same trigger keeps
+  only the second form.
 - **Reaching its `Final` raises the host's `final_event`**, which carries no outcome:
   when the host must know how it ended, a hosted action records it and a host
   condition reads it.

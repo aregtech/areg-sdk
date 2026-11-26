@@ -260,8 +260,8 @@ raw compiler run -- through `grep` or `head`.
 You are finished when it builds **and** every scenario passes, each requirement a run
 can show printed by the check that compared it. One no run can show -- a long deadline,
 a failure exit -- is implemented and reported as not shown; one the code lacks is a
-fix. Lines the first pass lacks are added once: the next pass is final. Keep fixing
-until finished, within:
+fix. Lines the first pass lacks are added once, in the next pass; a failure is fixed
+until finished within:
 
 - at most **3 build-and-fix cycles**
 - at most **3 run-and-fix cycles**
@@ -285,7 +285,7 @@ useful result; a half-built application is not.
   `design.json` instead.
 - Never diagnose a refused document from a schema. Read the
   `error[<number>/<RULE_NAME>]` message, its `file:line:col:` prefix and its `fix:`
-  line where it carries them, then run
+  line where it carries them, else run
   `python3 <areg-sdk>/tools/explain_rule.py <number> --at <Element>/@<Attribute>`, which
   always has the rule and its fix. A schema says what an element may contain, never
   which rule refused it or why. A spelling question goes to `schema_help.py` (section 4).

@@ -69,14 +69,8 @@ quits before its peers are served. The scenario is a block of the bodies call, a
 regeneration keeps it:
 
 ```text
-== scenarios.json
-<<<<<<< SEARCH
-  "scenarios": [
-=======
-  "scenarios": [
-    { "name": "quit", "router": true, "timeout": 30,
-      "procs": [ { "binary": "myprovider", "lead": true, "stdin": ["quit"], "exit": 0 } ] },
->>>>>>> REPLACE
+== scenario quit
+{"router": true, "timeout": 30, "procs": [{"binary": "myprovider", "lead": true, "stdin": ["quit"], "exit": 0}]}
 ```
 
 `expect` matches what a process prints as well as what it logs. A process with no

@@ -1313,17 +1313,47 @@ def check_codegen(documents, prefix, imported=()):
     finally:
         shutil.rmtree(holder, True)
     if report:
+        tools = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        report, fixed = with_rule_fixes(report, os.path.join(tools, 'schema', 'rules.xml'))
         fail('codegen.jar refuses the documents this design describes. Nothing was '
              'written to --outdir: the documents were generated into a scratch '
              'directory to check them, so a "files written" line below reports that '
              'run and not your tree. Each finding names the element, the list it is '
              'in and the rule it breaks. Correct what the finding points at -- a name, '
-             'a type, or the structure behind a type -- and generate again; '
-             'python3 {}/explain_rule.py <number> reads the rule out in full, with '
-             'its fix:\n'
-             .format(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-                     .replace(chr(92), '/'))
+             'a type, or the structure behind a type -- and generate again; {}:\n'
+             .format('the "fix:" line under an error is its rule\'s' if fixed else
+                     'python3 {}/explain_rule.py <number> reads the rule out in full, '
+                     'with its fix'.format(tools.replace(chr(92), '/')))
              + report.replace(os.path.abspath(holder) + os.sep, ''))
+
+
+FINDING_RULE = re.compile(r'\berror\[\d+/(RULE_\w+)\]')
+
+
+def with_rule_fixes(report, registry):
+    """The report with the registry's fix under each error finding, and whether any was added.
+
+    A finding's own lines are the one naming the rule and those indented deeper after it.
+    """
+    try:
+        fixes = {node.get('Name'): ' '.join((node.findtext('Fix') or '').replace('\\a ', '')
+                                            .replace('\\c ', '').replace('\\b ', '').split())
+                 for node in ET.parse(registry).getroot().iter('Rule')}
+    except (ET.ParseError, OSError):
+        return report, False
+    out, fixed, pending, depth = [], False, None, 0
+    for line in report.split('\n'):
+        indent = len(line) - len(line.lstrip())
+        if pending and indent <= depth:
+            out.append(' ' * (depth + 2) + 'fix: ' + pending)
+            pending = None
+        out.append(line)
+        found = FINDING_RULE.search(line)
+        if found and fixes.get(found.group(1)):
+            pending, depth, fixed = fixes[found.group(1)], indent, True
+    if pending:
+        out.append(' ' * (depth + 2) + 'fix: ' + pending)
+    return '\n'.join(out), fixed
 
 
 def without_notes(node):
@@ -3433,7 +3463,8 @@ TEMPLATE = {
            "connects and nothing reports it."],
     "datatypes": {
         NOTE: ["Types two documents share, spelled <name>::<Type> inside them. A type only one",
-               "document needs goes in that document's own types list, in the same shape.",
+               "document needs goes in that document's own types list, in the same shape;",
+               "a shared one is used by name and never listed there.",
                "kind: enum (values), struct (fields), container (container Array or LinkedList",
                "with of; HashMap, Map or Pair with key and of), imported (header, object)."],
         "name": "", "description": "",
@@ -3541,7 +3572,9 @@ TEMPLATE = {
                    "flight: each sends with wait: 1, then one step that only awaits the answer",
                    "collects them all: its check records each by an answer field that names it",
                    "(an id the request sent or the provider gave, in the answer) and stay()s",
-                   "until every one is in.",
+                   "until every one is in. A step that sends nothing and awaits an update or a",
+                   "broadcast also takes one that arrived before it began, since the last request",
+                   "a step sent that service; a broadcast several such steps await is kept for each.",
                    "Every step sends, awaits or waits, and one that only awaits is a step too;",
                    "a check alone is not a step.",
                    "Steps run in order and the run exits 0 after the last. A check calls fail(),",
@@ -3569,13 +3602,8 @@ TEMPLATE = {
         }]
     }],
     "machines": [{
-        NOTE: ["A .fsml, only when behaviour depends on what happened before; delete this",
-               "section otherwise. The test: yes when the answer to an input depends on what",
-               "came before -- a phase, a mode, a sequence that must not be skipped. A handler",
-               "starting with if (mPhase == ...) is a state machine already, written where it",
-               "cannot be read. No when each request is answered from its arguments and the",
-               "stored data, which most services are. Decide it here, not from the format page.",
-               "The machine lives inside the provider of the interface that names it with",
+        NOTE: ["A .fsml, only when the test of the runbook's section 4 holds; in doubt, none:",
+               "delete this section otherwise. The machine lives inside the provider of the interface that names it with",
                "\"machine\": \"<its name>\" and is not part of the contract: consumers see",
                "requests and broadcasts, never states. What it declares",
                "the bodies do not carry, so giving it up means writing the same logic by hand.",
@@ -3602,7 +3630,8 @@ TEMPLATE = {
                    "guard holds is taken: the guarded ones first, the fallback last.",
                    "guard: [left, op, right] with op eq ne lt le gt ge; {call: condition, args:",
                    "{param: value}}; {all: [...]}, {any: [...]}, {not: ...}. An operand is a",
-                   "declared name, or param:x attr:X const:X lit:text raw:c++, as is a set value.",
+                   "declared name, or param:x attr:X const:X lit:text raw:c++, as is a set value",
+                   "or an arg; the text of a String is quoted for you.",
                    "set: {Attribute: value}, applied before do. do, entry and exit list: action,",
                    "start Timer, stop Timer, send Event, or {call: action, args: {param: value}}.",
                    "kind: empty, final or history. A composite has its own initial and states;",
@@ -3931,16 +3960,32 @@ def review(project, skipped):
               'Declare on each service the machine its provider runs: "machine".'
               .format(len(top), ', '.join(str(name) for name in top)))
 
+EXAMPLE_NAMES = ('service', 'programs', 'submachine', 'machine', 'worker', 'workers', 'timers',
+                 'steps', 'sources')
+
+
+class ExampleNames(argparse.Action):
+    """--example names, each value split at its commas, as --features takes them."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        names = [part for value in values for part in value.split(',') if part]
+        for name in names:
+            if name not in EXAMPLE_NAMES:
+                parser.error('argument --example: invalid choice: {!r} (choose from {})'
+                             .format(name, ', '.join(EXAMPLE_NAMES)))
+        setattr(namespace, self.dest, (getattr(namespace, self.dest) or []) + names)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--spec', action='append', default=[],
                         help='a JSON description; pass it once per spec file')
     parser.add_argument('--outdir', help='the directory the documents are written to')
-    parser.add_argument('--example', nargs='*', action='extend',
-                        choices=['service', 'programs', 'submachine', 'machine', 'worker',
-                                 'workers', 'timers', 'steps', 'sources'],
-                        help='print a whole spec to copy, and write nothing; several names '
-                             'print several in one call, "service" when none is named. '
+    parser.add_argument('--example', nargs='*', action=ExampleNames,
+                        metavar='{' + ','.join(EXAMPLE_NAMES) + '}',
+                        help='print a whole spec to copy, and write nothing; several names, '
+                             'separated by spaces or commas, print several in one call, '
+                             '"service" when none is named. '
                              '"programs" prints one of several services in several '
                              'programs: roles, uses, threads and deployments. "submachine" '
                              '("machine" too) prints a timed machine hosted from two states '

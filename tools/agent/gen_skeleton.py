@@ -673,7 +673,7 @@ def scenario_runs(path):
         scenarios = json.loads(text)['scenarios']
     except (ValueError, OSError, KeyError, TypeError):
         return ''
-    runs, before, first = [], None, None
+    runs, before, first, stopped, slot = [], None, None, [], None
     for scenario in scenarios:
         procs = [spec for spec in (scenario.get('procs', []) if isinstance(scenario, dict)
                                    else []) if isinstance(spec, dict)]
@@ -701,18 +701,31 @@ def scenario_runs(path):
                         'expects that exit too'
         runs.append('"{}" {}'.format(scenario.get('name', '?'), said))
         before = binaries
+        if isinstance(stop, dict) and lead is not None and scenario.get('name'):
+            body = {key: value for key, value in scenario.items() if key != 'name'}
+            line = json.dumps(body)
+            if 'TODO(' not in line:
+                stopped.append('== scenario {}\n{}'.format(scenario['name'], line))
+                slot = slot or expect_slot(scenario['name'], lead)
     if not runs:
         return ''
+    held = ' For example:'
+    if stopped:
+        held = (' Lines a process writes in any scenario go in a section '
+                '`== expect_<scenario>_<process>`, such as `== {}`, and replace no scenario. '
+                'Below, each scenario a "stop" ends, as this file holds it, to send back '
+                'changed, then one of your own:').format(slot)
     return ('This file runs {}. A scenario of your own is "== scenario <name>" and its '
             'JSON object, sent like a section: it adds one, or replaces the one of that '
             'name, and the "==" line names it. Each proc takes any of "binary", "name", '
             '"args", "lead", "stdin" (lines written once it starts, then closed), "expect", '
             '"reject", "exit", "delay" (seconds before the next proc starts, 0.5 by '
             'default); `"stop": {{"proc": "<name>", "after": "<regex>", "signal": "kill"}}` '
-            'beside "procs" takes one away mid-run. For example:\n'
+            'beside "procs" takes one away mid-run.{}\n{}'
             '== scenario alone\n'
             '{{"router": true, "timeout": 30, "procs": [{{"binary": "{}", "lead": true, '
-            '"exit": 0}}]}}').format('; '.join(runs), first)
+            '"exit": 0}}]}}').format('; '.join(runs), held,
+                                     ''.join(entry + '\n' for entry in stopped), first)
 
 
 def wrap_quoted(text, width):

@@ -99,9 +99,8 @@ EDIT_HOW = ('Send every section you change as fix.txt with this command, in one 
 # What to do when a step fails. Naming the step is the whole point of a chain:
 # a failure that does not say where it happened costs more than the requests saved.
 ADVICE = {
-    'documents': 'the spec was refused. The message names the file, the line and the '
-                 'rule: fix the spec, not the XML. "python3 {tools}/explain_rule.py '
-                 '<number>" explains a rule by its number. ' + EDIT_HOW,
+    'documents': 'the spec was refused, and the message above says what to correct: fix '
+                 'the spec, not the XML. ' + EDIT_HOW,
     'application': 'the documents generated, but the application could not be written '
                    'from them. The message names what the document lacks.',
     'contract': 'the sources break a rule of docs/agent/api.json. Every finding names '

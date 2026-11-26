@@ -82,9 +82,9 @@ documents and the application and builds them, a worksheet for every body, and a
 scenario that proves it.
 
 A document the generator refuses writes nothing and exits 1, so the defect is in the
-document, never in the build. Answer its `error[<number>/<RULE_NAME>]` line with
+document, never in the build. Its `fix:` line answers it, else
 `tools/explain_rule.py <number> --at <Element>/@<Attribute>` (the rule, its fix, the
-values accepted), a spelling with `tools/schema_help.py <name>`; never read
+values accepted), a spelling `tools/schema_help.py <name>`; never read
 `tools/schema/*.xsd`.
 
 **On Windows**, every page here means `python x.py` for `python3 x.py`,

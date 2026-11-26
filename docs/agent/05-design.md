@@ -99,14 +99,8 @@ A `Private` interface consumed from another process never connects, and nothing 
 
 ## Is a state machine needed?
 
-Yes when the answer to an input depends on what came before -- a phase, a mode, a
-sequence that must not be skipped. A handler that starts with `if (mPhase == ...)` is
-a state machine already, written where it cannot be read.
-
-No when each request is answered from the arguments and the stored data. Most are.
-
-Answer it here, not in `22-state-machine.md`: that page is the format, not the
-decision. Without one, the same logic is written by hand in the bodies. It lives in the service that controls what it
+The test is `01-runbook.md` section 4; in doubt, write none. `22-state-machine.md` is
+the format, not the decision. A machine lives in the service that controls what it
 describes (`"machine"` on that interface), not in the contract: consumers see requests
 and broadcasts, never states. Shared by several: `24-component.md`.
 

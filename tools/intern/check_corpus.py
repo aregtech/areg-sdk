@@ -7470,7 +7470,8 @@ def check_set_first_shared(report):
 
 
 def check_peer_lost_named(report):
-    """The worksheet names the program a stop scenario kills and the edit that retargets it.
+    """The worksheet names the program a stop scenario kills, the edit that retargets it, the
+    expect_ section that adds a line to it, and prints the scenario to send back changed.
 
     Without it the target was printed only in build output that an agent's tail cuts, so a
     task naming another program was left unproven, or a scenario written with guessed keys.
@@ -7495,7 +7496,8 @@ def check_peer_lost_named(report):
     finally:
         shutil.rmtree(holder, ignore_errors=True)
     said = ' '.join(lines)
-    for fact in ('killing app_desk', 'replacing its "proc": "desk"', '"exit": 1 added to'):
+    for fact in ('killing app_desk', 'replacing its "proc": "desk"', '"exit": 1 added to',
+                 '`== expect_peer_lost_buyer`', '== scenario peer-lost {"stop": {"proc": "desk"'):
         if fact not in said:
             report.fail('peer-lost-named', 'the worksheet\'s scenario note lacks "{}": {}'
                         .format(fact, said[:240]))
@@ -7508,7 +7510,8 @@ def check_peer_lost_named(report):
                                        'anchor is broken across lines')
         return
     report.ok('peer-lost-named', 'the worksheet names the program a stop kills, the "proc" '
-                                 'edit that retargets it, and how a scenario of your own is sent')
+                                 'edit that retargets it, its expect_ section, its JSON, and how '
+                                 'a scenario of your own is sent')
 
 
 # What a design learns of the three message shapes, where it is decided: (place, phrase).

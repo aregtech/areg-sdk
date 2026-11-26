@@ -232,6 +232,12 @@ def enum_entries(entry):
 def write_datatype(writer, depth, entry, vocab):
     """One DataType, whichever of the four kinds it is."""
     kind = TYPE_KINDS.get(str(entry.get('kind', '')).lower())
+    if kind is None and set(entry) == {'name'}:
+        fail('"types" declares types, each an object with a "name" and a "kind", and "{}" is '
+             'a bare name. {}'.format(entry['name'], 'A type of "datatypes" is written by its '
+             'name where a type is used and is never listed here: delete it from "types".'
+             if '::' in entry['name'] else 'Declare it whole, its "kind" one of {}, or delete '
+             'it when "datatypes" declares it.'.format(', '.join(sorted(set(TYPE_KINDS.values()))))))
     if kind is None:
         fail('type "{}" has kind "{}"; a kind is one of {}'
              .format(entry['name'], entry.get('kind'), ', '.join(sorted(set(TYPE_KINDS.values())))))
