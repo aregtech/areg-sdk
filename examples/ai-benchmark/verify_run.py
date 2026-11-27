@@ -200,6 +200,8 @@ COMPARED_STRING_RE = re.compile(
     r'(?:==|!=)\s*(?:[\w:]+\s*[({]\s*)?"((?:[^"\\\n]|\\.)*)"'
     r'|"((?:[^"\\\n]|\\.)*)"\s*[)}]?\s*(?:==|!=)'
     r'|\b(?:find\w*|compare|starts_with|ends_with|contains)\s*\(\s*"((?:[^"\\\n]|\\.)*)"')
+# A function the bodies define that returns bool: a string passed to it is compared.
+BOOL_HELPER_RE = re.compile(r'\bbool\s+(\w+)\s*\(')
 
 
 def body_sections(text):
@@ -247,8 +249,25 @@ def stated_values(body, wanted):
     return stated
 
 
-def compared_values(bodies, untils):
-    """Every number these bodies' code or compared strings hold, and every step value."""
+def helper_strings(body, helpers):
+    """The strings passed, in any position, to a call of one of these functions."""
+    if not helpers:
+        return []
+    masked = STRING_RE.sub(lambda found: '"' + 'x' * len(found.group(1)) + '"', body)
+    texts = []
+    for found in re.finditer(r'\b(?:{})\s*\('.format('|'.join(map(re.escape, helpers))),
+                             masked):
+        depth, end = 1, found.end()
+        while end < len(masked) and depth:
+            depth += {'(': 1, ')': -1}.get(masked[end], 0)
+            end += 1
+        texts += STRING_RE.findall(body[found.end():end])
+    return texts
+
+
+def compared_values(bodies, untils, helpers=()):
+    """Every number these bodies' code or compared strings hold, and every step value;
+    helpers are the bool functions the bodies define, whose string arguments are compared."""
     found = []
     for body in bodies:
         body = COMMENT_RE.sub('', body)
@@ -257,6 +276,8 @@ def compared_values(bodies, untils):
         for groups in COMPARED_STRING_RE.findall(body):
             found += [number(value) for text in groups
                       for _, value in TEXT_NUMBER_RE.findall(text)]
+        found += [number(value) for text in helper_strings(body, helpers)
+                  for _, value in TEXT_NUMBER_RE.findall(text)]
     return found + [number(value) for text in untils
                     for value in re.findall(r'\d+(?:\.\d+)?', text)]
 
@@ -309,6 +330,7 @@ def judge_checked(wanted, bodies_text, design, files=()):
     if bodies_text is None:
         return result('checked', None, 'no bodies.txt: the step bodies cannot be read')
     sections = body_sections(bodies_text)
+    helpers = sorted(set(BOOL_HELPER_RE.findall(COMMENT_RE.sub('', bodies_text))))
     order = step_order(design)
     position = {'step_' + name: index for index, (name, _) in enumerate(order)}
     short = {name: name.rpartition(':')[2] for name in sections}
@@ -328,7 +350,8 @@ def judge_checked(wanted, bodies_text, design, files=()):
             untils = [value for _, values in span for value in values]
         else:
             bodies, untils = list(sections.values()), []
-        have = compared_values(bodies, untils) + (program if short[name] in position else [])
+        have = (compared_values(bodies, untils, helpers)
+                + (program if short[name] in position else []))
         missing = []
         stated = set()
         for word, value, *millis in stated_values(sections[name], wanted):
@@ -967,6 +990,14 @@ SELF_TEST_CHECKED = (
      '== step_all\nif (count != 3) fail("x"); '
      'else std::cout << "step 5: order 4 accepted; order 6 refused" << std::endl;\n',
      [{'name': 'all'}], False),
+    ('a value compared by a bool helper of the bodies', ['step 5: order 6 refused, 1 available'],
+     '== consumer_state\nstatic bool has(const areg::String & t, const char * p) '
+     '{ return t.is_valid_position(t.find_first(p)); }\n'
+     '== step_all\nif (order != 6 || !has(reason, "1 available")) { fail("x"); return; }\n'
+     'std::printf("step 5: order 6 refused, 1 available\\n");\n', [{'name': 'all'}], True),
+    ('a string passed to a function that is not a bool helper', ['step 5: order 6 refused, 1 available'],
+     '== step_all\nif (order != 6) { fail("x"); return; }\nnote(reason, "1 available");\n'
+     'std::printf("step 5: order 6 refused, 1 available\\n");\n', [{'name': 'all'}], False),
     ('printed by a helper, compared in a handler', CHECK_LINE,
      '== consumer_state\nvoid show() { std::cout << "step 1: bolt 10, nut 5, gear 3"; }\n'
      '== Client.cpp:update_stock\nif (bolt == 10 && nut == 5 && gear == 3) mOwner.show();\n',

@@ -3480,6 +3480,7 @@ TEMPLATE = {
                "processes, Private inside one, Internet across machines.",
                "type: bool char uint8 int16 uint16 int32 uint32 int64 uint64 float double String",
                "WideString BinaryBuffer DateTime, a type of types, or <datatypes name>::<Type>.",
+               "A BinaryBuffer of up to 0x7FFFFFFF bytes is one message.",
                "notify: OnChange sends a value only when it differs from the one held; Always",
                "sends every set. A request with answer, even [], has a same-named response the",
                "provider must send; with no answer key, none. Broadcasts reach every subscriber.",
@@ -3496,10 +3497,9 @@ TEMPLATE = {
                "A request, response or broadcast name is written snake_case, without the prefix",
                "the generator adds: open_valve is request_open_valve. Attributes are converted.",
                "A parameter name used in several answers and broadcasts has one type in all.",
-               "values: the legal values of a parameter, when they are a set and the type does",
-               "not already say so. A step that sends one outside it is refused here rather",
-               "than reaching a provider that ignores it and a step that then awaits for ever.",
-               "Leave it out for a parameter that takes any value of its type."],
+               "values: the legal values of a parameter, only when they are a set its type",
+               "does not state. A step that sends one outside it is refused here rather than",
+               "reaching a provider that ignores it and a step that then awaits for ever."],
         "name": "", "category": "Public", "description": "",
         "types": [],
         "attributes": [{"name": "", "type": "", "notify": "OnChange", "description": ""}],
@@ -3565,7 +3565,7 @@ TEMPLATE = {
         "steps": [{
             NOTE: ["For a consumer that drives a scenario and then exits, branching included;",
                    "delete it only for one that stays up and reacts. The generator writes the",
-                   "sequencing, and each step that awaits something gets one marker for its check.",
+                   "sequencing; a step that awaits gets one marker for its check, one that waits none.",
                    "send: a request, with args {parameter: C++ value}; an enum value is spelled",
                    "whole, as \"GateTypes::Quality::Good\". await: a response, a broadcast or an",
                    "attribute; a request with an answer awaits its response unless the step",
@@ -3597,8 +3597,8 @@ TEMPLATE = {
                    "at the work's end (on every call, several values together). One provider's",
                    "messages arrive in the order it sent them; on subscribing, the value the first",
                    "step awaits from it comes after its other values; two providers' in no order.",
-                   "role: a provider role this program uses; the step sends to and awaits it",
-                   "instead. A step collects the answers of one role: one per role in flight."],
+                   "role: one of this program's \"uses\" roles, spelled as there; the step sends to and",
+                   "awaits it instead. A step collects the answers of one role: one per role in flight."],
             "name": "", "role": "", "send": "", "args": {}, "await": "", "until": {}, "wait": 0,
             "description": ""
         }]
@@ -3674,7 +3674,7 @@ TEMPLATE = {
                "(gen_docs.py --example programs), not a source. file is <dir>/<Name>.hpp or",
                ".cpp, <dir> the folder under src/ of the program that compiles it (provider",
                "or consumer without programs, none in local mode). Each gets one worksheet",
-               "section that is the whole file, filled by the bodies call like any other; a",
+               "section that holds its code, filled by the bodies call like any other; a",
                ".cpp is compiled into that program."],
         "file": "", "description": ""
     }]

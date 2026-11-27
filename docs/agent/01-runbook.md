@@ -180,7 +180,7 @@ build: never edit it. `src/` is yours: change it only through `bodies.txt` and
 `fix.txt`, which fill its markers. Code the tool writes no shape for -- a consumer's
 worker thread -- is a file of your own, registered in `main.cpp` (`37-threads.md`,
 `32-model.md`, `10-new-project.md`): a `"sources"` entry of `design.json`, compiled, its
-whole text one worksheet section. `--regenerate` drops what is outside the markers.
+code one worksheet section. `--regenerate` drops what is outside the markers.
 
 `gen_skeleton.py --doc <document> --contract` prints every signature and every
 generated data type in a few hundred tokens and writes no file: read that instead of a

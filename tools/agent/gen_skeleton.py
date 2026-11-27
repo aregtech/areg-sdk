@@ -869,7 +869,7 @@ ANSWER_NOTE = ['no step awaits this answer, so this body sits outside the step',
                '(mOwner.mStep in a client of the driver), end_step() ends that step,',
                'held by stay() or not. A step that has to react to this answer',
                'awaits it in design.json, which puts its check in a step_ section.',
-               'With nothing to do here, one // line closes it']
+               'With nothing to do here, write one // line: left out, it stays open']
 
 
 # The section that is a header's private block. Two runs opened a generated header
@@ -1148,11 +1148,10 @@ BASE_API = [
     '  s.is_empty()                 bool',
     '  s.clear()                    empties it',
     '  s.length()                   areg::CharCount',
-    '  s.find_first(phrase)         areg::CharPos; the substring search',
+    '  s.find_first(x)              areg::CharPos, the search for x; x here and below is a String, a const char * or a char',
     '  s.is_valid_position(pos)     bool; a search that found nothing returns areg::END_POS',
     '  s.compare(other)             areg::Ordering: Smaller, Equal, Bigger; s == x, s != x are bool',
-    '  s = x, s += x, s + x         assign, append; x is a String, a const char * or a char,',
-    '                               never a number: s + areg::String::make_string(n)',
+    '  s = x, s += x, s + x         assign, append; never a number: s + areg::String::make_string(n)',
     '  s.format(fmt, ...)           String &, printf rules, fills this string and chains',
     '  s.to_int32()                 int32_t; to_uint32, to_int64, to_uint64, to_float, to_double, to_bool alike',
     '  s.from_int32(n)              String &, a member that fills s and chains; from_uint32 and the rest alike',
@@ -1187,7 +1186,8 @@ BASE_API_CONTAINERS = [
 # The buffer spellings, printed under BASE_API when a document declares a BinaryBuffer.
 BASE_API_BUFFER = [
     '',
-    '  areg::SharedBuffer, the BinaryBuffer of the contracts below, b one of them:',
+    '  areg::SharedBuffer, the BinaryBuffer of the contracts below, b one of them; one',
+    '  message carries it whole, up to 0x7FFFFFFF bytes:',
     '  areg::SharedBuffer b            empty: size_used() is 0',
     '  areg::SharedBuffer b(bytes, n)  a copy of n bytes from a const uint8_t *',
     '  b.buffer(), b.size_used()       const uint8_t * to the bytes; how many there are',
@@ -2439,6 +2439,27 @@ def forward_call(name, entry):
         codegen_names.split_params(entry['params']['call'])))
 
 
+FORWARD_TRIGGER = re.compile(r'Forwards the trigger (\w+) to')
+
+
+def raised_calls(machine):
+    """{trigger: the calls a request body raises it with, in order}: the one call that
+    reaches it, else each hosting state's forwarder and then the host's own trigger."""
+    reach, active = {}, set()
+    for name, entry in forwarded(machine) if machine.imports else []:
+        trigger = FORWARD_TRIGGER.search(entry.get('brief', ''))
+        key = trigger.group(1) if trigger else name
+        if FORWARD_ACTIVE.search(entry.get('brief', '')):
+            reach[key] = [forward_call(name, entry)]
+            active.add(key)
+        elif key not in active:
+            reach.setdefault(key, []).append(forward_call(name, entry))
+    for name, params in machine.triggers:
+        reach.setdefault(name, []).append('mFsm.{}({})'.format(
+            machine.spell('trigger', name), ', '.join(pname for pname, _ in params)))
+    return reach
+
+
 def forward_calls(machine):
     """How a request handler reaches the hosted instances, as comment lines."""
     return ['    //   {};'.format(forward_call(name, entry)) for name, entry in forwarded(machine)]
@@ -3245,23 +3266,18 @@ def provider_class(iface, cls, machine=None, timers=(), workers=(), consumers=No
     if machine and machine.imports:
         lines.append('    // A hosted machine\'s trigger, forwarded by the host:')
         lines += forward_calls(machine)
-    raised = {}
-    if machine:
-        for name, entry in forwarded(machine) if machine.imports else []:
-            raised[name] = forward_call(name, entry)
-        for name, params in machine.triggers:
-            raised[name] = 'mFsm.{}({})'.format(machine.spell('trigger', name),
-                                                ', '.join(pname for pname, _ in params))
+    raised = raised_calls(machine) if machine else {}
     for name, params in iface.requests:
         spelled = iface.spell('request', name)
         lines.append('    void {}({}) final'.format(spelled,
                                                     iface.generated_params('request', name)))
         lines.append('    {')
         if name in raised:
-            rule = 'raise {} and decide nothing'.format(raised[name])
+            calls = raised[name]
+            rule = 'raise {} and decide nothing'.format('; on false '.join(calls))
             if name in answered:
                 rule += (': the action it runs answers, and this body answers only when '
-                         'it returns false')
+                         '{} returns false'.format('the last' if len(calls) > 1 else 'it'))
         else:
             rule = 'the rule this request carries out'
         lines.append(marker(spelled, rule))
@@ -5692,12 +5708,12 @@ CONSUMER_DIR = {'ipc': 'consumer/', 'local': ''}
 
 
 # The hint of a header design.json "sources" names, which holds no generated class.
-OWN_HEADER = 'the whole header ('
+OWN_HEADER = 'the header\'s declarations ('
 
 
 def own_sources(specs, folders):
     """The files design.json "sources" names, as [(path under src/, text)], each one
-    marker that is the whole file. folders are the directories a program compiles."""
+    marker that holds its code. folders are the directories a program compiles."""
     import gen_docs
     entries = []
     for path in specs or []:
@@ -5727,8 +5743,8 @@ def own_sources(specs, folders):
         else:
             guard = '{}_{}'.format(stem.upper(), ext[1:].upper())
             text = ('#ifndef {guard}\n#define {guard}\n\n'
-                    '// TODO(you) {marker}: ' + OWN_HEADER + '{what}), included as '
-                    '"src/{name}"\n\n#endif // {guard}\n').format(
+                    '// TODO(you) {marker}: ' + OWN_HEADER + '{what}) inside the include '
+                    'guard around them, included as "src/{name}"\n\n#endif // {guard}\n').format(
                         guard=guard, marker=marker, what=what, name=name)
         produced.append((name, text))
     return produced

@@ -201,8 +201,7 @@ Without `OnFinal` a finished level simply stops and nothing follows.
 **Keep the nested `Final` empty.** The self-event runs only after the step that reached
 the `Final` has settled, so an operation on the nested `Final` runs while the machine is
 still inside the composite. Put the work on the transition out. The wrong placement is rule `108`, reported by `check_contract.py`
-and by the generator; `explain_rule.py 108` gives the whole rule. Working project, both
-kinds in one document: `recipes/06-state-machine/`.
+and by the generator; `explain_rule.py 108` gives the whole rule.
 
 ### Events the machine sends itself; entering a nested state
 
@@ -234,7 +233,8 @@ the project already holds, named by `"path"` from the project root and not repea
   instance, `mFsm.<trigger>_<state>(...)` one state's; with no such state active it
   returns `false`. A refusal with a reason per state is a host trigger the body raises
   then: a transition of each other state, with no `to`, whose action answers. A host
-  declaring the same trigger keeps only the second form.
+  declaring the same trigger keeps only the second form: the generator's "forwarder
+  name collision" warning says so and is harmless.
 - **Reaching its `Final` raises the host's `final_event`**, which carries no outcome:
   when the host must know how it ended, a hosted action records it and a host
   condition reads it.

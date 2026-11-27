@@ -4811,7 +4811,7 @@ STEP_RULES_AT_USE = (
     ('the template steps note', 'is several steps, and the last of them prints it'),
     ('the template steps note', 'awaits what says it finished'),
     ('the template steps note', 'two providers\' in no order'),
-    ('the template steps note', 'role: a provider role this program uses'),
+    ('the template steps note', 'role: one of this program\'s "uses" roles'),
     ('the template steps note', 'Every step sends, awaits or waits'),
     ('the worksheet scenarios.json header', 'One line per acceptance item'),
 )
@@ -5215,8 +5215,8 @@ def check_owner_forward(report):
 
 def check_tail_repeat(report):
     """fill_markers.py leaves out the generated lines a body ends with, refuses a body that
-    holds two or more of them elsewhere or a copy of the declaration that follows it, and
-    fills the same bodies twice without refusing."""
+    holds two or more of them elsewhere or a copy of the declaration that follows it, fills
+    the same bodies twice without refusing, and keeps a body's own preprocessor lines."""
     holder = tempfile.mkdtemp()
     src = os.path.join(holder, 'src')
     os.makedirs(src)
@@ -5256,6 +5256,17 @@ def check_tail_repeat(report):
         with open(source, 'w', encoding='utf-8', newline='\n') as handle:
             handle.write(skeleton)
         declared = fill(copied, value='Arrival arrival(*this, "value");\nkeep();')
+        header = os.path.join(src, 'Frame.hpp')
+        with open(header, 'w', encoding='utf-8', newline='\n') as handle:
+            handle.write('#ifndef FRAME_HPP\n#define FRAME_HPP\n\n'
+                         '// TODO(you) Frame_hpp: the declarations.\n\n#endif // FRAME_HPP\n')
+        with open(sheet, 'w', encoding='utf-8', newline='\n') as handle:
+            handle.write('== Frame_hpp\n#ifndef OWN_FRAME\n#define OWN_FRAME\n'
+                         'struct Frame { int size; };\n#endif\n')
+        guarded = subprocess.run([sys.executable, filler, '--bodies', sheet, '--src', src],
+                                 cwd=holder, capture_output=True, text=True)
+        with open(header, encoding='utf-8') as handle:
+            endings = handle.read().count('#endif')
     finally:
         shutil.rmtree(holder, ignore_errors=True)
     if first.returncode != 0 or 'left out' not in first.stdout or arms != 1 or starts != 1:
@@ -5272,10 +5283,14 @@ def check_tail_repeat(report):
     elif declared.returncode == 0:
         report.fail('tail-repeat', 'a body declaring the local the generated line after it '
                     'declares is filled instead of refused')
+    elif guarded.returncode != 0 or endings != 2:
+        report.fail('tail-repeat', 'a header body ending with #endif loses it as a generated '
+                    'line ({} #endif, exit {}): {}'.format(
+                        endings, guarded.returncode, (guarded.stderr or guarded.stdout)[:200]))
     else:
         report.ok('tail-repeat', 'generated lines a body ends with are left out, the same '
-                  'lines or a copied declaration before code of its own are refused, and a '
-                  'second fill passes')
+                  'lines or a copied declaration before code of its own are refused, a '
+                  'second fill passes, and a body keeps its own #endif')
 
 
 def check_removed_marker_body(report):

@@ -502,7 +502,7 @@ def without_trailing_call(body, after):
 
 def generated_after(lines, index, extra):
     """The code lines the generated code runs after the marker at `index`, up to the end
-    of the marker's block, whitespace folded; other bodies left out."""
+    of the marker's block, whitespace folded; other bodies and preprocessor lines left out."""
     pad = len(indent_of(lines[index]))
     tail = []
     inside = False
@@ -511,7 +511,7 @@ def generated_after(lines, index, extra):
             inside = bool(BODY_OPEN.search(line))
             continue
         code = line.split('//')[0].strip()
-        if inside or not code:
+        if inside or not code or DIRECTIVE.match(code):
             continue
         if len(indent_of(line)) < pad:
             break
