@@ -246,14 +246,15 @@ repeatable, it leaves processes behind, and a `pkill` or `grep` that matches not
 exits non-zero, which a harness shows as a failed call with no output. `run.sh` is for
 a person watching; you run a scenario.
 
-**For the raw output of a run, ask the runner, not the shell.** `--verbose` prints
-every line each program wrote, including a temporary diagnostic printout; `--only
-<name>` runs one scenario. Together they are the whole of ad-hoc debugging, and they
-leave nothing running.
+**For the raw output of a run, ask the runner, not the shell.** The command prints
+only what a fix needs, verdict last: read it unpiped, as a cut drops lines a later
+scenario points back to. `--verbose` prints every line each program wrote, a temporary
+diagnostic printout too; `--only <name>` runs one scenario. Together they are the whole
+of ad-hoc debugging, and leave nothing running.
 
 **Every request re-sends the whole conversation**, so the bill is the requests times
-what each carries. Pipe anything that can print hundreds of lines -- `find`, `ls -R`, a
-raw compiler run -- through `grep` or `head`.
+what each carries. Pipe a command of your own that can print hundreds of lines --
+`find`, `ls -R`, a raw compiler run -- through `grep` or `head`.
 
 ## 8. Fix -- bounded, then stop
 
@@ -279,16 +280,15 @@ useful result; a half-built application is not.
 - Never modify, add to or delete anything inside areg-sdk.
 - Never search a filesystem for an areg file. A path a page names resolves under
   `<areg-sdk>/docs/agent/` or `<areg-sdk>/tools/agent/`. A `find`, `locate` or `ls -R`
-  outside your project runs for minutes, and its output is re-sent with every later
-  request. Report a path that does not resolve and continue without it.
+  outside your project runs for minutes. Report a path that does not resolve and
+  continue without it.
 - Never edit a file under `build/generate/`: every build rewrites it. Change
   `design.json` instead.
 - Never diagnose a refused document from a schema. Read the
   `error[<number>/<RULE_NAME>]` message, its `file:line:col:` prefix and its `fix:`
   line where it carries them, else run
   `python3 <areg-sdk>/tools/explain_rule.py <number> --at <Element>/@<Attribute>`, which
-  always has the rule and its fix. A schema says what an element may contain, never
-  which rule refused it or why. A spelling question goes to `schema_help.py` (section 4).
+  always has the rule and its fix. A spelling question goes to `schema_help.py` (section 4).
 - Never run a script under `<areg-sdk>/tools/` that this page does not name. The rest
   check the SDK's own corpus, tell you nothing about your application, and cost a
   request each.

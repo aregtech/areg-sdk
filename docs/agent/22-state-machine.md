@@ -290,18 +290,16 @@ entry with `{"call": "is_ready"}`.
 ## Knowing when it finished
 
 ```cpp
-#include "areg/appbase/Application.hpp"
-
 class GateProvider : ..., private GateFSM::FinalObserver
 {
     void on_fsm_final(GateFSM & /*machine*/, const char * const /*finalState*/) final
-    {   areg::Application::signal_quit(); }
+    {   quit_with(0); }
 };
 ```
 
-Register it with `mFsm.set_final_observer(this)`. Where the project defines
-`quit_with()`, which every scaffolded one does, that is the call here instead:
-`signal_quit()` past it is reported as P-18.
+Register it with `mFsm.set_final_observer(this)`. Every scaffolded project defines
+`quit_with()`, and `signal_quit()` past it is reported as P-18. A project without it
+calls `areg::Application::signal_quit()` (`areg/appbase/Application.hpp`).
 
 ## CMake
 

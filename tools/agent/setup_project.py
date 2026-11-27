@@ -874,7 +874,8 @@ def print_scenarios(root, mode):
               'consumer with steps and a reconnect_seconds deadline, for a consumer with '
               'steps "start-order" (it starts first), and for an '
               'interface whose "consumers" block waits "consumer-lost" (its consumers '
-              'killed): do not write them, and open no page for them.')
+              'killed): do not write them, and open no page for them; a '
+              '"== scenario <name>" worksheet section replaces one.')
     else:
         print('    a peer going away is a scenario of its own, with "stop"; '
               'docs/agent/53-scenarios.md has its keys.')

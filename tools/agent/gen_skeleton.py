@@ -116,7 +116,9 @@ def answers_on(machine, iface, action):
     for place in machine.runs_on.get(action) or []:
         stimulus, _, state = place.partition(' in ')
         if stimulus in iface.response_of and any(stimulus == name for name, _ in iface.requests):
-            states.setdefault(stimulus, []).append(state)
+            where = states.setdefault(stimulus, [])
+            if state not in where:
+                where.append(state)
     answered = ''.join('; request {} runs it (in {}) and is answered only when a body calls {}'
                        .format(name, ', '.join(where),
                                iface.spell('response', iface.response_of[name]))
@@ -287,6 +289,36 @@ def restricted_names(text, cls, helpers):
         if not public and spelt in helpers and spelt not in hidden:
             hidden.append(spelt)
     return hidden, friends
+
+
+# The generated base a class derives from, on its class head.
+SERVICE_BASE = re.compile(r'\b(\w+)(Provider|Consumer)Base\b')
+
+
+def base_names(text, cls, services):
+    """The generated base of cls and its attribute accessors, or None.
+
+    A provider base declares x() and set_x() per attribute, a consumer base x(state).
+    """
+    lines = text.splitlines()
+    head = 'class {} '.format(cls)
+    start = next((index for index, line in enumerate(lines) if line.startswith(head)), None)
+    if start is None:
+        return None
+    end = next((index for index in range(start, len(lines)) if lines[index].startswith('{')),
+               len(lines))
+    found = SERVICE_BASE.search('\n'.join(lines[start:end]))
+    spec = services.get(found.group(1)) if found else None
+    if spec is None or not spec.attributes:
+        return None
+    names = []
+    for name, _ in spec.attributes:
+        getter = spec.spell('attribute', name, 'get')
+        if found.group(2) == 'Provider':
+            names += [getter + '()', spec.spell('attribute', name, 'set') + '()']
+        else:
+            names.append(getter + '(state)')
+    return found.group(0), ', '.join(names)
 
 
 def held_elsewhere(cls, carried):
@@ -1230,14 +1262,18 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
     if not (sections or holes):
         return []
     carried = {}
+    services = dict((spec.name, spec) for spec, doc in
+                    contracts or ((iface, document),)
+                    if spec is not None and doc.lower().endswith('.siml'))
     for file_name, text in produced:
         if file_name.endswith('.hpp'):
             cls = os.path.basename(file_name)[:-4]
             members, helpers = defined_names(text, cls)
             hidden, friends = restricted_names(text, cls, helpers)
-            if members or helpers:
+            inherited = base_names(text, cls, services)
+            if members or helpers or inherited:
                 carried[file_name] = (os.path.basename(file_name)[:-4], members, helpers,
-                                      helper_docs(text), hidden, friends)
+                                      helper_docs(text), hidden, friends, inherited)
 
     total = len(sections) + len(holes)
     files = len(set(file_name for _, _, _, file_name, _ in sections)) + (1 if holes else 0)
@@ -1251,8 +1287,12 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
                      '#| that reads the wrong one, not at the declaration. A helper is\n'
                      '#| listed with what it does, so a body calls it without reading\n'
                      '#| the generated file it is declared in:\n#|')
-        for _, (cls, members, helpers, docs, hidden, friends) in sorted(carried.items()):
+        for _, (cls, members, helpers, docs, hidden, friends, inherited) in \
+                sorted(carried.items()):
             lines.append('#|   {}'.format(cls))
+            if inherited:
+                for line in textwrap.wrap('from {}: {}'.format(*inherited), 79):
+                    lines.append('#|     {}'.format(line))
             internal = []
             for spelt, note in members:
                 if is_internal(spelt):
@@ -1349,7 +1389,8 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
                  '#| of its consumer or client member only to stop (false) or resume\n'
                  '#| (true). Resuming an attribute delivers the value the proxy holds at\n'
                  '#| once, invalid when no consumer of that proxy stayed subscribed, then\n'
-                 '#| the provider\'s current value:\n#|')
+                 '#| the provider\'s current value. The consumers of one provider in one\n'
+                 '#| thread share its proxy; those of another thread have their own:\n#|')
     # A type or a rule two documents share is listed under the first; a member line
     # belongs to its own document, so two interfaces declaring the same signature keep both.
     listed = set()

@@ -1269,13 +1269,17 @@ def wiring(programs, components, deployments=()):
                   '  if (prepare_response(session)) { response_<name>(...); }',
                   'Several such requests may be open at once, each with its own session.',
                   'areg::StubBase::INVALID_SESSION_ID is no session, for a slot that holds none.',
-                  'A provider\'s handlers can run before the providers it uses connect:',
-                  'bool {}.is_connected() tells, and a request sent through a member not yet'
+                  'A provider\'s handlers can run before the providers it uses connect,',
+                  'whatever its callers see connected: programs connect in no order.',
+                  'bool {}.is_connected() tells, true already in its connected section,'
                   .format(member_of(next(r for c in components if c.kind == 'provides'
                                          for _, rs, _ in c.clients for r in rs))),
-                  'connected fails at once: request_<name>_failed(ServiceUnavailable). Hold',
-                  'such a request for that client\'s connected section, answer the caller',
-                  'with an error, or retry later, as the application needs.',
+                  'and a request sent through a member not yet connected fails at once:',
+                  'request_<name>_failed(ServiceUnavailable). Hold such a request until',
+                  'each client it needs is connected and send it from their connected',
+                  'sections, answer the caller with an error -- a caller then gets it in a',
+                  'normal run too, when this provider\'s clients connect after the caller',
+                  'does -- or retry later, as the application needs.',
                   'A client\'s request_<name>_failed is generated and only logs the reason:',
                   'a caller held for that request gets no answer from it.']
     return lines
