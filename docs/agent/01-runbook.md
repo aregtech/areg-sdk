@@ -19,7 +19,7 @@ that already holds a project: then **stop and report it**, and write nothing.
 
 ## 2. Scaffold first
 
-Run it in one request with section 3's reads:
+Run it in one request with section 3's calls; none waits for it:
 
 ```
 python3 <areg-sdk>/tools/agent/setup_project.py --name <project> --root . --mode <mode> --sdk-root <areg-sdk> --features <list>
@@ -55,10 +55,10 @@ a request is answered by its response. Publish-subscribe: a consumer subscribes 
 attribute (each value), a broadcast (each event) or a response (each answer, whoever
 asked). Both work alike in `local` and `ipc`.
 
-Read these in one request, the scaffold's, each a call of its own: a harness cuts
+Run these in one request, the scaffold's, each a call of its own: a harness cuts
 chained output.
 
-1. `gen_docs.py --template - --features <list>`: the scaffold's `design.json`, printed.
+1. `gen_docs.py --template - --features <list>`: the empty `design.json`, printed.
 2. `gen_docs.py --example service`, adding `programs` when the task has more than two
    programs, more than one service or parts on threads of their own, `worker` for a
    worker thread, and `submachine` when a machine hosts another (`service` holds a

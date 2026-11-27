@@ -5708,7 +5708,7 @@ CONSUMER_DIR = {'ipc': 'consumer/', 'local': ''}
 
 
 # The hint of a header design.json "sources" names, which holds no generated class.
-OWN_HEADER = 'the header\'s declarations ('
+OWN_HEADER = 'the header\'s #include lines and declarations ('
 
 
 def own_sources(specs, folders):
