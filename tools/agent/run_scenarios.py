@@ -764,6 +764,13 @@ def stops_missed(pending, lead=None, code=None, output='', seen=''):
                 'failure first; it is the same one the normal run reports. A hold '
                 'step does not help a lead that fails'
                 .format(entry['proc'], why, lead, code, last[-1] if last else ''))
+    skipped = re.match(r'\^step (\w+)\$$', after) if isinstance(after, str) else None
+    if skipped and re.search(r'^step \w+$', output, re.MULTILINE):
+        return ('the stop on {} never fired: {}; {} printed its other steps and never began '
+                'step {}, so a wait does not help: {}'.format(
+                    entry['proc'], why, lead, skipped.group(1),
+                    dialect('STEP_SKIPPED',
+                            'every path the lead takes must reach that step')))
     # The lead outrunning the match is the common cause and the remedy is a step,
     # not a sleep: a run that reaches for pkill or a shell sleep here has lost the
     # scenario file as the one place the experiment is written down.
