@@ -231,15 +231,15 @@ the project already holds, named by `"path"` from the project root and not repea
   and a transition of that state on it, with no `to`, sets the count to `lit:0`. A host
   transition cannot.
 - **Its triggers are called on the host**: `mFsm.<trigger>(...)` reaches the active
-  instance, `mFsm.<trigger>_<state>(...)` one state's, as the worksheet spells them;
-  with no such state active it returns `false`. A host declaring the same trigger keeps
-  only the second form.
+  instance, `mFsm.<trigger>_<state>(...)` one state's; with no such state active it
+  returns `false`. A refusal with a reason per state is a host trigger the body raises
+  then: a transition of each other state, with no `to`, whose action answers. A host
+  declaring the same trigger keeps only the second form.
 - **Reaching its `Final` raises the host's `final_event`**, which carries no outcome:
   when the host must know how it ended, a hosted action records it and a host
   condition reads it.
-- **The provider implements the hosted actions and conditions once**, beside the
-  host's; one body serves every instance. What differs between places belongs to the
-  host's transitions.
+- **The provider implements the hosted actions and conditions once**: one body serves
+  every instance. What differs between places belongs to the host's transitions.
 
 A hosted major version past the pinned `"version"` does not compile.
 

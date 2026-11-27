@@ -110,6 +110,23 @@ def set_first(machine, action):
     return ''.join(tails)
 
 
+def run_by(machine, iface, action):
+    """The one stimulus that runs an action, as the tail of its marker, unless it is a
+    request answers_on() names, or the action runs on several stimuli."""
+    states = {}
+    for place in machine.runs_on.get(action) or []:
+        stimulus, _, state = place.partition(' in ')
+        where = states.setdefault(stimulus, [])
+        if state not in where:
+            where.append(state)
+    if len(states) != 1:
+        return ''
+    stimulus, where = next(iter(states.items()))
+    if stimulus in iface.response_of and any(stimulus == name for name, _ in iface.requests):
+        return ''
+    return '; {} runs it (in {})'.format(stimulus, ', '.join(where))
+
+
 def answers_on(machine, iface, action):
     """The requests whose trigger runs an action, as the tail of its marker."""
     states = {}
@@ -171,11 +188,11 @@ FIX_FILE = 'fix.txt'
 WORKSHEET_NOTE = (
     '  {total} hole(s) in {files} file(s). {path} is written in the project root:\n'
     '  one section for each, in order, with the function it sits in and every name\n'
-    '  a body may call. It is {lines} line(s): read it whole, in one call, and do\n'
-    '  not page through it. It is rewritten on every generation, so no body goes\n'
-    '  in it: {bodies} is, each "== <marker>" line with its code under it. Write it,\n'
-    '  apply it, build and run the scenarios in one command, the file as a\n'
-    '  here-document:\n'
+    '  a body may call. It is {lines} line(s), {kb} KB: read it whole, in one call,\n'
+    '  a read tool\'s size limit lifted, and do not page through it. It is\n'
+    '  rewritten on every generation, so no body goes in it: {bodies} is, each\n'
+    '  "== <marker>" line with its code under it. Write it, apply it, build and\n'
+    '  run the scenarios in one command, the file as a here-document:\n'
     '\n'
     "    python3 {build} --spec design.json --write {bodies} --run <<'AREG_EOF'\n"
     '    == <marker>\n'
@@ -439,10 +456,11 @@ def print_todos(produced, out, written, holes=0, scenarios='', first=True, added
     files += 1 if holes else 0
     if not total:
         return
-    lines = 0
+    lines, kb = 0, 0
     try:
         with open(WORKSHEET, encoding='utf-8') as handle:
             lines = sum(1 for _ in handle)
+        kb = (os.path.getsize(WORKSHEET) + 1023) // 1024
     except OSError:
         pass
     if not first:
@@ -457,7 +475,7 @@ def print_todos(produced, out, written, holes=0, scenarios='', first=True, added
                                      bodies=BODIES, lines=lines))
         return
     print(WORKSHEET_NOTE.format(total=total, files=files, tool=FILLER, build=BUILDER,
-                                path=WORKSHEET, bodies=BODIES, lines=lines))
+                                path=WORKSHEET, bodies=BODIES, lines=lines, kb=kb))
 
 
 # ---------------------------------------------------------------------------
@@ -562,7 +580,9 @@ def worksheet_sections(produced, out):
 
 # The line under a file's heading that names its slots written filled, before the names.
 FILLED_HEAD = ('filled with a // line already, which does nothing. A section of the same '
-               'name replaces only that line, and any step_ check after it still runs: ')
+               'name replaces only that line')
+# The tail of FILLED_HEAD in a file whose sections hold step_ checks.
+FILLED_STEPS = ', and any step_ check after it still runs'
 
 
 # What areg does around the framework callback a slot written filled sits in, by callback.
@@ -595,7 +615,9 @@ def filled_names(text):
     names = []
     for line in text.splitlines():
         if line.startswith('#| ' + FILLED_HEAD):
-            names += [name for name in line[3 + len(FILLED_HEAD):].split(', ') if name]
+            listed = line[3 + len(FILLED_HEAD):]
+            listed = listed[len(FILLED_STEPS):] if listed.startswith(FILLED_STEPS) else listed
+            names += [name for name in listed[2:].split(', ') if name]
     return names
 
 
@@ -1466,7 +1488,10 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
             lines.append('\n#| ---- {}'.format(path))
             current = path
             if path in written:
-                lines.append('#| {}{}'.format(FILLED_HEAD, ', '.join(written[path])))
+                stepped = any(os.path.dirname(entry[2]) == os.path.dirname(path)
+                              and (entry[0] or '').startswith('step_') for entry in sections)
+                lines.append('#| {}{}: {}'.format(FILLED_HEAD, FILLED_STEPS if stepped else '',
+                                                  ', '.join(written[path])))
                 lines.extend(runs.get(path, []))
                 lines.append('')
         if name is None:
@@ -1492,8 +1517,9 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
         lines.append('#| it are written together, in this file, or the run proves')
         lines.append('#| nothing. A "//" line is a pattern here, not a comment; a section')
         lines.append('#| of the one line [] expects nothing of that process. A pattern')
-        lines.append('#| matches the message of a log line, without its time, thread and priority.')
-        lines.append('#| One line per acceptance item of the task, logged by the body')
+        lines.append('#| matches a line the process prints, or the message of a line it logs')
+        lines.append('#| without its time, thread and priority: the run shows both unmarked.')
+        lines.append('#| One line per acceptance item of the task, written by the body')
         lines.append('#| that proves it. A run that passes with such a line matched for')
         lines.append('#| every item a run can show is final: nothing is added to prove it')
         lines.append('#| again. An item no run can show is implemented and reported as')
@@ -2991,8 +3017,8 @@ def consumers_watch(iface, cls):
             marker('consumer_left', 'what {} does when a consumer left: lost is true when '
                    'that consumer\'s process died or its connection broke, false when it '
                    'released its client; mConsumers holds the ones still connected, empty when '
-                   'it was the last, and after the last lost one the cConsumerReconnectSeconds '
-                   'deadline starts'.format(cls), 16),
+                   'it was the last, and losing the last one starts the cConsumerReconnectSeconds '
+                   'deadline'.format(cls), 16),
             '                if (mConsumers.empty() && lost && (cConsumerReconnectSeconds != 0))',
             '                {',
             '                    mConsumerWait.stop_timer();',
@@ -3272,7 +3298,8 @@ def provider_class(iface, cls, machine=None, timers=(), workers=(), consumers=No
                                                         machine.generated_params('action', name)))
             lines += ['    {',
                       marker(spelled, 'perform the effect' + runs_on(machine, name)
-                             + set_first(machine, name) + answers_on(machine, iface, name)),
+                             + run_by(machine, iface, name) + set_first(machine, name)
+                             + answers_on(machine, iface, name)),
                       '    }',
                       '']
         lines += hosted_overrides(machine, service=iface)
@@ -5207,8 +5234,9 @@ def consumer_class(iface, cls, steps=(), driver=None, hold=None):
         lines += ['    bool         {}{{ false }};   //!< True for the value subscribing delivers.'
                   .format(fresh_flag(name)) for name in fresh_attributes(steps, iface)]
         lines += ['']
-    lines += ['    //! Ends the scenario as a failure, naming what went wrong and the',
-              '    //! step the scenario was on.',
+    lines += ['    //! Ends the scenario as a failure: an error log line names what went',
+              '    //! wrong{}, and the exit code is 1.'.format(
+                  ' and the step, "FAIL [step_<name>]: why"' if steps else ', "FAIL: why"'),
               '    void fail(const char * why)',
               '    {']
     if steps:

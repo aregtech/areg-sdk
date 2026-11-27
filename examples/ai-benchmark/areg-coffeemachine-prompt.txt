@@ -45,7 +45,7 @@ Do this:
 
 1. Read <areg-sdk>/AGENTS.md, <areg-sdk>/docs/agent/01-runbook.md,
    <areg-sdk>/examples/ai-benchmark/runbook-demo.md and <task>, all four in one
-   request. AGENTS.md routes each question to the one page that answers it. The
+   request, a read call each. AGENTS.md routes each question to the one page that answers it. The
    runbook is the whole procedure: where to work, every command in order, what you
    write by hand, what to never do, and when to stop. Follow it exactly.
    runbook-demo.md is what this measured run adds to it, and the task file says what

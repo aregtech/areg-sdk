@@ -803,6 +803,26 @@ SCAFFOLD_NAMES = {
     'is_quitting': 'bool is_quitting();         // true once quit_with() has run',
 }
 
+# The members gen_skeleton.py writes into a generated class, which no header declares.
+GENERATED_HELPERS = {
+    'hold': ['a worker: bool hold(uint32_t ms = areg::WAIT_INFINITE);   // waits until '
+             'stop_<worker>() or ms pass; true when the worker stops',
+             'a consumer with steps: void hold(uint32_t ms);   // starts the wait of the current step'],
+    'rearm': ['a worker: void rearm();   // lets hold() wait again; start_<worker>() calls it'],
+    'stay': ['a consumer with steps: void stay();   // keeps the current step for the next arrival'],
+    'go_to': ['a consumer with steps: void go_to(Step step);   // the next step; '
+              'Step::Done ends the run with exit 0'],
+    'complete': ['a consumer with steps: void complete();   // ends the current step and begins the next'],
+    'fail': ['a consumer: void fail(const char * why);   // an error log line names why; '
+             'exit code 1'],
+    'progressed': ['a consumer with steps: void progressed();   // restarts the stall watchdog'],
+    'arm_deadline': ['a consumer: void arm_deadline(uint32_t seconds);   // 0 stops it'],
+    'mark': ['a consumer with steps: void mark(const char * done);   // what became of the arrival'],
+    'dropped': ['a consumer with steps: void dropped();   // the arrival is one no step checks'],
+}
+# The prefixes of the generated members of a worker: start_<worker>, stop_<worker>, send_<event>.
+GENERATED_PREFIXES = ('start_', 'stop_', 'send_')
+
 # The spellings agents write from memory, and what areg calls each one. These are the
 # names 40-base-api.md lists as the ones most often borrowed from std::string and
 # std::vector; check_contract.py reports each as B-08. A replacement is printed only
@@ -1112,6 +1132,15 @@ def main():
                       'the main.cpp of every program it generates.'.format(name))
                 print('')
                 print('  {}'.format(SCAFFOLD_NAMES[name]))
+                continue
+            if name in GENERATED_HELPERS or name.startswith(GENERATED_PREFIXES):
+                print('"{}" is not in the areg headers: gen_skeleton.py writes it into '
+                      'a generated class; worksheet.txt lists its declaration.'.format(name))
+                for line in GENERATED_HELPERS.get(name, ['a provider with a worker: '
+                                                         'start_<worker>(), stop_<worker>(); '
+                                                         'a worker and its provider: '
+                                                         'send_<event>(...)']):
+                    print('  ' + line)
                 continue
             if catalogued(name):
                 print('"{}" is a member of the framework -- docs/agent/members.json '

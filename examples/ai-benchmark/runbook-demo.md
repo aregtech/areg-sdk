@@ -19,7 +19,7 @@ to it, so every run is scored on the procedure a user's own agent follows.
   carries on without it.
 - **Every task here is a console program.** The quit command the task names is a line
   typed at the console, read as `docs/agent/39-console.md` shows (open it in the
-  request of the runbook's section 3), in each program the task says accepts it, and
+  request of the runbook's section 3, one read more than its list), in each program the task says accepts it, and
   proven by a scenario of its own with `"stdin"`. A line the task says
   a program prints is printed, as `docs/agent/39-console.md` section 2 shows: a
   scenario's `expect` matches it, and `--verbose` shows it.

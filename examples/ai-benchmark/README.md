@@ -78,7 +78,7 @@ different area, so a change is judged across several of them, never on one.
 | `prompt-washer.md` | a washing machine and a user | 2 | yes | **the hardest machine:** reused stages, an attempt limit that starts again, pause at a boundary, retry of the failed stage only |
 | `prompt-orderdesk.md` | a warehouse, an order desk and a customer | **3** | no | two services in one program, deferred answers, three orders in flight, undo on failure |
 | `prompt-chargepoint.md` | a charging station, a site manager and a driver | **3** | yes | **the widest:** named instances, a reused handshake, deferred answers, a meter thread, suspend and resume, a late watcher |
-| `prompt-camera.md` | a camera and a viewer | 2 | no | 64 KB frames at a fixed rate and in a burst, a stuck capture thread replaced, part of a client restarted at run time |
+| `prompt-camera.md` | a camera and a viewer | 2 | no | 1280x720 RGB frames (2.6 MiB) at a fixed rate and in a burst, a stuck capture thread replaced, part of a client restarted at run time |
 
 **Where to start:** `prompt-tempalarm.md`, then `prompt-coffeemachine.md`: the plain service path,
 then the same shape with a state machine. `prompt-atm.md` and `prompt-atm-fsm.md` are a pair: the

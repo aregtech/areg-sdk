@@ -103,8 +103,8 @@ started. No `startup`, `shutdown` or `includes` line is needed. Two roles of suc
 provider run in threads of their own.
 
 `"start": false`: a body calls `start_sampler()`; `stop_sampler()` drops its queued
-events, ends every `hold()`, stops the thread and waits only for work outside `hold()`;
-stop then start replaces a stuck worker's thread. What it sent still arrives, in order,
+events, ends every handler's `hold(ms)` wait, stops the thread and waits only for work
+outside it; stop then start replaces a stuck thread. What it sent still arrives, in order,
 after the stopping handler: test the state the stop set. Shutdown stops it; a send then
 fails.
 

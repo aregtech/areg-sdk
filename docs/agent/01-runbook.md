@@ -60,9 +60,9 @@ chained output.
 
 1. `gen_docs.py --template - --features <list>`: the scaffold's `design.json`, printed.
 2. `gen_docs.py --example service`, adding `programs` when the task has more than two
-   programs, more than one service or parts on threads of their own, and `submachine`
-   when a machine hosts another (the service example already holds a machine). A single
-   call prints all of them.
+   programs, more than one service or parts on threads of their own, `worker` for a
+   worker thread, and `submachine` when a machine hosts another (`service` holds a
+   machine). One call prints them.
 3. `22-state-machine.md`, when an answer depends on what came before.
 4. `05-design.md`, only for a doubt that the rules in `design.json` leave.
 

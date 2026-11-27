@@ -15,9 +15,9 @@ Neither may reach into the other's memory: everything passes over the connection
 
 ### The camera
 
-**Frames.** A frame carries its **sequence number**, **65,536 bytes** of data, and a
-**checksum**. Byte `i` of frame `n` is `(n + i) mod 256`. The checksum is the sum of all
-65,536 bytes, modulo 2^32. Sequence numbers start at **1** and count up for the life of
+**Frames.** A frame carries its **sequence number**, a **1280x720 RGB image** (**2,764,800
+bytes** of data), and a **checksum**. Byte `i` of frame `n` is `(n + i) mod 256`. The
+checksum is the sum of all 2,764,800 bytes, modulo 2^32. Sequence numbers start at **1** and count up for the life of
 the camera: no number is ever produced twice, and none is skipped. Every frame is
 delivered to every client that watches frames, whole and unchanged.
 
@@ -130,7 +130,7 @@ The run is a success when all of these hold. Score any implementation, in any
 framework, against this list:
 
 - [ ] two separate programs, talking over the connection only
-- [ ] every frame carries 65,536 bytes and arrives whole, its data and checksum correct
+- [ ] every frame carries 2,764,800 bytes and arrives whole, its data and checksum correct
 - [ ] sequence numbers start at 1 and are never repeated or skipped, across stops,
       bursts and a restarted capture thread
 - [ ] (code) frames are produced on a thread of the camera's own, every 50 ms while streaming

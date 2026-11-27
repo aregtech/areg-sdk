@@ -96,7 +96,7 @@ than guessing it. Authoritative source: `../../tools/schema/datatype.xml`.
 | `bool` `char` `float` `double` | the same name |
 | `uint8` `int16` `uint16` `int32` `uint32` `int64` `uint64` | the `<cstdint>` name: `uint8_t` `int16_t` `uint16_t` `int32_t` `uint32_t` `int64_t` `uint64_t` |
 | `String` `WideString` `DateTime` | `areg::String`, `areg::WideString`, `areg::DateTime` |
-| `BinaryBuffer` | **`areg::SharedBuffer`** |
+| `BinaryBuffer` | **`areg::SharedBuffer`**, up to 0x7FFFFFFF bytes: a 12 MiB image is one message |
 | `Array` | **`areg::ArrayList`** |
 | `LinkedList` `HashMap` | `areg::LinkedList`, `areg::HashMap` |
 | `Map` | **`areg::OrderedMap`** |
