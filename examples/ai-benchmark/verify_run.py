@@ -186,6 +186,11 @@ SECTION_RE = re.compile(r'^== (\S+)[ \t]*$', re.MULTILINE)
 STRING_RE = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
 COMMENT_RE = re.compile(r'//[^\n]*|/\*.*?\*/', re.DOTALL)
 CODE_NUMBER_RE = re.compile(r'(?<![\w.])(\d+(?:\.\d+)?)[uUlLfF]*(?![\w.])')
+# A number written as an operand of a comparison, on either side of it.
+OPERAND_RE = re.compile(r'(?<![<>=!-])(?:==|!=|<=|>=|<|>)(?![<>=])'
+                        r'\s*\(?\s*(\d+(?:\.\d+)?)[uUlLfF]*(?![\w.])'
+                        r'|(?<![\w.])(\d+(?:\.\d+)?)[uUlLfF]*\s*\)?\s*'
+                        r'(?<![<>=!-])(?:==|!=|<=|>=|<|>)(?![<>=])')
 TEXT_NUMBER_RE = re.compile(r'(?:([A-Za-z_]+)\s+)?(?<![\w.])(\d+(?:\.\d+)?)(?![\w.])')
 SECONDS_RE = re.compile(r'\s*seconds?\b', re.IGNORECASE)
 STEP_PREFIX_RE = re.compile(r'\bstep\s+\d+\s*:', re.IGNORECASE)
@@ -256,6 +261,15 @@ def compared_values(bodies, untils):
                     for value in re.findall(r'\d+(?:\.\d+)?', text)]
 
 
+def operand_values(bodies):
+    """Every number these bodies compare as an operand."""
+    found = []
+    for body in bodies:
+        code = STRING_RE.sub('""', COMMENT_RE.sub('', body))
+        found += [number(left or right) for left, right in OPERAND_RE.findall(code)]
+    return found
+
+
 def read_text(path):
     """The text of a file, or None when it cannot be read."""
     try:
@@ -274,8 +288,22 @@ def read_json(path):
         return {}
 
 
-def judge_checked(wanted, bodies_text, design):
-    """Each fixed value a printed task line states is sent or compared by the steps it ends."""
+def driver_files(design, root='src'):
+    """The file names of the program whose consumer runs the steps, or an empty set."""
+    wanted = set('{}Consumer.cpp'.format(spec.get('name', ''))
+                 for spec in design.get('interfaces') or [] if spec.get('steps'))
+    for _, _, names in os.walk(root):
+        if wanted & set(names):
+            return set(names)
+    return set()
+
+
+def judge_checked(wanted, bodies_text, design, files=()):
+    """Each fixed value a printed task line states is sent or compared by the steps it ends.
+
+    files are the names of the files of the program that runs the steps: a number its
+    sections compare as an operand counts as well.
+    """
     if not wanted:
         return result('checked', None, 'the task names no printed lines')
     if bodies_text is None:
@@ -287,6 +315,8 @@ def judge_checked(wanted, bodies_text, design):
     printing = sorted((name for name in sections if stated_values(sections[name], wanted)),
                       key=lambda name: position.get(short[name], -1))
     shared = [body for name, body in sections.items() if short[name] == 'consumer_state']
+    program = operand_values([body for name, body in sections.items()
+                              if ':' in name and name.partition(':')[0] in files])
     unchecked = []
     begin = 0
     for name in printing:
@@ -298,7 +328,7 @@ def judge_checked(wanted, bodies_text, design):
             untils = [value for _, values in span for value in values]
         else:
             bodies, untils = list(sections.values()), []
-        have = compared_values(bodies, untils)
+        have = compared_values(bodies, untils) + (program if short[name] in position else [])
         missing = []
         stated = set()
         for word, value, *millis in stated_values(sections[name], wanted):
@@ -941,6 +971,26 @@ SELF_TEST_CHECKED = (
      '== consumer_state\nvoid show() { std::cout << "step 1: bolt 10, nut 5, gear 3"; }\n'
      '== Client.cpp:update_stock\nif (bolt == 10 && nut == 5 && gear == 3) mOwner.show();\n',
      [], True),
+    ('a step printing a value a client of its own program compared', CHECK_LINE,
+     '== step_last\nif (bolt != 10 || gear != 3) { fail("x"); return; }\n'
+     'std::printf("step 1: bolt 10, nut 5, gear 3\\n");\n'
+     '== BuyerStockClient.cpp:update_nut\nif (nut != 5) { mOwner.fail("x"); return; }\n',
+     [{'name': 'last'}], True, {'BuyerStockClient.cpp', 'BuyerStockClient.hpp'}),
+    ('a step printing a value only another program compared', CHECK_LINE,
+     '== step_last\nif (bolt != 10 || gear != 3) { fail("x"); return; }\n'
+     'std::printf("step 1: bolt 10, nut 5, gear 3\\n");\n'
+     '== DeskStockClient.cpp:update_nut\nif (nut != 5) { fail("x"); return; }\n',
+     [{'name': 'last'}], False, {'BuyerStockClient.cpp', 'BuyerStockClient.hpp'}),
+    ('a step printing a first value its client only counts on from', ['step 2: 20 frames intact, 1 to 20'],
+     '== step_first\nif (count != 20) { stay(); return; }\n'
+     'std::printf("step 2: 20 frames intact, 1 to 20\\n");\n'
+     '== ViewClient.cpp:broadcast_frame\nbool ok = last == 0 || sequence == last + 1;\n',
+     [{'name': 'first'}], False, {'ViewClient.cpp'}),
+    ('a number of another name in a string its client compared', ['step 5: attempts 1 and 2 failed'],
+     '== step_fault\nif (mFailed != 3) { fail("x"); return; }\n'
+     'std::printf("step 5: attempts 1 and 2 failed\\n");\n'
+     '== BayClient.cpp:broadcast_phase\nif (bay == "bay 1") mSeen = true;\nif (n > 2) fail("x");\n',
+     [{'name': 'fault'}], False, {'BayClient.cpp'}),
     ('a name compared as a string', ['step 2: normal done: rinse 1'],
      '== step_done\nif (stage != "rinse 1") fail("x"); '
      'else std::cout << "step 2: normal done: rinse 1";\n', [{'name': 'done'}], True),
@@ -1078,8 +1128,9 @@ def self_test():
     blocks = task_lines('text\n```lines\nstep 1: a\n\nstep 2: b\n```\n```\nx\n```\n')
     if blocks != ['step 1: a', 'step 2: b']:
         failures.append('lines, the task block: {} read'.format(blocks))
-    for name, wanted, bodies, steps, expected in SELF_TEST_CHECKED:
-        got = judge_checked(wanted, bodies, {'interfaces': [{'steps': steps}]})['passed']
+    for name, wanted, bodies, steps, expected, *files in SELF_TEST_CHECKED:
+        got = judge_checked(wanted, bodies, {'interfaces': [{'steps': steps}]},
+                            files[0] if files else ())['passed']
         if got is not expected:
             failures.append('checked, {}: {} expected, got {}'.format(name, expected, got))
     for name, least, lead_time, expected in SELF_TEST_TIMING:
@@ -1188,8 +1239,9 @@ def main():
     report(probe_cpu(loads))
     report(probe_programs(scenario, run_dir))
     report(judge_lines(task_lines(task_text(run_dir)), outputs))
-    report(judge_checked(task_lines(task_text(run_dir)), read_text('bodies.txt'),
-                         read_json('design.json')))
+    design = read_json('design.json')
+    report(judge_checked(task_lines(task_text(run_dir)), read_text('bodies.txt'), design,
+                         driver_files(design)))
     report(judge_timing(min_seconds(run_dir),
                         statistics.median(leads) if leads else None))
     if args.sanitize:
