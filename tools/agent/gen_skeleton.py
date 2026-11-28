@@ -891,7 +891,8 @@ CONSUMER_LEFT_NOTE = ['a consumer that connects or leaves calls this provider\'s
                       'const bool result = {}::consumer_connected(client, status);',
                       'and returns result; areg::is_service_connected(status) false is that',
                       'consumer gone, and areg::is_connection_lost(status) true when its process',
-                      'died or its connection broke rather than it released its client. A request',
+                      'died or its connection broke rather than it released its client, as a',
+                      'program ending through quit_with() does, whatever its exit code. A request',
                       'body names its caller as areg::ProxyAddress(*current_event()->header()),',
                       'equal to that client. A "consumers" block of the interface in design.json',
                       'generates the override with deadlines instead']
@@ -1414,11 +1415,13 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
                  '#| of its consumer or client member only to stop (false) or resume\n'
                  '#| (true), and only while connected: disconnected, the call reaches no\n'
                  '#| provider and an attribute reports invalid once. Each reconnection\n'
-                 '#| subscribes to everything again. Resuming an attribute delivers the\n'
-                 '#| value the proxy holds at once, invalid when no consumer of that\n'
-                 '#| proxy stayed subscribed, then the provider\'s current value. The\n'
-                 '#| consumers of one provider in one thread share its proxy; those of\n'
-                 '#| another thread have their own:\n#|')
+                 '#| subscribes to everything again. One it never needs is turned off in\n'
+                 '#| its own handler, which runs only while connected: after a\n'
+                 '#| reconnection it arrives once more and is turned off again. Resuming\n'
+                 '#| an attribute delivers the value the proxy holds at once, invalid\n'
+                 '#| when no consumer of that proxy stayed subscribed, then the\n'
+                 '#| provider\'s current value. The consumers of one provider in one\n'
+                 '#| thread share its proxy; those of another thread have their own:\n#|')
     # A type or a rule two documents share is listed under the first; a member line
     # belongs to its own document, so two interfaces declaring the same signature keep both.
     listed = set()
@@ -1599,6 +1602,17 @@ def fall_lines(text):
     return found
 
 
+def hold_follows(text):
+    """The step the hold steps follow in a worksheet's step list, or None without them."""
+    previous = None
+    for line in text.splitlines():
+        if line.startswith('#|   Step::'):
+            if ' with {} only, '.format(HOLD_FLAG) in line:
+                return previous
+            previous = line[len('#|   Step::'):].split()[0]
+    return None
+
+
 def write_worksheet(produced, out, iface, document, machine, machine_doc,
                     scenarios=None, steps=(), contracts=None, extra=(), connect=0):
     """Write the worksheet. It carries no work, so it is rewritten every time.
@@ -1627,6 +1641,14 @@ def write_worksheet(produced, out, iface, document, machine, machine_doc,
         if before[name] != after[name]:
             print('  {}: {}, where it was "{}". Check its body still means that.'
                   .format(name, after[name], before[name]))
+    if known is not None:
+        was, now = hold_follows(text), hold_follows('\n'.join(lines))
+        if was != now:
+            print('  the {} steps {}{}{}.'.format(
+                HOLD_FLAG, 'now follow Step::{}'.format(now) if now else 'are gone',
+                ', where they followed Step::{}'.format(was) if was else '',
+                '; {} stops the provider while they hold'.format(PEER_LOST_SCENARIO)
+                if now else ''))
     with open(WORKSHEET, 'w', encoding='utf-8', newline='\n') as handle:
         handle.write('\n'.join(lines).rstrip() + '\n')
     if known is not None:
@@ -3029,7 +3051,8 @@ def consumers_watch(iface, cls):
             '                [[maybe_unused]] const bool lost{ areg::is_connection_lost(status) };',
             marker('consumer_left', 'what {} does when a consumer left: lost is true when '
                    'that consumer\'s process died or its connection broke, false when it '
-                   'released its client; mConsumers holds the ones still connected, empty when '
+                   'released its client, as a program ending through quit_with() does, '
+                   'whatever its exit code; mConsumers holds the ones still connected, empty when '
                    'it was the last, and losing the last one starts the cConsumerReconnectSeconds '
                    'deadline'.format(cls), 16),
             '                if (mConsumers.empty() && lost && (cConsumerReconnectSeconds != 0))',

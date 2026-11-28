@@ -81,6 +81,8 @@ performance one:
   call that never returns: `37-threads.md` section 2. Either hands its result to its
   component as a custom event (`23-events.md`).
 - Components that only exchange messages may share a thread. Sharing is cheaper.
+- A part stopped and restarted at run time stays loaded and calls
+  `notify_on_<attribute>_update(false)`, `notify_on_broadcast_<name>(false)`, then `(true)`.
 
 ## 4. How many processes?
 

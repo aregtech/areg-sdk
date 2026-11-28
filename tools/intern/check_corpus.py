@@ -10904,6 +10904,18 @@ def check_unread_attribute_note(report):
         report.fail('unread-note', 'the note says a machine attribute is never read, '
                                    'although a condition or action body may read it')
         return
+    sys.path.insert(0, tools)
+    import gen_docs
+    read_raw = {'attributes': [{'name': 'Tries', 'type': 'uint32'},
+                               {'name': 'Total', 'type': 'uint32'}],
+                'states': [{'name': 'Idle', 'transitions': [
+                    {'on': 'go', 'guard': ['raw:mAttrTries + 1', 'ge', 'lit:3'],
+                     'set': {'Tries': 'raw:mAttrTries + 1', 'Total': 'raw:mAttrTotal + 1'}}]}]}
+    if gen_docs.unread_attributes(read_raw) != ['Total']:
+        report.fail('unread-note', 'an attribute a raw: guard reads draws the unread note, '
+                                   'or one only its own set reads does not: {}'
+                    .format(gen_docs.unread_attributes(read_raw)))
+        return
     report.ok('unread-note', 'the unread-attribute note says what the tool checked: the '
                              'arguments, not the bodies')
 

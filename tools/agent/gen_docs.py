@@ -2621,22 +2621,30 @@ def count_sent(step, requests, sent, where, later=()):
     entry['open'] = max(0, entry['open'] - take)
 
 
-def attribute_reads(node, found):
+def attribute_reads(node, found, written=None):
     """Every name a rule of the machine reads, collected from one node.
 
     A guard operand, an argument of an action call or an event send, and the value
     side of a "set" are reads. The key side of a "set" is a write, and a write alone
-    is not a use.
+    is not a use. A raw: or expr: value reads every name in it, an attribute spelled
+    X or mAttrX, except the attribute its own "set" assigns.
     """
     if isinstance(node, str):
-        found.add(node[5:] if node.startswith('attr:') else node)
+        if node.startswith(('raw:', 'expr:')):
+            for name in re.findall(r'[A-Za-z_]\w*', node.split(':', 1)[1]):
+                name = name[len('mAttr'):] if name.startswith('mAttr') else name
+                if name and name != written:
+                    found.add(name)
+        else:
+            found.add(node[5:] if node.startswith('attr:') else node)
     elif isinstance(node, list):
         for item in node:
-            attribute_reads(item, found)
+            attribute_reads(item, found, written)
     elif isinstance(node, dict):
         for key, value in node.items():
             if key == 'set' and isinstance(value, dict):
-                attribute_reads(list(value.values()), found)
+                for attribute, assigned in value.items():
+                    attribute_reads(assigned, found, attribute)
             elif key in ('description', 'name', 'on', 'to', 'send', 'call'):
                 continue
             else:
@@ -3574,7 +3582,7 @@ TEMPLATE = {
                    "collects them all: its check records each by an answer field that names it",
                    "(an id the request sent or the provider gave, in the answer) and stay()s",
                    "until every one is in. A step that sends nothing and awaits an update or a",
-                   "broadcast also takes the latest one that arrived before it began, since the",
+                   "broadcast also takes the latest one no step checked that arrived since the",
                    "last request a step sent that service; a broadcast several such steps await",
                    "is kept for each: the latest as many as there are such steps.",
                    "Every step sends, awaits or waits, and one that only awaits is a step too;",
