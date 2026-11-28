@@ -558,10 +558,13 @@ WORKSHEET_HEAD = """\
 #| rules: GLOBAL_INFO("bay %s at %u kWh", name.as_string(), energy). Every class
 #| of this project carries its log scope already, so a section that logs, a
 #| "*_state" helper included, adds no include; each program writes its lines to
-#| logs/ beside its executable, and a scenario's "expect" matches them. Every
-#| header has <vector>, <map>, <unordered_map>, <deque>, <list>, <string>,
-#| <chrono>, <algorithm>, <functional> and <memory> from areg's own headers, so
-#| a "*_state" or body using one adds no include either.
+#| logs/ beside its executable, and a scenario's "expect" matches them. A
+#| failure is reported in the log with GLOBAL_ERR, as fail() and the generated
+#| deadlines do: config/project.init turns logging on here. Without logging, a
+#| console program reports it as 39-console.md says, and a GUI or a library adds
+#| nothing. Every header has <vector>, <map>, <unordered_map>, <deque>, <list>,
+#| <string>, <chrono>, <algorithm>, <functional> and <memory> from areg's own
+#| headers, so a "*_state" or body using one adds no include either.
 """
 
 def worksheet_sections(produced, out):
@@ -1409,10 +1412,13 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
                  '#| compile. A generated consumer or client subscribes to everything\n'
                  '#| its document declares as it connects. A body calls notify_on_*\n'
                  '#| of its consumer or client member only to stop (false) or resume\n'
-                 '#| (true). Resuming an attribute delivers the value the proxy holds at\n'
-                 '#| once, invalid when no consumer of that proxy stayed subscribed, then\n'
-                 '#| the provider\'s current value. The consumers of one provider in one\n'
-                 '#| thread share its proxy; those of another thread have their own:\n#|')
+                 '#| (true), and only while connected: disconnected, the call reaches no\n'
+                 '#| provider and an attribute reports invalid once. Each reconnection\n'
+                 '#| subscribes to everything again. Resuming an attribute delivers the\n'
+                 '#| value the proxy holds at once, invalid when no consumer of that\n'
+                 '#| proxy stayed subscribed, then the provider\'s current value. The\n'
+                 '#| consumers of one provider in one thread share its proxy; those of\n'
+                 '#| another thread have their own:\n#|')
     # A type or a rule two documents share is listed under the first; a member line
     # belongs to its own document, so two interfaces declaring the same signature keep both.
     listed = set()
@@ -2967,28 +2973,14 @@ def shutdown_tail(machine, timers, manual, automatic):
         tail += '; a send from {} there returns false and reaches nothing'.format(
             ' or '.join(worker['exit'] for worker in list(manual) + list(automatic)))
     return tail
-INCLUDES_HINT = ('the #include lines of your own files or of the standard library this '
-                 'provider uses, or one // line')
+INCLUDES_HINT = ('the #include lines of your own files, of the standard library or of '
+                 'areg this provider uses, or one // line')
 
 
 def includes_marker(state_slot, what):
-    """The includes marker of a header beside its state_slot, in a design with headers
-    of its own."""
+    """The includes marker of a header beside its state_slot."""
     return marker(state_slot.replace('_state', '_includes'),
                   INCLUDES_HINT.replace('provider', what), 0)
-
-
-def own_headers(specs):
-    """The folders under src/ holding a header design.json \"sources\" names, as 'dir/'."""
-    import gen_docs
-    folders = set()
-    for path in specs or []:
-        spec, _skipped = gen_docs.load_spec(path)
-        for entry in spec.get('sources') or []:
-            name = str(entry.get('file', '')) if isinstance(entry, dict) else ''
-            if name.endswith('.hpp'):
-                folders.add(name.rsplit('/', 1)[0] + '/' if '/' in name else '')
-    return folders
 
 
 # The headers the consumers a provider watches need.
@@ -3849,13 +3841,13 @@ WORKER_INCLUDES = ['#include "areg/component/EventTemplate.hpp"',
                    '#include <variant>']
 
 
-def worker_files(iface, worker, include_root, own=False):
-    """The .hpp and .cpp of one worker thread consumer; own adds an includes marker."""
+def worker_files(iface, worker, include_root):
+    """The .hpp and .cpp of one worker thread consumer."""
     lines = worker_class(iface, worker)
     includes = WORKER_INCLUDES + (['#include "areg/base/SyncPrimitives.hpp"']
                                   if worker['manual'] else []) + timer_includes(lines) + \
         ['', '#include "{}/{}.hpp"'.format(include_root, iface.name)] + \
-        ([includes_marker(worker['slot'], 'worker')] if own else [])
+        [includes_marker(worker['slot'], 'worker')]
     return component_files(worker['name'], worker['description'] or
                            'A worker thread of the {} provider.'.format(iface.name),
                            includes, lines, worker['slot'], worker_prelude(iface, worker),
@@ -5757,7 +5749,7 @@ SCAFFOLD_MAINS = {'provider.cpp': 'provider/main.cpp',
 
 
 def app_files(iface, mode, include_root, machine=None, steps=(), driver=None, timers=(),
-              workers=(), own=(), consumers=None):
+              workers=(), consumers=None):
     """The whole application: one .hpp and .cpp per component, and the model with main().
 
     Returns a list of (file name, text). The result compiles and runs as written;
@@ -5787,12 +5779,11 @@ def app_files(iface, mode, include_root, machine=None, steps=(), driver=None, ti
         provider_lines, 'provider_state', QUIT_DECLARATION)]
     for worker in workers:
         produced += [(PROVIDER_DIR[mode] + name, text)
-                     for name, text in worker_files(iface, worker, include_root,
-                                                   PROVIDER_DIR[mode] in own)]
+                     for name, text in worker_files(iface, worker, include_root)]
     produced += [(CONSUMER_DIR[mode] + name, text) for name, text in component_files(
         consumer_cls, 'Consumer of the {} service.'.format(iface.name),
         class_includes(iface) + timer_includes(consumer_lines) + [''] + consumer_base
-        + ([includes_marker('consumer_state', 'consumer')] if CONSUMER_DIR[mode] in own else []),
+        + [includes_marker('consumer_state', 'consumer')],
         consumer_lines, 'consumer_state',
         QUIT_DECLARATION + (HOLD_DECLARATION if hold else []),
         'the members and helpers your checks need, defined here, or one // line saying '
@@ -6532,8 +6523,7 @@ def main():
         steps = steps_of(args.spec, iface)
         produced = app_files(iface, args.mode, include_root, machine, steps,
                              driver_of(args.spec, iface), timers_of(args.spec, iface),
-                             workers_of(args.spec, iface), own_headers(args.spec),
-                             consumers_of(args.spec, iface))
+                             workers_of(args.spec, iface), consumers_of(args.spec, iface))
         folders = set((PROVIDER_DIR[args.mode], CONSUMER_DIR[args.mode]))
         produced += own_sources(args.spec, folders)
         drop_earlier(args.out, produced, args.manifest)

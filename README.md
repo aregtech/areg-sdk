@@ -325,6 +325,9 @@ and one command builds, runs and proves the application.
 <sub>8 tasks in 9 task-and-model pairs, two baselines merged ([Claude Code, Sonnet 5.5](./examples/ai-benchmark/baseline-2026-10-17.md), [Copilot CLI, GPT-5.6 Terra](./examples/ai-benchmark/baseline-2026-10-18.md)).
 With Terra, the Areg tasks also required exact output lines and a declared state machine.</sub>
 
+**Any agent, the same guide:** in the round of 2026-11-27, Copilot CLI with Claude Sonnet 5.5 and with GPT-6.1 Terra, and Claude Code
+with Sonnet 5.5, built four multi-process applications twice each: 100% of the 24 runs passed every hidden test ([results](./docs/wiki/09b-agentic-coding-results.md)).
+
 **The guide makes the difference:** without it, the coffee-machine task cost 5x and did not work ([details](./examples/ai-benchmark/README.md#without-the-agent-layer)).
 
 **An AI agent drew this state machine.** Lusan opened it unedited, valid and ready for the generator. Only the layout is rough.

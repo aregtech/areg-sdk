@@ -401,6 +401,16 @@ def held_expectations(path, place):
     return scenario['procs'][place[1]].get('expect', [])
 
 
+def repair_line(name, where):
+    """How the section line a refusal names is renamed or removed, for the file it is in."""
+    if os.path.basename(where) == FIX_FILE:
+        return (' {} is kept until every section applies: its "== {}" line is renamed or '
+                'removed by a "== {}" search/replace block, sent with --edit --run.'
+                .format(FIX_FILE, name, FIX_FILE))
+    return (' Its "== {}" line is renamed or removed by a "== {}" search/replace block, sent '
+            'with the sections of {}.'.format(name, os.path.basename(where), FIX_FILE))
+
+
 def resolve(name, markers, where, expectations=()):
     """The one marker or written body this section names, or a refusal that says how
     to say it. expectations are the scenario sections a near name may have meant."""
@@ -419,17 +429,21 @@ def resolve(name, markers, where, expectations=()):
              .format(where, name,
                      ' Did you mean: {}?'.format(', '.join(near)) if near else
                      ' gen_skeleton.py --todos lists every marker left.',
-                     '' if os.path.basename(where) == FIX_FILE else
-                     ' Its "== {}" line is renamed or removed by a "== {}" search/replace '
-                     'block, sent with the sections of {}.'
-                     .format(name, os.path.basename(where), FIX_FILE)))
+                     repair_line(name, where)))
     if wanted:
         places = [p for p in places
                   if os.path.basename(p[0]) == wanted or
                   p[0].replace(os.sep, '/').endswith('/' + wanted)]
         if not places:
-            fail('{} names "{}", and no {} carries a marker "{}"'
-                 .format(where, name, wanted, bare))
+            carried = sorted(other for other, held in markers.items()
+                             if any(os.path.basename(p[0]) == wanted or
+                                    p[0].replace(os.sep, '/').endswith('/' + wanted)
+                                    for p in held))
+            fail('{} names "{}", and no {} carries a marker "{}".{}{}'
+                 .format(where, name, wanted, bare,
+                         ' {} carries: {}.'.format(wanted, ', '.join(carried)) if carried
+                         else ' No file of that name carries a marker.',
+                         repair_line(name, where)))
     if len(places) > 1:
         shown = [os.path.basename(p[0]) for p in places]
         if len(set(shown)) < len(shown):

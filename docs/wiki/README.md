@@ -214,6 +214,7 @@ Areg SDK is built on a performance mandate: **latency, throughput, stability, an
 ### 🤖 Agentic Coding
 
 - **[Agentic Coding](./09a-agentic-coding.md)** – How a coding agent builds correctly on Areg without having seen it: the agent layer, the golden path, and results measured against gRPC.
+- **[Agentic Coding: Measured Results](./09b-agentic-coding-results.md)** – Dated benchmark rounds: which agents and models built which applications, what passed the hidden checks, and what each application cost.
 - **[AI benchmark](../../examples/ai-benchmark/)** – Ready task prompts and the harness that runs an agent on Areg or gRPC and scores the result with hidden probes.
 
 ---

@@ -8,7 +8,9 @@ application from that framework's own documentation, and what does it cost?** ar
 against a framework the model already knows from training (gRPC): the same requirements, the same
 agent, the same model and the same effort.
 
-**Results:** [`baseline-2026-10-18.md`](baseline-2026-10-18.md) (GPT-5.6 Terra, six tasks),
+**Results:** [Agentic Coding: Measured Results](../../docs/wiki/09b-agentic-coding-results.md) (dated
+rounds, newest first: 2026-11-27, three agents on four tasks, 24 of 24 runs passed every hidden probe),
+[`baseline-2026-10-18.md`](baseline-2026-10-18.md) (GPT-5.6 Terra, six tasks),
 [`baseline-2026-10-17.md`](baseline-2026-10-17.md) (Claude Sonnet 5.5, low effort, three tasks),
 [`baseline-2026-10-05.md`](baseline-2026-10-05.md) (GPT-5.6 Terra, four tasks),
 [`baseline-2026-09-29.md`](baseline-2026-09-29.md) (Claude Sonnet 5.5, coffee machine),

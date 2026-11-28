@@ -51,6 +51,12 @@ class Component:
         self.workers = ()
 
 
+def drives_own(driver, components):
+    """True when the program of the driving consumer also provides the service it drives."""
+    return any(c.kind == 'provides' and c.program is driver.program
+               and c.iface.name == driver.iface.name for c in components)
+
+
 def load_project(specs):
     loaded = [(path, gen_docs.load_spec(path)[0]) for path in specs]
     return gen_docs.merge(loaded)
@@ -703,8 +709,7 @@ def component_classes(component, specs, include_root):
         slot, hint = 'watcher_state', None
         prelude = gs.QUIT_DECLARATION
         brief = 'Watcher of the {} service: it subscribes and reacts.'.format(iface.name)
-    own = folder in gs.own_headers(specs)
-    if own and component.kind != 'provides':
+    if component.kind != 'provides':
         bases.append(gs.includes_marker(slot, 'consumer' if component.kind == 'drives'
                                         else 'watcher'))
     lines = with_clients(lines, component)
@@ -716,7 +721,7 @@ def component_classes(component, specs, include_root):
     produced = [(folder + name, text) for name, text in files]
     for worker in component.workers:
         produced += [(folder + name, text)
-                     for name, text in gs.worker_files(iface, worker, include_root, own)]
+                     for name, text in gs.worker_files(iface, worker, include_root)]
     for used, roles, name in component.clients:
         client = client_class(component.cls, used, roles, name,
                               gs.driver_of(specs, used)['reconnect_seconds'],
@@ -726,7 +731,7 @@ def component_classes(component, specs, include_root):
                               len(component.clients) > 1 or component.kind != 'provides')
         client_includes = gs.class_includes(used) + gs.timer_includes(client) + [
             '', '#include "{}/{}ConsumerBase.hpp"'.format(include_root, used.name)] + (
-            [gs.includes_marker(name_slot(name), 'client')] if own else [])
+            [gs.includes_marker(name_slot(name), 'client')])
         prelude_lines = gs.QUIT_DECLARATION + ['class {};'.format(component.cls), '']
         files = gs.component_files(name, 'What {} uses of the {} service: one member per '
                                    'provider role.'.format(component.cls, used.name),
@@ -1347,7 +1352,7 @@ def main(argv=None):
                                  extra=wiring(programs, components,
                                               project.get('deployments') or []),
                                  connect=gs.driver_of(args.spec, driver.iface)['connect_seconds']
-                                 if driver else 0)
+                                 if driver and not drives_own(driver, components) else 0)
     gs.print_todos(retained, args.out, written is not None,
                    len(gs.scenario_holes(args.scenarios)), args.scenarios, first,
                    written or ())
