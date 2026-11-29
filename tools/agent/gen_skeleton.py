@@ -796,7 +796,8 @@ def scenario_runs(path, connect=0):
         held = held[:-1] + ', the lead started alone and ended by its connect deadline:'
     return ('This file runs {}. A scenario of your own is "== scenario <name>" and its '
             'JSON object, sent like a section: it adds one, or replaces the one of that '
-            'name, and the "==" line names it. Each proc takes any of "binary", "name", '
+            'name, and the "==" line names it. Each proc takes any of "binary", "name" (one '
+            'binary runs twice under two), '
             '"args", "lead", "stdin" (lines written once it starts, then closed), "expect", '
             '"reject", "exit", "delay" (seconds before the next proc starts, 0.5 by '
             'default); `"stop": {{"proc": "<name>", "after": "<regex>", "signal": "kill"}}` '
@@ -973,6 +974,12 @@ WATCH_LOST_NOTE = ['after this body the reconnect deadline starts: a provider no
                    'loss. A reconnect_seconds of 0 waits for ever instead. While the provider',
                    'is connected no deadline runs: the watcher waits for ever between updates']
 
+# Added once per worksheet, to the first section where a client learns its provider left.
+LOST_SECTIONS = ('lost', 'peer_lost', 'watch_lost')
+LOST_STATUS_NOTE = ['areg::is_connection_lost(status) is true when the provider\'s process died',
+                    'or its connection broke, false (Disconnected) when it ended in order, as a',
+                    'program ending through quit_with() does']
+
 # Added to the first update_ section of a file whose attributes carry a mFresh flag.
 FRESH_NOTE = ['mFresh<Name> is true in the body of the value subscribing delivers, on',
               'every connection: the current value, not a change. It is false from the',
@@ -1106,6 +1113,11 @@ def section_notes(sections, driven=(), connected=None, stepless=(), fresh=(), st
         notes['peer_lost'] = PEER_LOST_NOTE
     if 'watch_lost' in names:
         notes['watch_lost'] = WATCH_LOST_NOTE
+    for name, _, _, file_name, _ in sections:
+        if name.split(':')[-1] in LOST_SECTIONS:
+            notes[(file_name, name)] = notes.get((file_name, name),
+                                                 notes.get(name, [])) + LOST_STATUS_NOTE
+            break
     if 'service_refused' in names:
         notes['service_refused'] = REFUSED_NOTE
     if any(name == 'next_step' for name, _, _, _, _ in sections):
@@ -1165,7 +1177,8 @@ BASE_API = [
 
 # How a body ends its program, printed when the application defines quit_with().
 QUIT_NOTE = ['quit_with(code) ends this program with that exit code once the handler',
-             'returns; is_quitting() is true from the call. Every main() defines both.']
+             'returns, and a later call does nothing; is_quitting() is true from the first',
+             'call. Every main() defines both.']
 
 # The names of BASE_API, for the check that holds this copy and the page together.
 BASE_API_NAMES = ('as_string', 'is_empty', 'clear', 'length', 'find_first',
@@ -5409,21 +5422,27 @@ EXIT_CODE = ['//! The configuration file this program reads, in its executable\'
              '',
              'constexpr char const _exitCode[]{ "exitCode" };',
              '',
+             '//! True from the first call of quit_with().',
+             'std::atomic<bool> _quitting{ false };',
+             '',
              '//! Ends the application with this exit code, in storage that outlives',
-             '//! the components.',
+             '//! the components. The first call\'s code stands; a later call does nothing.',
              'void quit_with(int code)',
              '{',
-             '    areg::Primitive value{};',
-             '    value.valInt.mElement = code;',
-             '    areg::Application::store_element(_exitCode, value);',
-             '    areg::Application::signal_quit();',
+             '    if (_quitting.exchange(true) == false)',
+             '    {',
+             '        areg::Primitive value{};',
+             '        value.valInt.mElement = code;',
+             '        areg::Application::store_element(_exitCode, value);',
+             '        areg::Application::signal_quit();',
+             '    }',
              '}',
              '',
              '//! True once quit_with() has run, so a disconnect that follows is',
              '//! this process shutting down rather than a lost provider.',
              'bool is_quitting()',
              '{',
-             '    return areg::Application::is_element_stored(_exitCode);',
+             '    return _quitting.load();',
              '}',
              '']
 
@@ -5727,7 +5746,9 @@ MAIN_INCLUDES = ['#include "areg/base/areg_global.h"',
                  '#include "areg/appbase/Application.hpp"',
                  '#include "areg/base/String.hpp"',
                  '#include "areg/component/ComponentLoader.hpp"',
-                 '#include "areg/logging/areg_log.h"']
+                 '#include "areg/logging/areg_log.h"',
+                 '',
+                 '#include <atomic>']
 
 
 # The task of a multiprocess application asks for its programs in separate

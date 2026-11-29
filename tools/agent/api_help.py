@@ -799,7 +799,7 @@ def answer_enumerator(headers, name, owner=None):
 
 # The functions gen_skeleton.py defines beside main(), which no header declares.
 SCAFFOLD_NAMES = {
-    'quit_with': 'void quit_with(int code);   // ends this program with that exit code',
+    'quit_with': 'void quit_with(int code);   // ends this program with that code; a later call does nothing',
     'is_quitting': 'bool is_quitting();         // true once quit_with() has run',
 }
 
