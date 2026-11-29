@@ -104,8 +104,8 @@ step 7: burst of 100 frames intact within 2 seconds
 step 8: refused, burst out of range
 ```
 
-Then exit. **Exit code 0 if every expectation held, non-zero otherwise**, printing
-which step failed. The viewer must survive the camera being started after it.
+Then exit. **Exit code 0 if every expectation held, non-zero otherwise**.
+The viewer must survive the camera being started after it.
 
 ### Proving it
 

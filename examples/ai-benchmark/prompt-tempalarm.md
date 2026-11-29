@@ -97,8 +97,8 @@ step 5: lowest 110, highest 320, alarms raised 1
 step 6: one raise and one clear in total
 ```
 
-Then exit. **Exit code 0 if every expectation held, non-zero otherwise**, printing
-which step failed. The operator program must survive being started before the
+Then exit. **Exit code 0 if every expectation held, non-zero otherwise**.
+The operator program must survive being started before the
 monitor, and if the monitor is stopped before the scenario completes it must
 report that loss and exit non-zero instead of waiting forever.
 

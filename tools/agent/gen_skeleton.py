@@ -353,7 +353,7 @@ FRIEND = re.compile(r'^\s*friend\s+class\s+(\w+)\s*;')
 # The generated members and helpers that only generated code reads: the driver's
 # bookkeeping, the stall watchdog, the trail, the late and early arrival store, and the
 # first-connect deadline. The worksheet names them without a description.
-INTERNAL = re.compile(r'^(?:mIdleTicks|cStallTicks|resume_pace|mTrailCount|print_trail|mRan|'
+INTERNAL = re.compile(r'^(?:mIdleTicks|cStallTicks|resume_pace|mTrailCount|log_trail|mRan|'
                       r'cTrailMost|mEnding|mHoldMs|mJumped|mReplaying|mSettling|replay_late|'
                       r'settle|mNext|mHeld|mHoldOnce|mLate|mHold|mPace|mEarly|deliver_early|'
                       r'client_connected|client_lost|mConnected|stalled|begin|'
@@ -560,9 +560,7 @@ WORKSHEET_HEAD = """\
 #| "*_state" helper included, adds no include; each program writes its lines to
 #| logs/ beside its executable, and a scenario's "expect" matches them. A
 #| failure is reported in the log with GLOBAL_ERR, as fail() and the generated
-#| deadlines do: config/project.init turns logging on here. Without logging, a
-#| console program reports it as 39-console.md says, and a GUI or a library adds
-#| nothing. Every header has <vector>, <map>, <unordered_map>, <deque>, <list>,
+#| deadlines do; logging is on in this project. Every header has <vector>, <map>, <unordered_map>, <deque>, <list>,
 #| <string>, <chrono>, <algorithm>, <functional> and <memory> from areg's own
 #| headers, so a "*_state" or body using one adds no include either.
 """
@@ -582,8 +580,9 @@ def worksheet_sections(produced, out):
 
 
 # The line under a file's heading that names its slots written filled, before the names.
-FILLED_HEAD = ('filled with a // line already, which does nothing. A section of the same '
-               'name replaces only that line')
+FILLED_HEAD = ('every section of this file is open but these, filled with a // line '
+               'already, which does nothing; a section of the same name replaces only that '
+               'line')
 # The tail of FILLED_HEAD in a file whose sections hold step_ checks.
 FILLED_STEPS = ', and any step_ check after it still runs'
 
@@ -702,7 +701,7 @@ def scenario_holes(path):
                     hint = 'what "{}" must write in scenario "{}".'.format(
                         proc_label(spec), label)
                     for other in silent:
-                        hint += (' "{0}" expects nothing: these lines are the evidence. A '
+                        hint += (' "{0}" expects nothing, so the lines of this section are the evidence. A '
                                  'requirement only "{0}" can show goes in a section == {1}.'
                                  .format(proc_label(other), expect_slot(label, other)))
                     lost = [one for one in scenarios if one.get('stop') and one is not scenario]
@@ -1376,6 +1375,8 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
                     HOLD_FLAG, said, '' if step.get('keep') else
                     ', while {} stops the provider'.format(PEER_LOST_SCENARIO))
             lines.append('#|   {:{}} {}'.format('Step::' + step['enum'], width, said))
+        if hold:
+            lines += ['#| ' + line for line in textwrap.wrap(HOLD_PLACE, 74)]
         lines.append('#|')
     driven = driven_body(produced)
     if driven:
@@ -5213,7 +5214,7 @@ def consumer_class(iface, cls, steps=(), driver=None, hold=None):
                   '',
                   '    //! Logs what ended each step so far, then the latest arrivals and',
                   '    //! what became of each.',
-                  '    void print_trail()',
+                  '    void log_trail()',
                   '    {',
                   '        const uint32_t current{ static_cast<uint32_t>(mStep) };',
                   '        if (current > static_cast<uint32_t>(Step::Start) + 1)',
@@ -5276,7 +5277,7 @@ def consumer_class(iface, cls, steps=(), driver=None, hold=None):
                   '            GLOBAL_ERR("FAIL [%s]: %s", step_slot(), why);',
                   '        }',
                   '',
-                  '        print_trail();']
+                  '        log_trail();']
     else:
         lines.append('        GLOBAL_ERR("FAIL: %s", why);')
     lines += ['        mDeadline.stop_timer();']
@@ -5438,7 +5439,7 @@ def main_run(body, program=''):
     """The main() lines with the section for what the program starts once its model is
     loaded and before it waits to quit."""
     slot = 'main_run' + ('_' + program if program else '')
-    held = any('"{}"'.format(HOLD_FLAG) in line for line in body)
+    held = any('char * argv[]' in line for line in body)
     lines = []
     for line in body:
         lines.append(line)
@@ -5446,9 +5447,9 @@ def main_run(body, program=''):
             lines.append(marker(slot, 'what this program starts once its model is loaded, '
                                 'before it waits to quit: a thread, an event loop, a reader; '
                                 'quit_with(code) ends the program.{} Or one // line'.format(
-                                    ' main() read {} before the model loaded; an argument '
-                                    'of your own is read here from argv.'.format(HOLD_FLAG)
-                                    if held else ''), 4))
+                                    ' An argument of your own: has_argument("--name") in any '
+                                    'section, set before the model loads.' if held else ''),
+                                4))
     return lines
 
 
@@ -5466,35 +5467,45 @@ EXIT_MAIN = ['int main()',
 # The step a stepped consumer holds on once, and for how long, when it is started with
 # HOLD_FLAG. The generated peer-lost scenario starts it so.
 HOLD_FLAG = '--hold'
+# Where the hold steps go, under the step list of a worksheet that has them.
+HOLD_PLACE = ('The place of the --hold steps follows from this list, nearest its middle: '
+              'a step added or removed can move them, and the build then says where to.')
 HOLD_NAME = 'peer_lost_hold'
 HOLD_MS = 1000
 # The silent hold before it, so work the provider started shows before the loss.
 HOLD_LEAD_NAME = 'peer_lost_lead'
 HOLD_LEAD_MS = 500
 
-HOLD_CODE = ['constexpr char const _hold[]{ "hold" };',
+HOLD_CODE = ['//! The arguments of main(), kept before the model loads.',
+             'static int _argCount{ 0 };',
+             'static char ** _argValues{ nullptr };',
+             '',
+             '//! True when main() was given this argument.',
+             'bool has_argument(const char * flag)',
+             '{',
+             '    for (int i = 1; i < _argCount; ++i)',
+             '    {',
+             '        if (std::strcmp(_argValues[i], flag) == 0)',
+             '        {',
+             '            return true;',
+             '        }',
+             '    }',
+             '',
+             '    return false;',
+             '}',
              '',
              '//! True when main() was given "{}".'.format(HOLD_FLAG),
              'bool hold_requested()',
              '{',
-             '    return areg::Application::is_element_stored(_hold);',
+             '    return has_argument("{}");'.format(HOLD_FLAG),
              '}',
              '']
 
 HOLD_MAIN = ['int main(int argc, char * argv[])',
              '{',
              '    areg::Application::setup(true, true, true, true, false, _configFile);',
-             '',
-             '    // "{}" makes the steps hold once, so a scenario can take the provider away.'
-             .format(HOLD_FLAG),
-             '    for (int i = 1; i < argc; ++i)',
-             '    {',
-             '        if (std::strcmp(argv[i], "{}") == 0)'.format(HOLD_FLAG),
-             '        {',
-             '            areg::Application::store_element(_hold, areg::Primitive{});',
-             '        }',
-             '    }',
-             '',
+             '    _argCount = argc;',
+             '    _argValues = argv;',
              '    areg::Application::load_model(_modelName);'] + EXIT_MAIN[4:]
 
 def provider_name(iface):
@@ -5706,6 +5717,10 @@ QUIT_DECLARATION = ['//! Ends the application with this exit code, in storage th
 # to main(), which sets it from the command line.
 HOLD_DECLARATION = ['//! True when main() was given "{}". Defined next to main().'.format(HOLD_FLAG),
                     'bool hold_requested();',
+                    '',
+                    '//! True when main() was given this argument, from the start of every',
+                    '//! component. Defined next to main().',
+                    'bool has_argument(const char * flag);',
                     '']
 
 MAIN_INCLUDES = ['#include "areg/base/areg_global.h"',

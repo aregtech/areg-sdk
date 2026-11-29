@@ -1145,6 +1145,25 @@ def run(step, command, cwd, kept=2, failed_kept=40, notes=None, build=None, heal
     return True
 
 
+def build_config(root, build):
+    """The configuration a build compiles, and whether the generator holds several.
+
+    A multi-config generator lists CMAKE_CONFIGURATION_TYPES in its cache and is told
+    Release; a single-config one compiles CMAKE_BUILD_TYPE, which areg's CMake sets to
+    Release when it is empty.
+    """
+    try:
+        with open(os.path.join(root, build, 'CMakeCache.txt'), encoding='utf-8',
+                  errors='replace') as handle:
+            cache = handle.read()
+    except OSError:
+        return 'Release', False
+    if re.search(r'^CMAKE_CONFIGURATION_TYPES:', cache, re.MULTILINE):
+        return 'Release', True
+    found = re.search(r'^CMAKE_BUILD_TYPE:\w+=(.*)$', cache, re.MULTILINE)
+    return (found.group(1).strip() if found else '') or 'Release', False
+
+
 # The line a scenario driver prints for a request whose response never arrived.
 UNANSWERED = re.compile(r'sent request_(\w+)\(.*\) and awaits response \w+.*\. '
                         r'Nothing arrived for it\.')
@@ -2177,8 +2196,11 @@ def main():
     if not run('configure', ['cmake', '-B', args.build], root, kept=3,
                build=args.build, heal=stale_healer(root, args.build)):
         return 1
+    config, several = build_config(root, args.build)
+    print('   builds {}'.format(config))
     if not run('build',
-               ['cmake', '--build', args.build, '-j', str(args.jobs)], root, kept=3,
+               ['cmake', '--build', args.build, '-j', str(args.jobs)]
+               + (['--config', config] if several else []), root, kept=3,
                explain=lambda lines: body_sections(root, args.bodies, lines)):
         return 1
 

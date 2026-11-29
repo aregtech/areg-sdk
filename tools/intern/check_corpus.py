@@ -5965,10 +5965,10 @@ def check_stall_names_latest_drops(report):
         found = re.search(re.escape(signature) + r'[^{;]*\{(.*?)\n\}', source, re.S)
         return found.group(1) if found else ''
 
-    shown = body_of('::print_trail()')
+    shown = body_of('::log_trail()')
     stalled = body_of('::stalled()')
     if not shown or 'fail(' not in stalled:
-        report.fail('stall-drops', 'a stepped driver no longer defines print_trail(), or its '
+        report.fail('stall-drops', 'a stepped driver no longer defines log_trail(), or its '
                                    'stall report no longer ends in fail(), so this check '
                                    'reads nothing')
         return
@@ -6629,7 +6629,7 @@ def check_cause_trail(report):
                           'freshness'),
                          ('mFreshWidth = true;', 'subscribing does not mark the next value '
                           'as the one from subscribing'),
-                         ('print_trail();', 'fail() does not print the trail'),
+                         ('log_trail();', 'fail() does not log the trail'),
                          ('how each step ended', 'the trail does not say what ended each step'),
                          ('already had on subscribing, before any request', 'the trail does not name a value '
                           'from subscribing')):
@@ -7270,7 +7270,7 @@ def check_internal_names(report):
             'static constexpr uint32_t cReconnectSeconds{ 10 };',
             'static constexpr uint32_t cConnectSeconds{ 20 };', 'inline Unit & self()')
     hidden = [spelt for spelt in used if gen_skeleton.is_internal(spelt)]
-    shown = [spelt for spelt in ('void print_trail()', 'bool mKeptLevel{ false };',
+    shown = [spelt for spelt in ('void log_trail()', 'bool mKeptLevel{ false };',
                                  'uint32_t mIdleTicks{ 0 };', 'void forget_late_bay_1()')
              if not gen_skeleton.is_internal(spelt)]
     if hidden or shown:
@@ -9154,15 +9154,16 @@ def check_generated_proofs(report):
                         'scenario section it meant: {}'.format(near.strip()[-300:]))
             return
         held = [text for text in mains if '"{}"'.format(gen_skeleton.HOLD_FLAG) in text]
-        if not held or 'main() read {} before the model loaded'.format(
-                gen_skeleton.HOLD_FLAG) not in held[0]:
-            report.fail('generated-proofs', 'the main() that reads {} does not say so at its '
-                        'section'.format(gen_skeleton.HOLD_FLAG))
+        if not held or 'has_argument("--name") in any section, set before the model loads' \
+                not in held[0] or '_argValues = argv;' not in held[0]:
+            report.fail('generated-proofs', 'the main() that reads {} does not keep its '
+                        'arguments for has_argument() or does not say so at its section'
+                        .format(gen_skeleton.HOLD_FLAG))
             return
     report.ok('generated-proofs', 'a stepped two-process project gets start-order, its '
               'consumer first; the worksheet says a measured value is a pattern and how a '
               'scenario of your own is sent, its example the lead alone; a misspelt expect_ '
-              'section is offered the right one; the hold-reading main() says so')
+              'section is offered the right one; the hold-reading main() keeps its arguments for has_argument() and says so')
 
 
 def check_worksheet_changes_shown(report):

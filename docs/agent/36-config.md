@@ -77,7 +77,7 @@ scope line; matching that is the tidier habit.
 
 | Namespace | Controls | An application normally sets |
 |---|---|---|
-| `config::` | schema version, default buffer block size, and the dispatcher event queue: `queue::capacity`, `queue::timeout`, `queue::drop` | only `version`; the queue keys are for tuning, and `../wiki/05b-areg-configuration-file.md` explains them |
+| `config::` | schema version, default buffer block size, and the dispatcher event queue: `queue::capacity`, `queue::timeout`, `queue::drop` | only `version`; the queue keys are for tuning: `capacity` counts messages of any size (default 1024), a sender to a full queue waits up to `timeout` (default 10 s, about 24 days in a debug build) and then loses the message, at once with `drop`; `../wiki/05b-areg-configuration-file.md` has the rest |
 | `log::` | everything about logging: targets, scopes, file names, layouts | yes, always -- `34-logging.md` is the page for it |
 | `service::` | `list`, the remote services an application may connect to (`router \| logger`) | rarely; the default names both |
 | `router::` | how to reach `mtrouter`: `service`, `connect`, `enable::tcpip`, `address::tcpip`, `port::tcpip` | yes, for any multi-process application not on one machine |

@@ -122,8 +122,8 @@ step 7: session ended
 step 8: card retained, further request refused: no card
 ```
 
-Then exit. **Exit code 0 if every expectation held, non-zero otherwise**, printing
-which step failed. The customer program must survive the ATM being started after it.
+Then exit. **Exit code 0 if every expectation held, non-zero otherwise**.
+The customer program must survive the ATM being started after it.
 
 ### Proving it
 

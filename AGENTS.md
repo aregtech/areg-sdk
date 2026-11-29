@@ -38,7 +38,7 @@ replacement of a removed one and reports a method the framework declares nowhere
 | Start a new project by hand | `docs/agent/10-new-project.md` |
 | Define an interface; what to override, what to call | `docs/agent/20-service-interface.md` (section 3: the names) |
 | Implement a provider, a consumer, or the model | no page: `gen_skeleton.py --app` wrote all three, compiling and running; write the bodies its worksheet asks for. `docs/agent/30-provider.md`, `docs/agent/31-consumer.md`, `docs/agent/32-model.md` only at a section `docs/agent/05-design.md` or `docs/agent/51-debug.md` cites; several services in one component: `docs/agent/24-component.md` |
-| Worker thread, or a plain one (which: `docs/agent/37-threads.md` section 2); watchdog, model built at run time | a provider's: `workers` of its service in design.json, `"start": false` if started on request; otherwise copy `docs/agent/recipes/07-worker-events/`; `docs/agent/38-workers.md`; `docs/agent/37-threads.md` |
+| Worker thread, or a plain one (which: `docs/agent/37-threads.md` section 2); watchdog, model built at run time | a provider's: `workers` of its service in design.json, `"start": false` if started on request, as its template note says, no page before the design; otherwise copy `docs/agent/recipes/07-worker-events/`; `docs/agent/38-workers.md`; `docs/agent/37-threads.md` |
 | Send a custom event between threads | `docs/agent/23-events.md` |
 | Do periodic or delayed work | `docs/agent/33-timers.md` |
 | Log from code; read a program's log | `docs/agent/34-logging.md` |

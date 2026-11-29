@@ -26,13 +26,16 @@ an enumeration, a structure and the service name keep the name the document give
 reachable as `<Name>::Thing`. The authoritative table, with the transform each kind of
 name goes through, is `20-service-interface.md` section 3.
 
-## A consumer that drives a scenario
+## A program that drives a scenario
 
-List it as `"steps"` of its interface in `design.json`: each step sends a request,
+A consumer that runs a sequence and then exits with its result, a test of the other
+programs or a batch client, lists it as `"steps"` of its interface in `design.json`:
+each step sends a request,
 awaits a response, broadcast or attribute, or waits some milliseconds. The generator
 writes the sequence, and the worksheet has one `step_<name>` check per awaiting step,
 which may call `fail("why")`, `stay()` or `go_to(Step::Name)`, so a scenario that
-branches fits it too. `gen_docs.py --example`
+branches fits it too. `fail("why")` logs `FAIL [step_<name>]: why` and ends the
+program with exit code 1, the line a scenario quotes for it. `gen_docs.py --example`
 shows three steps. An argument is written as the value reads and the generator spells
 it in C++: it quotes a `String` and qualifies a field of an enumeration, so
 `"mode": "Eco"` is enough. `"raw:<c++>"` passes C++ through.

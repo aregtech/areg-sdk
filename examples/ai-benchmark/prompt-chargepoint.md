@@ -137,8 +137,8 @@ step 8: bay 3 reset, idle and 0 kWh, suspend and reset refused
 step 9: bay 3 done, 2 kWh
 ```
 
-Then exit. **Exit code 0 if every expectation held, non-zero otherwise**, printing
-which step failed. The driver must survive the manager being started after it, and the
+Then exit. **Exit code 0 if every expectation held, non-zero otherwise**.
+The driver must survive the manager being started after it, and the
 manager must survive the station being started after it.
 
 ### Proving it
