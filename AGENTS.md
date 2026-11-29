@@ -113,8 +113,10 @@ repository's own corpus.
 
 ## 6. Rules
 
-**Never edit a generated file.** The generate target is rewritten on every build;
-change the `.siml`, `.fsml` or `.dtml` it came from.
+**Never edit generated code: what `tools/codegen.jar` writes from a `.siml`, `.dtml` or
+`.fsml`** into the generate directory (`build/generate/`, or the one `AREG_GENERATE_DIR`
+names). Every build rewrites it: change the document it came from. The files the agent
+tools scaffold in `src/` are not generated code: they are yours.
 
 Every other rule is a mistake that compiles cleanly and fails later, and
 `tools/agent/check_contract.py` reports each at its file and line with its fix, from the

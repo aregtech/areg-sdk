@@ -255,7 +255,7 @@ TODO_MARKER_RE = re.compile(r'//\s*TODO\(you\)\s+([A-Za-z_][\w]*)\s*:\s*(.*?)\s*
 
 CHECKS = [
     ('P-01', 'advice',  'a generated file among the application sources, or an '
-     'unstamped source file under the generate target'),
+     'unstamped source file under the generate directory'),
     ('P-02', 'error',   'a member that no service document declares'),
     ('P-03', 'error',   'REGISTER_DEPENDENCY naming no registered role'),
     ('P-04', 'error',   'a request or a subscription in a component constructor'),
@@ -497,8 +497,8 @@ def check_generate_target(base, findings, read):
                     continue
                 findings.append(Finding(
                     'P-01', 'advice', full, 1,
-                    'this file is under the generate target and carries no generator '
-                    'banner. The next build rewrites the target and the file is gone; '
+                    'this file is under the generate directory and carries no generator '
+                    'banner. The next build rewrites the directory and the file is gone; '
                     'keep it with the application sources'))
 
 
@@ -860,7 +860,7 @@ def check_file(path, lines, known, findings, serves=True):
             findings.append(Finding(
                 'P-01', 'advice', path, number + 1,
                 'this file carries the generator banner, so it is a copy of a '
-                'file under the generate target. The next build rewrites the '
+                'file under the generate directory. The next build rewrites the '
                 'original and the copy silently stops matching it; change the '
                 'service document instead'))
             break

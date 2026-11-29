@@ -2268,7 +2268,7 @@ def check_duplication(report):
 
 
 def check_generated_code(report):
-    if 'Never edit a generated file' not in read('AGENTS.md'):
+    if 'Never edit generated code: what `tools/codegen.jar` writes' not in read('AGENTS.md'):
         report.fail('generated', 'AGENTS.md does not state the rule against editing '
                     'generated files')
     shipped = []
@@ -2911,6 +2911,7 @@ def run():
     check_own_sources(report)
     check_watcher_connect(report)
     check_role_steps(report)
+    check_role_answers_apart(report)
     check_used_clients(report)
     check_removed_marker_body(report)
     check_owner_forward(report)
@@ -7104,6 +7105,11 @@ def check_step_driver(report):
             report.fail('step-driver', 'a failure during the generated hold step names '
                                        '"no step" instead of the step')
             return
+        if 'if (mHoldOnce && (mStep < Step::PeerLostLead) && (step > Step::PeerLostHold))' \
+                not in source or 'next = mAfterHold;' not in source:
+            report.fail('step-driver', 'a go_to() past the --hold steps skips them, and the '
+                                       'peer-lost stop never fires')
+            return
         checks = sorted(re.findall(r'TODO\(you\) (step_\w+):', source))
         if checks != ['step_open_gate', 'step_watch_width']:
             report.fail('step-driver', 'the steps that await something should carry one '
@@ -10150,6 +10156,79 @@ def check_own_sources(report):
         return
     report.ok('own-sources', 'a "sources" file is one worksheet section, compiled into the '
               'program of its folder; an unknown folder is refused')
+
+
+# A driver of role north that also uses role centre of the same interface, with one
+# request to each in flight, and a deployment that gives the provider program argv.
+ROLES_APART_DESIGN = {
+    'interfaces': [{
+        'name': 'Zone', 'category': 'Public', 'description': 'One zone.',
+        'attributes': [{'name': 'Level', 'type': 'int32', 'notify': 'OnChange'}],
+        'requests': [{'name': 'set_level', 'params': [{'name': 'level', 'type': 'int32'}],
+                      'answer': [{'name': 'accepted', 'type': 'bool'}]}],
+        'steps': [{'name': 'send_north', 'send': 'set_level', 'args': {'level': 1}, 'wait': 1},
+                  {'name': 'send_centre', 'role': 'centre', 'send': 'set_level',
+                   'args': {'level': 2}, 'wait': 1},
+                  {'name': 'accept_north', 'await': 'set_level'},
+                  {'name': 'accept_centre', 'role': 'centre', 'await': 'set_level'}]}],
+    'programs': [
+        {'name': 'host', 'components': [{'provides': 'Zone', 'roles': ['north', 'centre']}]},
+        {'name': 'panel', 'components': [{'name': 'operator', 'drives': 'Zone', 'role': 'north',
+                                          'uses': [{'service': 'Zone', 'role': 'centre'}]}]}],
+    'deployments': [{'name': 'centre_local', 'place': {'centre': 'panel'}}]}
+
+
+def check_role_answers_apart(report):
+    """Answers owed by two roles of one interface are counted apart: one step per role
+    collects its own, and none is said to collect the other's. has_argument() is offered
+    only by the main() that defines it."""
+    tools = os.path.join(ROOT, 'tools', 'agent')
+    holder = tempfile.mkdtemp(prefix='areg-roles-apart-')
+    try:
+        if subprocess.run([sys.executable, os.path.join(tools, 'setup_project.py'),
+                           '--name', 'apart', '--root', holder, '--mode', 'ipc',
+                           '--sdk-root', ROOT, '--quiet'],
+                          capture_output=True, text=True).returncode != 0:
+            report.fail('roles-apart', 'the scaffold no longer lays out a project')
+            return
+        with open(os.path.join(holder, 'design.json'), 'w', encoding='utf-8') as handle:
+            json.dump(ROLES_APART_DESIGN, handle)
+        for command in (['gen_docs.py', '--outdir', 'src/services', '--force', '--chained',
+                         '--spec', 'design.json'],
+                        ['gen_skeleton.py', '--programs', '--services', 'src/services',
+                         '--force', '--spec', 'design.json']):
+            done = subprocess.run([sys.executable, os.path.join(tools, command[0])] +
+                                  command[1:], cwd=holder, stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT, universal_newlines=True)
+            if done.returncode != 0:
+                report.fail('roles-apart', 'one request in flight to each of two roles of one '
+                            'interface, each answer awaited by a step of its role, is refused: '
+                            '{}'.format(done.stdout.strip()[-300:]))
+                return
+        texts = {}
+        for path in glob.glob(os.path.join(holder, 'src', '*', '*.?pp')):
+            with open(path, encoding='utf-8') as handle:
+                texts[os.path.relpath(path, holder).replace(os.sep, '/')] = handle.read()
+    finally:
+        shutil.rmtree(holder, ignore_errors=True)
+    driver = ''.join(text for name, text in texts.items()
+                     if name.startswith('src/panel/') and 'Consumer' in name)
+    if 'it collects the answers to' in driver:
+        report.fail('roles-apart', 'a step of one role is said to collect the answers of '
+                                   'another role')
+        return
+    clause = 'has_argument("--name") in any section'
+    host, panel = texts.get('src/host/main.cpp', ''), texts.get('src/panel/main.cpp', '')
+    if 'char * argv[]' not in host or clause in host or 'bool has_argument(' in host:
+        report.fail('roles-apart', 'the provider main() that takes argv for its deployments '
+                                   'offers has_argument(), which it does not define')
+        return
+    if clause not in panel or 'bool has_argument(const char * flag)' not in panel:
+        report.fail('roles-apart', 'the driver main() no longer defines has_argument() or '
+                                   'no longer offers it at its section')
+        return
+    report.ok('roles-apart', 'two roles of one interface are owed their answers apart, and '
+                             'only the main() that defines has_argument() offers it')
 
 
 def check_role_steps(report):

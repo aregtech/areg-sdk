@@ -175,10 +175,10 @@ Each place your logic goes is one marker line, `// TODO(you) <name>: <what>`. Th
 command prints every marker; `gen_skeleton.py --todos` reprints those left, each as its
 `bodies.txt` section.
 
-**Two kinds of code.** `build/generate/` is rewritten from the documents on every
-build: never edit it. `src/` is yours: change it only through `bodies.txt` and
-`fix.txt`, which fill its markers. Code the tool writes no shape for -- a consumer's
-worker thread -- is a file of your own, registered in `main.cpp` (`37-threads.md`,
+**Two kinds of code.** Generated code, `codegen.jar`'s output in `build/generate/`, is
+rewritten on every build: never edit it. `src/` is yours: change it only through
+`bodies.txt` and `fix.txt`, which fill its markers. Code the tool writes no shape for --
+a consumer's worker thread -- is a file of your own, registered in `main.cpp` (`37-threads.md`,
 `32-model.md`, `10-new-project.md`): a `"sources"` entry of `design.json`, compiled, its
 code one worksheet section. `--regenerate` drops what is outside the markers.
 
@@ -282,8 +282,7 @@ useful result; a half-built application is not.
   `<areg-sdk>/docs/agent/` or `<areg-sdk>/tools/agent/`. A `find`, `locate` or `ls -R`
   outside your project runs for minutes. Report a path that does not resolve and
   continue without it.
-- Never edit a file under `build/generate/`: every build rewrites it. Change
-  `design.json` instead.
+- Never edit generated code (section 5): change `design.json` instead.
 - Never diagnose a refused document from a schema. Read the
   `error[<number>/<RULE_NAME>]` message, its `file:line:col:` prefix and its `fix:`
   line where it carries them, else run

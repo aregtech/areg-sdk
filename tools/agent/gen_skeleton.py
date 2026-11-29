@@ -3984,15 +3984,63 @@ def steps_of(specs, iface, used=None, driven_role=None):
     return steps
 
 
+def held_range(steps):
+    """The enumerators of the first and the last --hold step, or None when there is none."""
+    held = [step['enum'] for step in steps if step.get('hold')]
+    return (held[0], held[-1]) if held else None
+
+
+def go_to_lines(steps):
+    """The driver's go_to(). With --hold steps, a jump from before them to after them
+    runs them once first, then goes where it was sent."""
+    held = held_range(steps)
+    if held is None:
+        return ['    //! Makes this the next step instead of the one listed after the current.',
+                '    void go_to(Step step)',
+                '    {   mNext = step; mJumped = true; }']
+    first, last = held
+    return ['    //! Makes this the next step instead of the one listed after the current.',
+            '    //! Until the hold has held, a jump past Step::{} goes through it.'.format(last),
+            '    void go_to(Step step)',
+            '    {',
+            '        if (mHoldOnce && (mStep < Step::{}) && (step > Step::{}))'.format(first, last),
+            '        {',
+            '            mAfterHold = step;',
+            '            step = Step::{};'.format(first),
+            '        }',
+            '',
+            '        mNext = step;',
+            '        mJumped = true;',
+            '    }']
+
+
+def complete_tail(steps):
+    """The end of complete(): begins the next step, after the hold the one a jump chose."""
+    held = held_range(steps)
+    if held is None:
+        return ['        begin(mJumped ? mNext : static_cast<Step>(static_cast<uint32_t>(mStep) '
+                '+ 1));']
+    return ['        Step next{ mJumped ? mNext : static_cast<Step>(static_cast<uint32_t>(mStep) '
+            '+ 1) };',
+            '        if ((mStep == Step::{}) && (mAfterHold != Step::Start))'.format(held[1]),
+            '        {',
+            '            next = mAfterHold;',
+            '            mAfterHold = Step::Start;',
+            '        }',
+            '',
+            '        begin(next);']
+
+
 def mark_collectors(steps):
     """Sets "collects" on a step that only awaits an answer and takes several still owed:
-    the names of the steps that sent them with "wait", as gen_docs.py counts them."""
+    the names of the steps that sent them with "wait", as gen_docs.py counts them: apart
+    for each provider, the driven one and each used role."""
     owed = {}
     for index, step in enumerate(steps):
         source = step['source']
         mine = source.response_of.get(step['send']) if step['send'] is not None else None
         awaits = step['awaits'][1] if step['awaits'] else None
-        pending = owed.setdefault(id(source), {})
+        pending = owed.setdefault((id(source), step['role']), {})
         if mine is not None and awaits == mine:
             pending.pop(mine, None)
         elif awaits is not None and pending.get(awaits):
@@ -4001,7 +4049,7 @@ def mark_collectors(steps):
                 rest = 0
                 for each in steps[index + 1:]:
                     if each['send'] is not None or each['wait'] or each['source'] is not source \
-                            or each['awaits'] != step['awaits']:
+                            or each['role'] != step['role'] or each['awaits'] != step['awaits']:
                         break
                     rest += 1
                 take = max(1, len(pending[awaits]) - rest)
@@ -4582,7 +4630,7 @@ def driver_lines(steps, holds, cls, iface=None, latches=None):
               '            return;',
               '        }',
               '',
-              '        begin(mJumped ? mNext : static_cast<Step>(static_cast<uint32_t>(mStep) + 1));',
+              ] + complete_tail(steps) + [
               '    }',
               '',
               '    //! Keeps the current step for the next arrival it awaits.',
@@ -4594,9 +4642,7 @@ def driver_lines(steps, holds, cls, iface=None, latches=None):
               '    void end_step()',
               '    {   mHeld = false; complete(); }',
               '',
-              '    //! Makes this the next step instead of the one listed after the current.',
-              '    void go_to(Step step)',
-              '    {   mNext = step; mJumped = true; }',
+              ] + go_to_lines(steps) + [
               '',
               '    Step  mStep{ Step::Start };   //!< The step the scenario is on.',
               '    Step  mNext{ Step::Start };   //!< The step go_to() chose.',
@@ -4604,6 +4650,8 @@ def driver_lines(steps, holds, cls, iface=None, latches=None):
               '    bool  mHeld{ false };         //!< True once stay() kept the step.',
               '    bool  mRan{ false };          //!< True once a check of this step ran.',
               '    bool  mEnding{ false };       //!< True until the running check ends its step.',
+              ] + (['    Step  mAfterHold{ Step::Start };   //!< Where a go_to() through the '
+                    'hold goes on.'] if held_range(steps) else []) + [
               '']
     if holds:
         lines += ['    //! Starts the wait of the current step, in milliseconds.',
@@ -5454,11 +5502,10 @@ def main_top(program=''):
                    '// line', 0), '']
 
 
-def main_run(body, program=''):
+def main_run(body, program='', argued=False):
     """The main() lines with the section for what the program starts once its model is
-    loaded and before it waits to quit."""
+    loaded and before it waits to quit. argued: this main.cpp defines has_argument()."""
     slot = 'main_run' + ('_' + program if program else '')
-    held = any('char * argv[]' in line for line in body)
     lines = []
     for line in body:
         lines.append(line)
@@ -5467,7 +5514,7 @@ def main_run(body, program=''):
                                 'before it waits to quit: a thread, an event loop, a reader; '
                                 'quit_with(code) ends the program.{} Or one // line'.format(
                                     ' An argument of your own: has_argument("--name") in any '
-                                    'section, set before the model loads.' if held else ''),
+                                    'section, set before the model loads.' if argued else ''),
                                 4))
     return lines
 
@@ -5742,6 +5789,9 @@ HOLD_DECLARATION = ['//! True when main() was given "{}". Defined next to main()
                     'bool has_argument(const char * flag);',
                     '']
 
+# has_argument() alone, for the other components of the program that defines it.
+ARGUMENT_DECLARATION = HOLD_DECLARATION[3:]
+
 MAIN_INCLUDES = ['#include "areg/base/areg_global.h"',
                  '#include "areg/appbase/Application.hpp"',
                  '#include "areg/base/String.hpp"',
@@ -5912,7 +5962,7 @@ def app_files(iface, mode, include_root, machine=None, steps=(), driver=None, ti
                  '    END_REGISTER_THREAD("ConsumerThread")',
                  'END_MODEL(_modelName)',
                  '']
-    consumer += main_run(HOLD_MAIN if hold else EXIT_MAIN, 'consumer')
+    consumer += main_run(HOLD_MAIN if hold else EXIT_MAIN, 'consumer', bool(hold))
     return produced + [(PROVIDER_DIR[mode] + 'main.cpp', '\n'.join(provider)),
                        (CONSUMER_DIR[mode] + 'main.cpp', '\n'.join(consumer))]
 

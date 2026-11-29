@@ -237,7 +237,7 @@ signature differs, so the mangled name does not match.
 
 ## The generated code does not match the document
 
-Delete the generate target and build again. The generator skips files that are already
+Delete the generate directory (`build/generate/`) and build again. The generator skips files that are already
 current, so a partial or interrupted run can leave old code in place. Passing `--force`
 to the generator has the same effect.
 

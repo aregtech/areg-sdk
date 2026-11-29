@@ -67,7 +67,9 @@ def passed_lines(build, only=None, again=False):
         lines = ['Every step passed, the scenarios included. A requirement of the task a run '
                  'can show is proven only by a line above: add every one no line shows, as '
                  'steps or scenarios, in one fix.txt call. This is asked once: the next pass '
-                 'is final. One no run can show is reported as not shown.']
+                 'is final. One no run can show is reported as not shown. The generated '
+                 'fail() logs "FAIL" and exits 1; a passing scenario with "exit": 1, such '
+                 'as peer-lost, shows that exit: add no test-only option for it.']
     return lines + [
         'Report from the lines printed above; each process\'s whole output is '
         '{}<scenario>/<n>-<process>.log, n its place in "procs" from 0: grep there '
@@ -116,7 +118,7 @@ ADVICE = {
              '--write fix.txt <<\'AREG_EOF\'.',
     'build': 'the compiler refused a source. The errors are above, each with the '
              'line it is on: no second command is needed to see them. Never edit the '
-             'generated file. A provider that is abstract means the document gained a '
+             'code codegen.jar generated. A provider that is abstract means the document gained a '
              'request the application has no handler for: add the handler, or '
              '--regenerate and fill the markers again. ' + EDIT_HOW,
 }

@@ -2424,12 +2424,11 @@ def check_sequences(project):
                               for entry in listed(svc, key))
                 awaited |= set(name for name, entry in requests.items()
                                if 'answer' in entry or entry.get('response'))
-                owe_answers(step, requests, owed.setdefault(svc.get('name'), {}), where,
-                            steps[index + 1:])
-                count_sent(step, requests,
-                           sent.setdefault((svc.get('name'),
-                                            '' if svc is spec else role_key(step)), {}), where,
-                           steps[index + 1:])
+                party = (svc.get('name'), step_party(step, driven))
+                owe_answers(step, requests, owed.setdefault(party, {}), where,
+                            steps[index + 1:], driven)
+                count_sent(step, requests, sent.setdefault(party, {}), where,
+                           steps[index + 1:], driven)
                 if not isinstance(name, str) or not IDENTIFIER.match(name):
                     fail('{} has no name a C++ identifier can carry'.format(here))
                 key = name.replace('_', '').lower()
@@ -2525,7 +2524,7 @@ def answer_of(requests, name):
     return entry.get('response') or (name if 'answer' in entry else None)
 
 
-def owe_answers(step, requests, owed, where, later=()):
+def owe_answers(step, requests, owed, where, later=(), driven=()):
     """Counts the answers still to come from steps that send and wait a time, and refuses
     a step that awaits its own answer while one of them may arrive first. Awaiting any
     other message settles them: the provider answered before it sent that. A step that
@@ -2555,8 +2554,8 @@ def owe_answers(step, requests, owed, where, later=()):
             rest = 0
             for each in later:
                 if not isinstance(each, dict) or each.get('send') is not None \
-                        or each.get('wait') or each.get('role') != step.get('role') \
-                        or answer_of(requests, each.get('await')) != awaits:
+                        or each.get('wait') or answer_of(requests, each.get('await')) != awaits \
+                        or step_party(each, driven) != step_party(step, driven):
                     break
                 rest += 1
             take = max(1, len(owed[awaits]) - rest)
@@ -2573,7 +2572,13 @@ def role_key(step):
     return role.replace(' ', '_') if isinstance(role, str) else ''
 
 
-def count_sent(step, requests, sent, where, later=()):
+def step_party(step, driven=()):
+    """The provider a step sends to and awaits: '' for the driven one, else its used role."""
+    role = step.get('role') if isinstance(step, dict) else None
+    return '' if role is None or role in driven else role_key(step)
+
+
+def count_sent(step, requests, sent, where, later=(), driven=()):
     """Counts the answers of one role's requests that no step has taken yet, and refuses
     a step that only awaits an answer when none is still to come."""
     answers = set(answer_of(requests, name) for name in requests) - {None}
@@ -2613,8 +2618,8 @@ def count_sent(step, requests, sent, where, later=()):
         rest = 0
         for each in later:
             if not isinstance(each, dict) or each.get('send') is not None \
-                    or each.get('wait') or each.get('role') != step.get('role') \
-                    or answer_of(requests, each.get('await')) != awaits:
+                    or each.get('wait') or answer_of(requests, each.get('await')) != awaits \
+                    or step_party(each, driven) != step_party(step, driven):
                 break
             rest += 1
         take = max(1, entry['open'] - rest)

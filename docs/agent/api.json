@@ -573,7 +573,7 @@
     {
       "id": "P-01",
       "rule": "Never edit a generated file.",
-      "detect": "the generator banner in a file among the application sources, or a source file without it under the generate target"
+      "detect": "the generator banner in a file among the application sources, or a source file without it under the generate directory"
     },
     {
       "id": "P-02",

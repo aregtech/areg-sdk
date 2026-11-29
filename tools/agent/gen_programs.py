@@ -46,6 +46,7 @@ class Component:
         self.cls = None
         self.steps = ()
         self.hold = None
+        self.argued = False
         self.name = entry.get('name')
         self.thread = entry.get('thread')
         self.workers = ()
@@ -151,6 +152,9 @@ def components_of(project, specs, services_dir):
             name = (prefix if used[iface.name] > here else '') + \
                 (label if here > 1 else '') + iface.name + 'Client'
             component.clients.append((iface, roles, name))
+    argued = set(id(c.program) for c in found if c.hold)
+    for component in found:
+        component.argued = id(component.program) in argued
     names = {}
     for component in found:
         for name in [component.cls] + [c[2] for c in component.clients] + \
@@ -688,7 +692,7 @@ def component_classes(component, specs, include_root):
         bases += ['#include "{}.hpp"'.format(worker['name']) for worker in component.workers]
         bases.append(gs.marker('includes', gs.INCLUDES_HINT, 0))
         slot, hint = 'provider_state', None
-        prelude = gs.QUIT_DECLARATION
+        prelude = gs.QUIT_DECLARATION + (gs.ARGUMENT_DECLARATION if component.argued else [])
         brief = 'Provider of the {} service.'.format(iface.name)
     elif component.kind == 'drives':
         lines = gs.consumer_class(iface, component.cls, component.steps,
@@ -698,7 +702,8 @@ def component_classes(component, specs, include_root):
         hint = ('the members and helpers your checks need, defined here, or one // line '
                 'saying none is needed; the step the scenario is on is mStep already'
                 if component.steps else None)
-        prelude = gs.QUIT_DECLARATION + (gs.HOLD_DECLARATION if component.hold else [])
+        prelude = gs.QUIT_DECLARATION + (gs.HOLD_DECLARATION if component.hold else
+                                         gs.ARGUMENT_DECLARATION if component.argued else [])
         brief = 'Consumer of the {} service; it drives the scenario.'.format(iface.name)
     else:
         driver = dict(gs.driver_of(specs, iface))
@@ -707,7 +712,7 @@ def component_classes(component, specs, include_root):
         lines = watcher_class(iface, component.cls, driver)
         bases = ['#include "{}/{}ConsumerBase.hpp"'.format(include_root, iface.name)]
         slot, hint = 'watcher_state', None
-        prelude = gs.QUIT_DECLARATION
+        prelude = gs.QUIT_DECLARATION + (gs.ARGUMENT_DECLARATION if component.argued else [])
         brief = 'Watcher of the {} service: it subscribes and reacts.'.format(iface.name)
     if component.kind != 'provides':
         bases.append(gs.includes_marker(slot, 'consumer' if component.kind == 'drives'
@@ -887,7 +892,8 @@ def program_main(program, components, placements):
                   '    return model;',
                   '}',
                   '']
-    body = gs.HOLD_MAIN if driver is not None and driver.hold else gs.EXIT_MAIN
+    held = driver is not None and bool(driver.hold)
+    body = gs.HOLD_MAIN if held else gs.EXIT_MAIN
     if chosen:
         selected = ['int main(int argc, char * argv[])',
                     '{',
@@ -903,9 +909,9 @@ def program_main(program, components, placements):
                     '']
         rest = body[3:]
         lines += gs.main_run(selected + [line.replace('(_modelName)', '(model)')
-                                          for line in rest], gs.snake(name))
+                                          for line in rest], gs.snake(name), held)
     else:
-        lines += gs.main_run(body, gs.snake(name))
+        lines += gs.main_run(body, gs.snake(name), held)
     return (program_dir(program) + 'main.cpp', '\n'.join(lines)), mine
 
 

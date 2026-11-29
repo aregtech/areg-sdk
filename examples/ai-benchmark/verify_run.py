@@ -19,6 +19,7 @@ import copy
 import json
 import os
 import re
+import shutil
 import signal
 import statistics
 import subprocess
@@ -420,15 +421,36 @@ def claimed(run_dir):
     return claims[-1] if claims else (None, None)
 
 
-def run(scenario, build_dirs):
-    """Runs one scenario. Returns (passed, detail, observed, wall, cpu)."""
+# The folder under which a failed probe run keeps its process logs, set by main().
+PROBE_LOGS = [None]
+
+
+def kept_note(kept):
+    """Where the logs of a failed probe run were kept, or nothing."""
+    folder = os.path.join(PROBE_LOGS[0], kept) if PROBE_LOGS[0] else None
+    return '; logs: ' + folder if folder and os.path.isdir(folder) else ''
+
+
+def run(scenario, build_dirs, kept=None):
+    """Runs one scenario. Returns (passed, detail, observed, wall, cpu).
+
+    With kept, a failed run's process logs stay in PROBE_LOGS/<kept>, the first
+    failure of that name only.
+    """
     observed = {}
+    spool = os.path.join(PROBE_LOGS[0], '.current') if kept and PROBE_LOGS[0] else None
     before = run_scenarios.child_cpu()
     started = time.time()
     passed, _, detail = run_scenarios.run_scenario(scenario, build_dirs, False, True,
-                                                   observed)
+                                                   observed, keep=spool)
     wall = time.time() - started
     cpu = None if before is None else run_scenarios.child_cpu() - before
+    if spool:
+        target = os.path.join(PROBE_LOGS[0], kept)
+        logs = os.path.join(spool, re.sub(r'[^\w.-]', '_', scenario.get('name', 'unnamed')))
+        if not passed and not os.path.exists(target) and os.path.isdir(logs):
+            shutil.move(logs, target)
+        shutil.rmtree(spool, ignore_errors=True)
     return passed, detail, observed, wall, cpu
 
 
@@ -570,7 +592,7 @@ def probe_repeat(scenario, build_dirs, count):
     for index in range(count):
         progress('repeat: run {} of {}{}'.format(
             index + 1, count, ', {:.0f}s each'.format(leads[-1]) if leads else ''))
-        passed, detail, observed, wall, cpu = run(scenario, build_dirs)
+        passed, detail, observed, wall, cpu = run(scenario, build_dirs, 'repeat')
         if outputs is None or (passed and not passes):
             outputs = observed.get('outputs') or {}
         if not passed:
@@ -585,7 +607,7 @@ def probe_repeat(scenario, build_dirs, count):
             loads.append(cpu / wall)
     evidence = '{} of {} passed'.format(passes, count)
     if first:
-        evidence += '; first failure: ' + first
+        evidence += '; first failure: ' + first + kept_note('repeat')
     return result('repeat', passes == count, evidence), leads, loads, outputs or {}, ends
 
 
@@ -600,9 +622,9 @@ def probe_start_order(scenario, build_dirs, normal_passed):
     order = [lead] + [p for p in procs if p is not lead]
     timeout = float(scenario.get('timeout', 60)) + START_DELAY
     passed, detail, _, _, _ = run(variant(scenario, 'start-order', order, timeout),
-                                  build_dirs)
-    return result('start-order', passed, 'the rest started {:.0f}s after the lead: {}'
-                  .format(START_DELAY, detail))
+                                  build_dirs, 'start-order')
+    return result('start-order', passed, 'the rest started {:.0f}s after the lead: {}{}'
+                  .format(START_DELAY, detail, '' if passed else kept_note('start-order')))
 
 
 def judge_no_peer(name, observed):
@@ -1224,6 +1246,8 @@ def main():
         parser.error('a run directory is required')
 
     run_dir = os.path.abspath(args.run)
+    PROBE_LOGS[0] = os.path.join(run_dir, 'probe-logs')
+    shutil.rmtree(PROBE_LOGS[0], ignore_errors=True)
     work = os.path.join(run_dir, 'work')
     try:
         with open(os.path.join(work, 'scenarios.json'), encoding='utf-8') as handle:
