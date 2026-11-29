@@ -232,9 +232,9 @@ python3 <areg-sdk>/tools/agent/build_project.py --spec design.json --write bodie
 AREG_EOF
 ```
 
-Section 5's command with `--run`: after the build it starts the router and every
-program, and checks the lines each one logs. Exit 0 is a pass. **Use this same command
-after every fix**: applying, building and running are one request.
+Section 5's command with `--run`: once built, it starts the router and every program
+and checks the lines each logs. Exit 0 is a pass. **After every fix, use it with
+`--write fix.txt`**: applying, building and running are one request.
 
 **The peer going away is a scenario too**: a scenario-level `"stop"`. The generator
 writes it for a stepped consumer with a reconnect deadline; a trigger it cannot pick is

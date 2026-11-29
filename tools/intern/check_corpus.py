@@ -4192,12 +4192,18 @@ def check_feature_router(report):
                           'left out and then filled is named with gen_docs.py --rules')
 
 
-# Two defects planted in the shape the generator writes, not in a hand-made sample.
+# Defects planted in the shape the generator writes, not in a hand-made sample.
 # Each is an anchor the generated consumer carries and the text that replaces it.
 GENERATED_DEFECTS = (
     ('P-06', 'a blocking call in service_connected',
      '// Subscriptions are made here, and again after every reconnection.',
      'areg::Thread::sleep(1000);'),
+    ('P-06', 'a thread join in service_connected',
+     '// Subscriptions are made here, and again after every reconnection.',
+     'std::thread worker; worker.join();'),
+    ('B-08', 'a member call an areg class does not declare',
+     '// Subscriptions are made here, and again after every reconnection.',
+     'areg::String text; text.made_up_call();'),
     ('P-05', 'quitting where a lost provider arrives',
      '// TODO(you) peer_lost',
      'quit_with(1);   // TODO(you) peer_lost'),
@@ -4213,6 +4219,16 @@ GENERATED_DEFECTS = (
     ('B-02', 'an iterator taken from an areg container',
      '// Subscriptions are made here, and again after every reconnection.',
      'areg::ArrayList<int> seen; auto first = seen.begin();'),
+)
+
+# Code planted the same way that must not raise the rule named with it.
+GENERATED_CLEAN = (
+    ('P-06', 'a helper of its own named join',
+     '// Subscriptions are made here, and again after every reconnection.',
+     'struct Owner { void join(uint32_t) {} } owner; owner.join(1u);'),
+    ('B-08', 'a member of another object named like an areg variable',
+     '// Subscriptions are made here, and again after every reconnection.',
+     'const areg::String bay{ "b" }; entry->bay->request_suspend();'),
 )
 
 
@@ -5102,11 +5118,26 @@ def check_generated_defects(report):
                             'writes, though it reports the same defect in a handler '
                             'declared inline'.format(rule, what))
                 return
+        for rule, what, anchor, planted in GENERATED_CLEAN:
+            if anchor not in pristine:
+                report.fail('generated-defects',
+                            'the generated consumer no longer carries "{}", so {} '
+                            'cannot be planted where it belongs'.format(anchor, what))
+                return
+            with open(made, 'w', encoding='utf-8', newline='\n') as handle:
+                handle.write(pristine.replace(anchor, planted, 1))
+            found = contract()
+            if rule in found:
+                report.fail('generated-defects',
+                            '{} reports {}, which is no defect: '.format(rule, what)
+                            + next(line for line in found.splitlines() if rule in line))
+                return
         with open(made, 'w', encoding='utf-8', newline='\n') as handle:
             handle.write(pristine)
         report.ok('generated-defects',
-                  'the generated application is clean, and {} planted defect(s) in it '
-                  'are reported'.format(len(GENERATED_DEFECTS)))
+                  'the generated application is clean, {} planted defect(s) in it are '
+                  'reported and {} planted look-alike(s) are not'
+                  .format(len(GENERATED_DEFECTS), len(GENERATED_CLEAN)))
     finally:
         os.chdir(here)
         shutil.rmtree(holder, ignore_errors=True)
@@ -7535,7 +7566,7 @@ SHAPE_FACTS = (
     ('template', 'not that something happened'),
     ('template', 'at once or when the work is done'),
     ('steps', 'one step that only awaits the answer collects them all'),
-    ('steps', 'a broadcast sent at its end'),
+    ('steps', 'a broadcast sent at the work\'s end'),
     ('steps', 'so an until on a value it can hold before the work (idle, closed, 0) ends the step at once'),
     ('design', 'attributes are its data members, requests its methods, broadcasts its signals'),
     ('design', 'says what something is, not that something happened'),

@@ -111,8 +111,8 @@ CTOR_RE = re.compile(r'^\s*(?:explicit\s+)?(?:\w+::)?(\w+)\s*\('
                      r'[^;]*areg::ComponentEntry[^;]*\)')
 BLOCKING_RE = re.compile(
     r'\b(std::this_thread::sleep_for|std::this_thread::sleep_until|'
-    r'::?sleep|::?Sleep|usleep|nanosleep|\w+\.join|\w+->join|'
-    r'lock_until|wait_quit)\s*\(|'
+    r'::?sleep|::?Sleep|usleep|nanosleep|lock_until|wait_quit)\s*\(|'
+    r'\b\w+\s*(?:\.|->)\s*join\s*\(\s*\)|'
     r'\bwhile\s*\(\s*true\s*\)|\bfor\s*\(\s*;\s*;\s*\)')
 NON_TERMINAL_RE = re.compile(r'\b(Disconnected|ConnectionLost|Failed)\b')
 QUIT_RE = re.compile(r'\b(signal_quit|unload_model|release|quit_with)\s*\(')
@@ -167,7 +167,7 @@ LEGACY_ACCESSORS = {
     'getType': 'type', 'getValue': 'value', 'getValues': 'values',
     'getWord': 'word', 'getYear': 'year', 'isValid': 'is_valid',
 }
-LEGACY_CALL_RE = re.compile(r'(\w+)\s*(?:\.|->)\s*([A-Za-z]\w*)\s*\(')
+LEGACY_CALL_RE = re.compile(r'(?:(?<![.>:])|(?<=this->))\b(\w+)\s*(?:\.|->)\s*([A-Za-z]\w*)\s*\(')
 AREG_STATIC_CALL_RE = re.compile(r'\bareg::\w+::([A-Za-z]\w*)\s*\(')
 # B-08. Every snake_case member name the public headers declare, loaded from
 # docs/agent/members.json. Empty when the file is absent, which switches B-08 off.
@@ -190,7 +190,8 @@ AREG_ENUMERATOR_RE = re.compile(
 # B-08. A call on a variable, of any spelling that starts lower case. The variable has
 # to be an areg one for the rule to fire, so an application's own method is never
 # reported. Every framework member is snake_case, so a camelCase name is undeclared.
-SNAKE_CALL_RE = re.compile(r'\b(\w+)\s*(?:\.|->)\s*([a-z]\w*)\s*\(')
+# A name after ".", "->" or "::" is a member of another object, except after this->.
+SNAKE_CALL_RE = re.compile(r'(?:(?<![.>:])|(?<=this->))\b(\w+)\s*(?:\.|->)\s*([a-z]\w*)\s*\(')
 
 # B-08. A declaration whose type is not an areg one. A name declared both ways in
 # one file is left alone: which type it holds on a line is beyond a line reader.

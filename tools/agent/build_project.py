@@ -630,9 +630,18 @@ def split_scenarios(text):
 
     Returns ([(name, line, JSON text)], the rest). An object runs to the next "==" line.
     """
-    found, rest, current = [], [], None
+    found, rest, current, block = [], [], None, None
     for number, line in enumerate(text.split('\n'), 1):
         hit = SCENARIO_LINE.match(line)
+        if hit and block is not None:
+            fail('"== scenario {}" of line {} is inside the block of line {}: a scenario is '
+                 'no line of a file but a section of its own. End the block with ">>>>>>> '
+                 'REPLACE" before it and give "== scenario <name>" and its JSON object after '
+                 'the blocks. Nothing was written'.format(hit.group(1), number, block))
+        if EDIT_OPEN.match(line):
+            block = number
+        elif EDIT_CLOSE.match(line):
+            block = None
         if hit:
             current = [hit.group(1), number, []]
             found.append(current)
