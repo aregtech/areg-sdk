@@ -611,15 +611,25 @@ def probe_repeat(scenario, build_dirs, count):
     return result('repeat', passes == count, evidence), leads, loads, outputs or {}, ends
 
 
+def start_order_procs(scenario):
+    """The processes of the start-order probe: the lead first, the rest START_DELAY later,
+    judged by the lead's lines and every exit code."""
+    procs, lead = processes(scenario)
+    lead['delay'] = START_DELAY
+    for spec in procs:
+        if spec is not lead:
+            spec.pop('expect', None)
+            spec.pop('reject', None)
+    return [lead] + [p for p in procs if p is not lead]
+
+
 def probe_start_order(scenario, build_dirs, normal_passed):
     """The normal scenario with the lead started first and the rest after a delay."""
     if not normal_passed:
         return result('start-order', None, 'not evaluated: no passing normal run to start '
                       'out of order')
     progress('start-order: the rest start {:.0f}s after the lead'.format(START_DELAY))
-    procs, lead = processes(scenario)
-    lead['delay'] = START_DELAY
-    order = [lead] + [p for p in procs if p is not lead]
+    order = start_order_procs(scenario)
     timeout = float(scenario.get('timeout', 60)) + START_DELAY
     passed, detail, _, _, _ = run(variant(scenario, 'start-order', order, timeout),
                                   build_dirs, 'start-order')
@@ -1160,6 +1170,24 @@ SELF_TEST_LOST = (
      {'scenarios': [SELF_TEST_SMOKE]}, 'e_display'),
 )
 
+# The start-order processes: (binary, delay, expect, reject, exit) of each, in start order.
+SELF_TEST_START_ORDER = (
+    ('the lead first, judged by its lines; the rest by their exit codes',
+     {'name': 'smoke', 'procs': [
+         {'binary': 'e_controller', 'exit': 0, 'expect': ['ready']},
+         {'binary': 'e_display', 'delay': 0.5, 'exit': 0, 'expect': ['doors open'],
+          'reject': ['FAIL']},
+         {'binary': 'e_passenger', 'lead': True, 'delay': 1.0, 'exit': 0,
+          'expect': ['arrived'], 'reject': ['FAIL']}]},
+     [('e_passenger', 3.0, ['arrived'], ['FAIL'], 0), ('e_controller', None, None, None, 0),
+      ('e_display', 0.5, None, None, 0)]),
+    ('no lead marked: the last process leads; a process without exit keeps none',
+     {'name': 'smoke', 'procs': [
+         {'binary': 'x_provider', 'expect': ['up']},
+         {'binary': 'x_consumer', 'exit': 0, 'expect': ['done']}]},
+     [('x_consumer', 3.0, ['done'], None, 0), ('x_provider', None, None, None, None)]),
+)
+
 
 def self_test():
     """Every verdict against a case it has to get right. No build, no processes."""
@@ -1219,7 +1247,12 @@ def self_test():
         if got != wanted:
             failures.append('loss peer, {}: {} expected, got {}'.format(name, wanted, got))
     LOST_BINARY[0] = None
-    cases = (len(SELF_TEST_LOST) + len(SELF_TEST_NO_PEER) + len(SELF_TEST_LOSS) + len(SELF_TEST_LINES) + 1
+    for name, scenario, expected in SELF_TEST_START_ORDER:
+        got = [(p['binary'], p.get('delay'), p.get('expect'), p.get('reject'), p.get('exit'))
+               for p in start_order_procs(scenario)]
+        if got != expected:
+            failures.append('start-order, {}: {} expected, got {}'.format(name, expected, got))
+    cases = (len(SELF_TEST_START_ORDER) + len(SELF_TEST_LOST) + len(SELF_TEST_NO_PEER) + len(SELF_TEST_LOSS) + len(SELF_TEST_LINES) + 1
              + len(SELF_TEST_CHECKED) + len(SELF_TEST_TIMING) + len(SELF_TEST_RAN)
              + len(SELF_TEST_CLAIMS) + len(SELF_TEST_FROZEN) + len(SELF_TEST_NORMAL))
     for line in failures:

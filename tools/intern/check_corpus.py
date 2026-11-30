@@ -2921,6 +2921,7 @@ def run():
     check_peer_lost_scenario(report)
     check_generated_proofs(report)
     check_worksheet_changes_shown(report)
+    check_failed_call_tail(report)
     check_peer_hold_midrun(report)
     check_timer_restart(report)
     check_stepped_evidence(report)
@@ -5112,10 +5113,17 @@ LATE_SET_READ = ('    // TODO(you) broadcast_gate_moved: what this broadcast mea
 LATE_SET_SENT = ('    // TODO(you) request_widen: the rule this request carries out.',
                  '    broadcast_gate_moved(by, GateTypes::Reading());\n    set_width(by);')
 LATE_SET_AGAIN = '\n    broadcast_gate_moved(by, GateTypes::Reading());'
+# The width copied into a member by its update handler, and that member read by the
+# broadcast handler: P-20, naming the member.
+LATE_SET_COPY = (('        // TODO(you) update_width: the new value is ready to use.',
+                  '        mSeenWidth = Width;'),
+                 (LATE_SET_READ[0], '    if (mSeenWidth != width) { return; }'))
 
 
 def check_late_set_resent(report):
-    """P-20 reports a handler reading a value set after its message, not one sent again."""
+    """P-20 reports a handler reading a value set after its message, not one sent again,
+    names a member copy it reads, and leaves out a read outside the written body of a
+    file that has one."""
     tools = os.path.join(ROOT, 'tools', 'agent')
     holder = tempfile.mkdtemp()
     here = os.getcwd()
@@ -5135,26 +5143,46 @@ def check_late_set_resent(report):
             report.fail('p20-resend', 'the example application no longer carries the '
                         'broadcast_gate_moved and request_widen markers P-20 is planted at')
             return
-        with open(made, 'w', encoding='utf-8', newline='\n') as handle:
-            handle.write(consumer.replace(*LATE_SET_READ, 1))
+        sys.path.insert(0, tools)
+        import fill_markers
+        copied = consumer
+        for old, new in LATE_SET_COPY:
+            copied = copied.replace(old, new, 1)
+        written = consumer.replace(LATE_SET_READ[0], '\n'.join(
+            fill_markers.anchored(['    (void)width;'], '    ', 'broadcast_gate_moved')
+            + [LATE_SET_READ[1]]), 1)
         found = {}
-        for shape, body in (('once', LATE_SET_SENT[1]),
-                            ('again', LATE_SET_SENT[1] + LATE_SET_AGAIN)):
+        for shape, source, body in (
+                ('once', consumer.replace(*LATE_SET_READ, 1), LATE_SET_SENT[1]),
+                ('again', consumer.replace(*LATE_SET_READ, 1),
+                 LATE_SET_SENT[1] + LATE_SET_AGAIN),
+                ('member', copied, LATE_SET_SENT[1]),
+                ('generated', written, LATE_SET_SENT[1])):
+            with open(made, 'w', encoding='utf-8', newline='\n') as handle:
+                handle.write(source)
             with open(provider, 'w', encoding='utf-8', newline='\n') as handle:
                 handle.write(pristine.replace(LATE_SET_SENT[0], body, 1))
             done = subprocess.run([sys.executable, os.path.join(tools, 'check_contract.py'),
                                    '.', '--strict', '--allow-todo'],
                                   capture_output=True, text=True)
-            found[shape] = 'P-20' in done.stdout + done.stderr
+            said = done.stdout + done.stderr
+            found[shape] = 'P-20' in said and (shape != 'member' or 'reads mSeenWidth' in said)
         if not found['once']:
             report.fail('p20-resend', 'P-20 misses a broadcast sent before the set_width() '
                         'its handler reads')
         elif found['again']:
             report.fail('p20-resend', 'P-20 reports a broadcast that is sent again after '
                         'set_width(), though that second one carries the new width')
+        elif not found['member']:
+            report.fail('p20-resend', 'P-20 misses, or does not name, a member that '
+                        'on_width_update() copies the width into and the broadcast handler reads')
+        elif found['generated']:
+            report.fail('p20-resend', 'P-20 counts a read outside the written body of a file '
+                        'that has one')
         else:
-            report.ok('p20-resend', 'P-20 reports a value set after its message, and not a '
-                      'message sent again after the set')
+            report.ok('p20-resend', 'P-20 reports a value set after its message, names a member '
+                      'copy, and leaves out a message sent again after the set and a read '
+                      'outside the written bodies')
     finally:
         os.chdir(here)
         shutil.rmtree(holder, ignore_errors=True)
@@ -9342,6 +9370,57 @@ def check_worksheet_changes_shown(report):
         return
     report.ok('worksheet-changes', 'the worksheet changes of a design change are printed '
               'after a failed step and when bodies are written already, and a filled scenario block is no change')
+
+
+def check_failed_call_tail(report):
+    """A failing call ends on its error, inside the last 5,000 characters a harness keeps,
+    and prints at most FAILED_BUDGET: long worksheet changes become their one-line list."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools', 'agent'))
+    try:
+        import build_project
+    except Exception as failure:                    # noqa: BLE001 - reported, not raised
+        report.fail('failed-call-tail', 'build_project.py does not import: {}'.format(failure))
+        return
+    failing = ('import sys\nfor n in range(1, 301):\n'
+               '    print("x.cpp:{0}:1: error: e {0}".format(n))\nsys.exit(1)\n')
+    kept = list(build_project.WORKSHEET_CHANGES), list(build_project.WORKSHEET_POINTER)
+    long_changes = ['== section_{:03d} (line {}) '.format(n, n * 10).ljust(60, '-')
+                    for n in range(150)]
+    pointer = '== worksheet changed: 150 sections, see worksheet.txt'
+    outputs = []
+    holder = tempfile.mkdtemp()
+    try:
+        for changes in (long_changes, ['== timer_a (line 9)', '== timer_b (line 19)',
+                                       '== timer_c (line 29)']):
+            build_project.WORKSHEET_CHANGES[:] = changes
+            build_project.WORKSHEET_POINTER[:] = [pointer]
+            said = io.StringIO()
+            with contextlib.redirect_stdout(said):
+                build_project.run('build', [sys.executable, '-c', failing], holder, kept=3)
+            outputs.append(said.getvalue())
+    finally:
+        build_project.WORKSHEET_CHANGES[:] = kept[0]
+        build_project.WORKSHEET_POINTER[:] = kept[1]
+        shutil.rmtree(holder, ignore_errors=True)
+    wrong = []
+    long_out, short_out = outputs
+    if pointer not in long_out or long_changes[0] in long_out:
+        wrong.append('long worksheet changes are printed whole, not as their one-line list')
+    tail = long_out[-5000:]
+    if 'FAILED at step "build"' not in tail or 'x.cpp:1:1: error' not in tail:
+        wrong.append('the failure or its first error is not in the last 5,000 characters')
+    if len(long_out) > build_project.FAILED_BUDGET:
+        wrong.append('the call prints {} characters, more than {}'.format(
+            len(long_out), build_project.FAILED_BUDGET))
+    at = short_out.find('FAILED at step')
+    if pointer in short_out or not all(0 <= short_out.find(line) < at
+                                       for line in ('== timer_a (line 9)', '== timer_c (line 29)')):
+        wrong.append('short worksheet changes are not printed whole before the failure')
+    if wrong:
+        report.fail('failed-call-tail', '; '.join(wrong))
+        return
+    report.ok('failed-call-tail', 'a failing call ends on its first error and the failure, within '
+              'the last 5,000 characters, and long worksheet changes become their one-line list')
 
 
 def check_scaffold_routing(report):

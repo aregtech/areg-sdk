@@ -18,6 +18,7 @@ Exit code 0 means no error was found. On Windows the interpreter is `python`.
 """
 
 import argparse
+import bisect
 import json
 import os
 import re
@@ -28,6 +29,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 import codegen_names  # noqa: E402
+import fill_markers  # noqa: E402
 # A clone keeps docs/ two levels above tools/agent; an installation keeps it under
 # share/areg/sdk beside tools/.
 DEFAULT_API = next((path for path in (
@@ -1494,6 +1496,26 @@ def other_branch(text):
     return in_else
 
 
+def user_lines(text, code):
+    """A test of a position in code: whether its line lies inside a written body, or
+    None when the text holds no written body, so all of it is the user's."""
+    regions, opened = [], None
+    for number, line in enumerate(text.splitlines(), 1):
+        if fill_markers.BODY_OPEN.search(line):
+            opened = number
+        elif opened is not None and fill_markers.BODY_END.search(line):
+            regions.append((opened, number))
+            opened = None
+    if not regions:
+        return None
+    breaks = [index for index, char in enumerate(code) if char == '\n']
+
+    def inside(at):
+        number = bisect.bisect_left(breaks, at) + 1
+        return any(first < number < last for first, last in regions)
+    return inside
+
+
 def check_stale_reads(generated, sources, findings, read):
     """P-20. A handler reading an attribute that the provider sets after sending its message.
 
@@ -1510,6 +1532,7 @@ def check_stale_reads(generated, sources, findings, read):
     loop that starts after the message sets a series of values, none of them one a
     handler of that message can wait for, and is not reported either. Nor is a set_
     followed on the same path by the same message again: that one carries the value.
+    In a file that holds written bodies, only a read inside one of them counts.
     """
     sends, getters = service_messages(generated)
     if not sends or not getters:
@@ -1529,8 +1552,9 @@ def check_stale_reads(generated, sources, findings, read):
         code = code_text(text)
         spans = function_bodies(code)
         spans_of.append((path, text, code, spans))
+        user = user_lines(text, code)
         for name, start, end, owner in spans:
-            body = (code[start + 1:end - 1], owner)
+            body = (code[start + 1:end - 1], owner, start + 1, user)
             by_owner.setdefault((owner, name), []).append(body)
             by_name.setdefault(name, []).append(body)
             heads.setdefault((owner, name), []).append(parameter_names(code, start))
@@ -1546,16 +1570,18 @@ def check_stale_reads(generated, sources, findings, read):
                        if name == update or name.endswith('_' + update)), None)
         if getter is None:
             continue
-        for (body, _owner), params in zip(found, heads.get((owner, name), [])):
+        for (body, _owner, _base, _user), params in zip(found, heads.get((owner, name), [])):
             values = [param for param in params[:1]] + [re.escape(getter) + r'\s*\(']
             for member in re.findall(r'\b(m[A-Z]\w*)\s*=\s*(?:%s)\b' % '|'.join(values),
                                      body):
                 copies.setdefault(member, getter)
 
-    def tokens(body):
+    def tokens(body, user=None):
         """(position, blocks, kind, name) of the sends, reads, calls and exits of a body.
 
-        blocks is the tuple of the blocks open at the token, each (position, head).
+        blocks is the tuple of the blocks open at the token, each (position, head). The
+        name of a read is (getter, what it spelled). With user, a read at a position it
+        rejects is left out.
         """
         found = []
 
@@ -1578,7 +1604,9 @@ def check_stale_reads(generated, sources, findings, read):
             before = body[max(0, at - 40):at]
             mine = not OBJECT_CALL_RE.search(before) or OWN_CALL_RE.search(before)
             if called in getters and re.match(r'\(\s*\w+\s*\)', body[call.end() - 1:]):
-                kind = 'read'
+                if user and not user(at):
+                    continue
+                kind, called = 'read', (called, called + '()')
             elif not mine:
                 continue
             elif called in sends and called not in update_of:
@@ -1592,32 +1620,39 @@ def check_stale_reads(generated, sources, findings, read):
         if copies:
             for match in re.finditer(r'\b(%s)\b(?!\s*=(?!=))' % '|'.join(map(re.escape, copies)),
                                      body):
+                if user and not user(match.start()):
+                    continue
                 found.append((match.start(), blocks_at(match.start()), 'read',
-                              copies[match.group(1)]))
+                              (copies[match.group(1)], match.group(1))))
         found.sort(key=lambda item: item[0])
         return found
 
     summaries = {}
 
     def summary(owner, name, depth=0, seen=frozenset()):
-        """(sends, reads) a function may make on any path, its callees included."""
+        """(sends, reads, acts) a function may make on any path, its callees included.
+
+        reads maps each getter read to the first spelling of that read.
+        """
         key = (owner, name)
         if key in summaries:
             return summaries[key]
-        sent, readings, acts = set(), set(), set()
+        sent, readings, acts = set(), {}, set()
         if depth <= STALE_DEPTH and key not in seen:
-            for body, body_owner in callees(owner, name):
-                for _at, _blocks, kind, called in tokens(body):
+            for body, body_owner, base, user in callees(owner, name):
+                at_user = (lambda at, base=base, user=user: user(base + at)) if user else None
+                for _at, _blocks, kind, called in tokens(body, at_user):
                     if kind in ('send', 'reset'):
                         sent.add(called)
                         if kind == 'send':
                             acts.add(called)
                     elif kind == 'read':
-                        readings.add(called)
+                        readings.setdefault(*called)
                     elif kind == 'call':
                         more = summary(body_owner, called, depth + 1, seen | {key})
                         sent |= more[0]
-                        readings |= more[1]
+                        for getter, spelled in more[1].items():
+                            readings.setdefault(getter, spelled)
                         acts |= more[2]
             if depth == 0:
                 summaries[key] = (sent, readings, acts)
@@ -1645,9 +1680,10 @@ def check_stale_reads(generated, sources, findings, read):
             message = handled(name)
             if message is None:
                 continue
-            for getter in sorted(summary(owner, name)[1]):
+            readings = summary(owner, name)[1]
+            for getter in sorted(readings):
                 if getter != update_of.get(message):
-                    readers.setdefault(message, {}).setdefault(getter, name)
+                    readers.setdefault(message, {}).setdefault(getter, (name, readings[getter]))
 
     def sent_by(token, owner, acting=False):
         """What a token may send; acting leaves out a set_ to a literal 0, false or {}."""
@@ -1698,16 +1734,20 @@ def check_stale_reads(generated, sources, findings, read):
                                     or suppressed(lines, number, 'P-20'):
                                 continue
                             reported.add((path, number, key, getter))
+                            handler, spelled = readers[key][getter]
+                            what = '%s()' % getter if spelled == getter + '()' else \
+                                '%s, which on_%s_update() fills from %s(),' % (
+                                    spelled, getter, getter)
                             findings.append(Finding(
                                 'P-20', 'error', path, number,
                                 '%s() sends %s() and only later %s(), and %s() reads '
-                                '%s() when that %s arrives: a handler sees only what '
+                                '%s when that %s arrives: a handler sees only what '
                                 'arrived before its own message, so it reads the value '
-                                'from before this %s(). Call %s() before %s(), or read '
-                                '%s in on_%s_update'
-                                % (name, message, later, readers[key][getter], getter,
+                                'from before this %s(). Call %s() before %s(), or make '
+                                'that check in on_%s_update itself'
+                                % (name, message, later, handler, what,
                                    'update' if key.startswith('on_') else 'message',
-                                   later, later, message, getter, getter)))
+                                   later, later, message, getter)))
 
 
 # P-15. macro_declare_executable takes the source files after the target name. A

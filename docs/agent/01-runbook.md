@@ -84,6 +84,11 @@ generating.
 delivers the update first. A check sees only what arrived before the message its step
 awaits, so a step awaits the message sent last.
 
+**What is sent just before `quit_with()` may never leave the process.** A provider whose
+last message must reach its consumers quits in `consumer_left` once `mConsumers` is
+empty, each consumer ending on that message; an interface's `"consumers"` block with a
+value not 0 generates both.
+
 ## 4. The documents
 
 The build writes every document from `design.json`: you write no XML, no `ID` and no
@@ -261,7 +266,11 @@ what each carries. Pipe a command of your own that can print hundreds of lines -
 You are finished when it builds **and** every scenario passes, each requirement a run
 can show printed by the check that compared it. One no run can show -- a long deadline,
 a failure exit -- is implemented and reported as not shown; one the code lacks is a
-fix. Lines the first pass lacks are added once, in the next pass; a failure is fixed
+fix. What areg does is relied on, never tested: a subscriber, early or late, gets the
+current value, then every change; a thread takes one provider's messages in the order
+sent; a consumer is told its provider left, a provider that a consumer left. What the
+application does then is shown; a requirement that is one of these is reported as
+areg's. Lines the first pass lacks are added once, in the next pass; a failure is fixed
 until finished within:
 
 - at most **3 build-and-fix cycles**

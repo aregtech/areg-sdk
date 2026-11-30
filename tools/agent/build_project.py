@@ -21,9 +21,11 @@
 # Exit code 0 when every step passed, 1 otherwise.
 # ===========================================================================
 import argparse
+import contextlib
 import difflib
 import glob
 import hashlib
+import io
 import json
 import os
 import re
@@ -66,7 +68,8 @@ def passed_lines(build, only=None, again=False):
     else:
         lines = ['Every step passed, the scenarios included. A requirement of the task a run '
                  'can show is proven only by a line above: add every one no line shows, as '
-                 'steps or scenarios, in one fix.txt call. This is asked once: the next pass '
+                 'steps or scenarios, in one fix.txt call. What areg itself guarantees '
+                 '(runbook section 8) is relied on, not shown. This is asked once: the next pass '
                  'is final. One no run can show is reported as not shown. The generated '
                  'fail() logs "FAIL" and exits 1; a passing scenario with "exit": 1, such '
                  'as peer-lost, shows that exit: add no test-only option for it.']
@@ -934,6 +937,11 @@ WORKSHEET_CHANGES = []
 WORKSHEET_POINTER = []
 # The most characters one call prints with the worksheet changes written out whole.
 OUTPUT_BUDGET = 18000
+# The most characters a failing call prints: a harness keeps the first and last 5,000 of a
+# failing command.
+FAILED_BUDGET = 9500
+# The most characters of the failure itself, which has to fall in the kept tail.
+FAILED_TAIL = 4800
 
 
 class Counted:
@@ -951,11 +959,11 @@ class Counted:
         return getattr(self.stream, name)
 
 
-def shown_changes():
-    """The worksheet changes, or their one-line list when printing them whole takes the
-    output of this call past OUTPUT_BUDGET."""
+def shown_changes(budget=OUTPUT_BUDGET, extra=0):
+    """The worksheet changes, or their one-line list when printing them whole, with
+    `extra` characters still to come, takes the output of this call past `budget`."""
     size = sum(len(line) + 1 for line in WORKSHEET_CHANGES)
-    if WORKSHEET_POINTER and getattr(sys.stdout, 'written', 0) + size > OUTPUT_BUDGET:
+    if WORKSHEET_POINTER and getattr(sys.stdout, 'written', 0) + extra + size > budget:
         return WORKSHEET_POINTER
     return WORKSHEET_CHANGES
 
@@ -1136,19 +1144,35 @@ def run(step, command, cwd, kept=2, failed_kept=40, notes=None, build=None, heal
         said = '\n'.join(lines)
         if heal and STALE_CACHE.search(said) and heal(said):
             return run(step, command, cwd, kept, failed_kept, notes, build, heal, explain)
-        show_failure(lines, failed_kept)
-        for line in explain(lines) if explain else []:
-            print('   ' + line)
-        print('')
-        print('FAILED at step "{}", exit {}.'.format(step, result.returncode))
-        advice = ADVICE.get(step, '')
-        if advice:
-            print(advice.format(tools=os.path.dirname(HERE)))
-        if build and STALE_CACHE.search(said):
-            print(STALE_ADVICE.format(build=build.replace(os.sep, '/'),
-                                      tried=getattr(heal, 'tried', '"{}"'.format(build))))
-        for line in shown_changes():
+
+        def failure(tail):
+            """The text of the failure, with at most `tail` log lines naming an error."""
+            text = io.StringIO()
+            with contextlib.redirect_stdout(text):
+                show_failure(lines, tail)
+                for line in explain(lines) if explain else []:
+                    print('   ' + line)
+                print('')
+                print('FAILED at step "{}", exit {}.'.format(step, result.returncode))
+                advice = ADVICE.get(step, '')
+                if advice:
+                    print(advice.format(tools=os.path.dirname(HERE)))
+                if build and STALE_CACHE.search(said):
+                    print(STALE_ADVICE.format(build=build.replace(os.sep, '/'),
+                                              tried=getattr(heal, 'tried', '"{}"'.format(build))))
+            return text.getvalue()
+
+        block = failure(failed_kept)
+        changes = shown_changes(FAILED_BUDGET, len(block))
+        written = getattr(sys.stdout, 'written', 0) + sum(len(line) + 1 for line in changes)
+        tail = failed_kept
+        while (tail is not None and tail > 8 and len(block) > FAILED_TAIL
+               and written + len(block) > FAILED_BUDGET):
+            tail = max(8, tail * 2 // 3)
+            block = failure(tail)
+        for line in changes:
             print(line)
+        sys.stdout.write(block)
         return False
     if notes:
         lines = collapse_notes(lines, notes)

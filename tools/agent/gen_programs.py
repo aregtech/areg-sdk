@@ -589,9 +589,9 @@ def watcher_class(iface, cls, driver):
               '        if (&timer == &mDeadline)',
               '        {',
               '            GLOBAL_ERR("FAIL: %s", mConnected ? "the provider did not come back '
-              'within the reconnect deadline"',
+              'within the reconnect deadline of {} s"'.format(driver['reconnect_seconds']),
               '                                              : "no provider connected within '
-              'the connect deadline");',
+              'the connect deadline of {} s");'.format(driver['connect_seconds']),
               '            quit_with(1);',
               '        }',
               '    }',

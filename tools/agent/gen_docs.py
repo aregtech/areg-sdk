@@ -2494,7 +2494,8 @@ def check_sequences(project):
                     if fields and isinstance(given, str) \
                             and not given.startswith(('expr:', 'raw:')) \
                             and given.rsplit('::', 1)[-1] not in fields:
-                        fail('{} sends {}({}={}), and "{}" has no such field. It has: {}'
+                        fail('{} sends {}({}={}), and "{}" has no such field. It has: {}; '
+                             'a C++ expression is "raw:<c++>"'
                              .format(here, send, entry.get('name'), json.dumps(given),
                                      entry.get('type'), ', '.join(fields)))
                     # A qualifier is the C++ spelling of the type, or a trailing part of it.
@@ -3597,16 +3598,17 @@ TEMPLATE = {
                    "delete it only for one that stays up and reacts. The generator writes the",
                    "sequencing; a step that awaits gets one marker for its check, one that waits",
                    "none. send: a request, with args {parameter: C++ value}; an enum value is",
-                   "spelled whole, as \"GateTypes::Quality::Good\". await: a response, a broadcast",
-                   "or an attribute; a request with an answer awaits its response unless the step",
-                   "names another. wait: milliseconds, instead of await. Several requests in",
-                   "flight: each sends with wait: 1, then one step that only awaits the answer",
-                   "collects them all, each kept until it runs: its check records each by an",
-                   "answer field that names it (an id the request sent or the provider gave) and",
-                   "stay()s until every one is in. A step that sends nothing and awaits an update",
-                   "or a broadcast also takes the latest one no step checked that arrived since",
-                   "the last request a step sent that service; a broadcast several such steps",
-                   "await is kept for each: the latest as many as there are such steps.",
+                   "spelled whole, as \"GateTypes::Quality::Good\", an expression \"raw:<c++>\".",
+                   "await: a response, a broadcast or an attribute; a request with an answer",
+                   "awaits its response unless the step names another. wait: milliseconds,",
+                   "instead of await. Several requests in flight: each sends with wait: 1, then",
+                   "one step that only awaits the answer collects them all, each kept until it",
+                   "runs: its check records each by an answer field that names it (an id the",
+                   "request sent or the provider gave) and stay()s until every one is in. A step",
+                   "that sends nothing and awaits an update or a broadcast also takes the latest",
+                   "one no step checked that arrived since the last request a step sent that",
+                   "service; a broadcast several such steps await is kept for each: the latest as",
+                   "many as there are such steps.",
                    "Every step sends, awaits or waits, and one that only awaits is a step too;",
                    "a check alone is not a step.",
                    "Steps run in order; the run exits 0 after the last or at go_to(Step::Done). A",

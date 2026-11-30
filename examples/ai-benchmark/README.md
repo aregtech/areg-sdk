@@ -224,7 +224,7 @@ the project's own `scenarios.json`, assume no framework, and the agent never see
 | Probe | Passes when |
 |---|---|
 | `repeat` | the normal scenario passes 10 times out of 10 |
-| `start-order` | it passes with the lead started 3 s before the rest |
+| `start-order` | it passes with the lead started 3 s before the rest, judged by the lead's lines and every exit code |
 | `no-peer` | the lead alone exits non-zero within 30 s |
 | `peer-loss` | with another process killed at 25%, 50% and 75% of a run, the lead exits non-zero and never hangs; a run too fast for those points has the peer frozen once registered, then killed while the rest wait on it (Linux and macOS) |
 | `cpu` | a normal run averages under 0.5 cores |

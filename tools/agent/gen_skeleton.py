@@ -1180,7 +1180,8 @@ BASE_API = [
 # How a body ends its program, printed when the application defines quit_with().
 QUIT_NOTE = ['quit_with(code) ends this program with that exit code once the handler',
              'returns, and a later call does nothing; is_quitting() is true from the first',
-             'call. Every main() defines both.']
+             'call. Every main() defines both.',
+             'What this program sent just before the call may never leave it: runbook section 3.']
 
 # The names of BASE_API, for the check that holds this copy and the page together.
 BASE_API_NAMES = ('as_string', 'is_empty', 'clear', 'length', 'find_first',
@@ -1499,9 +1500,10 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
     runs = {}
     for name, path, file_name, signature in prefilled:
         written.setdefault(path, []).append(address(name, file_name))
-        if filled_run(signature):
-            runs.setdefault(path, []).append('#| {} is in {}: it {}.'.format(
-                address(name, file_name), signature, filled_run(signature)))
+        if signature:
+            run = filled_run(signature)
+            runs.setdefault(path, []).append('#| {} is in {}{}.'.format(
+                address(name, file_name), signature, ': it ' + run if run else ''))
     paths = [os.path.join(out, file_name).replace('\\', '/') for file_name, _ in produced]
     for path in written:
         if not any(path == entry[2] for entry in sections):
@@ -1576,17 +1578,18 @@ def fall_through(steps, hold=None):
         if hold and index == hold['after'] and after:
             falls['step_' + step['name']] += '; with {}, Step::{} and Step::{} run first' \
                 .format(HOLD_FLAG, hold['lead']['enum'], hold['enum'])
-        unchecked = unchecked_answer(step, steps[index + 1:])
+        unchecked = unchecked_answer(step, steps[index + 1:], steps)
         if unchecked:
             falls['step_' + step['name']] += '\n' + unchecked
     return falls
 
 
-def unchecked_answer(step, later):
+def unchecked_answer(step, later, steps=()):
     """The note of a step whose sent request's answer reaches no section, or None.
 
     A step that sends and awaits another message, or sends and waits, leaves the answer
-    to a later step that only awaits it; without one no body sees the answer.
+    to a later step that only awaits it; without one no body sees the answer. When a
+    step of no role awaits that response, the response_ section does not exist.
     """
     send = step['send']
     mine = step['source'].response_of.get(send) if send is not None else None
@@ -1597,6 +1600,11 @@ def unchecked_answer(step, later):
            and each['source'] is step['source'] and each.get('role') == step.get('role')
            for each in later):
         return None
+    if not step.get('role') and any(each['awaits'] == ('response', mine) and not each.get('role')
+                                    and each['source'] is step['source'] for each in steps):
+        return ('the answer to {} reaches no section: the steps that await response_{} take it, '
+                'and here it is dropped; a step of its own that sends it, before this one, checks it'
+                .format(send, mine))
     return ('the answer to {} reaches no step_ section, only response_{} outside the '
             'steps: a step of its own that sends it, before this one, checks it'
             .format(send, mine))
@@ -2403,14 +2411,30 @@ def hosted_bases(machine):
 def hosted_overrides(machine, indent=4, service=None):
     """The actions and conditions of every hosted machine: one body serves every
     instance. A name the host already declares is written once. With service, the
-    interface of the provider, an action names the requests its trigger leaves open."""
+    interface of the provider, an action names the requests its trigger leaves open. The
+    note of a name names every machine that runs it."""
+    runners = {}
+    for inner, _, states in machine.all_imports():
+        for name, _, _ in inner.conditions:
+            if inner.generated().has('condition', name):
+                runners.setdefault(('condition', inner.spell('condition', name)), []).append(
+                    (inner, states, name))
+        for name, _ in inner.actions:
+            runners.setdefault(('action', inner.spell('action', name)), []).append(
+                (inner, states, name))
+
+    def where(kind, spelled):
+        """Each machine that runs a name, in its states."""
+        return '; '.join('{} runs it, in {}{}'.format(
+            inner.name, ', '.join(states), '' if kind != 'action' else set_first(inner, name)
+            + (answers_on(inner, service, name) if service else ''))
+            for inner, states, name in runners[(kind, spelled)])
     done = set(machine.spell('action', name) for name, _ in machine.actions)
     done.update(machine.spell('condition', name) for name, _, _ in machine.conditions
                 if machine.generated().has('condition', name))
     pad = ' ' * indent
     lines = []
     for inner, _, states in machine.all_imports():
-        where = '{} runs it, in {}'.format(inner.name, ', '.join(states))
         for name, params, returns in inner.conditions:
             if not inner.generated().has('condition', name):
                 continue
@@ -2422,7 +2446,8 @@ def hosted_overrides(machine, indent=4, service=None):
                                                  spelled,
                                                  inner.generated_params('condition', name)),
                       pad + '{',
-                      marker('condition_' + name, ASK + '; ' + where, indent + 4),
+                      marker('condition_' + name, ASK + '; ' + where('condition', spelled),
+                             indent + 4),
                       placeholder('{}    return {};'.format(pad, default_expr(inner, returns))),
                       pad + '}',
                       '']
@@ -2434,8 +2459,7 @@ def hosted_overrides(machine, indent=4, service=None):
             lines += ['{}void {}({}) final'.format(pad, spelled,
                                                    inner.generated_params('action', name)),
                       pad + '{',
-                      marker(spelled, 'perform the effect; ' + where + set_first(inner, name)
-                             + (answers_on(inner, service, name) if service else ''),
+                      marker(spelled, 'perform the effect; ' + where('action', spelled),
                              indent + 4),
                       pad + '}',
                       '']
@@ -3552,7 +3576,8 @@ def enum_value(text, type_name, iface, where):
     fields = iface.enum_fields[type_name]
     given = text.rsplit('::', 1)[-1]
     if given not in fields:
-        fail('{} gives "{}" for a "{}", which has no such field. It has: {}'
+        fail('{} gives "{}" for a "{}", which has no such field. It has: {}; '
+             'a C++ expression is "raw:<c++>"'
              .format(where or 'a step', text, type_name, ', '.join(fields) or 'none'))
     if '::' in text:
         qualifier = text.rsplit('::', 1)[0]
@@ -4701,9 +4726,10 @@ def late_lines(steps, iface, latches, holds=False):
                       '                {',
                       '                    continue;',
                       '                }',
-                      '',
+                      ''] + ([
                       '                const {} late{{ {}[at] }};'.format(latch['type'],
-                                                                      latch['member']),
+                                                                      latch['member'])]
+                         if latch['args'] else []) + [
                       '                for (uint32_t index = at + 1; index < {}; ++index)'
                       .format(latch['count']),
                       '                {',
@@ -4721,9 +4747,10 @@ def late_lines(steps, iface, latches, holds=False):
             latch = latches[await_key(step)]
             lines += ['        case Step::{}:'.format(step['enum']),
                       '            if ({} != 0)'.format(latch['count']),
-                      '            {',
+                      '            {'] + ([
                       '                const {} late{{ {}[0] }};'.format(latch['type'],
-                                                                     latch['member']),
+                                                                     latch['member'])]
+                         if latch['args'] else []) + [
                       '                for (uint32_t index = 1; index < {}; ++index)'
                       .format(latch['count']),
                       '                {',
@@ -5066,9 +5093,9 @@ def consumer_class(iface, cls, steps=(), driver=None, hold=None):
               '        if (&timer == &mDeadline)',
               '        {',
               '            fail(mConnected ? "the provider did not come back within '
-              'the reconnect deadline"',
+              'the reconnect deadline of {} s"'.format(driver['reconnect_seconds']),
               '                            : "no provider connected within the '
-              'connect deadline");',
+              'connect deadline of {} s");'.format(driver['connect_seconds']),
               '            return;',
               '        }',
               '']
@@ -5236,7 +5263,8 @@ def consumer_class(iface, cls, steps=(), driver=None, hold=None):
                   '    //! step waits for and the latest messages an earlier step discarded.',
                   '    void stalled()',
                   '    {',
-                  '        GLOBAL_ERR("FAIL [%s]: the scenario stopped making progress", step_slot());',
+                  '        GLOBAL_ERR("FAIL [%s]: the scenario stopped making progress for {} s", '
+                  'step_slot());'.format(driver['stall_ticks'] * STEP_INTERVAL_MS // 1000),
                   '        GLOBAL_ERR("  %s %s%s", step_slot(), step_detail(),',
                   '                   mRan ? step_kept() : ". Nothing arrived for it.");',
                   '        fail(nullptr);',
