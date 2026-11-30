@@ -531,6 +531,9 @@ def source_of(machine, value, stimulus, where, type_name=None):
     token of that name, not Python's spelling of it.
     """
     text = spell(value)
+    if text == '' and type_name is not None and type_name not in TEXT_TYPES:
+        fail('{} gives "" for a "{}": only a String takes an empty value'
+             .format(where, type_name))
     prefix, sep, rest = text.partition(':')
     if prefix == 'lit' and sep:
         return 'Value', as_cpp_text(rest, type_name)
@@ -1401,9 +1404,16 @@ KNOWN_KEYS = frozenset(
     + [key for names in GUARD_KEYS.values() for key in names])
 
 
-def settle(node, skipped):
+def value_map(key, value):
+    """True for an object whose keys are names and whose values are values."""
+    return isinstance(value, dict) and key in ('args', 'until', 'set')
+
+
+def settle(node, skipped, values=False):
     """The spec as the generator reads it: no notes, no template sample left as the
-    template wrote it, and no empty value, which means the same as an absent key."""
+    template wrote it, and no empty value, which means the same as an absent key.
+    An empty text stays where it is a value: in "args", "until" and "set", and as
+    the "to" of a {"set": ...} step."""
     if isinstance(node, dict):
         result = {}
         for key, value in node.items():
@@ -1413,8 +1423,9 @@ def settle(node, skipped):
             # sample, and empties when the sample is dropped. One written empty was
             # written by the author, and the two mean opposite things.
             written_empty = isinstance(value, list) and not value
-            value = settle(value, skipped)
-            if not is_empty(value):
+            given = values or (key == 'to' and isinstance(node.get('set'), str))
+            value = settle(value, skipped, values or value_map(key, value))
+            if not is_empty(value) or (given and value == ''):
                 result[key] = value
             elif written_empty and key in MEANINGFUL_EMPTY:
                 result[key] = []
@@ -2455,6 +2466,11 @@ def check_sequences(project):
                     if param not in args:
                         fail('{} gives no value for parameter "{}" of request "{}"'
                              .format(here, param, send))
+                for entry in listed(requests.get(send), 'params'):
+                    if args.get(entry.get('name')) == '' and entry.get('type') not in TEXT_TYPES:
+                        fail('{} gives "" for parameter "{}" of request "{}", a "{}": only a '
+                             'String takes an empty value'
+                             .format(here, entry.get('name'), send, entry.get('type')))
                 # A value outside the set its parameter declares reaches a provider with
                 # no case for it, which usually does nothing, and the step then awaits an
                 # update nothing sends. The run reads as a stall with no cause.

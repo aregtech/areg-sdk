@@ -2834,6 +2834,7 @@ def run():
     check_set_first_shared(report)
     check_internal_names(report)
     check_generated_defects(report)
+    check_late_set_resent(report)
     check_step_driver(report)
     check_answer_queue(report)
     check_answer_until(report)
@@ -4238,6 +4239,36 @@ GENERATED_CLEAN = (
 # them was a silent change of meaning: accepted input, exit 0, a document saying
 # something else.
 SPEC_SEMANTICS = (
+    ('an empty text is a String argument a step sends',
+     {"interfaces": [{"name": "Panel", "requests": [
+         {"name": "command", "params": [{"name": "value", "type": "String"}],
+          "answer": [{"name": "done", "type": "bool"}]}],
+         "steps": [{"name": "blank", "send": "command", "args": {"value": ""},
+                    "await": "command"}]}]},
+     0, [], []),
+    ('an empty text is no number a step sends',
+     {"interfaces": [{"name": "Dial", "requests": [
+         {"name": "turn", "params": [{"name": "value", "type": "uint32"}],
+          "answer": [{"name": "done", "type": "bool"}]}],
+         "steps": [{"name": "blank", "send": "turn", "args": {"value": ""},
+                    "await": "turn"}]}]},
+     2, [], []),
+    ('an empty text is a String value a transition sets',
+     {"machines": [{"name": "Label", "triggers": ["go"], "initial": "Idle",
+                    "actions": [{"name": "show"}],
+                    "attributes": [{"name": "Text", "type": "String", "value": "x"}],
+                    "states": [{"name": "Idle", "transitions": [
+                        {"on": "go", "to": "Done", "set": {"Text": ""}, "do": ["show"]}]},
+                        {"name": "Done"}]}]},
+     0, ['Attribute="Text" Source="Value" Value="&quot;&quot;"'], []),
+    ('an empty text is no number',
+     {"machines": [{"name": "Count", "triggers": ["go"], "initial": "Idle",
+                    "actions": [{"name": "show"}],
+                    "attributes": [{"name": "Hits", "type": "uint32", "value": 1}],
+                    "states": [{"name": "Idle", "transitions": [
+                        {"on": "go", "to": "Done", "set": {"Hits": ""}, "do": ["show"]}]},
+                        {"name": "Done"}]}]},
+     2, [], []),
     ('a response that carries no value',
      {"interfaces": [{"name": "NoArg",
                       "requests": [{"name": "ping", "answer": []}]}]},
@@ -5070,6 +5101,63 @@ def check_base_api_on_demand(report):
             return
     report.ok('base-api-demand', '40-base-api.md is routed for a call the worksheet list '
               'lacks, beside api_help.py, and the list is a floor')
+
+
+# P-20 in the generated example: the consumer's broadcast handler reads Width, and the
+# provider sends the broadcast before set_width(). Sent once, the handler reads the old
+# width and the rule reports it; sent again after the set, that second broadcast carries
+# the new width and the rule stays quiet.
+LATE_SET_READ = ('    // TODO(you) broadcast_gate_moved: what this broadcast means for the scenario.',
+                 '    areg::DataState state;\n    if (this->width(state) != width) { return; }')
+LATE_SET_SENT = ('    // TODO(you) request_widen: the rule this request carries out.',
+                 '    broadcast_gate_moved(by, GateTypes::Reading());\n    set_width(by);')
+LATE_SET_AGAIN = '\n    broadcast_gate_moved(by, GateTypes::Reading());'
+
+
+def check_late_set_resent(report):
+    """P-20 reports a handler reading a value set after its message, not one sent again."""
+    tools = os.path.join(ROOT, 'tools', 'agent')
+    holder = tempfile.mkdtemp()
+    here = os.getcwd()
+    try:
+        os.chdir(holder)
+        made = generate_application(tools, 'lateset')
+        provider = os.path.join('src', 'provider', 'GateServiceProvider.cpp')
+        if not os.path.isfile(made) or not os.path.isfile(provider):
+            report.fail('p20-resend', made if not os.path.isfile(made)
+                        else 'the example no longer writes ' + provider)
+            return
+        with open(made, encoding='utf-8') as handle:
+            consumer = handle.read()
+        with open(provider, encoding='utf-8') as handle:
+            pristine = handle.read()
+        if LATE_SET_READ[0] not in consumer or LATE_SET_SENT[0] not in pristine:
+            report.fail('p20-resend', 'the example application no longer carries the '
+                        'broadcast_gate_moved and request_widen markers P-20 is planted at')
+            return
+        with open(made, 'w', encoding='utf-8', newline='\n') as handle:
+            handle.write(consumer.replace(*LATE_SET_READ, 1))
+        found = {}
+        for shape, body in (('once', LATE_SET_SENT[1]),
+                            ('again', LATE_SET_SENT[1] + LATE_SET_AGAIN)):
+            with open(provider, 'w', encoding='utf-8', newline='\n') as handle:
+                handle.write(pristine.replace(LATE_SET_SENT[0], body, 1))
+            done = subprocess.run([sys.executable, os.path.join(tools, 'check_contract.py'),
+                                   '.', '--strict', '--allow-todo'],
+                                  capture_output=True, text=True)
+            found[shape] = 'P-20' in done.stdout + done.stderr
+        if not found['once']:
+            report.fail('p20-resend', 'P-20 misses a broadcast sent before the set_width() '
+                        'its handler reads')
+        elif found['again']:
+            report.fail('p20-resend', 'P-20 reports a broadcast that is sent again after '
+                        'set_width(), though that second one carries the new width')
+        else:
+            report.ok('p20-resend', 'P-20 reports a value set after its message, and not a '
+                      'message sent again after the set')
+    finally:
+        os.chdir(here)
+        shutil.rmtree(holder, ignore_errors=True)
 
 
 def check_generated_defects(report):

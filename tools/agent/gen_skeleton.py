@@ -799,7 +799,9 @@ def scenario_runs(path, connect=0):
             'name, and the "==" line names it. Each proc takes any of "binary", "name" (one '
             'binary runs twice under two), '
             '"args", "lead", "stdin" (lines written once it starts, then closed), "expect", '
-            '"reject", "exit", "delay" (seconds before the next proc starts, 0.5 by '
+            '"reject", "exit" (the code it ends with; without it any code passes, and a '
+            'proc other than the lead is stopped once the lead ends), "delay" (seconds '
+            'before the next proc starts, 0.5 by '
             'default); `"stop": {{"proc": "<name>", "after": "<regex>", "signal": "kill"}}` '
             'beside "procs" takes one away mid-run.{}\n{}'
             '== scenario {}\n{}').format('; '.join(runs), held,
@@ -3519,6 +3521,9 @@ def cpp_value(value, type_name=None, iface=None, where=''):
              'field, and "raw:<c++>" passes C++ through'
              .format(where or 'a step', json.dumps(value), type_name))
     text = str(value)
+    if text == '' and type_name is not None and type_name not in TEXT_TYPES:
+        fail('{} gives "" for a "{}": only a String takes an empty value'
+             .format(where or 'a step', type_name))
     for prefix in ('raw:', 'expr:'):
         if text.startswith(prefix):
             return text[len(prefix):]

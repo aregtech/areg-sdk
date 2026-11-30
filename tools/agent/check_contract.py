@@ -1508,7 +1508,8 @@ def check_stale_reads(generated, sources, findings, read):
     set_ to a literal 0, false or {} is not the message a handler acts on, and two
     attributes whose update handlers each read the other are not reported. A set_ in a
     loop that starts after the message sets a series of values, none of them one a
-    handler of that message can wait for, and is not reported either.
+    handler of that message can wait for, and is not reported either. Nor is a set_
+    followed on the same path by the same message again: that one carries the value.
     """
     sends, getters = service_messages(generated)
     if not sends or not getters:
@@ -1675,9 +1676,13 @@ def check_stale_reads(generated, sources, findings, read):
                     before = set()
                     for earlier in flow[:index]:
                         before |= sent_by(earlier, owner)
-                    for later_token in flow[index + 1:]:
+                    for place, later_token in enumerate(flow[index + 1:], index + 2):
                         if not reaches(body, token, later_token, exits) \
                                 or in_later_loop(body, token[0], later_token[0]):
+                            continue
+                        if any(message in sent_by(again, owner, acting=True)
+                               and reaches(body, later_token, again, exits)
+                               for again in flow[place:]):
                             continue
                         for later in sorted(sent_by(later_token, owner)):
                             getter = setter_of.get(later)
