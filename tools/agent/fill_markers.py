@@ -411,6 +411,11 @@ def repair_line(name, where):
             'with the sections of {}.'.format(name, os.path.basename(where), FIX_FILE))
 
 
+def inside(mark, body):
+    """True when a marker place lies between the anchors of a written body place."""
+    return mark[0] == body[0] and body[1] < mark[1] < body[1] + body[3]
+
+
 def resolve(name, markers, where, expectations=()):
     """The one marker or written body this section names, or a refusal that says how
     to say it. expectations are the scenario sections a near name may have meant."""
@@ -445,6 +450,15 @@ def resolve(name, markers, where, expectations=()):
                          else ' No file of that name carries a marker.',
                          repair_line(name, where)))
     if len(places) > 1:
+        paths = [p[0] for p in places]
+        twice = sorted(set(path for path in paths if paths.count(path) > 1))
+        if twice:
+            fail('{} names "{}", which {} carries {} times, at lines {}: a marker or a body '
+                 'of one name is in a file once. Delete each copy but one in that file, '
+                 'then send the section again'
+                 .format(where, name, os.path.relpath(twice[0]).replace(os.sep, '/'),
+                         paths.count(twice[0]),
+                         ', '.join(str(p[1] + 1) for p in places if p[0] == twice[0])))
         shown = [os.path.basename(p[0]) for p in places]
         if len(set(shown)) < len(shown):
             fail('{} names "{}", which {} files of one name carry: {}. {}'
@@ -630,7 +644,9 @@ def main():
     # applied once can be applied again after the body it wrote has been run.
     addressable = dict((name, list(places)) for name, places in markers.items())
     for name, places in written.items():
-        addressable.setdefault(name, []).extend(places)
+        held = addressable.setdefault(name, [])
+        held[:] = [mark for mark in held if not any(inside(mark, body) for body in places)]
+        held.extend(places)
     expectations, open_expect = expectations_of(args.scenarios)
     clash = sorted(set(addressable) & set(expectations))
     if clash:
@@ -825,8 +841,10 @@ def main():
                   'line [] makes it expect nothing'.format(', '.join(unread)))
 
     filled = set(claimed)
-    left = [(name, path) for name, places in sorted(markers.items())
-            for path, index, _, _ in places if (path, index) not in filled]
+    left = [(name, mark[0]) for name, places in sorted(markers.items()) for mark in places
+            if (mark[0], mark[1]) not in filled and not any(
+                inside(mark, body) and (body[0], body[1]) in filled
+                for body in written.get(name, []))]
     left += [(name, args.scenarios) for name in sorted(open_expect)
              if expectations[name] not in expected]
     print('{} of {} marker(s) filled{}{}'

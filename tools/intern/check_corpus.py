@@ -2916,6 +2916,7 @@ def run():
     check_used_clients(report)
     check_removed_marker_body(report)
     check_owner_forward(report)
+    check_marker_twice_in_file(report)
     check_tail_repeat(report)
     check_answer_file(report)
     check_peer_lost_scenario(report)
@@ -5360,6 +5361,56 @@ def check_owner_forward(report):
     else:
         report.ok('owner-forward', 'a trailing owner call the generated code makes is left '
                   'out, one inside a brace is refused, and a second fill passes')
+
+
+def check_marker_twice_in_file(report):
+    """fill_markers.py rewrites a written body that holds a marker line of its own name,
+    counting nothing left open; refuses a name twice in one file naming that file once
+    with both lines; and still refuses one name in two files of one name."""
+    filler = os.path.join(ROOT, 'tools', 'agent', 'fill_markers.py')
+    holder = tempfile.mkdtemp()
+    wrong = ''
+    try:
+        def fill(files):
+            src = os.path.join(holder, 'src{}'.format(len(os.listdir(holder))))
+            for name, text in files.items():
+                os.makedirs(os.path.dirname(os.path.join(src, name)), exist_ok=True)
+                with open(os.path.join(src, name), 'w', encoding='utf-8', newline='\n') as out:
+                    out.write(text)
+            sheet = os.path.join(src, 'bodies.txt')
+            with open(sheet, 'w', encoding='utf-8', newline='\n') as out:
+                out.write('== step_x\nsay("x");\n')
+            done = subprocess.run([sys.executable, filler, '--bodies', sheet, '--src', src],
+                                  cwd=holder, capture_output=True, text=True)
+            with open(os.path.join(src, sorted(files)[0]), encoding='utf-8') as handle:
+                return done, handle.read()
+
+        body = ('void A::f()\n{\n    // body(you) step_x\n    // TODO(you) step_x: check it.\n'
+                '    old();\n    // end(you) step_x\n}\n')
+        done, text = fill({'A.cpp': body})
+        if done.returncode != 0 or 'TODO(you) step_x' in text or 'say("x");' not in text \
+                or '0 of 0 marker(s) filled, 1 body(ies) rewritten' not in done.stdout:
+            wrong = 'a body holding its own marker line is not rewritten as one place: {}' \
+                .format((done.stderr or done.stdout).strip()[:200])
+        twice = 'void A::f()\n{\n    // TODO(you) step_x: one.\n}\nvoid A::g()\n{\n' \
+                '    // TODO(you) step_x: two.\n}\n'
+        done, _ = fill({'A.cpp': twice})
+        said = done.stderr + done.stdout
+        if done.returncode == 0 or 'carries 2 times, at lines 3, 7' not in said or \
+                'files of one name' in said:
+            wrong = wrong or 'a name twice in one file is not refused naming the file once ' \
+                             'and both lines: {}'.format(said.strip()[:200])
+        done, _ = fill({'a/A.cpp': 'void f()\n{\n    // TODO(you) step_x: one.\n}\n',
+                        'b/A.cpp': 'void g()\n{\n    // TODO(you) step_x: two.\n}\n'})
+        if done.returncode == 0 or 'files of one name' not in done.stderr + done.stdout:
+            wrong = wrong or 'one name in two files of one name is no longer refused as such'
+    finally:
+        shutil.rmtree(holder, ignore_errors=True)
+    if wrong:
+        report.fail('marker-twice-in-file', wrong)
+        return
+    report.ok('marker-twice-in-file', 'a body holding its own marker is one place; a name '
+              'twice in one file is refused with its lines; two files of one name as before')
 
 
 def check_tail_repeat(report):
