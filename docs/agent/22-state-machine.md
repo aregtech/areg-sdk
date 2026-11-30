@@ -114,7 +114,7 @@ of them are optional:
 | `"types"` | any `"type"`; spelled as in `21-data-types.md` |
 | `"attributes"` | a `"set"` key, and an attribute operand of a guard |
 | `"events"` | `"on"` of an event, `{"send": ...}`, `"final_event"` |
-| `"timers"` | `"on"` of a timer, `"start X"` (fires `"repeat"` times, default 1; 0 if its state stays and leaves on it) / `"stop X"` |
+| `"timers"` | `"on"` of a timer, `"start X"` (fires `"repeat"` times, default 1; 0 if its state stays and leaves on it; ignored while X runs: `"stop X", "start X"` restarts it) / `"stop X"` |
 | `"triggers"`, `"actions"`, `"conditions"` | `"on"` of a trigger, `{"call": ...}`, a guard's `{"call": ...}` |
 | `"constants"` | a constant operand of a guard |
 | `"states"` | every `"to"` |
@@ -175,8 +175,9 @@ A document using a marker states `FormatVersion="1.2.0"`; one that does not stay
 
 **A restored state re-runs its `entry`.** That is what decides where the resume
 actions go: anything that must not happen twice belongs on the transition into the
-marker, not on the entry of the stage being resumed. A timer the entry starts restarts
-whole; to keep the time left, an interface `"timers"` entry's `start_<name>(ms)` takes it.
+marker, not on the entry of the stage being resumed. A timer the entry starts and the
+exit stops restarts whole; to keep the time left, an interface `"timers"` entry's
+`start_<name>(ms)` takes it.
 
 **A phase a consumer watches is published from each state's `entry` by one action
 that takes it**: `{"call": "publish_phase", "args": {"phase": "lit:<Enum>::<Value>"}}`,

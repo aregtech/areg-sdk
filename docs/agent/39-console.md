@@ -45,8 +45,10 @@ pair. `quit_with()` and `_exitCode` come from the generated `main.cpp`.
   a stream nothing is ever written to, or one already at its end. A loop that quits
   when `getline` returns false shuts the service down within milliseconds, and every
   peer waits for a provider that has already gone, with no error to read.
-- **The `atexit` handler ends the process with its exit code** once `main()` returns,
-  while the reading thread may still be blocked in `getline`.
+- **The `atexit` handler ends the process with its exit code** once `main()` returns.
+  The reading thread is still blocked in `getline` and holds standard input; on Linux
+  a normal exit waits for it and never ends, and so does `std::fflush(nullptr)`. The
+  handler flushes `stdout` and nothing else.
 
 ---
 

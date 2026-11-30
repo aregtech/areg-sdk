@@ -20,7 +20,7 @@ FILL_HOLE = ('Fill it in fix.txt with one line the lead prints while '
 # A lead that finishes before the stop can match.
 HOLD_THE_LEAD = ('hold it there with a {"name": "...", "wait": <ms>} step in '
                  'design.json, right after the step whose output the stop matches')
-HOLD_THE_LEAD_LATE = ('add a {"name": "...", "wait": 300} step in design.json '
+HOLD_THE_LEAD_LATE = ('add a {"name": "...", "wait": 1000} step in design.json '
                       'right after the step whose output the stop matches')
 
 # A stop on a step the lead never began.

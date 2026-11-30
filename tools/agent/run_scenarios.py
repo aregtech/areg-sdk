@@ -1162,19 +1162,155 @@ def report_output(handles, outputs, quiet, full=False, tail=OUTPUT_TAIL_LINES,
         if not output:
             continue
         lines = output.splitlines() if trail else without_trail(output.splitlines())
+        block = {'name': proc_name(spec), 'lines': lines, 'tail': None if full else tail,
+                 'same': None}
         head = '--- {} ---'.format(proc_name(spec))
         if not full and len(lines) > tail:
             head += ' (last {} of {} lines)'.format(tail, len(lines))
             lines = lines[-tail:]
+        block['head'] = head
         if scenario is not None:
             key = (proc_name(spec), '\n'.join(sorted(lines)))
             if key in _PRINTED_FAILURES:
                 earlier, order = _PRINTED_FAILURES[key]
-                sys.stdout.write('{} the same lines as in "{}"{}\n'.format(
-                    head, earlier, '' if order == lines else ', in another order'))
-                continue
-            _PRINTED_FAILURES[key] = (scenario, lines)
-        sys.stdout.write(head + '\n' + '\n'.join(lines) + '\n')
+                block['same'] = (earlier, order == lines)
+            else:
+                _PRINTED_FAILURES[key] = (scenario, lines)
+        if _DEFERRED is not None:
+            _DEFERRED.append(block)
+            sys.stdout.write(DEFERRED_MARK.format(len(_DEFERRED) - 1))
+            continue
+        sys.stdout.write(render_block(block))
+
+
+# Under --budget, the output blocks report_output() leaves for the end of the run, and
+# the line that holds the place of each in the text a scenario printed.
+_DEFERRED = None
+DEFERRED_MARK = '\x00block {}\x00\n'
+DEFERRED_LINE = re.compile('\x00block (\\d+)\x00\n')
+# The lines above a shortened process output that are kept: a failure and its cause.
+FAILURE_LINE = re.compile(r'FAIL|Nothing arrived for it')
+# The tails a failing run tries, longest first, until it fits its budget.
+SHORTER_TAILS = (20, 10, 5)
+# The verdict line of one scenario, and the line that sums up a run.
+VERDICT_FORMAT = '{:5} {:24} {}\n'
+VERDICT_LINE = re.compile(r'^(PASS|FAIL)  \S')
+SUMMARY_LINE = re.compile(r'^\d+ passed, \d+ failed$')
+PASSES_SHORTENED = ('A passing scenario shows only its verdict while another fails; its '
+                    'lines are printed when every one passes.\n')
+
+
+def render_block(block, shorter=None, shown=None):
+    """The text of one process's output block.
+
+    shorter caps its lines, keeping above them every line that names a failure. shown
+    is the scenarios printed whole, which a block holding the same lines as an earlier
+    one names instead of repeating; None is every scenario.
+    """
+    same = block['same']
+    if same is not None and (shown is None or same[0] in shown):
+        return '{} the same lines as in "{}"{}\n'.format(
+            block['head'], same[0], '' if same[1] else ', in another order')
+    lines, tail = block['lines'], block['tail']
+    if shorter is not None:
+        tail = shorter if tail is None else min(tail, shorter)
+    if tail is None or len(lines) <= tail:
+        return '--- {} ---\n{}\n'.format(block['name'], '\n'.join(lines))
+    if shorter is None:
+        return '{}\n{}\n'.format(block['head'], '\n'.join(lines[-tail:]))
+    above = [line for line in lines[:-tail] if FAILURE_LINE.search(line)]
+    head = '--- {} --- (last {} of {} lines{})'.format(
+        block['name'], tail, len(lines),
+        ', and {} above naming a failure'.format(len(above)) if above else '')
+    return '{}\n{}\n'.format(head, '\n'.join(above + (['...'] if above else []) + lines[-tail:]))
+
+
+def budget_self_test():
+    """What is wrong with --budget, or ''.
+
+    Eight scenarios of three processes, 44 lines each, the lead of two failing with its
+    FAIL line 12 lines from the end: held and printed when all pass, they read as
+    printed at once; with two failing, the run fits its budget and keeps every FAIL line.
+    """
+    global _DEFERRED
+    body = ['p{} line {:02d} of a long run'.format(n, n) for n in range(44)]
+    failing = body[:31] + ['FAIL [step_x]: the value was 3'] + body[31:43]
+    names = ['s{}'.format(n) for n in range(8)]
+
+    def scenarios(fails, deferred):
+        global _DEFERRED
+        _PRINTED_FAILURES.clear()
+        _DEFERRED = [] if deferred else None
+        results, texts = [], []
+        for name in names:
+            said = io.StringIO()
+            with contextlib.redirect_stdout(said):
+                bad = name in fails
+                outputs = {0: '\n'.join(failing if bad else body), 1: '\n'.join(body),
+                           2: '\n'.join('short {}'.format(n) for n in range(5))}
+                handles = [({'name': proc}, None) for proc in ('lead', 'peer', 'short')]
+                if bad:
+                    report_output(handles, outputs, False, scenario=name)
+                else:
+                    report_output(handles[:1], outputs, False, tail=PASS_TAIL_LINES,
+                                  scenario=name, trail=False)
+                sys.stdout.write(VERDICT_FORMAT.format('FAIL' if bad else 'PASS', name,
+                                                       'x' if bad else 'ok'))
+            results.append({'name': name, 'passed': name not in fails,
+                            'detail': 'x' if name in fails else 'ok'})
+            texts.append(said.getvalue())
+        return results, texts
+
+    try:
+        for fails in ((), ('s3', 's6')):
+            _, plain = scenarios(fails, False)
+            results, texts = scenarios(fails, True)
+            if not fails and budgeted(results, texts, 10) != ''.join(plain):
+                return 'a passing run held to the end does not read as one printed at once'
+            if fails and budgeted(results, texts, 10 ** 6) != ''.join(
+                    text if not result['passed'] else
+                    VERDICT_FORMAT.format('PASS', result['name'], 'ok')
+                    for result, text in zip(results, plain)) + PASSES_SHORTENED:
+                return 'a failing run within its budget does not print its failures whole'
+        text = budgeted(results, texts, 1300)
+        if len(text) > 1300:
+            return 'a failing run prints {} characters, more than 1300'.format(len(text))
+        if 'FAIL [step_x]' not in text or 'above naming a failure' not in text or \
+                'p0 line 00' in text or 'PASS  s0' not in text or \
+                'the same lines as in "s3"' not in text:
+            return 'a shortened failing run loses a failure, keeps a passing body, or ' \
+                   'repeats one: {!r}'.format(text[:400])
+        return ''
+    finally:
+        _DEFERRED = None
+        _PRINTED_FAILURES.clear()
+
+
+def budgeted(results, texts, budget):
+    """The text of a run held under --budget, printed once its verdict is known.
+
+    Every scenario passed: each is printed whole, as without --budget. One failed: a
+    passing scenario prints its verdict line only, a failing one whole, and the
+    output of its processes is shortened until the text fits budget characters.
+    """
+    def expand(text, shorter, shown):
+        return DEFERRED_LINE.sub(
+            lambda found: render_block(_DEFERRED[int(found.group(1))], shorter, shown), text)
+
+    if all(result['passed'] for result in results):
+        return ''.join(expand(text, None, None) for text in texts)
+    shown = set(result['name'] for result in results if not result['passed'])
+    whole = ''
+    for shorter in (None,) + SHORTER_TAILS:
+        parts = [expand(text, shorter, shown) if not result['passed'] else
+                 VERDICT_FORMAT.format('PASS', result['name'], result['detail'])
+                 for result, text in zip(results, texts)]
+        if len(shown) < len(results):
+            parts.append(PASSES_SHORTENED)
+        whole = ''.join(parts)
+        if len(whole) <= budget:
+            break
+    return whole
 
 
 def without_trail(lines):
@@ -1733,6 +1869,10 @@ def self_test():
             print('self-test FAILED: the lines an earlier scenario printed, in another '
                   'order, are repeated: {}'.format(shown.getvalue()))
             return 1
+        wrong = budget_self_test()
+        if wrong:
+            print('self-test FAILED: --budget: {}'.format(wrong))
+            return 1
         if platform.system() != 'Windows':
             printer = os.path.join(root, 'selftestprint' + SELF_TEST_SUFFIX)
             with open(printer, 'w', encoding='utf-8', newline='\n') as handle:
@@ -1759,7 +1899,7 @@ def self_test():
                   .format(quiet, busy))
             return 1
 
-        print('self-test ok: 23 case(s): end of input, an unfired stop, a fired stop, '
+        print('self-test ok: 24 case(s): end of input, an unfired stop, a fired stop, '
               'a peer left running by a stop, a stop on a peer\'s line, '
               'an exit failure naming an open expectation, a stop on the last line of an '
               'exited lead, a stop too late for the lead, '
@@ -1769,7 +1909,7 @@ def self_test():
               'line to a miss, a router this run did not start, a late exit after a '
               'stop and without one, an exit never reached after a stop and without one, a stop no process '
               'triggered, a line both printed and logged, output repeated in another order, '
-              'a busy scenario')
+              'a failing run held to its budget, a busy scenario')
         return 0
     finally:
         shutil.rmtree(root, ignore_errors=True)
@@ -1831,6 +1971,9 @@ def main():
                         help='print every line each process wrote')
     parser.add_argument('--quiet', action='store_true',
                         help='print only the verdict, no output and no evidence')
+    parser.add_argument('--budget', type=int, default=None,
+                        help='the most characters a failing run prints: a passing scenario '
+                             'shows its verdict only, the output of a failing one is shortened')
     parser.add_argument('--stale-ok', action='store_true',
                         help='run even when a binary is older than the sources')
     parser.add_argument('--self-test', action='store_true',
@@ -1904,23 +2047,34 @@ def main():
                              'look unfixed. --stale-ok runs it anyway.\n')
             return 2
 
-    results = []
+    global _DEFERRED
+    held = args.budget is not None and not (args.json or args.quiet)
+    if held:
+        _DEFERRED = []
+    results, texts = [], []
     for scenario in scenarios:
-        if not args.json:
-            for note in lint_scenario(scenario):
-                print('note  {:24} {}'.format(scenario.get('name', 'unnamed'), note))
-        observed, before, started = {}, child_cpu(), time.time()
-        passed, name, detail = run_scenario(scenario, build_dirs,
-                                            args.verbose, args.quiet or args.json,
-                                            observed, keep=args.keep)
-        busy = busy_verdict(None if before is None else child_cpu() - before,
-                            time.time() - started, observed.get('outputs')) \
-            if passed else None
-        if busy:
-            passed, detail = False, busy
-        results.append({'name': name, 'passed': passed, 'detail': detail})
-        if not args.json:
-            print('{:5} {:24} {}'.format('PASS' if passed else 'FAIL', name, detail))
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said) if held else contextlib.nullcontext():
+            if not args.json:
+                for note in lint_scenario(scenario):
+                    print('note  {:24} {}'.format(scenario.get('name', 'unnamed'), note))
+            observed, before, started = {}, child_cpu(), time.time()
+            passed, name, detail = run_scenario(scenario, build_dirs,
+                                                args.verbose, args.quiet or args.json,
+                                                observed, keep=args.keep)
+            busy = busy_verdict(None if before is None else child_cpu() - before,
+                                time.time() - started, observed.get('outputs')) \
+                if passed else None
+            if busy:
+                passed, detail = False, busy
+            results.append({'name': name, 'passed': passed, 'detail': detail})
+            if not args.json:
+                sys.stdout.write(VERDICT_FORMAT.format('PASS' if passed else 'FAIL', name,
+                                                       detail))
+        texts.append(said.getvalue())
+    if held:
+        sys.stdout.write(budgeted(results, texts, args.budget))
+        _DEFERRED = None
 
     failed = [r for r in results if not r['passed']]
     # A passing suite is what a report is written from, so the markers still open are

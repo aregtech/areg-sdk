@@ -2922,6 +2922,7 @@ def run():
     check_generated_proofs(report)
     check_worksheet_changes_shown(report)
     check_failed_call_tail(report)
+    check_failed_scenarios_tail(report)
     check_peer_hold_midrun(report)
     check_timer_restart(report)
     check_stepped_evidence(report)
@@ -9421,6 +9422,79 @@ def check_failed_call_tail(report):
         return
     report.ok('failed-call-tail', 'a failing call ends on its first error and the failure, within '
               'the last 5,000 characters, and long worksheet changes become their one-line list')
+
+
+def check_failed_scenarios_tail(report):
+    """A failing scenarios step, printed through build_project.run(), keeps every FAIL line
+    and its FAILED line in the last 5,000 characters; a passing step a failing final check
+    follows is shortened to its verdict lines."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools', 'agent'))
+    try:
+        import build_project
+        import run_scenarios
+    except Exception as failure:                    # noqa: BLE001 - reported, not raised
+        report.fail('failed-scenarios-tail', 'a tool does not import: {}'.format(failure))
+        return
+    wrong = run_scenarios.budget_self_test()
+    body = ['controller: car at floor {} of the long run, doors closed'.format(n)
+            for n in range(44)]
+    failing = body[:20] + ['FAIL [step_hold]: the provider did not come back'] + body[20:43]
+    run_scenarios._DEFERRED = []
+    run_scenarios._PRINTED_FAILURES.clear()
+    results, texts = [], []
+    try:
+        for number in range(8):
+            name, bad = 'scenario-{}'.format(number), number in (3, 6)
+            said = io.StringIO()
+            with contextlib.redirect_stdout(said):
+                outputs = dict((index, '\n'.join(
+                    (failing if bad and index == 0 else body)[index:]))
+                    for index in range(3))
+                handles = [({'name': 'proc{}'.format(index)}, None) for index in range(3)]
+                if bad:
+                    run_scenarios.report_output(handles, outputs, False, scenario=name)
+                else:
+                    run_scenarios.report_output(handles[:1], outputs, False,
+                                                tail=run_scenarios.PASS_TAIL_LINES,
+                                                scenario=name, trail=False)
+                sys.stdout.write(run_scenarios.VERDICT_FORMAT.format(
+                    'FAIL' if bad else 'PASS', name, 'timed out after 69s' if bad else 'ok'))
+            results.append({'name': name, 'passed': not bad,
+                            'detail': 'timed out after 69s' if bad else 'ok'})
+            texts.append(said.getvalue())
+        for before in (0, 8000):
+            stream = build_project.Counted(io.StringIO())
+            holder = tempfile.mkdtemp()
+            try:
+                with contextlib.redirect_stdout(stream):
+                    sys.stdout.write(('x' * 79 + '\n') * (before // 80))
+                    printed = run_scenarios.budgeted(results, texts,
+                                                     build_project.scenario_budget())
+                    script = 'import sys\nsys.stdout.write({!r})\nsys.exit(1)\n'.format(printed)
+                    build_project.run('scenarios', [sys.executable, '-c', script], holder,
+                                      kept=None, failed_kept=None)
+            finally:
+                shutil.rmtree(holder, ignore_errors=True)
+            out = stream.stream.getvalue()
+            kept = out if len(out) <= 10000 else out[:5000] + out[-5000:]
+            if not all(text in kept for text in ('FAILED at step "scenarios"',
+                                                 'FAIL [step_hold]', 'FAIL  scenario-6')):
+                wrong = wrong or ('after {} characters, a failure or its FAILED line is cut '
+                                  'by a harness that keeps 5,000 + 5,000'.format(before))
+    finally:
+        run_scenarios._DEFERRED = None
+        run_scenarios._PRINTED_FAILURES.clear()
+    passing = ('== scenarios: run_scenarios.py\n   step one\n   PASS  smoke{}ok\n'
+               '   --- lead ---\n   step two\n   1 passed, 0 failed\n'.format(' ' * 20))
+    brief = build_project.verdicts_only(passing)
+    if 'PASS  smoke' not in brief or 'step two' in brief or '1 passed' not in brief:
+        wrong = wrong or 'a passing step a failing final check follows is not shortened ' \
+                         'to its verdicts: {!r}'.format(brief)
+    if wrong:
+        report.fail('failed-scenarios-tail', wrong)
+        return
+    report.ok('failed-scenarios-tail', 'a failing scenarios step keeps every failure and its '
+              'FAILED line within the last 5,000 characters; passing ones show their verdict')
 
 
 def check_scaffold_routing(report):

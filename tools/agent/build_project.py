@@ -41,6 +41,7 @@ sys.path.insert(0, HERE)
 import gen_docs  # noqa: E402
 import fill_markers  # noqa: E402
 import gen_skeleton  # noqa: E402
+import run_scenarios  # noqa: E402
 
 # Parallel compile jobs: every processor of this machine.
 DEFAULT_JOBS = os.cpu_count() or 1
@@ -64,12 +65,15 @@ def passed_lines(build, only=None, again=False):
     elif again:
         lines = ['Every step passed, the scenarios included. An earlier pass asked for the '
                  'lines still missing, so the proof is final: a requirement no line above '
-                 'shows is reported as not shown.']
+                 'shows is reported as not shown, one areg guarantees (runbook section 8) '
+                 'as met.']
     else:
         lines = ['Every step passed, the scenarios included. A requirement of the task a run '
                  'can show is proven only by a line above: add every one no line shows, as '
-                 'steps or scenarios, in one fix.txt call. What areg itself guarantees '
-                 '(runbook section 8) is relied on, not shown. This is asked once: the next pass '
+                 'steps or scenarios, in one fix.txt call. One areg guarantees -- the value a '
+                 'subscriber gets at once, the order of one provider\'s messages, a peer told '
+                 'the other left (runbook section 8) -- counts as met with no line: add none. '
+                 'This is asked once: the next pass '
                  'is final. One no run can show is reported as not shown. The generated '
                  'fail() logs "FAIL" and exits 1; a passing scenario with "exit": 1, such '
                  'as peer-lost, shows that exit: add no test-only option for it.']
@@ -942,6 +946,12 @@ OUTPUT_BUDGET = 18000
 FAILED_BUDGET = 9500
 # The most characters of the failure itself, which has to fall in the kept tail.
 FAILED_TAIL = 4800
+# The characters a failing step prints besides its log and advice: the FAILED line and
+# the lines explain() adds.
+FAILED_RESERVE = 400
+# The line that stands for a passing scenarios step a failing final check follows.
+SCENARIOS_HELD = ('   Every scenario passed; their lines are printed once the final check '
+                  'passes too.')
 
 
 class Counted:
@@ -957,6 +967,32 @@ class Counted:
 
     def __getattr__(self, name):
         return getattr(self.stream, name)
+
+
+def held_stream(extra=0):
+    """A stream that keeps what a step prints, counted as following what this call has
+    printed so far and `extra` characters more."""
+    held = Counted(io.StringIO())
+    held.written = getattr(sys.stdout, 'written', 0) + extra
+    return held
+
+
+def scenario_budget():
+    """The most characters run_scenarios.py prints when a scenario fails: the whole call
+    within FAILED_BUDGET when what it printed before leaves the room, else the failure,
+    the FAILED line and the advice within FAILED_TAIL. Each line is printed 3 characters
+    in, so a tenth is left for that."""
+    pointer = sum(len(line) + 1 for line in WORKSHEET_POINTER)
+    room = max(FAILED_TAIL, FAILED_BUDGET - getattr(sys.stdout, 'written', 0) - pointer)
+    return (room - len(ADVICE['scenarios']) - FAILED_RESERVE) * 10 // 11
+
+
+def verdicts_only(text):
+    """A passing scenarios step by its command, verdict and summary lines."""
+    kept = [line for line in text.splitlines()
+            if line.startswith('== ') or run_scenarios.VERDICT_LINE.match(line.strip())
+            or run_scenarios.SUMMARY_LINE.match(line.strip())]
+    return '\n'.join(kept + [SCENARIOS_HELD]) + '\n'
 
 
 def shown_changes(budget=OUTPUT_BUDGET, extra=0):
@@ -2256,8 +2292,8 @@ def main():
         # leaves the compiler with nothing to relink and the binary with its old
         # time, and the guard would then refuse the build it was given, every time,
         # with no command able to clear it.
-        # run_scenarios.py bounds each process's output itself. A failure is only
-        # readable whole, and a pass carries the lead's lines the report is written from.
+        # A passing run prints whole: the report is written from it. A failing one fits
+        # scenario_budget(), and a passing one is held until the final check has run.
         scenarios = [PYTHON, os.path.join(HERE, 'run_scenarios.py'),
                      '--build', os.path.join(args.build, 'bin'), '--stale-ok',
                      '--keep', os.path.join(args.build, 'scenarios')]
@@ -2265,17 +2301,27 @@ def main():
             scenarios += ['--only', args.only]
         if args.verbose:
             scenarios.append('--verbose')
-        if not run('scenarios', scenarios, root, kept=None, failed_kept=None,
-                   explain=lambda lines: unanswered_triggers(lines, specs)):
+        else:
+            scenarios += ['--budget', str(scenario_budget())]
+        held = held_stream()
+        with contextlib.redirect_stdout(held):
+            passed = run('scenarios', scenarios, root, kept=None, failed_kept=None,
+                         explain=lambda lines: unanswered_triggers(lines, specs))
+        said = held.stream.getvalue()
+        if passed and not args.no_check:
+            brief = verdicts_only(said)
+            checked = held_stream(len(brief) + 1)
+            with contextlib.redirect_stdout(checked):
+                print('')
+                passed = run('final',
+                             [PYTHON, os.path.join(HERE, 'check_contract.py'), '.',
+                              '--strict'],
+                             root, kept=1,
+                             explain=lambda lines: body_sections(root, args.bodies, lines))
+            said = (said if passed else brief) + checked.stream.getvalue()
+        sys.stdout.write(said)
+        if not passed:
             return 1
-        if not args.no_check:
-            print('')
-            if not run('final',
-                       [PYTHON, os.path.join(HERE, 'check_contract.py'), '.',
-                        '--strict'],
-                       root, kept=1,
-                       explain=lambda lines: body_sections(root, args.bodies, lines)):
-                return 1
         print('')
         again = False if args.only else record_pass(root, args.build)
         for line in passed_lines(args.build, args.only, again) + shown_changes():

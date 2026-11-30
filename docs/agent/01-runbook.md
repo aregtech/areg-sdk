@@ -266,12 +266,13 @@ what each carries. Pipe a command of your own that can print hundreds of lines -
 You are finished when it builds **and** every scenario passes, each requirement a run
 can show printed by the check that compared it. One no run can show -- a long deadline,
 a failure exit -- is implemented and reported as not shown; one the code lacks is a
-fix. What areg does is relied on, never tested: a subscriber, early or late, gets the
-current value, then every change; a thread takes one provider's messages in the order
-sent; a consumer is told its provider left, a provider that a consumer left. What the
-application does then is shown; a requirement that is one of these is reported as
-areg's. Lines the first pass lacks are added once, in the next pass; a failure is fixed
-until finished within:
+fix. What areg does is relied on, never tested: subscribed while connected, an
+attribute's handler gets its value at once (`DataIsInvalid` until the provider's
+arrives), then every change, and a broadcast or response only those sent after the
+subscription; a thread takes one provider's messages in the order sent; a consumer is
+told its provider left, a provider that a consumer left. What the application does then
+is shown; a requirement that is one of these counts as met, by areg. Lines the first
+pass lacks are added once, in the next pass; a failure is fixed until finished within:
 
 - at most **3 build-and-fix cycles**
 - at most **3 run-and-fix cycles**

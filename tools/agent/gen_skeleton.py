@@ -1435,9 +1435,10 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
                  '#| subscribes to everything again. One it never needs is turned off in\n'
                  '#| its own handler, which runs only while connected: after a\n'
                  '#| reconnection it arrives once more and is turned off again. Resuming\n'
-                 '#| an attribute delivers the value the proxy holds at once, invalid\n'
-                 '#| when no consumer of that proxy stayed subscribed, then the\n'
-                 '#| provider\'s current value. The consumers of one provider in one\n'
+                 '#| an attribute delivers the value the proxy holds at once: valid when\n'
+                 '#| another consumer of that proxy stayed subscribed, otherwise invalid,\n'
+                 '#| then the provider\'s value. A broadcast or response comes only when\n'
+                 '#| sent after the resume. The consumers of one provider in one\n'
                  '#| thread share its proxy; those of another thread have their own:\n#|')
     # A type or a rule two documents share is listed under the first; a member line
     # belongs to its own document, so two interfaces declaring the same signature keep both.
@@ -3092,9 +3093,10 @@ def consumers_watch(iface, cls):
             marker('consumer_left', 'what {} does when a consumer left: lost is true when '
                    'that consumer\'s process died or its connection broke, false when it '
                    'released its client, as a program ending through quit_with() does, '
-                   'whatever its exit code; mConsumers holds the ones still connected, empty when '
-                   'it was the last, and losing the last one starts the cConsumerReconnectSeconds '
-                   'deadline'.format(cls), 16),
+                   'whatever its exit code; mConsumers holds the ones still connected. After '
+                   'this body, mConsumers empty and lost true start the '
+                   'cConsumerReconnectSeconds deadline, which any consumer connecting stops; '
+                   'lost false starts none, even for the last one'.format(cls), 16),
             '                if (mConsumers.empty() && lost && (cConsumerReconnectSeconds != 0))',
             '                {',
             '                    mConsumerWait.stop_timer();',
@@ -3272,8 +3274,9 @@ def provider_class(iface, cls, machine=None, timers=(), workers=(), consumers=No
             lines += ['        if (&timer == &mConsumerWait)',
                       '        {',
                       marker('consumers_gone', 'what {} reports when no consumer connected '
-                             'within cConsumerConnectSeconds of its start or came back within '
-                             'cConsumerReconnectSeconds of a lost one; quit_with(1) follows, and '
+                             'within cConsumerConnectSeconds of its start, or none within '
+                             'cConsumerReconnectSeconds of the last one lost; quit_with(1) '
+                             'follows, and '
                              'a body that keeps the program running returns before it'
                              .format(cls), 12),
                       placeholder('            GLOBAL_ERR("FAIL: no consumer of {} connected '
@@ -6301,7 +6304,7 @@ STOP_HINT = ('one line "{lead}" writes in scenario "{scenario}", matched against
              'kill lands about 50 ms later: a send that is answered at once finishes '
              'sooner than that. Pick a line written after the first answer and before '
              'something that takes time. A design with steps holds the lead still by '
-             'adding a {{"name": "...", "wait": 300}} step right after the step that '
+             'adding a {{"name": "...", "wait": 1000}} step right after the step that '
              'writes it; one without steps picks a line the lead writes while it is '
              'still being served. A regular expression, one line.')
 

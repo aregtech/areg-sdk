@@ -70,8 +70,11 @@ and its JSON object in the `build_project.py` input: added, or replaced by name.
 **A scripted consumer on local IPC finishes in well under a second**, so a `stop` whose
 `after` matches a line partway through the script is read only once the lead has
 exited, and nothing is stopped. The runner fails the scenario for it. The remedy is a
-step, never a sleep: a `{"name": "settle", "wait": 3000}` step in `design.json`, right
-after the step `after` matches.
+step, never a sleep. A consumer whose worksheet lists `Step::PeerLostHold` has one:
+started with `"args": ["--hold"]` it waits in that step, which
+`"after": "^step peer_lost_hold$"` matches, as the generated `peer-lost` does.
+Elsewhere, a `{"name": "settle", "wait": 1000}` step in `design.json`, right after the
+step `after` matches.
 
 A long-running consumer survives it -- `Disconnected` and `ConnectionLost` reconnect
 on their own -- so expect its reconnect line and no exit; one that runs a fixed script
