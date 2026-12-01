@@ -548,6 +548,57 @@ class LinePairs(object):
             del counts[text]
 
 
+# A line a generated failure path writes: fail(), a deadline, a stall.
+FAIL_LINE = re.compile(r'^FAIL\b')
+
+
+class Provenance(object):
+    """Which stream the kept lines of one process came from: lines kept from its log
+    file, FAIL lines it logged and never printed, FAIL lines it printed."""
+
+    def __init__(self):
+        self.logged = 0
+        self._log_fail = collections.Counter()
+        self.out_fail = 0
+
+    def note(self, text, stream, kept):
+        """Counts one line; kept is false for the copy of a line the other stream gave."""
+        failing = FAIL_LINE.match(text) is not None
+        if kept:
+            if stream == STREAM_LOG:
+                self.logged += 1
+                if failing:
+                    self._log_fail[text] += 1
+            elif failing:
+                self.out_fail += 1
+        elif failing and stream == STREAM_OUT and self._log_fail[text] > 0:
+            self._log_fail[text] -= 1
+            self.out_fail += 1
+
+    def counts(self):
+        """(lines kept from the log, FAIL lines from the log only, FAIL lines printed)."""
+        return self.logged, sum(n for n in self._log_fail.values() if n > 0), self.out_fail
+
+
+# The provenance of every process of this run, summed as each one ends.
+_PROVENANCE = [0, 0, 0]
+
+
+def provenance_line(counts):
+    """The line that says where the shown lines came from, or None when none was logged."""
+    logged, log_fail, out_fail = counts
+    if not logged:
+        return None
+    line = ('Each process\'s lines are what it printed and what it logged, merged as they '
+            'reached the runner, not in the order written')
+    if log_fail and not out_fail:
+        line += '; its FAIL lines came from its log file only, not its standard output'
+    elif log_fail:
+        line += ('; {} FAIL line(s) came from a log file only, {} from standard output'
+                 .format(log_fail, out_fail))
+    return line + '.'
+
+
 def log_file_of(log_dir, mark, since):
     """The log file under log_dir started after since whose first line holds mark."""
     try:
@@ -583,6 +634,7 @@ class OutputReader(object):
         self._dropped = 0
         self._lock = threading.Lock()
         self._pairs = LinePairs()
+        self._provenance = Provenance()
         self._spool = open(path, 'w', encoding='utf-8', errors='replace')
         self._thread = threading.Thread(target=self._pump)
         self._thread.daemon = True
@@ -642,7 +694,9 @@ class OutputReader(object):
     def _take(self, line, stream):
         """Spools one line and keeps it in the tail, once when both streams carry it."""
         with self._lock:
-            if not self._pairs.keep(line, stream):
+            kept = self._pairs.keep(line, stream)
+            self._provenance.note(line.rstrip('\r\n'), stream, kept)
+            if not kept:
                 return
             if not self._spool.closed:
                 self._spool.write(line)
@@ -655,6 +709,11 @@ class OutputReader(object):
     def text(self):
         with self._lock:
             return ''.join(self._lines)
+
+    def provenance(self):
+        """Provenance.counts() of this process."""
+        with self._lock:
+            return self._provenance.counts()
 
     def dropped(self):
         """Lines written past the tail limit; they are in the spool file only."""
@@ -1025,6 +1084,8 @@ def run_scenario(scenario, build_dirs, verbose, quiet, observed=None, reader_cla
             if reader is not None:
                 reader.join(5)
                 outputs[index] = reader.text()
+                for slot, count in enumerate(reader.provenance()):
+                    _PROVENANCE[slot] += count
                 if reader.dropped():
                     sys.stderr.write(
                         '      {} printed more than the {} MB kept in memory; '
@@ -1859,6 +1920,21 @@ def self_test():
             print('self-test FAILED: a line both printed and logged is not kept once: {}'
                   .format(kept))
             return 1
+        # FAIL lines: one logged only, one logged then printed, one printed then logged.
+        pairs, origin = LinePairs(), Provenance()
+        for line, stream in (('step x\n', STREAM_LOG), ('FAIL: gone\n', STREAM_LOG),
+                             ('FAIL [step_a]: bad\n', STREAM_LOG),
+                             ('FAIL [step_a]: bad\n', STREAM_OUT),
+                             ('FAIL: late\n', STREAM_OUT), ('FAIL: late\n', STREAM_LOG)):
+            origin.note(line.rstrip('\n'), stream, pairs.keep(line, stream))
+        said = provenance_line(origin.counts())
+        if origin.counts() != (3, 1, 2) or '1 FAIL line(s) came from a log file only, 2 ' \
+                'from standard output' not in (said or '') or \
+                provenance_line((0, 0, 0)) is not None or 'log file only, not its ' \
+                'standard output' not in provenance_line((2, 1, 0)):
+            print('self-test FAILED: where a FAIL line came from is miscounted: {} {}'
+                  .format(origin.counts(), said))
+            return 1
         shown = io.StringIO()
         with contextlib.redirect_stdout(shown):
             for scenario_name, text in (('first', 'a\nb\n'), ('second', 'b\na\n')):
@@ -1899,7 +1975,7 @@ def self_test():
                   .format(quiet, busy))
             return 1
 
-        print('self-test ok: 24 case(s): end of input, an unfired stop, a fired stop, '
+        print('self-test ok: 25 case(s): end of input, an unfired stop, a fired stop, '
               'a peer left running by a stop, a stop on a peer\'s line, '
               'an exit failure naming an open expectation, a stop on the last line of an '
               'exited lead, a stop too late for the lead, '
@@ -1908,7 +1984,8 @@ def self_test():
               'the wrong process, the nearest '
               'line to a miss, a router this run did not start, a late exit after a '
               'stop and without one, an exit never reached after a stop and without one, a stop no process '
-              'triggered, a line both printed and logged, output repeated in another order, '
+              'triggered, a line both printed and logged, where a FAIL line came from, '
+              'output repeated in another order, '
               'a failing run held to its budget, a busy scenario')
         return 0
     finally:
@@ -2089,6 +2166,9 @@ def main():
                           'results': results}, indent=2))
     else:
         print('{} passed, {} failed'.format(len(results) - len(failed), len(failed)))
+        origin = provenance_line(_PROVENANCE)
+        if origin:
+            print(origin)
         # A failure that later scenarios printed past is repeated, so the last lines name it.
         for result in failed:
             if result is not results[-1]:

@@ -66,13 +66,14 @@ def passed_lines(build, only=None, again=False):
         lines = ['Every step passed, the scenarios included. An earlier pass asked for the '
                  'lines still missing, so the proof is final: a requirement no line above '
                  'shows is reported as not shown, one areg guarantees (runbook section 8) '
-                 'as met.']
+                 'as areg\'s.']
     else:
         lines = ['Every step passed, the scenarios included. A requirement of the task a run '
                  'can show is proven only by a line above: add every one no line shows, as '
                  'steps or scenarios, in one fix.txt call. One areg guarantees -- the value a '
                  'subscriber gets at once, the order of one provider\'s messages, a peer told '
-                 'the other left (runbook section 8) -- counts as met with no line: add none. '
+                 'the other left (runbook section 8) -- is reported as areg\'s, even where '
+                 'the task counts only what a run shows: add none. '
                  'This is asked once: the next pass '
                  'is final. One no run can show is reported as not shown. The generated '
                  'fail() logs "FAIL" and exits 1; a passing scenario with "exit": 1, such '
@@ -1161,7 +1162,7 @@ def show_passed(lines, tail):
 
 
 def run(step, command, cwd, kept=2, failed_kept=40, notes=None, build=None, heal=None,
-        explain=None):
+        explain=None, advise=None):
     """One step of the chain, and whether it passed.
 
     A step that passed prints its last `kept` lines and nothing more: a build log
@@ -1171,7 +1172,8 @@ def run(step, command, cwd, kept=2, failed_kept=40, notes=None, build=None, heal
     earlier call are replaced by one line that counts them. With `build`, a failure
     whose cause is a stale CMake cache in that directory says how to clear it; with
     `heal`, that cache is cleared here and the step runs once more instead. With
-    `explain`, a failure also prints the lines it returns for the failed output.
+    `explain`, a failure also prints the lines it returns for the failed output. With
+    `advise`, a text it returns for the failed output replaces the step's advice.
     """
     print('== {}: {}'.format(step, ' '.join(command)))
     result = subprocess.run(command, cwd=cwd, capture_output=True, text=True)
@@ -1190,7 +1192,7 @@ def run(step, command, cwd, kept=2, failed_kept=40, notes=None, build=None, heal
                     print('   ' + line)
                 print('')
                 print('FAILED at step "{}", exit {}.'.format(step, result.returncode))
-                advice = ADVICE.get(step, '')
+                advice = (advise(lines) if advise else None) or ADVICE.get(step, '')
                 if advice:
                     print(advice.format(tools=os.path.dirname(HERE)))
                 if build and STALE_CACHE.search(said):
@@ -1284,6 +1286,55 @@ ERROR_LINE = re.compile(r'\berror\b', re.IGNORECASE)
 
 # Sections listed after a failure, at most.
 SECTIONS_SHOWN = 12
+
+
+# A name the compiler does not know: GCC, Clang, MSVC.
+UNDECLARED = (re.compile(r"error: ['\u2018`](\w+)['\u2019`] was not declared in this scope"),
+              re.compile(r"error: use of undeclared identifier '(\w+)'"),
+              re.compile(r"error C2065: '(\w+)': undeclared identifier"))
+
+
+def raw_values(node):
+    """Every "raw:" value of a design, at any depth."""
+    if isinstance(node, dict):
+        return [text for value in node.values() for text in raw_values(value)]
+    if isinstance(node, list):
+        return [text for value in node for text in raw_values(value)]
+    return [node[4:]] if isinstance(node, str) and node.startswith('raw:') else []
+
+
+def raw_member_advice(lines, specs, bodied):
+    """The advice for a build whose only compiler errors are names a "raw:" value of the
+    design uses and no body declares yet, or None for any other failure."""
+    names = []
+    for line in lines:
+        if not (LOCATION.search(line) and ERROR_LINE.search(line)):
+            continue
+        found = [pattern.search(line) for pattern in UNDECLARED]
+        found = [match.group(1) for match in found if match]
+        if not found:
+            return None
+        if found[0] not in names:
+            names.append(found[0])
+    raw = set()
+    for spec in specs:
+        try:
+            with open(spec, encoding='utf-8') as handle:
+                values = raw_values(json.load(handle))
+        except (OSError, ValueError):
+            continue
+        for value in values:
+            raw.update(re.findall(r'[A-Za-z_]\w*', value))
+    if not names or any(name not in raw for name in names):
+        return None
+    said = ('{} {} named by a "raw:" value of the design and declared by no body: the '
+            '*_state section of the class that runs it declares {}.'
+            .format(', '.join(names), 'is' if len(names) == 1 else 'are',
+                    'it' if len(names) == 1 else 'them'))
+    if not bodied:
+        return (said + ' This build fails only until the bodies are written: read '
+                'worksheet.txt and send them, that section included, as the bodies call.')
+    return said + ' ' + EDIT_HOW
 
 
 def body_sections(root, bodies, lines):
@@ -2272,7 +2323,9 @@ def main():
     if not run('build',
                ['cmake', '--build', args.build, '-j', str(args.jobs)]
                + (['--config', config] if several else []), root, kept=3,
-               explain=lambda lines: body_sections(root, args.bodies, lines)):
+               explain=lambda lines: body_sections(root, args.bodies, lines),
+               advise=lambda lines: raw_member_advice(
+                   lines, specs, os.path.isfile(os.path.join(root, args.bodies)))):
         return 1
 
     print('')

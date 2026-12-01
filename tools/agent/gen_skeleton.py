@@ -849,6 +849,10 @@ ORDER_NOTE = ORDER_FACTS + ['Test the value already held before waiting for an u
 STEPPED_ORDER_NOTE = ORDER_FACTS
 
 
+# What a getter read in a check holds: one provider's messages arrive in the order sent.
+GETTER_ORDER = ['A getter of another attribute holds the last value that arrived: one its',
+                'provider sets after this message may not be there yet.']
+
 STEPS_NOTE = ['a step_ section runs only while its step is current. fail("why") ends the',
               'run with exit 1, stay() keeps the step for the next arrival, and',
               'go_to(Step::Name) picks the next step. Doing none of them goes on to the',
@@ -858,7 +862,7 @@ STEPS_NOTE = ['a step_ section runs only while its step is current. fail("why") 
               'runs. A step with nothing to check still takes one line: a //',
               'comment saying so. A time a step measures between arrivals includes',
               'their delivery, a few ms either way, so it differs from the provider\'s',
-              'own timing by that much']
+              'own timing by that much.'] + GETTER_ORDER
 
 
 # The same contract as STEPS_NOTE, short enough to repeat on every later step_
@@ -900,8 +904,9 @@ CONSUMER_LEFT_NOTE = ['a consumer that connects or leaves calls this provider\'s
                       'generates the override with deadlines instead']
 
 # The same place in a provider whose interface has a "consumers" block: the override is generated.
-CONSUMERS_NOTE = ['consumer_connected() is generated: mConsumers holds the consumers connected',
-                  'now, consumer_left runs for each one that left and consumers_gone when the',
+CONSUMERS_NOTE = ['consumer_connected() is generated: mConsumers, a',
+                  'std::vector<areg::ProxyAddress>, holds the consumers connected now,',
+                  'consumer_left runs for each one that left and consumers_gone when the',
                   'deadline ran out. A request body names its caller as',
                   'areg::ProxyAddress(*current_event()->header()), equal to an entry of it']
 
@@ -941,7 +946,8 @@ UPDATE_NOTE = ['an update_ body runs on every arrival, whatever step is current,
                '    {',
                '        <the body>',
                'An invalidated value skips the body, so a copy kept in a member stays',
-               'stale. Any other section reads the getter and tests the state it returns.']
+               'stale. Any other section reads the getter and tests the state it returns.'] \
+    + GETTER_ORDER
 
 # UPDATE_NOTE for every later update_ section, which is read on its own.
 UPDATE_BRIEF = ['runs before the step_ check of the same update, and only for a valid',
@@ -974,7 +980,7 @@ PEER_LOST_NOTE = ['after this body the reconnect deadline starts: a provider not
 WATCH_LOST_NOTE = ['after this body the reconnect deadline starts: a provider not back within',
                    'cReconnectSeconds ends the run with exit 1, so the body only reports the',
                    'loss. A reconnect_seconds of 0 waits for ever instead. While the provider',
-                   'is connected no deadline runs: the watcher waits for ever between updates']
+                   'is connected no deadline runs: its leaving, in order or lost, runs this section']
 
 # Added once per worksheet, to the first section where a client learns its provider left.
 LOST_SECTIONS = ('lost', 'peer_lost', 'watch_lost')
@@ -1090,7 +1096,9 @@ def section_notes(sections, driven=(), connected=None, stepless=(), fresh=(), st
                                    if step.get('awaits') and step['awaits'][0] == 'update')
                  if name in dict(checks)]
         if waits:
-            notes[waits[0]] = notes.get(waits[0], []) + UPDATE_NOTE
+            noted = notes.get(waits[0], [])
+            notes[waits[0]] = noted + [line for line in UPDATE_NOTE
+                                       if line not in GETTER_ORDER or line not in noted]
     for name, hint, _, file_name, _ in sections:
         if (name.startswith('response_') and 'before the step_ check' not in hint
                 and file_name not in stepless):
@@ -1980,6 +1988,13 @@ class Interface:
                 for call in move.iter('ActionCall'):
                     self.before_entry.setdefault(call.get('Action'), []).append(
                         (where, states.get(target, target), entries[target]))
+        # Trigger -> ["STATE -> TARGET"]: its transitions that call no action.
+        self.bare_moves = {}
+        for state, move, where in moves:
+            if move.get('StimulusKind') == 'Trigger' and move.find('.//ActionCall') is None:
+                self.bare_moves.setdefault(move.get('Stimulus'), []).append('{} -> {}'.format(
+                    state.get('Name'), states.get(move.get('To'), 'itself')
+                    if move.get('To') else 'itself'))
         for state, move, where in moves:
             place = where
             if shared[where] > 1:
@@ -2409,6 +2424,27 @@ def hosted_bases(machine):
                               for inner, _, _ in machine.all_imports()))
 
 
+def hosted_runs(machine, kind, spelled, service=None):
+    """The note tail of a host's own action or condition that a hosted machine declares
+    too: one override serves both, so each such machine is named with its states."""
+    tails = []
+    for inner, _, states in machine.all_imports():
+        if kind == 'condition':
+            names = [name for name, _, _ in inner.conditions
+                     if inner.generated().has('condition', name)]
+        else:
+            names = [name for name, _ in inner.actions]
+        for name in names:
+            if inner.spell(kind, name) != spelled:
+                continue
+            tail = '; {} runs it too, in {}'.format(inner.name, ', '.join(states))
+            if kind == 'action':
+                tail += set_first(inner, name) + (answers_on(inner, service, name)
+                                                  if service else '')
+            tails.append(tail)
+    return ''.join(tails)
+
+
 def hosted_overrides(machine, indent=4, service=None):
     """The actions and conditions of every hosted machine: one body serves every
     instance. A name the host already declares is written once. With service, the
@@ -2527,6 +2563,30 @@ def raised_calls(machine):
         reach.setdefault(name, []).append('mFsm.{}({})'.format(
             machine.spell('trigger', name), ', '.join(pname for pname, _ in params)))
     return reach
+
+
+def bare_answer(machine, trigger, chained):
+    """How a request raising trigger is answered, when some of its transitions run no action."""
+    bare = list(machine.bare_moves.get(trigger, []))
+    every = sum(1 for place in [p for places in machine.runs_on.values() for p in places]
+                if place.split(' in ')[0] == trigger)
+    for inner, _, _ in machine.all_imports():
+        bare += [move for move in inner.bare_moves.get(trigger, []) if move not in bare]
+        every += sum(1 for places in inner.runs_on.values() for place in places
+                     if place.split(' in ')[0] == trigger)
+    last = 'the last' if chained else 'it'
+    if not bare:
+        return (': the action it runs answers, and this body answers only when {} returns '
+                'false'.format(last))
+    named = ', '.join(bare[:4]) + (' and {} more'.format(len(bare) - 4) if len(bare) > 4 else '')
+    runs = 'runs' if len(bare) == 1 else 'run'
+    if every:
+        return (': the action it runs answers, and this body answers only when {0} returns '
+                'false. {1} {2} no action: a request taken there is answered only by an action '
+                'of a later transition'.format(last, named, runs))
+    return ('; this body answers when {0} returns false. {1} {2} no action: a request taken '
+            'there is answered by an action of a later transition, or by this body when {3} '
+            'returns true'.format(last, named, runs, 'one' if chained else 'it'))
 
 
 def forward_calls(machine):
@@ -3334,8 +3394,7 @@ def provider_class(iface, cls, machine=None, timers=(), workers=(), consumers=No
             calls = raised[name]
             rule = 'raise {} and decide nothing'.format('; on false '.join(calls))
             if name in answered:
-                rule += (': the action it runs answers, and this body answers only when '
-                         '{} returns false'.format('the last' if len(calls) > 1 else 'it'))
+                rule += bare_answer(machine, name, len(calls) > 1)
         else:
             rule = 'the rule this request carries out'
         lines.append(marker(spelled, rule))
@@ -3357,7 +3416,8 @@ def provider_class(iface, cls, machine=None, timers=(), workers=(), consumers=No
                 machine.spell('condition', name),
                 machine.generated_params('condition', name)))
             lines += ['    {',
-                      marker('condition_' + name, ASK),
+                      marker('condition_' + name, ASK + hosted_runs(
+                          machine, 'condition', machine.spell('condition', name))),
                       placeholder('        return {};'
                                   .format(default_expr(machine, returns))),
                       '    }',
@@ -3373,7 +3433,8 @@ def provider_class(iface, cls, machine=None, timers=(), workers=(), consumers=No
             lines += ['    {',
                       marker(spelled, 'perform the effect' + runs_on(machine, name)
                              + run_by(machine, iface, name) + set_first(machine, name)
-                             + answers_on(machine, iface, name)),
+                             + answers_on(machine, iface, name)
+                             + hosted_runs(machine, 'action', spelled, iface)),
                       '    }',
                       '']
         lines += hosted_overrides(machine, service=iface)

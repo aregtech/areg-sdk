@@ -271,8 +271,9 @@ attribute's handler gets its value at once (`DataIsInvalid` until the provider's
 arrives), then every change, and a broadcast or response only those sent after the
 subscription; a thread takes one provider's messages in the order sent; a consumer is
 told its provider left, a provider that a consumer left. What the application does then
-is shown; a requirement that is one of these counts as met, by areg. Lines the first
-pass lacks are added once, in the next pass; a failure is fixed until finished within:
+is shown; a requirement that is one of these is reported as areg's, even where a task
+counts only what a run shows. Lines the first pass lacks are added once, in the next
+pass; a failure is fixed until finished within:
 
 - at most **3 build-and-fix cycles**
 - at most **3 run-and-fix cycles**
