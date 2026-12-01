@@ -68,7 +68,7 @@ jobs:
           python-version: '3.11'
 
       - name: Setup Java JDK to run code generator
-        uses: actions/setup-java@v6.1.0
+        uses: actions/setup-java@v6.3.0
         with:
           java-version: 17
           java-package: jre
@@ -241,7 +241,7 @@ jobs:
 
       # The generator is a jar. Same setup as the CMake workflow uses.
       - name: Setup Java JDK to run code generator
-        uses: actions/setup-java@v6.1.0
+        uses: actions/setup-java@v6.3.0
         with:
           java-version: 17
           java-package: jre
@@ -345,7 +345,7 @@ jobs:
           python-version: '3.11'
 
       - name: Setup Java JDK to run code generator
-        uses: actions/setup-java@v6.1.0
+        uses: actions/setup-java@v6.3.0
         with:
           java-version: 17
           java-package: jre
@@ -377,7 +377,7 @@ jobs:
           python-version: '3.11'
 
       - name: Setup Java JDK to run code generator
-        uses: actions/setup-java@v6.1.0
+        uses: actions/setup-java@v6.3.0
         with:
           java-version: 17
           java-package: jre
@@ -432,7 +432,7 @@ jobs:
       # judges nothing that rests on them without it. No runner image is promised
       # to carry a JDK, so the job installs its own.
       - name: Setup Java JDK to run code generator
-        uses: actions/setup-java@v6.1.0
+        uses: actions/setup-java@v6.3.0
         with:
           java-version: 17
           java-package: jre
@@ -524,7 +524,7 @@ jobs:
       # judges nothing that rests on them without it. No runner image is promised
       # to carry a JDK, so the job installs its own.
       - name: Setup Java JDK to run code generator
-        uses: actions/setup-java@v6.1.0
+        uses: actions/setup-java@v6.3.0
         with:
           java-version: 17
           java-package: jre

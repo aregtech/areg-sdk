@@ -104,7 +104,7 @@ jobs:
           key: sanitizer-${{ matrix.mode }}-${{ matrix.config }}
 
       - name: Setup Java JDK to run code generator
-        uses: actions/setup-java@v6.1.0
+        uses: actions/setup-java@v6.3.0
         with:
           java-version: 17
           java-package: jre
@@ -266,7 +266,7 @@ jobs:
           key: teardown-${{ matrix.config }}
 
       - name: Setup Java JDK to run code generator
-        uses: actions/setup-java@v6.1.0
+        uses: actions/setup-java@v6.3.0
         with:
           java-version: 17
           java-package: jre
@@ -393,7 +393,7 @@ jobs:
           key: sanitizer-examples-${{ matrix.arch }}
 
       - name: Setup Java JDK to run code generator
-        uses: actions/setup-java@v6.1.0
+        uses: actions/setup-java@v6.3.0
         with:
           java-version: 17
           java-package: jre
@@ -523,7 +523,7 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Setup Java JDK to run code generator
-        uses: actions/setup-java@v6.1.0
+        uses: actions/setup-java@v6.3.0
         with:
           java-version: 17
           java-package: jre
@@ -597,7 +597,7 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Setup Java JDK to run code generator
-        uses: actions/setup-java@v6.1.0
+        uses: actions/setup-java@v6.3.0
         with:
           java-version: 17
           java-package: jre
