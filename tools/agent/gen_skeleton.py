@@ -2766,6 +2766,21 @@ def renamed(first, first_cls, second, second_cls):
     return next(iter(pairs), ())
 
 
+def param_names(params):
+    """The parameter names of a generated parameter list, in order."""
+    names, depth, part = [], 0, ''
+    for char in params + ',':
+        depth += (char in '<(') - (char in '>)')
+        if char == ',' and depth == 0:
+            found = re.findall(r'[A-Za-z_]\w*', part.split('=')[0])
+            if found:
+                names.append(found[-1])
+            part = ''
+        else:
+            part += char
+    return names
+
+
 def contract_lines(iface, document, serviced=()):
     """The names a document generates, and nothing about how it was written.
 
@@ -2875,6 +2890,18 @@ def contract_lines(iface, document, serviced=()):
         if spelled == 'state':
             out.append('  in an update_ section its parameter state hides this getter: '
                        'call this->state(ds)')
+        sent = [iface.spell('request', other) for other, _ in iface.requests
+                if spelled in param_names(iface.generated_params('request', other))]
+        if sent:
+            out.append('  in {} the parameter {n} hides this getter: call this->{n}()'
+                       .format(', '.join(sent), n=spelled))
+        heard = [iface.spell(kind, other) for kind, entries in (('broadcast', iface.broadcasts),
+                                                                ('response', iface.responses))
+                 for other, _ in entries
+                 if spelled in param_names(iface.generated_params(kind, other))]
+        if heard:
+            out.append('  in {} the parameter {n} hides this getter: call this->{n}(ds)'
+                       .format(', '.join(heard), n=spelled))
     # The hooks the consumer base declares for invalid data, read from what it generated.
     hooks = dict((kind, '{}({})'.format(entry['names']['call'],
                                         entry['params']['call'].strip().rsplit(' ', 1)[0]))
@@ -6312,14 +6339,14 @@ def peer_hold(steps):
     """The hold step the generated consumer carries, or None when it has no place.
 
     The earliest place is after the last step that sends before the first step awaiting
-    a broadcast, else the first step that awaits an answer, else the first that sends or
-    awaits anything, and only when a step comes after that one. From there it follows
-    the step that sends or awaits nearest the middle of the steps, the earlier of two. A
-    silent lead step of HOLD_LEAD_MS comes before it. Their names are ones no declared
-    step has.
+    a broadcast, the last step not counted, else the first step that awaits an answer,
+    else the first that sends or awaits anything, and only when a step comes after that
+    one. From there it follows the step that sends or awaits nearest the middle of the
+    steps, the earlier of two. A silent lead step of HOLD_LEAD_MS comes before it. Their
+    names are ones no declared step has.
     """
     steps = list(steps)
-    finished = [index for index, step in enumerate(steps)
+    finished = [index for index, step in enumerate(steps[:-1])
                 if step['awaits'] and step['awaits'][0] == 'broadcast'
                 and not step.get('role')]
     started = [index for index in range(finished[0]) if steps[index]['send']

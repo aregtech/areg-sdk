@@ -9141,7 +9141,8 @@ def check_timer_restart(report):
 def check_peer_hold_midrun(report):
     """The peer-lost hold comes no earlier than the last send before the first step
     awaiting a broadcast, behind a silent lead, so work the provider started shows before
-    the loss; in a long sequence it follows the step nearest the middle."""
+    the loss; in a long sequence it follows the step nearest the middle. A broadcast the
+    last step awaits ends the sequence and moves no hold there."""
     sys.path.insert(0, os.path.join(ROOT, 'tools', 'agent'))
     import gen_skeleton
 
@@ -9165,6 +9166,18 @@ def check_peer_hold_midrun(report):
     if hold is None or hold['after'] != 4:
         report.fail('peer-hold-midrun', 'in ten steps the peer-lost hold does not follow '
                     'the step nearest the middle (index 4): {}'.format(hold and hold['after']))
+        return
+    ending = [step('call', 'call', ('response', 'call')),
+              step('arrived', None, ('update', 'Floor')),
+              step('again', 'call', ('response', 'call')),
+              step('idle', None, ('update', 'Activity')),
+              step('retire', 'retire', ('response', 'retire')),
+              step('retired', None, ('broadcast', 'retired'))]
+    hold = gen_skeleton.peer_hold(ending)
+    if hold is None or hold['after'] != 2:
+        report.fail('peer-hold-midrun', 'a broadcast awaited only by the last step moves the '
+                    'peer-lost hold off the middle (index 2), after the provider was retired: '
+                    '{}'.format(hold and hold['after']))
 
 
 def check_peer_lost_scenario(report):
@@ -10243,7 +10256,11 @@ def check_driver_client_early(report):
         report.fail('client-early', 'a used client of a driver runs an update that arrives '
                     'before the steps begin and keeps nothing: the first step never sees it')
         return
-    if len(re.findall(r'begin\(Step::Small\);\s*mStock\.deliver_early\(\);', owner)) != 2:
+    first = ''.join(part.capitalize() for part in next(
+        entry['steps'][0]['name'] for entry in design['interfaces'] if entry.get('steps'))
+        .split('_'))
+    if len(re.findall(r'begin\(Step::' + first + r'\);\s*mStock\.deliver_early\(\);',
+                      owner)) != 2:
         report.fail('client-early', 'the driver does not hand its used clients the updates '
                     'they kept, each time its steps begin')
         return
@@ -10602,7 +10619,7 @@ def check_role_steps(report):
         report.fail('role-step', 'a Bolts update that arrives before its step is not kept '
                                  'for it: the stock and the desk send in no order')
         return
-    if begun is None or 'forget_late' in begun.group(1):
+    if begun is None or 'forget_late_stock' in begun.group(1):
         report.fail('role-step', 'a request to the desk forgets what the stock sent, which '
                                  'comes in no order against it')
         return

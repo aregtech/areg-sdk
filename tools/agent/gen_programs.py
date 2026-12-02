@@ -1286,11 +1286,11 @@ def wiring(programs, components, deployments=()):
                   .format(member_of(next(r for c in components if c.kind == 'provides'
                                          for _, rs, _ in c.clients for r in rs))),
                   'and a request sent through a member not yet connected fails at once:',
-                  'request_<name>_failed(ServiceUnavailable). Hold such a request until',
-                  'each client it needs is connected and send it from their connected',
-                  'sections, answer the caller with an error -- a caller then gets it in a',
-                  'normal run too, when this provider\'s clients connect after the caller',
-                  'does -- or retry later, as the application needs.',
+                  'request_<name>_failed(ServiceUnavailable). Refusing the caller then is',
+                  'normal. A caller that must not meet it waits for this provider to say it',
+                  'is ready: an attribute set from these clients\' connected and lost',
+                  'sections (design.json), which a driver\'s first step awaits. Without one,',
+                  'hold the request and send it from their connected sections.',
                   'A client\'s request_<name>_failed is generated and only logs the reason:',
                   'a caller held for that request gets no answer from it.']
     return lines

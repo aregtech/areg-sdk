@@ -315,6 +315,14 @@ def opens_block(lines, index):
     return bool(EDIT_OPEN.match(after))
 
 
+def edit_blocks(text):
+    """True when text starts as an --edit does: a "== <file>" line and a block after it."""
+    lines = text.splitlines()
+    first = next((index for index, line in enumerate(lines) if line.strip()), None)
+    return first is not None and bool(EDIT_FILE.match(lines[first])) \
+        and opens_block(lines, first)
+
+
 def parse_edits(text, root=None):
     """Returns the blocks of an --edit as [(file, line, old lines, new lines)].
 
@@ -2079,7 +2087,8 @@ def main():
     parser.add_argument('--write', metavar='FILE', action='append', default=[],
                         help='write standard input to this project file first, then '
                              'run as usual: design.json, bodies.txt or fix.txt and '
-                             'its build in one call. Once per call')
+                             'its build in one call; input that starts with "== <file>" '
+                             'and a block is applied as --edit. Once per call')
     parser.add_argument('--edit', action='store_true',
                         help='read search/replace blocks from standard input and apply '
                              'them first: "== <file>", "<<<<<<< SEARCH", the lines as '
@@ -2114,6 +2123,14 @@ def main():
             found, text = split_scenarios(text)
             apply_scenarios(root, found, appendable[-1])
             text = apply_file_blocks(root, target, text, made, appendable, refused)
+        elif edit_blocks(text):
+            print('== write: the input is search/replace blocks, applied as --edit; {} is not '
+                  'replaced'.format(target))
+            found, text = split_scenarios(text)
+            apply_scenarios(root, found, appendable[-1])
+            if text.strip() or not found:
+                apply_edits(root, text, made, appendable)
+            text = ''
         if text.strip():
             write_input(root, target, text)
         if refused:
