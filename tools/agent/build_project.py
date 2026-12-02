@@ -2389,12 +2389,15 @@ def main():
                              root, kept=1,
                              explain=lambda lines: body_sections(root, args.bodies, lines))
             said = (said if passed else brief) + checked.stream.getvalue()
-        sys.stdout.write(said)
         if not passed:
+            sys.stdout.write(said)
             return 1
-        print('')
         again = False if args.only else record_pass(root, args.build)
-        for line in passed_lines(args.build, args.only, again) + shown_changes():
+        verdict = [''] + passed_lines(args.build, args.only, again)
+        for line in shown_changes(extra=len(said) + sum(len(line) + 1 for line in verdict)):
+            print(line)
+        sys.stdout.write(said)
+        for line in verdict:
             print(line)
         return 0
 
