@@ -9,15 +9,33 @@ runs:
   steps:
     - name: Install ccache
       shell: bash
+      env:
+        CCACHE_VERSION: '4.14.4'
       run: |
-        if ! command -v ccache > /dev/null; then
+        # The release binary of a pinned version; the package manager only if the download fails.
+        case "${RUNNER_OS}-${RUNNER_ARCH}" in
+          Linux-X64)   ASSET=linux-x86_64-musl-static.tar.xz;  SHA=fd8e69ccb112308b60e4d2af96dab4f862f92118d115a10510bd6bfd8f52285b ;;
+          Linux-ARM64) ASSET=linux-aarch64-musl-static.tar.xz; SHA=d8b20d0a43eba8c22b83c6a22ab5f752493f9daf510fc5c1439231ec622b36fb ;;
+          macOS-*)     ASSET=darwin.tar.gz;                    SHA=de1429cbcd37d761c5b01153aa99f6f7df7b9a6796d0bd6661bea72782954c72 ;;
+          *) echo "::error::Compiler caching is supported only on Linux and macOS"; exit 1 ;;
+        esac
+        NAME="ccache-${CCACHE_VERSION}-${ASSET}"
+        BIN="${RUNNER_TEMP}/ccache-bin"
+        mkdir -p "${BIN}"
+        if curl -fsSL --retry 3 --retry-all-errors --connect-timeout 10 --max-time 120 -o "${RUNNER_TEMP}/${NAME}" \
+             "https://github.com/ccache/ccache/releases/download/v${CCACHE_VERSION}/${NAME}"; then
+          if ! echo "${SHA}  ${RUNNER_TEMP}/${NAME}" | shasum -a 256 -c - > /dev/null; then
+            echo "::error::${NAME}: checksum mismatch"
+            exit 1
+          fi
+          tar -xf "${RUNNER_TEMP}/${NAME}" -C "${BIN}" --strip-components=1 "${NAME%%.tar.*}/ccache"
+          echo "${BIN}" >> "${GITHUB_PATH}"
+          export PATH="${BIN}:${PATH}"
+        else
+          echo "::warning::${NAME} could not be downloaded; installing the system package"
           case "${RUNNER_OS}" in
-            Linux)
-              sudo apt-get update -qq
-              sudo apt-get install -y -qq ccache
-              ;;
+            Linux) sudo apt-get install -y -qq ccache || { sudo apt-get update -qq && sudo apt-get install -y -qq ccache; } ;;
             macOS) HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install ccache ;;
-            *) echo "::error::Compiler caching is supported only on Linux and macOS"; exit 1 ;;
           esac
         fi
         ccache --version
