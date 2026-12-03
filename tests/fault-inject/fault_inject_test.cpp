@@ -868,6 +868,30 @@ TEST( FaultInjectTest, service_stops_cleanly_while_listen_keeps_being_refused )
     );
 }
 
+// The wait of a running server for clients fails every time: the server reports the connection lost, starts again and accepts clients.
+TEST( FaultInjectTest, server_starts_again_when_its_wait_for_clients_keeps_failing )
+{
+    AREG_EXPECT_IN_CHILD(
+        areg::Application::setup( false, false, false, true, false );
+        areg_fault::FaultScope faults;
+        ServerFixture fixture;
+        AREG_CHILD_CHECK( fixture.server.connect_service_host( ) );
+        AREG_CHILD_CHECK( fixture.wait_listening( ) );
+        AREG_CHILD_CHECK( fixture.server.wait_started( 1u ) );
+
+        // The receive thread gives up after this number of failed waits in a row.
+        constexpr uint32_t failedWaits{ 5u };
+        AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::EpollWait, EBADF, 0u, failedWaits ) );
+        static_cast<void>( connect_client( fixture.port ) );
+        AREG_CHILD_CHECK( fixture.server.wait_started( 2u ) );
+        AREG_CHILD_CHECK( areg_fault::failed( areg_fault::FaultPoint::EpollWait ) == failedWaits && NOT_REPLACED );
+        AREG_CHILD_CHECK( fixture.server.mLostCalls.load( ) == 1u );
+        AREG_CHILD_CHECK( fixture.wait_listening( ) );
+        fixture.stop( );
+        areg::Application::release( );
+    );
+}
+
 TEST( FaultInjectTest, multiplexer_register_fails_and_leaves_the_socket_unregistered_when_epoll_ctl_is_refused )
 {
     AREG_EXPECT_IN_CHILD(
