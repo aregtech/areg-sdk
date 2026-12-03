@@ -6,7 +6,7 @@
   {"name": "macos-clang-static-test", "os": "macos-latest", "lib": "static", "family": "llvm", "cxx": "clang++", "cc": "clang", "select": "compiler", "logs": "ON", "test": "ON", "norun": "OFF", "master": false},
   {"name": "macos-clang-shared-test", "os": "macos-latest", "lib": "shared", "family": "llvm", "cxx": "clang++", "cc": "clang", "select": "compiler", "logs": "ON", "test": "ON", "bench": "ON", "norun": "OFF", "master": true},
   {"name": "linux-gcc-static-test", "os": "ubuntu-latest", "lib": "static", "family": "gnu", "cxx": "g++", "cc": "gcc", "logs": "ON", "test": "ON", "norun": "OFF", "master": false},
-  {"name": "linux-gcc-shared-test", "os": "ubuntu-latest", "lib": "shared", "family": "gnu", "cxx": "g++", "cc": "gcc", "logs": "ON", "test": "ON", "bench": "ON", "norun": "OFF", "master": true},
+  {"name": "linux-gcc-shared-test", "os": "ubuntu-latest", "lib": "shared", "family": "gnu", "cxx": "g++", "cc": "gcc", "logs": "ON", "test": "ON", "bench": "ON", "norun": "OFF", "java": "17", "master": true},
   {"name": "windows-cygwin-shared-nolog", "os": "windows-latest", "lib": "shared", "family": "cygwin", "cxx": "g++", "cc": "gcc", "select": "compiler", "logs": "OFF", "test": "OFF", "norun": "OFF", "master": false},
   {"name": "linux-clang-shared-test", "os": "ubuntu-latest", "lib": "shared", "family": "llvm", "cxx": "clang++", "cc": "clang", "logs": "ON", "test": "ON", "norun": "OFF", "master": true},
   {"name": "linux-gcc-shared-minsizerel-test", "os": "ubuntu-latest", "lib": "shared", "family": "gnu", "cxx": "g++", "cc": "gcc", "logs": "ON", "test": "ON", "btype": "MinSizeRel", "norun": "OFF", "master": false},

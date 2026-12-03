@@ -98,13 +98,6 @@ jobs:
           path: harness
           sparse-checkout: tools/intern
 
-      - name: Setup Java JDK to run code generator
-        uses: actions/setup-java@v6.3.0
-        with:
-          java-version: 17
-          java-package: jre
-          distribution: temurin
-
       - uses: actions/setup-python@v7
         with:
           python-version: '3.11'

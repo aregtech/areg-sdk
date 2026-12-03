@@ -72,6 +72,7 @@ jobs:
   # 'noexc: ON' ('*-noexcept-*') compiles the framework without exceptions and RTTI.
   # 'btype' replaces BUILD_TYPE: MinSizeRel and RelWithDebInfo.
   # 'select: compiler' configures with CMAKE_CXX_COMPILER instead of AREG_COMPILER_FAMILY.
+  # 'java: 17' runs the code generator on Java 17, its minimum; other legs use the image default.
   build-tests:
     name: ${{matrix.config.name}}
     needs: plan
@@ -97,12 +98,16 @@ jobs:
         with:
           key: cmake-${{ matrix.config.name }}
 
-      - name: Setup Java JDK to run code generator
-        uses: actions/setup-java@v6.3.0
-        with:
-          java-version: 17
-          java-package: jre
-          distribution: temurin
+      - name: Run the code generator on the image's Java 17
+        if: matrix.config.java == '17'
+        shell: bash
+        run: |
+          if [ ! -x "${JAVA_HOME_17_X64}/bin/java" ]; then
+            echo "::error::The runner image carries no Java 17 (JAVA_HOME_17_X64 is '${JAVA_HOME_17_X64}')"
+            exit 1
+          fi
+          echo "JAVA_HOME=${JAVA_HOME_17_X64}"  >> "${GITHUB_ENV}"
+          echo "${JAVA_HOME_17_X64}/bin"         >> "${GITHUB_PATH}"
 
       - name: Set the cmake cache and install destinations
         shell: bash
@@ -134,7 +139,7 @@ jobs:
         uses: cygwin/cygwin-install-action@v7
         with:
           # 'gdb' is what the example driver uses to photograph a hung process on cygwin.
-          packages: cmake, dos2unix, flexdll, gcc-g++, gdb, git, make, python3
+          packages: cmake, flexdll, gcc-g++, gdb, git, make, python3
           install-dir: 'C:\cygwin'
           add-to-path: false
           work-vol: 'C:'
@@ -329,7 +334,7 @@ jobs:
           sudo sysctl -w kernel.core_pattern="${{github.workspace}}/cores/core.%e.%p" > /dev/null
           sudo sysctl -w kernel.core_uses_pid=0 > /dev/null
           sudo sysctl -w kernel.yama.ptrace_scope=0 > /dev/null || true
-          which gdb || sudo apt-get install -y -qq gdb || true
+          which gdb || sudo apt-get install -y -qq gdb || { sudo apt-get update -qq && sudo apt-get install -y -qq gdb; } || true
 
       - name: Run example applications. Ignore if examples are not compiled
         if: matrix.config.test == 'ON' && matrix.config.norun != 'ON'
