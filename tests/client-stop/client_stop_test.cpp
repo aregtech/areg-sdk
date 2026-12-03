@@ -85,27 +85,17 @@ namespace
         return condition;
     }
 
-    //!< Returns a free TCP port of the loopback interface.
-    uint16_t free_port()
+    //!< Binds a socket to a loopback port the system assigns and returns that port, or 0.
+    uint16_t bind_loopback(SOCKETHANDLE hSocket)
     {
-        const SOCKETHANDLE probe{ areg::socket_create() };
         sockaddr_in bound{ };
         bound.sin_family = AF_INET;
         bound.sin_port   = 0u;
         ::inet_pton(AF_INET, "127.0.0.1", &bound.sin_addr);
         socklen_t length{ sizeof(bound) };
-        uint16_t result{ 0u };
-        if ( areg::is_valid_socket(probe)
-          && (::bind(probe, reinterpret_cast<sockaddr *>(&bound), sizeof(bound)) == 0)
-          && (::getsockname(probe, reinterpret_cast<sockaddr *>(&bound), &length) == 0) )
-        {
-            result = ntohs(bound.sin_port);
-        }
-
-        if (areg::is_valid_socket(probe))
-            areg::socket_close(probe);
-
-        return result;
+        const bool done{ (::bind(hSocket, reinterpret_cast<sockaddr *>(&bound), sizeof(bound)) == 0)
+                      && (::getsockname(hSocket, reinterpret_cast<sockaddr *>(&bound), &length) == 0) };
+        return done ? ntohs(bound.sin_port) : 0u;
     }
 
     //!< Waits until the socket is readable. Returns false on timeout or error.
@@ -188,25 +178,21 @@ namespace
             stop();
         }
 
-        //!< Listens on a free port and starts serving. Returns false if it cannot listen.
+        //!< Listens on a port the system assigns and starts serving. Returns false if it cannot listen.
         bool start()
         {
-            for (int attempt = 0; (attempt < 20) && (areg::is_valid_socket(mListener) == false); ++attempt)
+            const SOCKETHANDLE listener{ areg::socket_create() };
+            if (areg::is_valid_socket(listener) == false)
+                return false;
+
+            mPort = bind_loopback(listener);
+            if ((mPort == 0u) || (areg::server_listen(listener) == false))
             {
-                mPort = free_port();
-                const SOCKETHANDLE listener{ areg::server_connect(areg::String("127.0.0.1"), mPort) };
-                if (areg::is_valid_socket(listener) && areg::server_listen(listener))
-                {
-                    mListener = listener;
-                }
-                else if (areg::is_valid_socket(listener))
-                {
-                    areg::socket_close(listener);
-                }
+                areg::socket_close(listener);
+                return false;
             }
 
-            if (areg::is_valid_socket(mListener) == false)
-                return false;
+            mListener = listener;
 
             mThread = std::thread([this]() { run(); });
             return true;

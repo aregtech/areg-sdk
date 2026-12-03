@@ -45,8 +45,18 @@ DEF_LOG_SCOPE(areg_ipc_private_RouterClient, register_service_provider);
 DEF_LOG_SCOPE(areg_ipc_private_RouterClient, unregister_service_provider);
 DEF_LOG_SCOPE(areg_ipc_private_RouterClient, register_service_consumer);
 DEF_LOG_SCOPE(areg_ipc_private_RouterClient, unregister_service_consumer);
+DEF_LOG_SCOPE(areg_ipc_private_RouterClient, _send_registration);
 
 DEBUG_DEF_LOG_SCOPE(areg_ipc_private_RouterClient, process_received_message);
+
+namespace
+{
+    //!< Returns true if the cookie is one the router gave to a connection.
+    inline bool _is_router_source( const ITEM_ID & cookie )
+    {
+        return (cookie != areg::COOKIE_UNKNOWN) && (cookie != areg::COOKIE_LOCAL);
+    }
+}
 
 //////////////////////////////////////////////////////////////////////////
 // RouterClient class implementation
@@ -68,6 +78,7 @@ RouterClient::RouterClient(ConnectionConsumer& connectionConsumer, RegistrationC
     , mRegisterConsumer     (registerConsumer)
     , mOwner                (owner)
     , mExitEvent            ( )
+    , mLostEvent            ( )
 {
     ServiceClientEvent exitEvent( ServiceEventData( ServiceEventData::ServiceCommand::CMD_ServiceExit )
                                 , static_cast<ServiceClientEventConsumer &>(mEventConsumer)
@@ -77,6 +88,15 @@ RouterClient::RouterClient(ConnectionConsumer& connectionConsumer, RegistrationC
         // The target is written once: the copies posted later share this header.
         exitEvent.set_target_dispatcher( static_cast<DispatcherThread *>(this) );
         mExitEvent = std::move( exitEvent );
+    }
+
+    ServiceClientEvent lostEvent( ServiceEventData( ServiceEventData::ServiceCommand::CMD_ServiceLost )
+                                , static_cast<ServiceClientEventConsumer &>(mEventConsumer)
+                                , areg::EventPriority::HighPrio );
+    if ( lostEvent.is_valid() )
+    {
+        lostEvent.set_target_dispatcher( static_cast<DispatcherThread *>(this) );
+        mLostEvent = std::move( lostEvent );
     }
 }
 
@@ -123,6 +143,27 @@ void RouterClient::release_client()
     shutdown(areg::WAIT_INFINITE);
 }
 
+void RouterClient::drop_connection()
+{
+    cancel_connection();
+    Event lostEvent{ mLostEvent };
+    if ( (lostEvent.is_valid() == false) || (lostEvent.deliver_event() == false) )
+    {
+        send_command( ServiceEventData::ServiceCommand::CMD_ServiceLost );
+    }
+}
+
+bool RouterClient::_send_registration( MessageEnvelope && msgRegister )
+{
+    LOG_SCOPE( areg_ipc_private_RouterClient, _send_registration );
+    if ( msgRegister.is_valid() && send_message( std::move(msgRegister), areg::EventPriority::HighPrio ) )
+        return true;
+
+    LOG_ERR( "A registration message to the router cannot be built or queued, the connection is dropped to register again" );
+    drop_connection();
+    return false;
+}
+
 void RouterClient::on_service_exit()
 {
     ServiceClientConnectionBase::on_service_exit();
@@ -139,17 +180,15 @@ bool RouterClient::register_service_provider( const StubAddress & stubService )
 {
     LOG_SCOPE( areg_ipc_private_RouterClient, register_service_provider );
     Lock lock( mLock );
-    bool result{ false };
-    if ( is_connection_started() )
-    {
-        LOG_DBG("Queuing to send register [ %s ] service message by connection [ %d ]"
-                   , StubAddress::to_path(stubService).as_string()
-                   , mClientConnection.cookie());
+    const ITEM_ID cookie{ mClientConnection.cookie() };
+    if ( (is_connection_started() == false) || (_is_router_source(cookie) == false) || (stubService.is_service_public() == false) )
+        return false;
 
-        result = send_message(areg::router_register_service(stubService, mClientConnection.cookie(), areg::COOKIE_ROUTER), areg::EventPriority::HighPrio );
-    }
+    LOG_DBG("Queuing to send register [ %s ] service message by connection [ %d ]"
+               , StubAddress::to_path(stubService).as_string()
+               , cookie);
 
-    return result;
+    return _send_registration( areg::router_register_service(stubService, cookie, areg::COOKIE_ROUTER) );
 }
 
 void RouterClient::unregister_service_provider(const StubAddress & stubService, const areg::DisconnectReason reason )
@@ -157,15 +196,16 @@ void RouterClient::unregister_service_provider(const StubAddress & stubService, 
     LOG_SCOPE( areg_ipc_private_RouterClient, unregister_service_provider );
 
     Lock lock( mLock );
-    if ( is_connection_started() )
+    const ITEM_ID cookie{ mClientConnection.cookie() };
+    if ( is_connection_started() && _is_router_source(cookie) && stubService.is_service_public() )
     {
         LOG_DBG("Queuing to send unregister [ %s ] service message by connection [ %d ]"
                    , StubAddress::to_path(stubService).as_string()
-                   , mClientConnection.cookie());
+                   , cookie);
 
         // HighPrio, the same lane as register_service_provider(): a register / unregister
         // pair split across two lanes reaches the peer swapped.
-        send_message(areg::router_unregister_service(stubService, reason, mClientConnection.cookie(), areg::COOKIE_ROUTER), areg::EventPriority::HighPrio );
+        static_cast<void>(_send_registration( areg::router_unregister_service(stubService, reason, cookie, areg::COOKIE_ROUTER) ));
     }
 }
 
@@ -173,17 +213,15 @@ bool RouterClient::register_service_consumer(const ProxyAddress & proxyService)
 {
     LOG_SCOPE( areg_ipc_private_RouterClient, register_service_consumer );
     Lock lock( mLock );
-    bool result { false };
-    if ( is_connection_started() )
-    {
-        LOG_DBG("Queuing to send register [ %s ] service client message by connection [ %d ]"
-                   , ProxyAddress::to_path(proxyService).as_string()
-                   , mClientConnection.cookie());
+    const ITEM_ID cookie{ mClientConnection.cookie() };
+    if ( (is_connection_started() == false) || (_is_router_source(cookie) == false) || (proxyService.is_service_public() == false) )
+        return false;
 
-        result = send_message(areg::router_register_consumer(proxyService, mClientConnection.cookie(), areg::COOKIE_ROUTER), areg::EventPriority::HighPrio);
-    }
+    LOG_DBG("Queuing to send register [ %s ] service client message by connection [ %d ]"
+               , ProxyAddress::to_path(proxyService).as_string()
+               , cookie);
 
-    return result;
+    return _send_registration( areg::router_register_consumer(proxyService, cookie, areg::COOKIE_ROUTER) );
 }
 
 void RouterClient::unregister_service_consumer(const ProxyAddress & proxyService, const areg::DisconnectReason reason )
@@ -191,14 +229,15 @@ void RouterClient::unregister_service_consumer(const ProxyAddress & proxyService
     LOG_SCOPE( areg_ipc_private_RouterClient, unregister_service_consumer );
 
     Lock lock( mLock );
-    if ( is_connection_started() )
+    const ITEM_ID cookie{ mClientConnection.cookie() };
+    if ( is_connection_started() && _is_router_source(cookie) && proxyService.is_service_public() )
     {
         LOG_DBG("Queuing to send unregister [ %s ] service client message by connection [ %d ]"
                    , ProxyAddress::to_path(proxyService).as_string()
-                   , mClientConnection.cookie());
+                   , cookie);
 
         // HighPrio, the same lane as register_service_consumer().
-        send_message(areg::router_unregister_consumer(proxyService, reason, mClientConnection.cookie(), areg::COOKIE_ROUTER), areg::EventPriority::HighPrio );
+        static_cast<void>(_send_registration( areg::router_unregister_consumer(proxyService, reason, cookie, areg::COOKIE_ROUTER) ));
     }
 }
 
@@ -237,7 +276,7 @@ void RouterClient::failed_send_message(const MessageEnvelope & msgFailed, Socket
         if ( whichTarget.is_valid() )
         {
             LOG_DBG("Closing the connection and reconnecting");
-            notify_connection_lost( );
+            drop_connection( );
         }
     }
     else
@@ -257,7 +296,7 @@ void RouterClient::failed_receive_message( [[maybe_unused]] Socket & whichSource
                    , static_cast<uint32_t>(whichSource.handle())
                    , whichSource.is_valid() ? "VALID" : "INVALID"
                    , whichSource.is_alive() ? "ALIVE" : "DEAD");
-        notify_connection_lost();
+        drop_connection();
     }
     else
     {

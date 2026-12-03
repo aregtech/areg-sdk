@@ -19,6 +19,8 @@
 #include "areg/component/ComponentThread.hpp"
 #include "areg/component/Model.hpp"
 #include "areg/component/private/ServerList.hpp"
+#include "areg/component/ProxyBase.hpp"
+#include "areg/base/FatalError.hpp"
 
 #include "areg/logging/areg_log.h"
 #include "areg/base/private/NeverDestroyed.hpp"
@@ -182,6 +184,19 @@ bool ServiceManager::request_register_consumer( const ProxyAddress & whichClient
     }
 
     return posted;
+}
+
+void ServiceManager::defer_register_consumer( const std::shared_ptr<ProxyBase> & proxy )
+{
+    ServiceManager & serviceManager = ServiceManager::instance();
+    if ( (proxy.get() == nullptr) || SystemController::is_caller_abandoned( ) || (serviceManager.is_ready( ) == false) )
+        return;
+
+    PendingRecord record{ static_cast<uint32_t>(proxy->proxy_address()), proxy->proxy_address().cookie(), areg::DisconnectReason::UndefinedReason, false, true, proxy };
+    if ( serviceManager._defer_record( std::move(record) ) == false )
+    {
+        areg::fatal_error( "out of memory: the registers of service consumers cannot be posted, check the application for a memory leak or the free RAM of the machine" );
+    }
 }
 
 bool ServiceManager::request_unregister_consumer( const ProxyAddress & whichClient, const areg::DisconnectReason reason )
@@ -659,16 +674,23 @@ bool ServiceManager::_process_router_command( const ServiceManagerEventData & da
 
 void ServiceManager::_defer_unregister( uint32_t number, const ITEM_ID & cookie, areg::DisconnectReason reason, bool provider ) noexcept
 {
+    if ( _defer_record( PendingRecord{ number, cookie, reason, provider, false, std::weak_ptr<ProxyBase>( ) } ) == false )
+    {
+        std::lock_guard<PlainSpinLock> lock( mPendingLock );
+        mPendingOverflow = true;
+    }
+}
+
+bool ServiceManager::_defer_record( PendingRecord && record ) noexcept
+{
+    bool added{ false };
     do
     {
         std::lock_guard<PlainSpinLock> lock( mPendingLock );
         if ( mPendingCount < PENDING_CAPACITY )
         {
-            mPending[ mPendingCount ++ ] = PendingUnregister{ number, cookie, reason, provider };
-        }
-        else
-        {
-            mPendingOverflow = true;
+            mPending[ mPendingCount ++ ] = std::move( record );
+            added = true;
         }
     } while ( false );
 
@@ -680,6 +702,8 @@ void ServiceManager::_defer_unregister( uint32_t number, const ITEM_ID & cookie,
             mReconcilePosted.store( false, std::memory_order_release );
         }
     }
+
+    return added;
 }
 
 void ServiceManager::_process_reconcile()
@@ -689,7 +713,7 @@ void ServiceManager::_process_reconcile()
     // Cleared first: an unregister deferred during the work posts a new request.
     mReconcilePosted.store( false, std::memory_order_release );
 
-    PendingUnregister records[ PENDING_CAPACITY ];
+    PendingRecord records[ PENDING_CAPACITY ];
     uint32_t count{ 0u };
     bool overflow{ false };
     do
@@ -699,18 +723,35 @@ void ServiceManager::_process_reconcile()
         overflow = mPendingOverflow;
         for ( uint32_t i = 0u; i < count; ++ i )
         {
-            records[ i ] = mPending[ i ];
+            records[ i ] = std::move( mPending[ i ] );
         }
 
         mPendingCount = 0u;
         mPendingOverflow = false;
     } while ( false );
 
-    LOG_WARN( "Applying [ %u ] unregisters whose events could not be built", count );
+    LOG_WARN( "Applying [ %u ] registers and unregisters whose events could not be built", count );
     for ( uint32_t i = 0u; i < count; ++ i )
     {
-        const PendingUnregister & record{ records[ i ] };
-        mEventProcessor.unregister_by_number( record.mNumber, record.mCookie, record.mReason, record.mProvider, service_register_provider( ) );
+        PendingRecord & record{ records[ i ] };
+        if ( record.mRegister )
+        {
+            // A proxy that is gone has no register to apply.
+            const std::shared_ptr<ProxyBase> proxy{ record.mProxy.lock( ) };
+            if ( proxy.get() != nullptr )
+            {
+                ProxyBase::lock_resource( );
+                const ProxyAddress address{ proxy->proxy_address( ) };
+                ProxyBase::unlock_resource( );
+                mEventProcessor.register_local_consumer( address, service_register_provider( ) );
+            }
+
+            record.mProxy.reset( );
+        }
+        else
+        {
+            mEventProcessor.unregister_by_number( record.mNumber, record.mCookie, record.mReason, record.mProvider, service_register_provider( ) );
+        }
     }
 
     if ( overflow )
@@ -722,12 +763,20 @@ void ServiceManager::_process_reconcile()
 
 void ServiceManager::on_provider_registered( const StubAddress & stub )
 {
-    static_cast<void>(ServiceManager::request_register_provider(stub));
+    if ( (ServiceManager::request_register_provider(stub) == false) && is_ready( ) )
+    {
+        // The router announces it again after the reconnect.
+        mServiceClient.drop_connection( );
+    }
 }
 
 void ServiceManager::on_consumer_registered(const ProxyAddress & proxy)
 {
-    static_cast<void>(ServiceManager::request_register_consumer(proxy));
+    if ( (ServiceManager::request_register_consumer(proxy) == false) && is_ready( ) )
+    {
+        // The router announces it again after the reconnect.
+        mServiceClient.drop_connection( );
+    }
 }
 
 void ServiceManager::on_provider_unregistered(const StubAddress & stub, areg::DisconnectReason reason, const ITEM_ID & /*cookie*/ /*= areg::COOKIE_ANY*/ )
@@ -742,26 +791,29 @@ void ServiceManager::on_consumer_unregistered(const ProxyAddress & proxy, areg::
 
 void ServiceManager::on_service_channel_connected(const Channel & channel)
 {
-    ServiceManagerEvent::send_event( ServiceManagerEventData::register_connection(channel)
-                                  , static_cast<ServiceManagerEventConsumer &>(self())
-                                  , static_cast<DispatcherThread &>(self())
-                                  , areg::EventPriority::HighPrio );
+    _post_connection_report( ServiceManagerEventData::register_connection(channel) );
 }
 
 void ServiceManager::on_service_channel_disconnected(const Channel & channel)
 {
-    ServiceManagerEvent::send_event( ServiceManagerEventData::unregister_connection(channel)
-                                  , static_cast<ServiceManagerEventConsumer &>(self())
-                                  , static_cast<DispatcherThread &>(self())
-                                  , areg::EventPriority::HighPrio );
+    _post_connection_report( ServiceManagerEventData::unregister_connection(channel) );
 }
 
 void ServiceManager::on_service_channel_lost(const Channel & channel)
 {
-    ServiceManagerEvent::send_event( ServiceManagerEventData::lost_connection(channel)
-                                  , static_cast<ServiceManagerEventConsumer &>(self())
-                                  , static_cast<DispatcherThread &>(self())
-                                  , areg::EventPriority::HighPrio );
+    _post_connection_report( ServiceManagerEventData::lost_connection(channel) );
+}
+
+void ServiceManager::_post_connection_report( ServiceManagerEventData && data )
+{
+    const bool built{ data.is_valid( ) };
+    ServiceManagerEvent report( std::move(data), static_cast<ServiceManagerEventConsumer &>(self()), areg::EventPriority::HighPrio );
+    if ( (built == false) || (report.is_valid( ) == false) )
+    {
+        areg::fatal_error( "out of memory: a router connection report cannot be created, check the application for a memory leak or the free RAM of the machine" );
+    }
+
+    static_cast<void>( report.register_for_thread( static_cast<DispatcherThread *>(this) ) && report.deliver_event( ) );
 }
 
 void ServiceManager::on_router_client_stopped() noexcept

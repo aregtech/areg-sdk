@@ -52,20 +52,15 @@ listening() {
     (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null
 }
 
-# A port nothing listens on.
-free_port() {
-    port=$(( 20000 + RANDOM % 20000 ))
-    while listening "$port"; do
-        port=$(( 20000 + RANDOM % 20000 ))
-    done
-    echo "$port"
+# The router port of an areg.init.
+config_port() {
+    sed -n 's|^[[:space:]]*router::\*::port::tcpip[[:space:]]*=[[:space:]]*\([0-9]*\).*|\1|p' "$1" | head -n 1
 }
 
-# The router's areg.init with this run's port and logging off.
+# The router's areg.init with logging off.
 write_config() {
     sp='[[:space:]]*'
-    sed -e "s|^\(${sp}router::\*::port::tcpip${sp}=\).*|\1 $3|" \
-        -e "s|^\(${sp}router::\*::address::tcpip${sp}=\).*|\1 127.0.0.1|" \
+    sed -e "s|^\(${sp}router::\*::address::tcpip${sp}=\).*|\1 127.0.0.1|" \
         -e "s|^\(${sp}service::\*::list${sp}=\).*|\1 router|" \
         -e "s|^\(${sp}log::\*::enable${sp}=\).*|\1 false|" \
         "$1/config/areg.init" > "$2"
@@ -94,9 +89,14 @@ run_mix() {
     done
 
     work=$(mktemp -d "${TMPDIR:-/tmp}/areg-bitness-XXXXXX")
-    port=$(free_port)
+    port=$(config_port "$router_dir/config/areg.init")
+    if [ -z "$port" ] || listening "$port"; then
+        echo "the router port [ $port ] of $router_dir/config/areg.init is missing or used by another process"
+        rm -rf "$work"
+        return
+    fi
     config="$work/areg.init"
-    write_config "$router_dir" "$config" "$port"
+    write_config "$router_dir" "$config"
 
     # The console quits when its stdin ends, so it reads a FIFO this script holds open.
     mkfifo "$work/stdin"

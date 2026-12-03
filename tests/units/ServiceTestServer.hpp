@@ -127,6 +127,22 @@ namespace service_test
             ++mLostCalls;
         }
 
+        void disconnect_services() override
+        {
+            if (is_host_connected())
+            {
+                ++mConnectedAtStop;
+            }
+
+            areg::ext::ServiceCommunicationBase::disconnect_services();
+        }
+
+        //!< Returns the number of stops of the connection that found the server reported connected.
+        uint32_t connected_at_stop() const noexcept
+        {
+            return mConnectedAtStop.load();
+        }
+
         void on_message_received(const areg::MessageEnvelope & msgReceived) override
         {
             if (msgReceived.message_id() == static_cast<uint32_t>(areg::FuncIdRange::SystemServiceDisconnect))
@@ -193,6 +209,7 @@ namespace service_test
         std::atomic<uint32_t>   mStartedCalls{ 0u };
         std::atomic<uint32_t>   mStoppedCalls{ 0u };
         std::atomic<uint32_t>   mLostCalls{ 0u };
+        std::atomic<uint32_t>   mConnectedAtStop{ 0u };
     };
 }
 

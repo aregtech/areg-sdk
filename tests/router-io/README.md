@@ -3,7 +3,8 @@
 `areg-router-io-test` compiles the router service into its own process. CTest
 starts a fresh process for each case. Raw loopback TCP clients exercise the
 actual receive, dispatch, registration and send paths, both with one shared
-I/O pair (`0`) and a pool of four pairs (`4`). Ports are assigned by the OS.
+I/O pair (`0`) and a pool of four pairs (`4`). The router listens on the port of
+`config/areg.init`; a case fails if another process serves that port.
 
 Pure value-object, registry and wire-contract tests live separately in
 `tests/units/RouterServiceRegistryTest.cpp`, with native GoogleTest assertions.
@@ -43,9 +44,10 @@ Disabled tests remain excluded unless explicitly enabled.
 
 The original I/O cases remain selectable with `-R '^areg-router-io-test\.'`.
 Each executable invocation takes `<case> <pairs> <bin-dir>`; `<bin-dir>` contains
-the configured `config/areg.init`. A case reads that file, sets its own port, pool
-size and logging, and loads the result from memory: it writes no configuration file,
-so cases run in parallel without sharing one. The `log` cases write the router log to
+the configured `config/areg.init`. A case reads that file, keeps its port, sets its
+pool size and logging, and loads the result from memory: it writes no configuration
+file. The cases use the configured port, so CTest runs each alone (`RUN_SERIAL`): no other test
+process can reach the router of a case. The `log` cases write the router log to
 `config/router-io-<case>-0.log` and remove it on exit.
 
 ## I/O cases

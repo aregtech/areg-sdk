@@ -15,6 +15,7 @@
  ************************************************************************/
 #include "areg/component/private/TimerEventData.hpp"
 #include "areg/base/UtilityDefs.hpp"
+#include "areg/base/FatalError.hpp"
 #include "areg/component/Timer.hpp"
 #include "areg/component/TimerConsumer.hpp"
 #include "areg/component/DispatcherThread.hpp"
@@ -35,6 +36,9 @@ TimerEvent::TimerEvent(Timer & timer, DispatcherThread & target, areg::EventPrio
     : Event(areg::EventType::EventCustomExternal, static_cast<uint32_t>(sizeof(void*)), prio)
 {
     ASSERT(target.is_valid());
+    if ( is_valid() == false )
+        return;
+
     set_event_id( TimerEvent::CLASS_ID );
     // Store Timer* at payload_ptr() (LOCAL-ONLY, same-process only, never serialized).
     *reinterpret_cast<Timer**>(payload_ptr()) = &timer;
@@ -53,6 +57,11 @@ bool TimerEvent::send_event(Timer & timer, DispatcherThread & dispatchThread, ar
         return false;
 
     TimerEvent timerEvent(timer, dispatchThread, prio);
+    if ( timerEvent.is_valid() == false )
+    {
+        areg::fatal_error( "out of memory: a timer expiry event cannot be created, check the application for a memory leak or the free RAM of the machine" );
+    }
+
     const bool result = dispatchThread.event_dispatcher().post_event(timerEvent);
     if (!result)
     {
