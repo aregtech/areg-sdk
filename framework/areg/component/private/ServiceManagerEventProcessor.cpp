@@ -19,6 +19,7 @@
  ************************************************************************/
 #include "areg/component/private/ServiceManagerEventProcessor.hpp"
 
+#include "areg/base/FatalError.hpp"
 #include "areg/base/IOStream.hpp"
 #include "areg/component/ComponentThread.hpp"
 #include "areg/component/ComponentLoader.hpp"
@@ -43,6 +44,18 @@ DEF_LOG_SCOPE(areg_component_private_ServiceManagerEventProcessor, _send_disconn
 DEF_LOG_SCOPE(areg_component_private_ServiceManagerEventProcessor, _send_provider_disconnected);
 DEF_LOG_SCOPE(areg_component_private_ServiceManagerEventProcessor, unregister_thread_services);
 DEF_LOG_SCOPE(areg_component_private_ServiceManagerEventProcessor, unregister_missing_local);
+
+namespace
+{
+    //!< Ends the process when a service connection notice could not be allocated.
+    inline void _check_notice( const areg::Event & notice )
+    {
+        if ( notice.is_valid( ) == false )
+        {
+            areg::fatal_error( "out of memory: a service connection notice cannot be created, check the application for a memory leak or the free RAM of the machine" );
+        }
+    }
+}
 
 namespace areg {
 
@@ -371,6 +384,7 @@ void ServiceManagerEventProcessor::_send_connected( const ProxyAddress & client,
 
         {
             StubConnectEvent clientConnect( client, server, areg::ServiceConnectionState::Connected );
+            _check_notice( clientConnect );
             server.deliver_service_event( clientConnect );  // moves clientConnect into queue
         }
     }
@@ -383,6 +397,7 @@ void ServiceManagerEventProcessor::_send_connected( const ProxyAddress & client,
 
         {
             ProxyConnectEvent proxyConnect( client, server, areg::ServiceConnectionState::Connected );
+            _check_notice( proxyConnect );
             client.deliver_service_event( proxyConnect );  // moves proxyConnect into queue
         }
     }
@@ -402,6 +417,7 @@ void ServiceManagerEventProcessor::_send_disconnected( const ProxyAddress & clie
                    , StubAddress::to_path( server ).as_string( ) );
 
         ProxyConnectEvent proxyConnect(client, server, status);
+        _check_notice( proxyConnect );
         client.deliver_service_event(proxyConnect);
     }
 }
@@ -419,6 +435,7 @@ void ServiceManagerEventProcessor::_send_provider_disconnected( const ProxyAddre
                    , ProxyAddress::to_path( client ).as_string( ) );
 
         StubConnectEvent clientConnect(client, server, status);
+        _check_notice( clientConnect );
         clientConnect.set_event_priority(areg::EventPriority::HighPrio);
         server.deliver_service_event(clientConnect);
     }
@@ -493,6 +510,11 @@ void ServiceManagerEventProcessor::unregister_by_number( uint32_t number, const 
             }
         }
     }
+}
+
+void ServiceManagerEventProcessor::register_local_consumer( const ProxyAddress & whichClient, RegistrationProvider & registerProvider )
+{
+    _register_consumer( whichClient, registerProvider );
 }
 
 void ServiceManagerEventProcessor::unregister_missing_local( RegistrationProvider & registerProvider )

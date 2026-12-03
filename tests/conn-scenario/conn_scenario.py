@@ -29,8 +29,9 @@ Actions:
 --local runs the provider with a consumer L of its own service in the same process
 (with duplicate: the second provider).
 
-Each run gets its own configuration file and a free port, so it does not disturb a
-router already running on this machine. The last line is one RESULT line.
+Each run gets its own configuration file with the router port of the build's
+config/areg.init; a run fails if another process already serves that port. The last
+line is one RESULT line.
 """
 
 import argparse
@@ -56,10 +57,23 @@ def binary(bin_dir, name):
     return path
 
 
-def free_port():
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind(('127.0.0.1', 0))
-        return s.getsockname()[1]
+def config_port(bin_dir):
+    """The router port of the build's areg.init, or 0."""
+    with open(os.path.join(bin_dir, 'config', 'areg.init'), encoding='utf-8') as f:
+        for line in f:
+            match = re.match(r'\s*router::\*::port::tcpip\s*=\s*(\d+)', line)
+            if match:
+                return int(match.group(1))
+    return 0
+
+
+def port_served(port):
+    """True if something accepts connections on the loopback port."""
+    try:
+        with socket.create_connection(('127.0.0.1', port), timeout=0.5):
+            return True
+    except OSError:
+        return False
 
 
 def wait_port(port, seconds=10.0):
@@ -84,7 +98,6 @@ def write_config(bin_dir, work, port, args):
     with open(os.path.join(bin_dir, 'config', 'areg.init'), encoding='utf-8') as f:
         text = f.read()
     keys = {
-        'router::*::port::tcpip': port,
         'router::*::address::tcpip': '127.0.0.1',
         'service::*::list': 'router',
         'log::*::enable': 'false',
@@ -257,7 +270,11 @@ def run(args):
     router_bin = binary(bin_dir, 'mtrouter')
     app_bin = binary(bin_dir, 'areg-conn-scenario')
     work = tempfile.mkdtemp(prefix='areg-conn-')
-    port = free_port()
+    port = config_port(bin_dir)
+    if port == 0:
+        sys.exit('error: no router port in {}'.format(os.path.join(bin_dir, 'config', 'areg.init')))
+    if port_served(port):
+        sys.exit('error: another process serves the router port {}'.format(port))
     config = write_config(bin_dir, work, port, args)
     env = dict(os.environ, CONN_SCENARIO_BYTES=str(args.bytes))
     if args.app_log:

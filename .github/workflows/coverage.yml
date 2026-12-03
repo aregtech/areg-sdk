@@ -213,6 +213,7 @@ jobs:
               "$name=$value" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
             }
           }
+          "$vs\VC\Tools\Llvm\x64\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
       - name: Set the clang-cl coverage flags
         if: matrix.platform.name == 'windows'

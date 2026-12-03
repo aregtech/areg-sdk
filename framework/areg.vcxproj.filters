@@ -354,9 +354,6 @@
     <ClCompile Include="areg\logging\private\LoggerBase.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="areg\logging\private\LogMessage.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
     <ClCompile Include="areg\logging\private\LoggingEvent.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>

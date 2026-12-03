@@ -34,11 +34,15 @@
 #include "areg/component/Component.hpp"
 #include "areg/component/ComponentLoader.hpp"
 #include "areg/component/ComponentThread.hpp"
+#include "areg/component/Timer.hpp"
+#include "areg/component/TimerConsumer.hpp"
 #include "areg/component/WorkerThread.hpp"
 #include "areg/component/WorkerThreadConsumer.hpp"
 #include "areg/component/Event.hpp"
 #include "areg/component/EventDefs.hpp"
 #include "areg/component/private/EventQueue.hpp"
+#include "areg/component/private/TimerEventData.hpp"
+#include "areg/base/private/EnvelopeCache.hpp"
 #include "areg/component/private/ServiceManagerEvents.hpp"
 #include "areg/component/Channel.hpp"
 #include "areg/component/ProxyAddress.hpp"
@@ -682,12 +686,12 @@ TEST( FaultInjectSweepTest, every_failed_allocation_of_a_model_lifecycle_is_surv
         SCOPED_TRACE( "failed allocation " + std::to_string( index ) + " of " + std::to_string( allocations ) );
         ::testing::GTEST_FLAG( death_test_style ) = "threadsafe";
         EXPECT_EXIT( {
-            areg_sweep::accept_sync_fatal( );
+            areg_sweep::accept_fatal( { areg_sweep::FATAL_MUTEX, areg_sweep::FATAL_SYNC_EVENT } );
             areg_fault::FaultScope faults;
             AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::Allocation, 0, index, 1u ) );
             _lifecycle( );
             ::areg_child::pass( );
-        }, areg_sweep::survived_or_sync_fatal, "" );
+        }, areg_sweep::survived_or_fatal, "" );
     }
 }
 
@@ -705,10 +709,10 @@ TEST( FaultInjectSweepTest, failed_allocation_never_leaves_a_hung_thread_without
         SCOPED_TRACE( "failed allocation " + std::to_string( index ) );
         ::testing::GTEST_FLAG( death_test_style ) = "threadsafe";
         EXPECT_EXIT( {
-            areg_sweep::accept_sync_fatal( );
+            areg_sweep::accept_fatal( { areg_sweep::FATAL_MUTEX, areg_sweep::FATAL_SYNC_EVENT } );
             _hang_lifecycle( index );
             ::areg_child::pass( );
-        }, areg_sweep::survived_or_sync_fatal, "" );
+        }, areg_sweep::survived_or_fatal, "" );
     }
 }
 
@@ -727,7 +731,7 @@ TEST( FaultInjectSweepTest, arming_a_guard_allocates_nothing )
  **/
 TEST( FaultInjectSweepTest, watchdog_without_its_parts_cannot_be_armed )
 {
-    areg_sweep::sweep_in_children( REQUEST_COUNT, StepResult::Refused, &_watchdog_step );
+    areg_sweep::sweep_in_children( REQUEST_COUNT, StepResult::Refused, { areg_sweep::FATAL_MUTEX, areg_sweep::FATAL_SYNC_EVENT }, &_watchdog_step );
 }
 
 /**
@@ -788,7 +792,7 @@ TEST( FaultInjectSweepTest, component_thread_that_cannot_be_allocated_fails_the_
 TEST( FaultInjectSweepTest, every_failed_allocation_of_a_large_model_is_survived )
 {
     ASSERT_TRUE( _register_large_model( ) );
-    areg_sweep::sweep_in_children( ATTEMPT_COUNT, StepResult::Refused, &_large_load_step );
+    areg_sweep::sweep_in_children( ATTEMPT_COUNT, StepResult::Refused, { areg_sweep::FATAL_MUTEX, areg_sweep::FATAL_SYNC_EVENT }, &_large_load_step );
 }
 
 /**
@@ -798,7 +802,7 @@ TEST( FaultInjectSweepTest, every_failed_allocation_of_a_large_model_is_survived
 TEST( FaultInjectSweepTest, guarded_worker_that_cannot_be_built_is_not_created )
 {
     ASSERT_TRUE( _register_host_model( ) );
-    areg_sweep::sweep_in_children( REQUEST_COUNT, StepResult::Refused, [] ( uint32_t skip ) {
+    areg_sweep::sweep_in_children( REQUEST_COUNT, StepResult::Refused, { areg_sweep::FATAL_MUTEX, areg_sweep::FATAL_SYNC_EVENT }, [] ( uint32_t skip ) {
         gHostSkip = skip;
         areg::Application::setup( false, true, false, true, true );
         AREG_CHILD_CHECK( areg::Application::load_model( _hostModel, true ) );
@@ -816,7 +820,7 @@ TEST( FaultInjectSweepTest, guarded_worker_that_cannot_be_built_is_not_created )
 TEST( FaultInjectSweepTest, lifecycle_request_that_cannot_be_posted_returns_false_and_changes_nothing )
 {
     ASSERT_TRUE( _register_model( ) );
-    areg_sweep::sweep_in_children( REQUEST_COUNT, StepResult::Refused, &_unload_request_step );
+    areg_sweep::sweep_in_children( REQUEST_COUNT, StepResult::Refused, { areg_sweep::FATAL_MUTEX, areg_sweep::FATAL_SYNC_EVENT }, &_unload_request_step );
 }
 
 /**
@@ -826,7 +830,7 @@ TEST( FaultInjectSweepTest, lifecycle_request_that_cannot_be_posted_returns_fals
 TEST( FaultInjectSweepTest, user_state_request_that_cannot_be_posted_returns_false_and_keeps_the_state )
 {
     ASSERT_TRUE( _register_model( ) );
-    areg_sweep::sweep_in_children( REQUEST_COUNT, StepResult::Refused, &_user_state_request_step );
+    areg_sweep::sweep_in_children( REQUEST_COUNT, StepResult::Refused, { areg_sweep::FATAL_MUTEX, areg_sweep::FATAL_SYNC_EVENT }, &_user_state_request_step );
 }
 
 /**
@@ -1255,7 +1259,7 @@ TEST( FaultInjectSweepTest, worker_thread_that_cannot_be_allocated_is_not_create
 TEST( FaultInjectSweepTest, every_failed_allocation_of_a_single_thread_load_leaves_nothing_running )
 {
     ASSERT_TRUE( _register_model( ) );
-    areg_sweep::sweep_in_children( ATTEMPT_COUNT, StepResult::Refused, [] ( uint32_t skip ) { return _single_load_step( areg_fault::FaultPoint::Allocation, _sweepModel, _sweepThread, skip ); } );
+    areg_sweep::sweep_in_children( ATTEMPT_COUNT, StepResult::Refused, { areg_sweep::FATAL_MUTEX, areg_sweep::FATAL_SYNC_EVENT }, [] ( uint32_t skip ) { return _single_load_step( areg_fault::FaultPoint::Allocation, _sweepModel, _sweepThread, skip ); } );
 }
 
 /**
@@ -1264,7 +1268,7 @@ TEST( FaultInjectSweepTest, every_failed_allocation_of_a_single_thread_load_leav
 TEST( FaultInjectSweepTest, every_failed_aligned_allocation_of_a_single_thread_load_leaves_nothing_running )
 {
     ASSERT_TRUE( _register_model( ) );
-    areg_sweep::sweep_in_children( ATTEMPT_COUNT, StepResult::Refused, [] ( uint32_t skip ) { return _single_load_step( areg_fault::FaultPoint::AlignedAllocation, _sweepModel, _sweepThread, skip ); } );
+    areg_sweep::sweep_in_children( ATTEMPT_COUNT, StepResult::Refused, { areg_sweep::FATAL_MUTEX, areg_sweep::FATAL_SYNC_EVENT }, [] ( uint32_t skip ) { return _single_load_step( areg_fault::FaultPoint::AlignedAllocation, _sweepModel, _sweepThread, skip ); } );
 }
 
 /**
@@ -1274,13 +1278,13 @@ TEST( FaultInjectSweepTest, every_failed_aligned_allocation_of_a_single_thread_l
 TEST( FaultInjectSweepTest, every_failed_allocation_of_a_guarded_thread_load_leaves_nothing_running )
 {
     ASSERT_TRUE( _register_guarded_model( ) );
-    areg_sweep::sweep_in_children( ATTEMPT_COUNT, StepResult::Refused, [] ( uint32_t skip ) { return _single_load_step( areg_fault::FaultPoint::Allocation, _guardedModel, _guardedThread, skip ); } );
+    areg_sweep::sweep_in_children( ATTEMPT_COUNT, StepResult::Refused, { areg_sweep::FATAL_MUTEX, areg_sweep::FATAL_SYNC_EVENT }, [] ( uint32_t skip ) { return _single_load_step( areg_fault::FaultPoint::Allocation, _guardedModel, _guardedThread, skip ); } );
 }
 
 TEST( FaultInjectSweepTest, every_failed_aligned_allocation_of_a_guarded_thread_load_leaves_nothing_running )
 {
     ASSERT_TRUE( _register_guarded_model( ) );
-    areg_sweep::sweep_in_children( ATTEMPT_COUNT, StepResult::Refused, [] ( uint32_t skip ) { return _single_load_step( areg_fault::FaultPoint::AlignedAllocation, _guardedModel, _guardedThread, skip ); } );
+    areg_sweep::sweep_in_children( ATTEMPT_COUNT, StepResult::Refused, { areg_sweep::FATAL_MUTEX, areg_sweep::FATAL_SYNC_EVENT }, [] ( uint32_t skip ) { return _single_load_step( areg_fault::FaultPoint::AlignedAllocation, _guardedModel, _guardedThread, skip ); } );
 }
 
 /**
@@ -1519,7 +1523,7 @@ namespace
 TEST( FaultInjectSweepTest, bug_917_every_failed_allocation_of_a_service_model_lifecycle_leaves_the_next_round_served )
 {
     ASSERT_TRUE( _register_service_model( ) );
-    areg_sweep::sweep_in_children( SERVICE_ATTEMPTS, StepResult::Refused, [] ( uint32_t skip ) { return _service_lifecycle_step( areg_fault::FaultPoint::Allocation, skip ); } );
+    areg_sweep::sweep_in_children( SERVICE_ATTEMPTS, StepResult::Refused, { areg_sweep::FATAL_MUTEX, areg_sweep::FATAL_SYNC_EVENT, areg_sweep::FATAL_CONNECTION_NOTICE }, [] ( uint32_t skip ) { return _service_lifecycle_step( areg_fault::FaultPoint::Allocation, skip ); } );
 }
 
 namespace
@@ -1561,13 +1565,13 @@ namespace
 TEST( FaultInjectSweepTest, every_failed_allocation_of_a_served_model_unload_leaves_the_next_round_served )
 {
     ASSERT_TRUE( _register_service_model( ) );
-    areg_sweep::sweep_in_children( SERVICE_ATTEMPTS, StepResult::Survived, [] ( uint32_t skip ) { return _service_unload_step( areg_fault::FaultPoint::Allocation, skip ); } );
+    areg_sweep::sweep_in_children( SERVICE_ATTEMPTS, StepResult::Survived, { areg_sweep::FATAL_MUTEX, areg_sweep::FATAL_SYNC_EVENT, areg_sweep::FATAL_CONNECTION_NOTICE }, [] ( uint32_t skip ) { return _service_unload_step( areg_fault::FaultPoint::Allocation, skip ); } );
 }
 
 TEST( FaultInjectSweepTest, every_failed_aligned_allocation_of_a_service_model_lifecycle_leaves_the_next_round_served )
 {
     ASSERT_TRUE( _register_service_model( ) );
-    areg_sweep::sweep_in_children( SERVICE_ATTEMPTS, StepResult::Refused, [] ( uint32_t skip ) { return _service_lifecycle_step( areg_fault::FaultPoint::AlignedAllocation, skip ); } );
+    areg_sweep::sweep_in_children( SERVICE_ATTEMPTS, StepResult::Refused, { areg_sweep::FATAL_MUTEX, areg_sweep::FATAL_SYNC_EVENT, areg_sweep::FATAL_CONNECTION_NOTICE }, [] ( uint32_t skip ) { return _service_lifecycle_step( areg_fault::FaultPoint::AlignedAllocation, skip ); } );
 }
 
 #endif  // defined(AREG_FAULT_HELLO)
@@ -2044,6 +2048,139 @@ namespace
 TEST( FaultInjectSweepTest, proxy_without_memory_for_a_snapshot_notifies_the_first_clients_or_drops_the_notification )
 {
     AREG_EXPECT_IN_CHILD( _proxy_snapshots_on_thread( ) );
+}
+
+#endif  // defined(AREG_FAULT_SWEEP_TESTS)
+
+#if defined(AREG_FAULT_SWEEP_TESTS)
+
+namespace
+{
+    constexpr char const    _timerModel[]   { "FaultTimerModel" };
+    constexpr char const    _timerThread[]  { "FaultTimerThread" };
+    constexpr char const    _timerFatal[]   { "out of memory: a timer expiry event cannot be created, check the application for a memory leak or the free RAM of the machine" };
+
+    //!< Set when the timer of the component expired.
+    areg::SyncEvent                         gTimerFired     { true, false };
+    //!< The thread of the timer component, set when it starts.
+    std::atomic<areg::DispatcherThread *>   gTimerThread    { nullptr };
+
+    //!< A component that starts a one-shot timer when it starts.
+    class TimerSweepComponent final : public    areg::Component
+                                    , protected areg::TimerConsumer
+    {
+    public:
+        TimerSweepComponent( const areg::ComponentEntry & entry, areg::ComponentThread & owner )
+            : areg::Component   ( entry, owner )
+            , areg::TimerConsumer( )
+            , mTimer            ( static_cast<areg::TimerConsumer &>(*this), areg::String( "FaultSweepTimer" ) )
+        { }
+
+        //!< Posts an expiry of the timer of the component to its thread.
+        bool post_expiry( areg::DispatcherThread & target )
+        {
+            return areg::TimerEvent::send_event( mTimer, target );
+        }
+
+        static std::atomic<TimerSweepComponent *> sInstance;
+
+    protected:
+        void startup_component( areg::ComponentThread & comThread ) override
+        {
+            areg::Component::startup_component( comThread );
+            gTimerThread.store( &comThread );
+            sInstance.store( this );
+            static_cast<void>( mTimer.start_timer( 1u, areg::Timer::ONE_TIME ) );
+        }
+
+        void shutdown_component( areg::ComponentThread & comThread ) override
+        {
+            sInstance.store( nullptr );
+            mTimer.stop_timer( );
+            areg::Component::shutdown_component( comThread );
+        }
+
+        void process_timer( areg::Timer & /*timer*/ ) override
+        {
+            gTimerFired.set_signaled( );
+        }
+
+    private:
+        areg::Timer mTimer;
+    };
+
+    std::atomic<TimerSweepComponent *> TimerSweepComponent::sInstance { nullptr };
+
+    areg::Component * _create_timer_sweep( const areg::ComponentEntry & entry, areg::ComponentThread & owner )
+    {
+        return new TimerSweepComponent( entry, owner );
+    }
+
+    void _delete_timer_sweep( areg::Component & comp, const areg::ComponentEntry & /*entry*/ )
+    {
+        delete &comp;
+    }
+
+    //!< Registers the model of the timer component once.
+    bool _register_timer_model( )
+    {
+        static const bool _registered{ [] {
+            const areg::String thread( _timerThread );
+            areg::ComponentThreadEntry entry{ thread };
+            entry.add_component( areg::ComponentEntry( thread, areg::String( "FaultTimerComponent" ), &_create_timer_sweep, &_delete_timer_sweep ) );
+            areg::Model model( _timerModel );
+            model.add_thread( entry );
+            return areg::ComponentLoader::add_model_unique( model );
+        }() };
+        return _registered;
+    }
+
+    //!< Ends the child as passed for the fatal error of a timer expiry, otherwise as failed.
+    void _exit_on_timer_fatal( const char * reason ) noexcept
+    {
+        ::areg_fault_disarm_all( );
+        if ( ( reason != nullptr ) && ( std::strcmp( reason, _timerFatal ) == 0 ) )
+        {
+            std::_Exit( 0 );
+        }
+
+        std::fprintf( stderr, "child check failed: unexpected fatal error '%s'\n", reason != nullptr ? reason : "" );
+        std::fflush( stderr );
+        std::_Exit( ::areg_child::CHILD_CHECK_FAILED );
+    }
+
+    //!< Posts a timer expiry from a thread without cached envelope blocks while every allocation fails.
+    void _timer_expiry_without_memory( )
+    {
+        areg::Application::setup( false, true, false, true, false );
+        AREG_CHILD_CHECK( areg::Application::load_model( _timerModel, true ) );
+        AREG_CHILD_CHECK( gTimerFired.lock( WAIT_MS ) );
+        TimerSweepComponent * component{ TimerSweepComponent::sInstance.load( ) };
+        areg::DispatcherThread * target{ gTimerThread.load( ) };
+        AREG_CHILD_CHECK( ( component != nullptr ) && ( target != nullptr ) );
+
+        static_cast<void>( areg::set_fatal_handler( &_exit_on_timer_fatal ) );
+        areg::envelope_cache_trim( );
+        {
+            areg_fault::FaultScope faults;
+            AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::Allocation, 0, 0u, 0u ) );
+            static_cast<void>( component->post_expiry( *target ) );
+        }
+
+        // The expiry that cannot be allocated never returns.
+        AREG_CHILD_CHECK( false );
+    }
+}
+
+/**
+ * \brief   Reproduces the defect: a timer expiry event that could not be allocated was written
+ *          through a null payload and crashed its thread. Now it ends the process with the out of
+ *          memory fatal error of the timer.
+ **/
+TEST( FaultInjectSweepTest, timer_expiry_event_that_cannot_be_allocated_ends_the_process_with_its_fatal_error )
+{
+    ASSERT_TRUE( _register_timer_model( ) );
+    AREG_EXPECT_IN_CHILD( _timer_expiry_without_memory( ) );
 }
 
 #endif  // defined(AREG_FAULT_SWEEP_TESTS)
