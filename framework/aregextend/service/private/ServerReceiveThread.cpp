@@ -226,87 +226,84 @@ bool ServerReceiveThread::run_dispatcher()
     mServed.clear();
     mPaused.clear();
 
-    bool isExit{ false };   // stays false if server_listen() fails (failure return); set on a clean ExitEvent
-    if ( mConnection.server_listen( areg::MAXIMUM_LISTEN_QUEUE_SIZE) )
+    bool isExit{ false };
+    ready_for_events(true);
+    areg::MessageEnvelope msgReceived;
+    areg::SocketAddress addrAccepted;
+    areg::SocketAddress addrDrain;
+    uint32_t retryCount = 0;
+    do
     {
-        ready_for_events(true);
-        areg::MessageEnvelope msgReceived;
-        areg::SocketAddress addrAccepted;
-        areg::SocketAddress addrDrain;
-        uint32_t retryCount = 0;
-        do
+        if ( mHandover.has_pending() )
         {
-            if ( mHandover.has_pending() )
+            _release_handed_over();
+        }
+
+        if ( mPaused.has_released() )
+        {
+            _resume_paused();
+        }
+
+        if ( !mExternalEvents.has_pending() )
+        {
+            // A socket whose cache still holds messages is invisible to the
+            // multiplexer, so it is serviced here and the wait never blocks
+            // while one is outstanding.
+            SOCKETHANDLE hSocket{ areg::InvalidSocketHandle };
+            if ( mCachedPending.empty() )
             {
-                _release_handed_over();
-            }
-
-            if ( mPaused.has_released() )
-            {
-                _resume_paused();
-            }
-
-            if ( !mExternalEvents.has_pending() )
-            {
-                // A socket whose cache still holds messages is invisible to the
-                // multiplexer, so it is serviced here and the wait never blocks
-                // while one is outstanding.
-                SOCKETHANDLE hSocket{ areg::InvalidSocketHandle };
-                if ( mCachedPending.empty() )
-                {
-                    hSocket = mConnection.wait_connection(addrAccepted);
-                }
-                else
-                {
-                    _service_cached_socket(msgReceived);
-                    hSocket = mConnection.wait_connection_nowait(addrAccepted);
-                }
-
-                if (!mConnection.is_valid())
-                {
-                    if (areg::is_valid_socket(hSocket))
-                    {
-                        areg::socket_close(hSocket);
-                    }
-
-                    isExit = true;
-                }
-                else if (hSocket == areg::FailedSocketHandle)
-                {
-                    if (++retryCount >= RETRY_COUNT)
-                    {
-                        mConnectHandler.connection_failure();
-                        isExit = true;
-                    }
-                }
-                else if ( hSocket != areg::InvalidSocketHandle )
-                {
-                    retryCount = 0;
-                    _process_connection_event(hSocket, addrAccepted, msgReceived);
-                    // msgReceived.invalidate();
-
-                    for (uint32_t drain = 0; (drain < areg::DEFAULT_DRAIN_LIMIT) && mConnection.has_ready_connection(); ++drain)
-                    {
-                        const SOCKETHANDLE hDrain = mConnection.wait_connection_nowait(addrDrain);
-                        if ( !areg::is_valid_socket(hDrain) )
-                        {
-                            break;
-                        }
-
-                        _process_connection_event(hDrain, addrDrain, msgReceived);
-                        // msgReceived.invalidate();
-                    }
-                }
+                hSocket = mConnection.wait_connection(addrAccepted);
             }
             else
             {
-                Event eventElem{ pick_event() };
-                if ( eventElem.is_exit_prio() )
-                    isExit = true;
+                _service_cached_socket(msgReceived);
+                hSocket = mConnection.wait_connection_nowait(addrAccepted);
             }
 
-        } while ( !isExit );
-    }
+            if (!mConnection.is_valid())
+            {
+                if (areg::is_valid_socket(hSocket))
+                {
+                    areg::socket_close(hSocket);
+                }
+
+                isExit = true;
+            }
+            else if (hSocket == areg::FailedSocketHandle)
+            {
+                if (++retryCount >= RETRY_COUNT)
+                {
+                    mConnectHandler.connection_failure();
+                    isExit = true;
+                }
+            }
+            else if ( hSocket != areg::InvalidSocketHandle )
+            {
+                retryCount = 0;
+                _process_connection_event(hSocket, addrAccepted, msgReceived);
+                // msgReceived.invalidate();
+
+                for (uint32_t drain = 0; (drain < areg::DEFAULT_DRAIN_LIMIT) && mConnection.has_ready_connection(); ++drain)
+                {
+                    const SOCKETHANDLE hDrain = mConnection.wait_connection_nowait(addrDrain);
+                    if ( !areg::is_valid_socket(hDrain) )
+                    {
+                        break;
+                    }
+
+                    _process_connection_event(hDrain, addrDrain, msgReceived);
+                    // msgReceived.invalidate();
+                }
+            }
+        }
+        else
+        {
+            Event eventElem{ pick_event() };
+            if ( eventElem.is_exit_prio() )
+                isExit = true;
+        }
+
+    } while ( !isExit );
 
     mPaused.clear();
     mServed.clear();

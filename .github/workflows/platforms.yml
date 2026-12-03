@@ -77,18 +77,10 @@ jobs:
         with:
           key: platforms-x86
 
-      - name: Setup Java JDK to run code generator
-        uses: actions/setup-java@v6.1.0
-        with:
-          java-version: 17
-          java-package: jre
-          distribution: temurin
-
       - name: Install the 32-bit compiler and libraries
         run: |
           sudo dpkg --add-architecture i386
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq gcc-multilib g++-multilib gdb
+          sudo apt-get install -y -qq gcc-multilib g++-multilib gdb || { sudo apt-get update -qq && sudo apt-get install -y -qq gcc-multilib g++-multilib gdb; }
 
       - name: Configure CMake for 32-bit x86
         working-directory: ${{github.workspace}}
@@ -208,15 +200,10 @@ jobs:
       - name: Checkout Areg SDK source codes
         uses: actions/checkout@v7
 
-      - name: Setup Java JDK to run code generator
-        uses: actions/setup-java@v6.1.0
-        with:
-          java-version: 17
-          java-package: jre
-          distribution: temurin
-
       - name: Install the armhf cross-compiler
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf binutils-arm-linux-gnueabihf
+        run: |
+          PKGS="gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf binutils-arm-linux-gnueabihf"
+          sudo apt-get install -y -qq ${PKGS} || { sudo apt-get update -qq && sudo apt-get install -y -qq ${PKGS}; }
 
       - name: Configure CMake with the arm32 toolchain
         working-directory: ${{github.workspace}}

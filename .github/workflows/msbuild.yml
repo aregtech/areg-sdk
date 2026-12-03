@@ -61,8 +61,7 @@ jobs:
     name: ${{matrix.config.name}}
     needs: plan
     if: needs.plan.outputs.run == 'true'
-    # Pinned to windows-2022 (Visual Studio 2022) on purpose
-    runs-on: windows-2022
+    runs-on: windows-latest
 
     strategy:
       fail-fast: false
@@ -76,13 +75,6 @@ jobs:
     steps:
     - name: Checkout Areg engine (Areg SDK) source codes
       uses: actions/checkout@v7
-
-    - name: Setup Java JDK to run code generator
-      uses: actions/setup-java@v6.1.0
-      with: 
-        java-version: 17
-        java-package: jre
-        distribution: temurin
 
     - name: Add MSBuild to PATH
       uses: microsoft/setup-msbuild@v3

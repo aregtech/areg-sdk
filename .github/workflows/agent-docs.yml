@@ -67,13 +67,6 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Setup Java JDK to run code generator
-        uses: actions/setup-java@v6.1.0
-        with:
-          java-version: 17
-          java-package: jre
-          distribution: temurin
-
       # The first command AGENTS.md prescribes, in its Windows form. It needs no
       # interpreter, which is the point of it.
       - name: Check the environment
@@ -239,14 +232,6 @@ jobs:
         with:
           python-version: '3.11'
 
-      # The generator is a jar. Same setup as the CMake workflow uses.
-      - name: Setup Java JDK to run code generator
-        uses: actions/setup-java@v6.1.0
-        with:
-          java-version: 17
-          java-package: jre
-          distribution: temurin
-
       # OUTPUT_LAYOUT=OFF puts everything in build/bin, which is what the recipe
       # check links against and where it looks for the router.
       - name: Build the framework and the router
@@ -344,13 +329,6 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Setup Java JDK to run code generator
-        uses: actions/setup-java@v6.1.0
-        with:
-          java-version: 17
-          java-package: jre
-          distribution: temurin
-
       # Grades the reference answer of every task the way a finished application
       # would be graded. It proves the task is solvable and that the grader works;
       # no agent and no model take part. Each distinct recipe is built once, so the
@@ -375,13 +353,6 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.11'
-
-      - name: Setup Java JDK to run code generator
-        uses: actions/setup-java@v6.1.0
-        with:
-          java-version: 17
-          java-package: jre
-          distribution: temurin
 
       # build_project.py is the command AGENTS.md and the runbook give every agent,
       # and nothing executed it: check_commands.py reads its --help, while
@@ -427,16 +398,6 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.11'
-
-      # check_mutations.py derives the generated names by running the jar, and
-      # judges nothing that rests on them without it. No runner image is promised
-      # to carry a JDK, so the job installs its own.
-      - name: Setup Java JDK to run code generator
-        uses: actions/setup-java@v6.1.0
-        with:
-          java-version: 17
-          java-package: jre
-          distribution: temurin
 
       # Every path named in the documentation must resolve, relative and repository
       # form alike. A broken one makes an agent fail its first tool call.
@@ -519,16 +480,6 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.11'
-
-      # check_mutations.py derives the generated names by running the jar, and
-      # judges nothing that rests on them without it. No runner image is promised
-      # to carry a JDK, so the job installs its own.
-      - name: Setup Java JDK to run code generator
-        uses: actions/setup-java@v6.1.0
-        with:
-          java-version: 17
-          java-package: jre
-          distribution: temurin
 
       # run_scenarios.py names a binary <name>.mac on Darwin and <name>.elf on every
       # other POSIX system. That branch decides whether a scenario finds anything to

@@ -20,6 +20,7 @@
 #include "areg/ipc/ConnectionConfiguration.hpp"
 #include "areg/ipc/RemoteServiceDefs.hpp"
 #include "areg/ipc/private/ConnectionDefs.hpp"
+#include "areg/base/FatalError.hpp"
 
 #include "areg/base/private/DebugDefs.hpp"
 
@@ -47,6 +48,25 @@ static void _close_connection( Mutex & startLock, ClientSendThread & sendThread,
 
     sendThread.shutdown( areg::WAIT_INFINITE );
     connection.close_socket();
+}
+
+/**
+ * \brief   Posts a command of the connection phase to the dispatcher of the connection.
+ *          A command that cannot be allocated ends the process: the machine is out of memory.
+ *
+ * \param   cmd         The command to post.
+ * \param   consumer    The consumer of the command.
+ * \param   dispatcher  The dispatcher thread of the connection.
+ **/
+static void _post_connect_command( ServiceEventData::ServiceCommand cmd, ServiceClientEventConsumer & consumer, DispatcherThread & dispatcher )
+{
+    ServiceClientEvent command( ServiceEventData( cmd ), consumer, areg::EventPriority::HighPrio );
+    if ( command.is_valid( ) == false )
+    {
+        areg::fatal_error( "out of memory: a remote service connection cannot proceed, check the application for a memory leak or the free RAM of the machine" );
+    }
+
+    static_cast<void>( command.register_for_thread( &dispatcher ) && command.deliver_event( ) );
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -179,7 +199,7 @@ void ServiceClientConnectionBase::service_connection_event(const MessageEnvelope
             ASSERT(cookie == static_cast<ITEM_ID>(msgReceived.target()));
             mClientConnection.set_cookie(cookie);
             on_channel_connected(cookie);
-            send_command(ServiceEventData::ServiceCommand::CMD_ServiceStarted);
+            _post_connect_command(ServiceEventData::ServiceCommand::CMD_ServiceStarted, static_cast<ServiceClientEventConsumer &>(mEventConsumer), mMessageDispatcher);
         }
         else
         {
@@ -259,7 +279,7 @@ bool ServiceClientConnectionBase::connect_service_host()
 
     mClientConnection.set_socket_buffers(config.socket_send_buffer(), config.socket_recv_buffer());
     mClientConnection.set_send_timeout(config.socket_refusal_timeout());
-    send_command(ServiceEventData::ServiceCommand::CMD_StartService);
+    _post_connect_command(ServiceEventData::ServiceCommand::CMD_StartService, static_cast<ServiceClientEventConsumer &>(mEventConsumer), mMessageDispatcher);
     return true;
 }
 
@@ -428,7 +448,7 @@ void ServiceClientConnectionBase::on_connection_stopped()
     {
         if (!mTimerConnect.start_timer(areg::DEFAULT_RETRY_CONNECT_TIMEOUT, mMessageDispatcher, 1))
         {
-            send_command(ServiceEventData::ServiceCommand::CMD_StartService);
+            _post_connect_command(ServiceEventData::ServiceCommand::CMD_StartService, static_cast<ServiceClientEventConsumer &>(mEventConsumer), mMessageDispatcher);
         }
     }
 }
@@ -464,7 +484,7 @@ void ServiceClientConnectionBase::on_connection_lost()
     mConnectionConsumer.on_service_channel_lost( channel );
     if (!mTimerConnect.start_timer(areg::DEFAULT_RETRY_CONNECT_TIMEOUT, mMessageDispatcher, 1))
     {
-        send_command(ServiceEventData::ServiceCommand::CMD_StartService);
+        _post_connect_command(ServiceEventData::ServiceCommand::CMD_StartService, static_cast<ServiceClientEventConsumer &>(mEventConsumer), mMessageDispatcher);
     }
 }
 
@@ -522,7 +542,7 @@ bool ServiceClientConnectionBase::start_connection()
         if (!mTimerConnect.start_timer(areg::DEFAULT_RETRY_CONNECT_TIMEOUT, mMessageDispatcher, 1))
         {
             if (is_connection_allowed())
-                send_command(ServiceEventData::ServiceCommand::CMD_StartService);
+                _post_connect_command(ServiceEventData::ServiceCommand::CMD_StartService, static_cast<ServiceClientEventConsumer &>(mEventConsumer), mMessageDispatcher);
         }
 
         return false;
@@ -545,7 +565,7 @@ bool ServiceClientConnectionBase::start_connection()
         if (!mTimerConnect.start_timer(areg::DEFAULT_RETRY_CONNECT_TIMEOUT, mMessageDispatcher, 1))
         {
             if (is_connection_allowed())
-                send_command(ServiceEventData::ServiceCommand::CMD_StartService);
+                _post_connect_command(ServiceEventData::ServiceCommand::CMD_StartService, static_cast<ServiceClientEventConsumer &>(mEventConsumer), mMessageDispatcher);
         }
     }
 

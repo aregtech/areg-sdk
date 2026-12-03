@@ -28,10 +28,10 @@ Full treatment with the ownership rules: `33-timers.md`.
 
 | Call | Signature | Header |
 |---|---|---|
-| constructor | `Timer(TimerConsumer & consumer, const String & timerName = String::empty_string(), uint32_t timeoutMs = areg::INVALID_TIMEOUT, int32_t maxQueued = Timer::IGNORE_TIMER_QUEUE, EventPriority prio = areg::DefaultPriority)` | `Timer.hpp:100` |
-| start on this thread | `bool start_timer(uint32_t timeoutInMs, uint32_t eventCount = TimerBase::CONTINUOUSLY)` | `Timer.hpp:120` |
-| start on a given thread | `bool start_timer(uint32_t timeoutInMs, DispatcherThread & whichThread, uint32_t eventCount = TimerBase::CONTINUOUSLY)` | `Timer.hpp:132` |
-| stop | `void stop_timer()` | `Timer.hpp:137` |
+| constructor | `Timer(TimerConsumer & consumer, const String & timerName = String::empty_string(), uint32_t timeoutMs = areg::INVALID_TIMEOUT, int32_t maxQueued = Timer::IGNORE_TIMER_QUEUE, EventPriority prio = areg::DefaultPriority)` | `Timer.hpp:102` |
+| start on this thread | `bool start_timer(uint32_t timeoutInMs, uint32_t eventCount = TimerBase::CONTINUOUSLY)` | `Timer.hpp:122` |
+| start on a given thread | `bool start_timer(uint32_t timeoutInMs, DispatcherThread & whichThread, uint32_t eventCount = TimerBase::CONTINUOUSLY)` | `Timer.hpp:134` |
+| stop | `void stop_timer()` | `Timer.hpp:139` |
 | running? | `bool is_active() const noexcept` | `TimerBase.hpp:147` |
 
 Repetition constants, both on `areg::TimerBase`:
@@ -192,8 +192,8 @@ started shares with a component: `38-workers.md`, `recipes/07-worker-events/`.
 | `areg::set_fatal_handler` | `FatalHandler set_fatal_handler(FatalHandler handler) noexcept`, null restores the default | `FatalError.hpp:42` |
 
 `areg::Lock` is the RAII scope lock for any of them; `areg::ScopedLock` is the same for a
-lock of known type, a member `SpinLock` for example, without virtual calls. A lock the
-system cannot create calls `areg::fatal_error(reason)` (`FatalError.hpp:50`): the default
+lock of known type, a member `SpinLock` for example, without virtual calls. A lock, an internal
+event or a run-time proxy the system cannot create calls `areg::fatal_error(reason)` (`FatalError.hpp:50`): the default
 writes the reason and aborts, and an embedded application installs a handler that reaches
 a safe state. A `Lock` or `ScopedLock` that cannot take its object calls
 `areg::report_lock_failure(reason)` (`FatalError.hpp:60`) and continues, or ends the

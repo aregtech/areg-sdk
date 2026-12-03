@@ -33,7 +33,8 @@ default build. No compiler cache is used in CodeQL.
 ## Compiler and download caches
 
 The local `compiler-cache` action installs ccache for GCC/Clang Makefile and Ninja
-builds on Linux and macOS. It is used by CMake's test-running configurations,
+builds on Linux and macOS: the release binary of a pinned version, checked by its
+SHA-256, with apt or Homebrew only when the download fails. It is used by CMake's test-running configurations,
 Coverage, Sanitizers, the x86/mixed-bitness build and Linux agent integrations.
 Visual Studio builds and native Windows/Cygwin compiler outputs are not cached:
 Visual Studio does not use CMake's compiler-launcher interface, and Cygwin's
@@ -58,8 +59,17 @@ latest snapshot of each configuration survives until the next run, while older
 snapshots and CodeQL's TRAP caches are evicted first. Cold installation/transfer overhead and warm-hit
 benefits must be measured on hosted runners, not assumed.
 
-Cygwin Coverage caches downloaded package archives, not an installed Cygwin root.
-The installer still refreshes package metadata and verifies archive checksums.
+Cygwin packages are not cached. Most of the install time is extraction and
+post-install scripts, which a cache of the archives does not shorten.
+
+## Preinstalled tools
+
+Java comes from the runner image, which carries every LTS JDK and sets `JAVA_HOME`
+to its default; no workflow downloads one. The CMake leg marked `java: 17` switches
+to the image's `JAVA_HOME_17_X64`, the code generator's minimum, and fails if the
+image no longer has it. Python comes from `actions/setup-python`, which selects a
+version already in the image's tool cache. apt installs try the image's package
+lists first and refresh them only when that fails.
 
 ## Path decisions and failure evidence
 

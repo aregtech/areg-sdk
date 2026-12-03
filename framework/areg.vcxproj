@@ -186,7 +186,6 @@
     <ClCompile Include="areg\logging\private\LayoutManager.cpp" />
     <ClCompile Include="areg\logging\private\Layouts.cpp" />
     <ClCompile Include="areg\logging\private\LogConfiguration.cpp" />
-    <ClCompile Include="areg\logging\private\LogMessage.cpp" />
     <ClCompile Include="areg\logging\private\NetTcpLogger.cpp" />
     <ClCompile Include="areg\logging\private\ScopeNodeBase.cpp" />
     <ClCompile Include="areg\logging\private\ScopeNodes.cpp" />

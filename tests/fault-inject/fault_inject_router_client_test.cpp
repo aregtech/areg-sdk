@@ -17,18 +17,24 @@
 #include "units/GUnitTest.hpp"
 #include "units/ChildProcess.hpp"
 #include "fault-inject/FaultInject.hpp"
+#include "fault-inject/FaultSweep.hpp"
 
 #if defined(__linux__)
 
 #include "areg/appbase/Application.hpp"
 #include "areg/base/MessageEnvelope.hpp"
+#include "areg/base/private/EnvelopeCache.hpp"
 #include "areg/base/SharedBuffer.hpp"
 #include "areg/base/String.hpp"
 #include "areg/base/SyncPrimitives.hpp"
 #include "areg/base/Thread.hpp"
 #include "areg/base/ThreadAddress.hpp"
 #include "areg/component/DispatcherThread.hpp"
+#include "areg/component/EventConsumer.hpp"
+#include "areg/component/EventDispatcher.hpp"
 #include "areg/component/RequestEvents.hpp"
+#include "areg/component/Timer.hpp"
+#include "areg/component/TimerConsumer.hpp"
 #include "areg/ipc/ConnectionConfiguration.hpp"
 #include "areg/ipc/ConnectionConsumer.hpp"
 #include "areg/ipc/RemoteMessageHandler.hpp"
@@ -58,7 +64,10 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <future>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -1746,6 +1755,42 @@ TEST( FaultInjectTest, provider_rejected_by_the_router_keeps_serving_the_consume
 
 namespace
 {
+    //!< Empties the envelope cache of the dispatcher thread it runs on.
+    class CacheTrimmer final : public areg::EventConsumer
+    {
+    public:
+        std::promise<void>  done;
+
+        void start_event_processing( areg::Event & /*eventElem*/ ) override
+        {
+            areg::envelope_cache_trim( );
+            done.set_value( );
+        }
+    };
+
+    //!< Empties the envelope cache of the dispatcher thread of the name. Returns true if the thread does not dispatch events.
+    bool trim_cache_of( const areg::String & threadName )
+    {
+        areg::DispatcherThread & dispatcher{ areg::DispatcherThread::dispatcher_thread( areg::ThreadAddress( threadName ) ) };
+        if ( ( dispatcher.is_valid( ) == false ) || ( static_cast<areg::EventDispatcher &>( dispatcher ).is_ready( ) == false ) )
+            return true;
+
+        CacheTrimmer trimmer;
+        auto finished{ trimmer.done.get_future( ) };
+        areg::Event event( areg::EventType::EventCustomExternal );
+        event.set_event_consumer( &trimmer );
+        // The base dispatcher queues an event of any class.
+        return static_cast<areg::EventDispatcher &>( dispatcher ).areg::EventDispatcher::post_event( event )
+            && ( finished.wait_for( std::chrono::seconds( IO_WAIT_S ) ) == std::future_status::ready );
+    }
+
+    //!< Empties the envelope caches of the service manager and of the calling thread, so that their next blocks are allocated.
+    bool trim_caches( )
+    {
+        const bool result{ trim_cache_of( areg::String( "_AREG_SERVICE_MANAGER_THREAD_" ) ) };
+        areg::envelope_cache_trim( );
+        return result;
+    }
     //!< Reads the messages of the client until a registration of a consumer, without an areg allocation.
     bool receive_consumer_registration( TestRouter & router, ITEM_ID cookie )
     {
@@ -1794,58 +1839,61 @@ namespace
     }
 }
 
-/**
- * \brief   Reproduces the defect: the unregister of a remote provider whose event could not be
- *          built was lost, and a consumer created later was connected to the provider that was gone.
- *          Expected: after any one failed allocation, a new consumer is connected only to the
- *          provider registered next.
- **/
-TEST( FaultInjectTest, bug_918_a_failed_allocation_of_a_remote_provider_unregister_leaves_no_stale_entry_in_the_registry )
+namespace
 {
-    AREG_EXPECT_IN_CHILD(
+    //!< Fails the allocation skip of the unregister of a remote provider, then connects a new consumer to the next provider.
+    areg_sweep::StepResult provider_unregister_step( uint32_t skip )
+    {
         constexpr ITEM_ID COOKIE{ areg::COOKIE_REMOTE_SERVICE + 321u };
         constexpr ITEM_ID PROVIDER{ areg::COOKIE_REMOTE_SERVICE + 1000u };
         TestRouter router;
         AREG_CHILD_CHECK( router.open( ) );
         AREG_CHILD_CHECK( start_application( router, COOKIE ) );
+        AREG_CHILD_CHECK( areg::Application::load_model( _helloModel, true ) );
+        AREG_CHILD_CHECK( receive_consumer_registration( router, COOKIE ) );
+        AREG_CHILD_CHECK( router.send( areg::service_registered_event( remote_provider( PROVIDER ), areg::COOKIE_ROUTER, COOKIE ) ) );
+        AREG_CHILD_CHECK( receive_request_to( router, PROVIDER ) );
 
-        areg_fault::FaultScope faults;
-        uint32_t failures{ 0u };
-        bool finished{ false };
-        for ( uint32_t skip = 0u; ( skip < 200u ) && ( finished == false ); ++ skip )
+        areg::MessageEnvelope unregistered{ areg::service_unregistered_event( remote_provider( PROVIDER ), areg::DisconnectReason::ProviderDisconnected, areg::COOKIE_ROUTER, COOKIE ) };
+        const uint32_t disconnects{ FiHelloClient::sDisconnects.load( ) };
+        uint32_t failed{ 0u };
         {
-            const ITEM_ID provider{ PROVIDER + 2u * skip };
-            AREG_CHILD_CHECK( areg::Application::load_model( _helloModel, true ) );
-            AREG_CHILD_CHECK( receive_consumer_registration( router, COOKIE ) );
-            AREG_CHILD_CHECK( router.send( areg::service_registered_event( remote_provider( provider ), areg::COOKIE_ROUTER, COOKIE ) ) );
-            AREG_CHILD_CHECK( receive_request_to( router, provider ) );
-
-            areg::MessageEnvelope unregistered{ areg::service_unregistered_event( remote_provider( provider ), areg::DisconnectReason::ProviderDisconnected, areg::COOKIE_ROUTER, COOKIE ) };
-            const uint32_t disconnects{ FiHelloClient::sDisconnects.load( ) };
+            areg_fault::FaultScope faults;
+            AREG_CHILD_CHECK( trim_caches( ) );
             AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::Allocation, 0, skip, 1u ) );
             AREG_CHILD_CHECK( router.send( unregistered ) );
             const bool reached{ wait_failed_or_count( FiHelloClient::sDisconnects, disconnects ) };
-            const uint32_t failed{ areg_fault::failed( areg_fault::FaultPoint::Allocation ) };
+            failed = areg_fault::failed( areg_fault::FaultPoint::Allocation );
             ::areg_fault_disarm_all( );
-            failures += failed;
-            finished = ( failed == 0u );
             AREG_CHILD_CHECK( reached );
-
-            // The first consumer keeps the entry of the provider; a new consumer must not be connected to it.
-            const ITEM_ID next{ provider + 1u };
-            AREG_CHILD_CHECK( areg::Application::load_model( _witnessModel, true ) );
-            AREG_CHILD_CHECK( receive_consumer_registration( router, COOKIE ) );
-            AREG_CHILD_CHECK( router.send( areg::service_registered_event( remote_provider( next ), areg::COOKIE_ROUTER, COOKIE ) ) );
-            AREG_CHILD_CHECK( receive_request_to( router, next ) );
-            AREG_CHILD_CHECK( areg::Application::unload_model( _witnessModel ) );
-            AREG_CHILD_CHECK( areg::Application::unload_model( _helloModel ) );
         }
 
-        AREG_CHILD_CHECK( finished );
-        AREG_CHILD_CHECK( failures != 0u );
+        // The first consumer keeps the entry of the provider; a new consumer must not be connected to it.
+        const ITEM_ID next{ PROVIDER + 1u };
+        AREG_CHILD_CHECK( areg::Application::load_model( _witnessModel, true ) );
+        AREG_CHILD_CHECK( receive_consumer_registration( router, COOKIE ) );
+        AREG_CHILD_CHECK( router.send( areg::service_registered_event( remote_provider( next ), areg::COOKIE_ROUTER, COOKIE ) ) );
+        AREG_CHILD_CHECK( receive_request_to( router, next ) );
+        AREG_CHILD_CHECK( areg::Application::unload_model( _witnessModel ) );
+        AREG_CHILD_CHECK( areg::Application::unload_model( _helloModel ) );
         AREG_CHILD_CHECK( areg::Application::router_state( ) == areg::RouterState::Connected );
         areg::Application::release( );
-    );
+        return ( failed == 0u ? areg_sweep::StepResult::Done : areg_sweep::StepResult::Survived );
+    }
+}
+
+/**
+ * \brief   Reproduces the defect: the unregister of a remote provider whose event could not be
+ *          built was lost, and a consumer created later was connected to the provider that was gone.
+ *          Each nothrow allocation of the unregister fails in turn, one per child: a new consumer
+ *          is connected only to the provider registered next, or the process ends with its out of
+ *          memory fatal error.
+ **/
+TEST( FaultInjectTest, bug_918_a_failed_allocation_of_a_remote_provider_unregister_leaves_no_stale_entry_in_the_registry )
+{
+    areg_sweep::sweep_in_children( 200u, areg_sweep::StepResult::Survived, { areg_sweep::FATAL_CONNECTION_NOTICE }, [] ( uint32_t skip ) {
+        return provider_unregister_step( skip );
+    } );
 }
 
 namespace
@@ -1888,90 +1936,6 @@ namespace
         return false;
     }
 
-    //!< Fails each allocation of the point in a connect of the router client and the registration of a consumer in turn.
-    void connect_and_register_survive( areg_fault::FaultPoint point )
-    {
-        TestRouter router;
-        AREG_CHILD_CHECK( router.open( ) );
-        const timeval timeout{ IO_WAIT_S, 0 };
-        AREG_CHILD_CHECK( ::setsockopt( router.handle, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof( timeout ) ) == 0 );
-        AREG_CHILD_CHECK( request_connection( router ) );
-        const areg::MessageEnvelope first{ areg::create_connect_notify( areg::COOKIE_ROUTER, areg::COOKIE_REMOTE_SERVICE + 999u ) };
-        AREG_CHILD_CHECK( first.is_valid( ) );
-        // The connection of the setup is accepted and closed, so none of it is left in the backlog.
-        AREG_CHILD_CHECK( accept_requesting_again( router, first ) && wait_connected( ) );
-        areg::Application::disconnect_router( );
-        AREG_CHILD_CHECK( router.closed_by_client( ) );
-        AREG_CHILD_CHECK( wait_router_state( areg::RouterState::Disconnected ) );
-
-        areg_fault::FaultScope faults;
-        uint32_t refused{ 0u };
-        bool finished{ false };
-        for ( uint32_t skip = 0u; ( skip < CONNECT_ATTEMPTS ) && ( finished == false ); ++ skip )
-        {
-            const ITEM_ID cookie{ areg::COOKIE_REMOTE_SERVICE + 1000u + skip };
-            const areg::MessageEnvelope notice{ areg::create_connect_notify( areg::COOKIE_ROUTER, cookie ) };
-            AREG_CHILD_CHECK( notice.is_valid( ) );
-
-            AREG_CHILD_CHECK( areg_fault::arm( point, 0, skip, 1u ) );
-            bool requested{ areg::Application::connect_router( ) };
-            if ( requested == false )
-            {
-                // A start request that cannot be built changes nothing; the next one connects.
-                ++ refused;
-                AREG_CHILD_CHECK( areg::Application::router_state( ) != areg::RouterState::Connected );
-                ::areg_fault_disarm_all( );
-                requested = areg::Application::connect_router( );
-            }
-
-            AREG_CHILD_CHECK( requested );
-            AREG_CHILD_CHECK( accept_requesting_again( router, notice ) && wait_connected( ) );
-            const bool loaded{ areg::Application::load_model( _helloModel, true ) };
-            if ( loaded )
-            {
-                AREG_CHILD_CHECK( receive_consumer_registration( router, cookie ) );
-            }
-            else
-            {
-                ++ refused;
-                AREG_CHILD_CHECK( areg::Application::model_state( _helloModel ) == areg::ModelState::Unloaded );
-            }
-
-            const uint32_t failed{ areg_fault::failed( point ) };
-            ::areg_fault_disarm_all( );
-            finished = ( failed == 0u );
-
-            if ( areg::Application::model_state( _helloModel ) != areg::ModelState::Unloaded )
-            {
-                AREG_CHILD_CHECK( areg::Application::unload_model( _helloModel ) );
-            }
-
-            areg::Application::disconnect_router( );
-            AREG_CHILD_CHECK( router.closed_by_client( ) );
-            AREG_CHILD_CHECK( wait_router_state( areg::RouterState::Disconnected ) );
-        }
-
-        AREG_CHILD_CHECK( finished );
-        AREG_CHILD_CHECK( refused != 0u );
-        areg::Application::release( );
-    }
-}
-
-namespace
-{
-    //!< Reads the messages of the client until it closes, without an areg allocation. Returns false on timeout.
-    bool closed_by_client_raw( TestRouter & router )
-    {
-        areg::EventHeader header{ };
-        std::vector<uint8_t> body;
-        errno = 0;
-        while ( router.receive_raw( header, body ) )
-        {
-        }
-
-        return ( errno != EAGAIN ) && ( errno != EWOULDBLOCK );
-    }
-
     //!< Answers each client that connects with the notice and requests the connection, until one is connected. Returns false on timeout.
     bool connect_answering( TestRouter & router, const areg::MessageEnvelope & notice )
     {
@@ -1997,8 +1961,109 @@ namespace
         return true;
     }
 
-    //!< Fails each allocation of the point in a disconnect of the router client and the connect after it in turn.
-    void disconnect_and_connect_survive( areg_fault::FaultPoint point )
+    //!< Reads the registration of a consumer; a client that closes the connection is answered with the notice and read again. Returns false on timeout.
+    bool receive_consumer_registration_again( TestRouter & router, const areg::MessageEnvelope & notice, ITEM_ID cookie )
+    {
+        const auto deadline{ std::chrono::steady_clock::now( ) + std::chrono::seconds( IO_WAIT_S ) };
+        while ( std::chrono::steady_clock::now( ) < deadline )
+        {
+            errno = 0;
+            if ( receive_consumer_registration( router, cookie ) )
+                return true;
+
+            if ( ( errno == EAGAIN ) || ( errno == EWOULDBLOCK ) || ( router.answer_raw( notice, 1u ) == false ) )
+                return false;
+        }
+
+        return false;
+    }
+
+    //!< Fails the allocation skip of the point in a connect of the router client and in the registration of a consumer.
+    areg_sweep::StepResult connect_and_register_step( areg_fault::FaultPoint point, uint32_t skip )
+    {
+        TestRouter router;
+        AREG_CHILD_CHECK( router.open( ) );
+        const timeval timeout{ IO_WAIT_S, 0 };
+        AREG_CHILD_CHECK( ::setsockopt( router.handle, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof( timeout ) ) == 0 );
+        AREG_CHILD_CHECK( request_connection( router ) );
+        const areg::MessageEnvelope first{ areg::create_connect_notify( areg::COOKIE_ROUTER, areg::COOKIE_REMOTE_SERVICE + 999u ) };
+        AREG_CHILD_CHECK( first.is_valid( ) );
+        // The connection of the setup is accepted and closed, so none of it is left in the backlog.
+        AREG_CHILD_CHECK( accept_requesting_again( router, first ) && wait_connected( ) );
+        areg::Application::disconnect_router( );
+        AREG_CHILD_CHECK( router.closed_by_client( ) );
+        AREG_CHILD_CHECK( wait_router_state( areg::RouterState::Disconnected ) );
+
+        const ITEM_ID cookie{ areg::COOKIE_REMOTE_SERVICE + 1000u };
+        const areg::MessageEnvelope notice{ areg::create_connect_notify( areg::COOKIE_ROUTER, cookie ) };
+        AREG_CHILD_CHECK( notice.is_valid( ) );
+
+        bool refused{ false };
+        bool loaded{ false };
+        uint32_t failed{ 0u };
+        {
+            areg_fault::FaultScope faults;
+            AREG_CHILD_CHECK( trim_caches( ) );
+            AREG_CHILD_CHECK( areg_fault::arm( point, 0, skip, 1u ) );
+            bool requested{ areg::Application::connect_router( ) };
+            if ( requested == false )
+            {
+                // A start request that cannot be built changes nothing; the next one connects.
+                refused = true;
+                AREG_CHILD_CHECK( areg::Application::router_state( ) != areg::RouterState::Connected );
+                failed = areg_fault::failed( point );
+                ::areg_fault_disarm_all( );
+                requested = areg::Application::connect_router( );
+            }
+
+            AREG_CHILD_CHECK( requested );
+            // A client that cannot receive the notice drops the connection and connects again.
+            AREG_CHILD_CHECK( connect_answering( router, notice ) );
+            loaded = areg::Application::load_model( _helloModel, true );
+            if ( loaded )
+            {
+                // A registration that cannot be built drops the connection; the next one registers the consumer.
+                AREG_CHILD_CHECK( receive_consumer_registration_again( router, notice, cookie ) );
+            }
+
+            failed += areg_fault::failed( point );
+        }
+
+        if ( loaded == false )
+        {
+            refused = true;
+            AREG_CHILD_CHECK( failed != 0u );
+            AREG_CHILD_CHECK( areg::Application::model_state( _helloModel ) == areg::ModelState::Unloaded );
+            AREG_CHILD_CHECK( areg::Application::load_model( _helloModel, true ) );
+            AREG_CHILD_CHECK( receive_consumer_registration_again( router, notice, cookie ) );
+        }
+
+        AREG_CHILD_CHECK( areg::Application::unload_model( _helloModel ) );
+        areg::Application::disconnect_router( );
+        AREG_CHILD_CHECK( router.closed_by_client( ) );
+        AREG_CHILD_CHECK( wait_router_state( areg::RouterState::Disconnected ) );
+        areg::Application::release( );
+        return ( failed == 0u ? areg_sweep::StepResult::Done : ( refused ? areg_sweep::StepResult::Refused : areg_sweep::StepResult::Survived ) );
+    }
+}
+
+namespace
+{
+    //!< Reads the messages of the client until it closes, without an areg allocation. Returns false on timeout.
+    bool closed_by_client_raw( TestRouter & router )
+    {
+        areg::EventHeader header{ };
+        std::vector<uint8_t> body;
+        errno = 0;
+        while ( router.receive_raw( header, body ) )
+        {
+        }
+
+        return ( errno != EAGAIN ) && ( errno != EWOULDBLOCK );
+    }
+
+    //!< Fails the allocation skip of the point in a disconnect of the router client and the connect after it.
+    areg_sweep::StepResult disconnect_and_connect_step( areg_fault::FaultPoint point, uint32_t skip )
     {
         TestRouter router;
         AREG_CHILD_CHECK( router.open( ) );
@@ -2008,59 +2073,695 @@ namespace
         const areg::MessageEnvelope first{ areg::create_connect_notify( areg::COOKIE_ROUTER, areg::COOKIE_REMOTE_SERVICE + 999u ) };
         AREG_CHILD_CHECK( first.is_valid( ) );
         AREG_CHILD_CHECK( accept_requesting_again( router, first ) && wait_connected( ) );
+        const areg::MessageEnvelope notice{ areg::create_connect_notify( areg::COOKIE_ROUTER, areg::COOKIE_REMOTE_SERVICE + 1000u ) };
+        AREG_CHILD_CHECK( notice.is_valid( ) );
 
-        areg_fault::FaultScope faults;
-        bool finished{ false };
-        for ( uint32_t skip = 0u; ( skip < CONNECT_ATTEMPTS ) && ( finished == false ); ++ skip )
+        uint32_t failed{ 0u };
         {
-            const ITEM_ID cookie{ areg::COOKIE_REMOTE_SERVICE + 1000u + skip };
-            const areg::MessageEnvelope notice{ areg::create_connect_notify( areg::COOKIE_ROUTER, cookie ) };
-            AREG_CHILD_CHECK( notice.is_valid( ) );
-
             // The fault stays armed over the stop of the client, which ends after the router saw the close.
+            areg_fault::FaultScope faults;
+            AREG_CHILD_CHECK( trim_caches( ) );
             AREG_CHILD_CHECK( areg_fault::arm( point, 0, skip, 1u ) );
             areg::Application::disconnect_router( );
             AREG_CHILD_CHECK( closed_by_client_raw( router ) );
             static_cast<void>( areg::Application::connect_router( ) );
             AREG_CHILD_CHECK( connect_answering( router, notice ) );
-
-            finished = ( areg_fault::failed( point ) == 0u );
+            failed = areg_fault::failed( point );
             ::areg_fault_disarm_all( );
         }
 
-        AREG_CHILD_CHECK( finished );
         areg::Application::disconnect_router( );
         AREG_CHILD_CHECK( closed_by_client_raw( router ) );
         areg::Application::release( );
+        return ( failed == 0u ? areg_sweep::StepResult::Done : areg_sweep::StepResult::Survived );
     }
 }
 
 /**
  * \brief   Reproduces the defect: a start request of the router client whose data was half written
  *          was reported as requested and then dropped. Each nothrow allocation of a connect of the
- *          router client and of the registration of a consumer fails in turn: a refused request
- *          changes nothing and the next one connects, a refused load leaves the model unloaded,
- *          and a loaded consumer is registered at the router.
+ *          router client and of the registration of a consumer fails in turn, one per child: a
+ *          refused request changes nothing and the next one connects, a refused load leaves the
+ *          model unloaded and the next load registers it, and a loaded consumer is registered at
+ *          the router.
  **/
 TEST( FaultInjectTest, bug_919_every_failed_allocation_of_a_router_connect_and_registration_is_survived )
 {
-    AREG_EXPECT_IN_CHILD( connect_and_register_survive( areg_fault::FaultPoint::Allocation ); );
+    areg_sweep::sweep_in_children( CONNECT_ATTEMPTS, areg_sweep::StepResult::Refused, { areg_sweep::FATAL_MUTEX, areg_sweep::FATAL_SYNC_EVENT, areg_sweep::FATAL_REMOTE_CONNECTION, areg_sweep::FATAL_CONNECTION_REPORT }, [] ( uint32_t skip ) {
+        return connect_and_register_step( areg_fault::FaultPoint::Allocation, skip );
+    } );
 }
 
 /**
  * \brief   Reproduces the defect: the stop report of the router client was lost when its event
  *          could not be allocated, and no later request connected the client. Each nothrow
- *          allocation of a disconnect and of the connect after it fails in turn: the router sees
- *          the close, and the client connects again.
+ *          allocation of a disconnect and of the connect after it fails in turn, one per child:
+ *          the router sees the close, and the client connects again, or the process ends with its
+ *          out of memory fatal error.
  **/
 TEST( FaultInjectTest, bug_919_every_failed_allocation_of_a_router_disconnect_is_followed_by_a_connection )
 {
-    AREG_EXPECT_IN_CHILD( disconnect_and_connect_survive( areg_fault::FaultPoint::Allocation ); );
+    areg_sweep::sweep_in_children( CONNECT_ATTEMPTS, areg_sweep::StepResult::Survived, { areg_sweep::FATAL_REMOTE_CONNECTION, areg_sweep::FATAL_CONNECTION_REPORT }, [] ( uint32_t skip ) {
+        return disconnect_and_connect_step( areg_fault::FaultPoint::Allocation, skip );
+    } );
 }
 
 TEST( FaultInjectTest, every_failed_aligned_allocation_of_a_router_connect_and_registration_is_survived )
 {
-    AREG_EXPECT_IN_CHILD( connect_and_register_survive( areg_fault::FaultPoint::AlignedAllocation ); );
+    areg_sweep::sweep_in_children( CONNECT_ATTEMPTS, areg_sweep::StepResult::Refused, { areg_sweep::FATAL_MUTEX, areg_sweep::FATAL_SYNC_EVENT, areg_sweep::FATAL_REMOTE_CONNECTION, areg_sweep::FATAL_CONNECTION_REPORT }, [] ( uint32_t skip ) {
+        return connect_and_register_step( areg_fault::FaultPoint::AlignedAllocation, skip );
+    } );
+}
+
+namespace
+{
+    //!< What the test router read after an unload.
+    enum class UnloadSeen
+    {
+          Unregistered  //!< The unregistration of the kind, from the cookie.
+        , Closed        //!< The client closed the connection.
+        , Missing       //!< A timeout, or an unregistration from another source.
+    };
+
+    //!< Reads the messages of the client until an unregistration of the kind or a close of the connection.
+    UnloadSeen receive_unregistration_or_close( TestRouter & router, areg::CallType kind, ITEM_ID cookie )
+    {
+        areg::EventHeader header{ };
+        std::vector<uint8_t> body;
+        errno = 0;
+        while ( router.receive_raw( header, body ) )
+        {
+            if ( ( header.messageId == static_cast<uint32_t>( areg::FuncIdRange::SystemServiceRequestRegister ) )
+              && ( static_cast<areg::CallType>( header.callType ) == kind ) )
+            {
+                return ( header.source == static_cast<uint32_t>( cookie ) ? UnloadSeen::Unregistered : UnloadSeen::Missing );
+            }
+
+            errno = 0;
+        }
+
+        return ( ( errno != EAGAIN ) && ( errno != EWOULDBLOCK ) ? UnloadSeen::Closed : UnloadSeen::Missing );
+    }
+
+    //!< True if the router read the unregistration, or a close that a failed allocation caused and after which the client connects again.
+    bool unload_reached_the_router( TestRouter & router, areg::CallType kind, const areg::MessageEnvelope & notice, ITEM_ID cookie, uint32_t failedBefore )
+    {
+        const UnloadSeen seen{ receive_unregistration_or_close( router, kind, cookie ) };
+        if ( seen == UnloadSeen::Unregistered )
+            return true;
+
+        return ( seen == UnloadSeen::Closed )
+            && ( ( failedBefore + areg_fault::failed( areg_fault::FaultPoint::Allocation ) ) != 0u )
+            && router.answer_raw( notice, 1u );
+    }
+
+    //!< Waits until the hello consumer connects; a client that closes the connection is answered, and its consumer registration is followed by the provider notice again. Returns false on timeout.
+    bool connected_or_announced_again( TestRouter & router, const areg::MessageEnvelope & notice, const areg::MessageEnvelope & provider, ITEM_ID cookie )
+    {
+        constexpr int POLL_MS{ 50 };
+        const auto deadline{ std::chrono::steady_clock::now( ) + std::chrono::seconds( IO_WAIT_S ) };
+        areg::EventHeader header{ };
+        std::vector<uint8_t> body;
+        while ( FiHelloClient::sConnects.load( ) == 0u )
+        {
+            if ( std::chrono::steady_clock::now( ) > deadline )
+                return false;
+
+            pollfd peer{ router.peer, POLLIN, 0 };
+            if ( ( ::poll( &peer, 1, POLL_MS ) > 0 ) && ( router.receive_raw( header, body ) == false ) )
+            {
+                // The router announces the provider again on the new connection.
+                if ( ( router.answer_raw( notice, 1u ) == false ) || ( receive_consumer_registration( router, cookie ) == false ) || ( router.send( provider ) == false ) )
+                    return false;
+            }
+        }
+
+        return true;
+    }
+
+    //!< Sets up the application with the router address of the test router, without a connection.
+    void setup_with_router( TestRouter & router )
+    {
+        areg::Application::setup( false, true, false, true, false );
+        areg::ConnectionConfiguration config( areg::RemoteServiceKind::Router, areg::ConnectionType::Tcpip );
+        config.set_connection_enable( true );
+        config.set_connection_data( areg::String( "127.0.0.1" ), router.port );
+    }
+
+    //!< Fails the allocation skip of a connect of the router client while a consumer is loaded.
+    areg_sweep::StepResult loaded_then_connect_step( uint32_t skip )
+    {
+        TestRouter router;
+        AREG_CHILD_CHECK( router.open( ) );
+        const timeval timeout{ IO_WAIT_S, 0 };
+        AREG_CHILD_CHECK( ::setsockopt( router.handle, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof( timeout ) ) == 0 );
+        setup_with_router( router );
+        AREG_CHILD_CHECK( areg::Application::load_model( _helloModel, true ) );
+        const ITEM_ID cookie{ areg::COOKIE_REMOTE_SERVICE + 1100u };
+        const areg::MessageEnvelope notice{ areg::create_connect_notify( areg::COOKIE_ROUTER, cookie ) };
+        AREG_CHILD_CHECK( notice.is_valid( ) );
+
+        bool refused{ false };
+        uint32_t failed{ 0u };
+        {
+            areg_fault::FaultScope faults;
+            AREG_CHILD_CHECK( trim_caches( ) );
+            AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::Allocation, 0, skip, 1u ) );
+            bool requested{ areg::Application::connect_router( ) };
+            if ( requested == false )
+            {
+                refused = true;
+                failed = areg_fault::failed( areg_fault::FaultPoint::Allocation );
+                ::areg_fault_disarm_all( );
+                requested = areg::Application::connect_router( );
+            }
+
+            AREG_CHILD_CHECK( requested );
+            AREG_CHILD_CHECK( connect_answering( router, notice ) );
+            // The consumer loaded before the connection is registered on it.
+            AREG_CHILD_CHECK( receive_consumer_registration_again( router, notice, cookie ) );
+            failed += areg_fault::failed( areg_fault::FaultPoint::Allocation );
+        }
+
+        AREG_CHILD_CHECK( areg::Application::unload_model( _helloModel ) );
+        areg::Application::disconnect_router( );
+        AREG_CHILD_CHECK( wait_router_state( areg::RouterState::Disconnected ) );
+        areg::Application::release( );
+        return ( failed == 0u ? areg_sweep::StepResult::Done : ( refused ? areg_sweep::StepResult::Refused : areg_sweep::StepResult::Survived ) );
+    }
+
+    //!< Fails the allocation skip of a load and an unload of a consumer while the router client is connected.
+    areg_sweep::StepResult register_unregister_step( uint32_t skip )
+    {
+        TestRouter router;
+        AREG_CHILD_CHECK( router.open( ) );
+        const timeval timeout{ IO_WAIT_S, 0 };
+        AREG_CHILD_CHECK( ::setsockopt( router.handle, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof( timeout ) ) == 0 );
+        const ITEM_ID cookie{ areg::COOKIE_REMOTE_SERVICE + 1200u };
+        const areg::MessageEnvelope notice{ areg::create_connect_notify( areg::COOKIE_ROUTER, cookie ) };
+        AREG_CHILD_CHECK( notice.is_valid( ) );
+        AREG_CHILD_CHECK( request_connection( router ) );
+        AREG_CHILD_CHECK( connect_answering( router, notice ) );
+
+        bool refused{ false };
+        uint32_t failed{ 0u };
+        {
+            areg_fault::FaultScope faults;
+            AREG_CHILD_CHECK( trim_caches( ) );
+            AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::Allocation, 0, skip, 1u ) );
+            if ( areg::Application::load_model( _helloModel, true ) )
+            {
+                AREG_CHILD_CHECK( receive_consumer_registration_again( router, notice, cookie ) );
+                if ( areg::Application::unload_model( _helloModel ) == false )
+                {
+                    // Unloads again with no fault armed.
+                    failed = areg_fault::failed( areg_fault::FaultPoint::Allocation );
+                    ::areg_fault_disarm_all( );
+                    AREG_CHILD_CHECK( areg::Application::unload_model( _helloModel ) );
+                }
+
+                AREG_CHILD_CHECK( unload_reached_the_router( router, areg::CallType::UnregisterConsumer, notice, cookie, failed ) );
+            }
+            else
+            {
+                refused = true;
+                AREG_CHILD_CHECK( areg::Application::model_state( _helloModel ) == areg::ModelState::Unloaded );
+            }
+
+            failed += areg_fault::failed( areg_fault::FaultPoint::Allocation );
+        }
+
+        areg::Application::disconnect_router( );
+        AREG_CHILD_CHECK( wait_router_state( areg::RouterState::Disconnected ) );
+        areg::Application::release( );
+        return ( failed == 0u ? areg_sweep::StepResult::Done : ( refused ? areg_sweep::StepResult::Refused : areg_sweep::StepResult::Survived ) );
+    }
+
+    //!< Fails the allocation skip of the notice of a remote provider to a loaded consumer.
+    areg_sweep::StepResult provider_notice_step( uint32_t skip )
+    {
+        TestRouter router;
+        AREG_CHILD_CHECK( router.open( ) );
+        const timeval timeout{ IO_WAIT_S, 0 };
+        AREG_CHILD_CHECK( ::setsockopt( router.handle, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof( timeout ) ) == 0 );
+        const ITEM_ID cookie{ areg::COOKIE_REMOTE_SERVICE + 1300u };
+        const ITEM_ID providerCookie{ areg::COOKIE_REMOTE_SERVICE + 1301u };
+        const areg::MessageEnvelope notice{ areg::create_connect_notify( areg::COOKIE_ROUTER, cookie ) };
+        const areg::MessageEnvelope provider{ areg::service_registered_event( remote_provider( providerCookie ), areg::COOKIE_ROUTER, cookie ) };
+        AREG_CHILD_CHECK( notice.is_valid( ) && provider.is_valid( ) );
+        AREG_CHILD_CHECK( request_connection( router ) );
+        AREG_CHILD_CHECK( connect_answering( router, notice ) );
+        AREG_CHILD_CHECK( areg::Application::load_model( _helloModel, true ) );
+        AREG_CHILD_CHECK( receive_consumer_registration( router, cookie ) );
+        FiHelloClient::sConnects.store( 0u );
+
+        uint32_t failed{ 0u };
+        {
+            areg_fault::FaultScope faults;
+            AREG_CHILD_CHECK( trim_caches( ) );
+            AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::Allocation, 0, skip, 1u ) );
+            AREG_CHILD_CHECK( router.send( provider ) );
+            AREG_CHILD_CHECK( connected_or_announced_again( router, notice, provider, cookie ) );
+            failed = areg_fault::failed( areg_fault::FaultPoint::Allocation );
+        }
+
+        AREG_CHILD_CHECK( areg::Application::unload_model( _helloModel ) );
+        areg::Application::disconnect_router( );
+        AREG_CHILD_CHECK( wait_router_state( areg::RouterState::Disconnected ) );
+        areg::Application::release( );
+        return ( failed == 0u ? areg_sweep::StepResult::Done : areg_sweep::StepResult::Survived );
+    }
+}
+
+namespace
+{
+    constexpr char const    _lateModel[]    { "FiLateModel" };
+
+    //!< A consumer of the remote hello service created after the start of its component.
+    class FiLateConsumer final : public HelloServiceConsumerBase
+    {
+    public:
+        FiLateConsumer( const areg::String & roleName, areg::Component & owner )
+            : HelloServiceConsumerBase( roleName, owner )
+        {
+        }
+    };
+
+    //!< A component whose timer creates a consumer of the remote hello service.
+    class FiLateClient final : public    areg::Component
+                             , protected areg::TimerConsumer
+    {
+    public:
+        static std::atomic_bool sTimerStarted;
+
+        FiLateClient( const areg::ComponentEntry & entry, areg::ComponentThread & owner )
+            : areg::Component       ( entry, owner )
+            , areg::TimerConsumer   ( )
+            , mTimer                ( static_cast<areg::TimerConsumer &>(*this), areg::String( "FiLateTimer" ) )
+            , mConsumer             ( nullptr )
+        {
+        }
+
+    protected:
+        void startup_component( areg::ComponentThread & comThread ) override
+        {
+            areg::Component::startup_component( comThread );
+            sTimerStarted.store( mTimer.start_timer( 1u, areg::Timer::ONE_TIME ) );
+        }
+
+        void shutdown_component( areg::ComponentThread & comThread ) override
+        {
+            mTimer.stop_timer( );
+            delete mConsumer;
+            mConsumer = nullptr;
+            areg::Component::shutdown_component( comThread );
+        }
+
+        void process_timer( areg::Timer & /*timer*/ ) override
+        {
+            mConsumer = new FiLateConsumer( areg::String( _helloRole ), static_cast<areg::Component &>(*this) );
+        }
+
+    private:
+        areg::Timer         mTimer;
+        FiLateConsumer *    mConsumer;
+    };
+
+    std::atomic_bool        FiLateClient::sTimerStarted { false };
+
+    //!< Fails the allocation skip of a load whose component creates a consumer at run time.
+    areg_sweep::StepResult late_consumer_step( uint32_t skip )
+    {
+        BEGIN_MODEL_LOCAL( _lateModel )
+            BEGIN_REGISTER_THREAD( "FiLateThread" )
+                BEGIN_REGISTER_COMPONENT( "FiLateClient", FiLateClient )
+                END_REGISTER_COMPONENT( "FiLateClient" )
+            END_REGISTER_THREAD( "FiLateThread" )
+        END_MODEL_LOCAL( _lateModel )
+        TestRouter router;
+        AREG_CHILD_CHECK( router.open( ) );
+        const timeval timeout{ IO_WAIT_S, 0 };
+        AREG_CHILD_CHECK( ::setsockopt( router.handle, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof( timeout ) ) == 0 );
+        const ITEM_ID cookie{ areg::COOKIE_REMOTE_SERVICE + 1400u };
+        const areg::MessageEnvelope notice{ areg::create_connect_notify( areg::COOKIE_ROUTER, cookie ) };
+        AREG_CHILD_CHECK( notice.is_valid( ) );
+        AREG_CHILD_CHECK( request_connection( router ) );
+        AREG_CHILD_CHECK( connect_answering( router, notice ) );
+
+        bool loaded{ false };
+        bool refused{ false };
+        uint32_t failed{ 0u };
+        {
+            areg_fault::FaultScope faults;
+            AREG_CHILD_CHECK( trim_caches( ) );
+            AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::Allocation, 0, skip, 1u ) );
+            loaded = areg::Application::load_model( _lateModel, true );
+            if ( loaded == false )
+            {
+                refused = true;
+                AREG_CHILD_CHECK( areg::Application::model_state( _lateModel ) == areg::ModelState::Unloaded );
+            }
+            else if ( FiLateClient::sTimerStarted.load( ) == false )
+            {
+                refused = true;
+            }
+            else
+            {
+                // The consumer created at run time is registered, also when its first request was not posted.
+                AREG_CHILD_CHECK( receive_consumer_registration_again( router, notice, cookie ) );
+            }
+
+            failed = areg_fault::failed( areg_fault::FaultPoint::Allocation );
+        }
+
+        if ( loaded )
+        {
+            AREG_CHILD_CHECK( areg::Application::unload_model( _lateModel ) );
+        }
+
+        areg::Application::disconnect_router( );
+        AREG_CHILD_CHECK( wait_router_state( areg::RouterState::Disconnected ) );
+        areg::Application::release( );
+        return ( failed == 0u ? areg_sweep::StepResult::Done : ( refused ? areg_sweep::StepResult::Refused : areg_sweep::StepResult::Survived ) );
+    }
+}
+
+/**
+ * \brief   Reproduces the defect: a consumer created at run time whose register request could not
+ *          be posted to the service manager was never registered. Each nothrow allocation of a
+ *          load whose component creates the consumer from a timer fails in turn, one per child:
+ *          the router receives the registration, or the process ends with its out of memory fatal
+ *          error.
+ **/
+TEST( FaultInjectTest, bug_1231_every_failed_allocation_of_a_consumer_created_at_run_time_registers_it )
+{
+    areg_sweep::sweep_in_children( CONNECT_ATTEMPTS, areg_sweep::StepResult::Survived, { areg_sweep::FATAL_MUTEX, areg_sweep::FATAL_SYNC_EVENT, areg_sweep::FATAL_SERVICE_CONSUMER, areg_sweep::FATAL_CONSUMER_REGISTERS }, [] ( uint32_t skip ) {
+        return late_consumer_step( skip );
+    } );
+}
+
+namespace
+{
+    constexpr char const    _publicModel[] { "FiPublicModel" };
+
+    //!< A local public provider of the hello service; it answers every request.
+    class FiPublicService final : public    areg::Component
+                                 , protected HelloServiceProviderBase
+    {
+    public:
+        FiPublicService( const areg::ComponentEntry & entry, areg::ComponentThread & owner )
+            : areg::Component           ( entry, owner )
+            , HelloServiceProviderBase  ( static_cast<areg::Component &>(*this) )
+        {
+        }
+
+    protected:
+        void request_hello_service( ) override
+        {
+            response_hello_service( );
+        }
+    };
+
+    //!< Reads the messages of the client until a registration of the kind. Returns true if its source is the cookie; false on a timeout or a close.
+    bool receive_registration_raw( TestRouter & router, areg::CallType kind, ITEM_ID cookie )
+    {
+        areg::EventHeader header{ };
+        std::vector<uint8_t> body;
+        errno = 0;
+        while ( router.receive_raw( header, body ) )
+        {
+            if ( ( header.messageId == static_cast<uint32_t>( areg::FuncIdRange::SystemServiceRequestRegister ) )
+              && ( static_cast<areg::CallType>( header.callType ) == kind ) )
+            {
+                return header.source == static_cast<uint32_t>( cookie );
+            }
+
+            errno = 0;
+        }
+
+        return false;
+    }
+
+    //!< Reads a registration of the kind; a client that closed the connection is answered and read again. Returns false on a timeout.
+    bool receive_registration_again( TestRouter & router, areg::CallType kind, const areg::MessageEnvelope & notice, ITEM_ID cookie )
+    {
+        const auto deadline{ std::chrono::steady_clock::now( ) + std::chrono::seconds( IO_WAIT_S ) };
+        while ( std::chrono::steady_clock::now( ) < deadline )
+        {
+            if ( receive_registration_raw( router, kind, cookie ) )
+                return true;
+
+            if ( ( errno == EAGAIN ) || ( errno == EWOULDBLOCK ) || ( router.answer_raw( notice, 1u ) == false ) )
+                return false;
+        }
+
+        return false;
+    }
+
+    //!< Fails the allocation skip of a load and an unload of a public provider while the router client is connected.
+    areg_sweep::StepResult provider_register_unregister_step( uint32_t skip )
+    {
+        BEGIN_MODEL_LOCAL( _publicModel )
+            BEGIN_REGISTER_THREAD( "FiPublicThread" )
+                BEGIN_REGISTER_COMPONENT( _localRole, FiPublicService )
+                    REGISTER_IMPLEMENT_SERVICE( HelloService::ServiceName, HelloService::InterfaceVersion )
+                END_REGISTER_COMPONENT( _localRole )
+            END_REGISTER_THREAD( "FiPublicThread" )
+        END_MODEL_LOCAL( _publicModel )
+        TestRouter router;
+        AREG_CHILD_CHECK( router.open( ) );
+        const timeval timeout{ IO_WAIT_S, 0 };
+        AREG_CHILD_CHECK( ::setsockopt( router.handle, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof( timeout ) ) == 0 );
+        const ITEM_ID cookie{ areg::COOKIE_REMOTE_SERVICE + 1500u };
+        const areg::MessageEnvelope notice{ areg::create_connect_notify( areg::COOKIE_ROUTER, cookie ) };
+        AREG_CHILD_CHECK( notice.is_valid( ) );
+        AREG_CHILD_CHECK( request_connection( router ) );
+        AREG_CHILD_CHECK( connect_answering( router, notice ) );
+
+        bool refused{ false };
+        uint32_t failed{ 0u };
+        {
+            areg_fault::FaultScope faults;
+            AREG_CHILD_CHECK( trim_caches( ) );
+            AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::Allocation, 0, skip, 1u ) );
+            if ( areg::Application::load_model( _publicModel, true ) )
+            {
+                AREG_CHILD_CHECK( receive_registration_again( router, areg::CallType::RegisterProvider, notice, cookie ) );
+                if ( areg::Application::unload_model( _publicModel ) == false )
+                {
+                    // Unloads again with no fault armed.
+                    failed = areg_fault::failed( areg_fault::FaultPoint::Allocation );
+                    ::areg_fault_disarm_all( );
+                    AREG_CHILD_CHECK( areg::Application::unload_model( _publicModel ) );
+                }
+
+                AREG_CHILD_CHECK( unload_reached_the_router( router, areg::CallType::UnregisterProvider, notice, cookie, failed ) );
+            }
+            else
+            {
+                refused = true;
+                AREG_CHILD_CHECK( areg::Application::model_state( _publicModel ) == areg::ModelState::Unloaded );
+            }
+
+            failed += areg_fault::failed( areg_fault::FaultPoint::Allocation );
+        }
+
+        areg::Application::disconnect_router( );
+        AREG_CHILD_CHECK( wait_router_state( areg::RouterState::Disconnected ) );
+        areg::Application::release( );
+        return ( failed == 0u ? areg_sweep::StepResult::Done : ( refused ? areg_sweep::StepResult::Refused : areg_sweep::StepResult::Survived ) );
+    }
+
+}
+
+/**
+ * \brief   Each nothrow allocation of a load and an unload of a public provider fails in turn, one
+ *          per child, while the router client is connected: the router receives the registration
+ *          of the provider, on a new connection if the client dropped the old one, and then its
+ *          unregistration or the close of the connection.
+ **/
+TEST( FaultInjectTest, bug_1231_every_failed_allocation_of_a_provider_registration_and_unregistration_reaches_the_router )
+{
+    areg_sweep::sweep_in_children( CONNECT_ATTEMPTS, areg_sweep::StepResult::Survived, { areg_sweep::FATAL_MUTEX, areg_sweep::FATAL_SYNC_EVENT }, [] ( uint32_t skip ) {
+        return provider_register_unregister_step( skip );
+    } );
+}
+
+namespace
+{
+    constexpr char const    _countedModel[] { "FiCountedModel" };
+
+    //!< A local public provider of the hello service that counts the consumers connected to it.
+    class FiCountedService final : public    areg::Component
+                                 , protected HelloServiceProviderBase
+    {
+    public:
+        static std::atomic_uint32_t     sConsumers;
+
+        FiCountedService( const areg::ComponentEntry & entry, areg::ComponentThread & owner )
+            : areg::Component           ( entry, owner )
+            , HelloServiceProviderBase  ( static_cast<areg::Component &>(*this) )
+        {
+        }
+
+    protected:
+        void request_hello_service( ) override
+        {
+            response_hello_service( );
+        }
+
+        bool consumer_connected( const areg::ProxyAddress & client, areg::ServiceConnectionState status ) override
+        {
+            const bool result{ HelloServiceProviderBase::consumer_connected( client, status ) };
+            if ( status == areg::ServiceConnectionState::Connected )
+            {
+                sConsumers.fetch_add( 1u );
+            }
+
+            return result;
+        }
+    };
+
+    std::atomic_uint32_t    FiCountedService::sConsumers    { 0u };
+
+    //!< The address of a remote consumer of the local hello provider, in the process of the cookie.
+    areg::ProxyAddress remote_consumer( ITEM_ID cookie )
+    {
+        const areg::ServiceAddress service( areg::String( HelloService::ServiceName ), HelloService::InterfaceVersion, areg::ServiceType::Public, areg::String( _localRole ) );
+        areg::ProxyAddress consumer( service, static_cast<uint32_t>( service ), areg::item_name_number( areg::String( "FiRemoteClientThread" ) ), 0x613F0002u );
+        consumer.set_name_check( service.name_check( ) );
+        consumer.set_cookie( cookie );
+        return consumer;
+    }
+
+    //!< Waits until the counted provider has a consumer; a client that closes the connection is answered, and after its provider registration the consumer notice is sent again. Returns false on timeout.
+    bool consumer_connected_or_announced_again( TestRouter & router, const areg::MessageEnvelope & notice, const areg::MessageEnvelope & consumer, ITEM_ID cookie )
+    {
+        constexpr int POLL_MS{ 50 };
+        const auto deadline{ std::chrono::steady_clock::now( ) + std::chrono::seconds( IO_WAIT_S ) };
+        areg::EventHeader header{ };
+        std::vector<uint8_t> body;
+        while ( FiCountedService::sConsumers.load( ) == 0u )
+        {
+            if ( std::chrono::steady_clock::now( ) > deadline )
+                return false;
+
+            pollfd peer{ router.peer, POLLIN, 0 };
+            if ( ( ::poll( &peer, 1, POLL_MS ) > 0 ) && ( router.receive_raw( header, body ) == false ) )
+            {
+                // The router announces the consumer again on the new connection.
+                if ( ( router.answer_raw( notice, 1u ) == false )
+                  || ( receive_registration_raw( router, areg::CallType::RegisterProvider, cookie ) == false )
+                  || ( router.send( consumer ) == false ) )
+                    return false;
+            }
+        }
+
+        return true;
+    }
+
+    //!< Fails the allocation skip of the notice of a remote consumer to the local provider.
+    areg_sweep::StepResult consumer_notice_step( uint32_t skip )
+    {
+        BEGIN_MODEL_LOCAL( _countedModel )
+            BEGIN_REGISTER_THREAD( "FiCountedThread" )
+                BEGIN_REGISTER_COMPONENT( _localRole, FiCountedService )
+                    REGISTER_IMPLEMENT_SERVICE( HelloService::ServiceName, HelloService::InterfaceVersion )
+                END_REGISTER_COMPONENT( _localRole )
+            END_REGISTER_THREAD( "FiCountedThread" )
+        END_MODEL_LOCAL( _countedModel )
+        TestRouter router;
+        AREG_CHILD_CHECK( router.open( ) );
+        const timeval timeout{ IO_WAIT_S, 0 };
+        AREG_CHILD_CHECK( ::setsockopt( router.handle, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof( timeout ) ) == 0 );
+        const ITEM_ID cookie{ areg::COOKIE_REMOTE_SERVICE + 1600u };
+        const areg::MessageEnvelope notice{ areg::create_connect_notify( areg::COOKIE_ROUTER, cookie ) };
+        const areg::MessageEnvelope consumer{ areg::client_registered_event( remote_consumer( areg::COOKIE_REMOTE_SERVICE + 1601u ), areg::COOKIE_ROUTER, cookie ) };
+        AREG_CHILD_CHECK( notice.is_valid( ) && consumer.is_valid( ) );
+        AREG_CHILD_CHECK( request_connection( router ) );
+        AREG_CHILD_CHECK( connect_answering( router, notice ) );
+        FiCountedService::sConsumers.store( 0u );
+        AREG_CHILD_CHECK( areg::Application::load_model( _countedModel, true ) );
+        AREG_CHILD_CHECK( receive_registration_raw( router, areg::CallType::RegisterProvider, cookie ) );
+
+        uint32_t failed{ 0u };
+        {
+            areg_fault::FaultScope faults;
+            AREG_CHILD_CHECK( trim_caches( ) );
+            AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::Allocation, 0, skip, 1u ) );
+            AREG_CHILD_CHECK( router.send( consumer ) );
+            AREG_CHILD_CHECK( consumer_connected_or_announced_again( router, notice, consumer, cookie ) );
+            failed = areg_fault::failed( areg_fault::FaultPoint::Allocation );
+        }
+
+        AREG_CHILD_CHECK( areg::Application::unload_model( _countedModel ) );
+        areg::Application::disconnect_router( );
+        AREG_CHILD_CHECK( wait_router_state( areg::RouterState::Disconnected ) );
+        areg::Application::release( );
+        return ( failed == 0u ? areg_sweep::StepResult::Done : areg_sweep::StepResult::Survived );
+    }
+}
+
+/**
+ * \brief   Each nothrow allocation of the notice of a remote consumer to a local provider fails in
+ *          turn, one per child: the provider gets the consumer, after a reconnect if the client
+ *          dropped the connection, or the process ends with its out of memory fatal error.
+ **/
+TEST( FaultInjectTest, bug_1231_every_failed_allocation_of_a_consumer_notice_connects_the_provider )
+{
+    areg_sweep::sweep_in_children( CONNECT_ATTEMPTS, areg_sweep::StepResult::Survived, { areg_sweep::FATAL_CONNECTION_NOTICE }, [] ( uint32_t skip ) {
+        return consumer_notice_step( skip );
+    } );
+}
+
+/**
+ * \brief   With no fault, the notice of a remote consumer connects it to the local provider.
+ **/
+TEST( FaultInjectTest, notice_of_a_remote_consumer_connects_it_to_the_local_provider )
+{
+    AREG_EXPECT_IN_CHILD(
+        AREG_CHILD_CHECK( consumer_notice_step( 1000000u ) == areg_sweep::StepResult::Done );
+    );
+}
+
+/**
+ * \brief   Reproduces the defect: a consumer loaded before the router connection stayed
+ *          unregistered at the router when a report of the connection could not be allocated.
+ *          Each nothrow allocation of the connect fails in turn, one per child: the consumer is
+ *          registered on the connection, or the process ends with its out of memory fatal error.
+ **/
+TEST( FaultInjectTest, bug_1231_every_failed_allocation_of_a_connect_registers_the_consumer_loaded_before )
+{
+    areg_sweep::sweep_in_children( CONNECT_ATTEMPTS, areg_sweep::StepResult::Survived, { areg_sweep::FATAL_REMOTE_CONNECTION, areg_sweep::FATAL_CONNECTION_REPORT }, [] ( uint32_t skip ) {
+        return loaded_then_connect_step( skip );
+    } );
+}
+
+/**
+ * \brief   Reproduces the defect: a registration of a consumer whose message to the router could
+ *          not be built was lost, and the consumer waited for good. Each nothrow allocation of a
+ *          load and an unload fails in turn, one per child: the router receives the registration,
+ *          on a new connection if the client dropped the old one, and then the unregistration or
+ *          the close of the connection.
+ **/
+TEST( FaultInjectTest, bug_1231_every_failed_allocation_of_a_consumer_registration_and_unregistration_reaches_the_router )
+{
+    areg_sweep::sweep_in_children( CONNECT_ATTEMPTS, areg_sweep::StepResult::Survived, { areg_sweep::FATAL_MUTEX, areg_sweep::FATAL_SYNC_EVENT }, [] ( uint32_t skip ) {
+        return register_unregister_step( skip );
+    } );
+}
+
+/**
+ * \brief   Reproduces the defect: a notice of a remote provider that could not be posted to the
+ *          service manager was lost, and its consumer never connected. Each nothrow allocation of
+ *          the notice fails in turn, one per child: the consumer connects, after a reconnect if
+ *          the client dropped the connection, or the process ends with its out of memory fatal error.
+ **/
+TEST( FaultInjectTest, bug_1231_every_failed_allocation_of_a_provider_notice_connects_the_consumer )
+{
+    areg_sweep::sweep_in_children( CONNECT_ATTEMPTS, areg_sweep::StepResult::Survived, { areg_sweep::FATAL_CONNECTION_NOTICE }, [] ( uint32_t skip ) {
+        return provider_notice_step( skip );
+    } );
 }
 
 #endif  // defined(AREG_FAULT_ALLOC_TESTS)

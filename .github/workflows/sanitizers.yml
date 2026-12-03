@@ -103,13 +103,6 @@ jobs:
         with:
           key: sanitizer-${{ matrix.mode }}-${{ matrix.config }}
 
-      - name: Setup Java JDK to run code generator
-        uses: actions/setup-java@v6.1.0
-        with:
-          java-version: 17
-          java-package: jre
-          distribution: temurin
-
       # TSan's shadow memory cannot map the address layout of a modern kernel, and the
       # process aborts before running a test. The driver disables ASLR per run with
       # setarch, which needs no privilege; this lowers the entropy instead, which the
@@ -265,13 +258,6 @@ jobs:
         with:
           key: teardown-${{ matrix.config }}
 
-      - name: Setup Java JDK to run code generator
-        uses: actions/setup-java@v6.1.0
-        with:
-          java-version: 17
-          java-package: jre
-          distribution: temurin
-
       - name: Let a crashing test leave a core behind
         run: |
           sudo mkdir -p /cores
@@ -392,19 +378,11 @@ jobs:
         with:
           key: sanitizer-examples-${{ matrix.arch }}
 
-      - name: Setup Java JDK to run code generator
-        uses: actions/setup-java@v6.1.0
-        with:
-          java-version: 17
-          java-package: jre
-          distribution: temurin
-
       - name: Install the 32-bit compiler and libraries
         if: matrix.arch == 'x86'
         run: |
           sudo dpkg --add-architecture i386
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq gcc-multilib g++-multilib
+          sudo apt-get install -y -qq gcc-multilib g++-multilib || { sudo apt-get update -qq && sudo apt-get install -y -qq gcc-multilib g++-multilib; }
 
       - name: Make room for the sanitizer shadow mapping
         if: matrix.arch == 'x64'
@@ -522,13 +500,6 @@ jobs:
       - name: Checkout Areg SDK source codes
         uses: actions/checkout@v7
 
-      - name: Setup Java JDK to run code generator
-        uses: actions/setup-java@v6.1.0
-        with:
-          java-version: 17
-          java-package: jre
-          distribution: temurin
-
       - name: Select the Xcode command line tools
         run: sudo xcode-select --switch /Applications/Xcode.app/Contents/Developer
 
@@ -595,13 +566,6 @@ jobs:
 
       - name: Checkout Areg SDK source codes
         uses: actions/checkout@v7
-
-      - name: Setup Java JDK to run code generator
-        uses: actions/setup-java@v6.1.0
-        with:
-          java-version: 17
-          java-package: jre
-          distribution: temurin
 
       - uses: actions/setup-python@v7
         with:

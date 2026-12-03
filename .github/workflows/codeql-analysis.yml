@@ -73,16 +73,9 @@ jobs:
     - name: Checkout repository
       uses: actions/checkout@v7
 
-    - name: Setup Java JDK to run code generator
-      uses: actions/setup-java@v6.1.0
-      with: 
-        java-version: 17
-        java-package: jre
-        distribution: temurin
-
     # Initializes the CodeQL tools for scanning.
     - name: Initialize CodeQL
-      uses: github/codeql-action/init@v4.39.1
+      uses: github/codeql-action/init@v4.39.5
       with:
         languages: ${{ matrix.language }}
         build-mode: manual
@@ -95,7 +88,7 @@ jobs:
         cmake --build ./build -j"$(nproc)"
 
     - name: Perform CodeQL Analysis
-      uses: github/codeql-action/analyze@v4.39.1
+      uses: github/codeql-action/analyze@v4.39.5
 
   result:
     name: CodeQL result

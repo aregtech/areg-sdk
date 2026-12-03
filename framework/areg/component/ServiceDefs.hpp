@@ -219,6 +219,7 @@ inline constexpr const char* as_string( areg::DisconnectReason reason ) noexcept
 
 /**
  * \brief   Returns service connection state from disconnect reason.
+ *          UndefinedReason and a value that is no DisconnectReason give ServiceConnectionState::Unknown.
  **/
 [[nodiscard]]
 inline constexpr areg::ServiceConnectionState service_connection( areg::DisconnectReason reason ) noexcept;
@@ -1137,9 +1138,6 @@ inline constexpr areg::ServiceConnectionState areg::service_connection( areg::Di
 {
     switch ( reason )
     {
-    case areg::DisconnectReason::UndefinedReason:
-        return areg::ServiceConnectionState::Unknown;
-    
     case areg::DisconnectReason::ServiceDisconnected:
     case areg::DisconnectReason::ServiceLost:
     case areg::DisconnectReason::ProviderLost:
@@ -1161,8 +1159,9 @@ inline constexpr areg::ServiceConnectionState areg::service_connection( areg::Di
     case areg::DisconnectReason::SystemShutdown:
         return areg::ServiceConnectionState::Shutdown;
 
+    case areg::DisconnectReason::UndefinedReason:
     default:
-        return areg::ServiceConnectionState::Connected;
+        return areg::ServiceConnectionState::Unknown;
     }
 }
 

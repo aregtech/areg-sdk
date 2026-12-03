@@ -167,8 +167,8 @@ def port_owner(port):
     """The executable that listens on the TCP port, or None where the system does not tell.
 
     Linux: the listening socket in /proc/net/tcp*, then the process holding it.
-    Windows: Get-NetTCPConnection and Get-Process. Elsewhere: lsof. A process of
-    another user is often not readable and gives None.
+    Windows: the TCP listener tables of iphlpapi, then the image of the owning process.
+    Elsewhere: lsof. A process of another user is often not readable and gives None.
     """
     if sys.platform.startswith('linux'):
         return linux_port_owner(port)
@@ -178,12 +178,65 @@ def port_owner(port):
 
 
 def windows_port_owner(port):
-    """port_owner() from Get-NetTCPConnection and Get-Process."""
-    script = ('(Get-Process -ErrorAction Stop -Id (Get-NetTCPConnection -ErrorAction Stop '
-              '-State Listen -LocalPort {} | Select-Object -First 1).OwningProcess).Path'
-              .format(int(port)))
-    found = command_output(['powershell', '-NoProfile', '-NonInteractive', '-Command', script])
-    return (found or '').strip() or None
+    """port_owner() from the listener PID and QueryFullProcessImageNameW."""
+    import ctypes
+    from ctypes import wintypes
+    pid = windows_listener_pid(port)
+    if pid is None:
+        return None
+    kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.QueryFullProcessImageNameW.argtypes = [
+        wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    process_query_limited_information = 0x1000
+    handle = kernel32.OpenProcess(process_query_limited_information, False, pid)
+    if not handle:
+        return None
+    try:
+        size = wintypes.DWORD(32768)
+        path = ctypes.create_unicode_buffer(size.value)
+        if not kernel32.QueryFullProcessImageNameW(handle, 0, path, ctypes.byref(size)):
+            return None
+        return path.value or None
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def windows_listener_pid(port):
+    """The PID listening on the TCP port, from GetExtendedTcpTable over IPv4 and IPv6."""
+    import ctypes
+    from ctypes import wintypes
+    import struct
+    iphlpapi = ctypes.WinDLL('iphlpapi')
+    iphlpapi.GetExtendedTcpTable.restype = wintypes.DWORD
+    iphlpapi.GetExtendedTcpTable.argtypes = [
+        ctypes.c_void_p, ctypes.POINTER(wintypes.DWORD), wintypes.BOOL, wintypes.ULONG,
+        ctypes.c_int, wintypes.ULONG]
+    tcp_table_owner_pid_listener = 3
+    error_insufficient_buffer = 122
+    # Address family, row size, offset of the local port, offset of the owning PID.
+    layouts = ((socket.AF_INET, 24, 8, 20), (socket.AF_INET6, 56, 20, 52))
+    for family, row_size, port_at, pid_at in layouts:
+        size = wintypes.DWORD(0)
+        table = None
+        result = iphlpapi.GetExtendedTcpTable(None, ctypes.byref(size), False, family,
+                                              tcp_table_owner_pid_listener, 0)
+        while result == error_insufficient_buffer:
+            table = ctypes.create_string_buffer(size.value)
+            result = iphlpapi.GetExtendedTcpTable(table, ctypes.byref(size), False, family,
+                                                  tcp_table_owner_pid_listener, 0)
+        if result != 0 or table is None:
+            continue
+        raw = table.raw
+        count = struct.unpack_from('<I', raw, 0)[0]
+        for index in range(count):
+            row = 4 + index * row_size
+            local = struct.unpack_from('<I', raw, row + port_at)[0]
+            if socket.ntohs(local & 0xFFFF) == int(port):
+                return struct.unpack_from('<I', raw, row + pid_at)[0]
+    return None
 
 
 def lsof_port_owner(port):

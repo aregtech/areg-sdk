@@ -96,6 +96,13 @@ public:
      **/
     void unregister_missing_local( RegistrationProvider & registerProvider );
 
+    /**
+     * \brief   Registers a local consumer whose register request could not be posted.
+     * \param   whichClient         The address of the consumer.
+     * \param   registerProvider    The provider to send notification.
+     **/
+    void register_local_consumer( const ProxyAddress & whichClient, RegistrationProvider & registerProvider );
+
 //////////////////////////////////////////////////////////////////////////
 // Hidden calls
 //////////////////////////////////////////////////////////////////////////

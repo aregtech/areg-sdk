@@ -240,7 +240,7 @@ void ServiceCommunicationBase::disconnect_service_host()
 bool ServiceCommunicationBase::is_host_connected() const
 {
     Lock lock( mLock );
-    return (mServerConnection.is_valid() && is_running());
+    return (mServerConnection.is_valid() && is_running() && (mShuttingDown.load(std::memory_order_acquire) == false));
 }
 
 bool ServiceCommunicationBase::is_host_pending() const
@@ -359,7 +359,7 @@ bool ServiceCommunicationBase::start_connection()
     int32_t osError = 0;
     mTimerConnect.stop_timer();
 
-    if ( mServerConnection.create_socket() )
+    if ( _open_listening_socket( osError ) )
     {
         // Pool mode: pre-start dedicated thread pairs before the global send/receive threads
         if ( mNumPairs > 0 )
@@ -429,10 +429,6 @@ bool ServiceCommunicationBase::start_connection()
             stop_connection( );
         }
     }
-    else
-    {
-        osError = areg::socket_last_error();
-    }
 
     report_start(result, osError);
     if ( result )
@@ -445,6 +441,17 @@ bool ServiceCommunicationBase::start_connection()
     }
 
     return result;
+}
+
+bool ServiceCommunicationBase::_open_listening_socket(int32_t & out_osError)
+{
+    Lock lock(mLock);
+    if ( mServerConnection.create_socket() && mServerConnection.server_listen(areg::MAXIMUM_LISTEN_QUEUE_SIZE) )
+        return true;
+
+    out_osError = areg::socket_last_error();
+    mServerConnection.close_socket();
+    return false;
 }
 
 void ServiceCommunicationBase::report_start(bool started, int32_t osError)
@@ -466,7 +473,7 @@ void ServiceCommunicationBase::report_start(bool started, int32_t osError)
 
     if ( (failures == 0u) || (osError != mStartError) )
     {
-        LOG_ERR( "Failed to start the server [ %s:%u ], OS error [ %d ] (0: a thread or the listening failed), retrying every [ %u ] ms"
+        LOG_ERR( "Failed to start the server [ %s:%u ], OS error [ %d ] (0: a thread failed), retrying every [ %u ] ms"
                , address.host_address().as_string(), address.host_port(), osError, areg::DEFAULT_RETRY_CONNECT_TIMEOUT);
         mStartError = osError;
     }

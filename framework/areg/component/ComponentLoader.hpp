@@ -54,9 +54,9 @@
  **/
 #define BEGIN_MODEL(model_name)                                                                             \
     /*  Declare Load model method and give name of model                            */                      \
-    static areg::Model _createdModelData( const char * _modelName )                                         \
+    static areg::Model _createdModelData( const char * _aregModelName )                                     \
     {                                                                                                       \
-        areg::Model _aregModel(_modelName);
+        areg::Model _aregModel(_aregModelName);
 
 #define END_MODEL(model_name)                                                                               \
         return _aregModel;                                                                                  \
