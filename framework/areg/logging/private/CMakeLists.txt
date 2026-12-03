@@ -4,7 +4,6 @@ macro_add_source(areg_SRC "${AREG_FRAMEWORK}"
 	areg/logging/private/FileLogger.cpp
 	areg/logging/private/LayoutManager.cpp
 	areg/logging/private/LogConfiguration.cpp
-	areg/logging/private/LogMessage.cpp
 	areg/logging/private/LoggerBase.cpp
 	areg/logging/private/Layouts.cpp
 	areg/logging/private/LoggingDefs.cpp

@@ -28,7 +28,6 @@
 namespace areg {
     class InStream;
     class OutStream;
-    class LogScope;
 } // namespace areg
 
 namespace areg {
@@ -84,16 +83,6 @@ public:
      * \param   msgLen          The length of the message string.
      **/
     inline LogMessage( areg::LogMessageType msgType, uint32_t scopeId, uint32_t sessionId, TIME64 scopeStamp, areg::LogPriority msgPrio, const char * message, uint32_t msgLen ) noexcept;
-
-    /**
-     * \brief   Initializes a scope enter/exit message from a LogScope.
-     *
-     * \param   msgType         The log message type (enter or exit).
-     * \param   sessionId       The session ID to differentiate messages in the same scope.
-     * \param   scopeStamp      The scope timestamp for duration calculation; ignored if zero.
-     * \param   logScope        The LogScope containing name and ID.
-     **/
-    LogMessage( areg::LogMessageType msgType, uint32_t sessionId, TIME64 scopeStamp, const LogScope & logScope ) noexcept;
 
     /**
      * \brief   Initializes a log message by deserializing from a stream.
