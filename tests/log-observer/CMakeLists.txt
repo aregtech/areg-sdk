@@ -65,5 +65,5 @@ foreach(_observer_case
         observer-base-class)
     add_test(NAME ${AREG_LOG_OBSERVER_PROJECT}.${_observer_case}
              COMMAND ${AREG_LOG_OBSERVER_PROJECT} ${_observer_case} $<TARGET_FILE_DIR:${AREG_LOG_OBSERVER_PROJECT}> $<TARGET_FILE:logcollector>)
-    set_tests_properties(${AREG_LOG_OBSERVER_PROJECT}.${_observer_case} PROPERTIES TIMEOUT 300)
+    set_tests_properties(${AREG_LOG_OBSERVER_PROJECT}.${_observer_case} PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE)
 endforeach()

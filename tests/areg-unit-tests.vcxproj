@@ -11,6 +11,8 @@
     <ProjectName>areg-unit-tests</ProjectName>
     <RootNamespace>areg-unit-tests</RootNamespace>
     <Keyword>Win32Proj</Keyword>
+    <!-- Enables the googletest package for toolsets newer than v143. -->
+    <Force-Enable-Microsoft-googletest-v140-windesktop-msvcstl-static-rt-dyn>true</Force-Enable-Microsoft-googletest-v140-windesktop-msvcstl-static-rt-dyn>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
   <PropertyGroup Label="Configuration">

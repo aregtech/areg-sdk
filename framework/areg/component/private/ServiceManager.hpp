@@ -32,6 +32,7 @@
 #include "areg/ipc/private/RouterClient.hpp"
 
 #include <atomic>
+#include <memory>
 #include <optional>
 
 namespace areg {
@@ -41,6 +42,7 @@ namespace areg {
  ************************************************************************/
 class StubAddress;
 class ProxyAddress;
+class ProxyBase;
 class ServiceRequestEvent;
 class ServiceResponseEvent;
 class MessageEnvelope;
@@ -104,6 +106,14 @@ public:
      * \return  Returns true if the request is posted.
      **/
     static bool request_register_consumer( const ProxyAddress & whichClient );
+
+    /**
+     * \brief   Keeps the register of a consumer whose request could not be posted, and asks the service
+     *          manager to apply it in order with the deferred unregisters. A full table ends the process.
+     *
+     * \param   proxy   The proxy of the consumer.
+     **/
+    static void defer_register_consumer( const std::shared_ptr<ProxyBase> & proxy );
 
     /**
      * \brief   Marks the start of the calling component thread as failed.
@@ -490,7 +500,15 @@ private:
     void _defer_unregister( uint32_t number, const ITEM_ID & cookie, areg::DisconnectReason reason, bool provider ) noexcept;
 
     /**
-     * \brief   Applies the unregisters kept by _defer_unregister(). Runs in the service manager thread.
+     * \brief   Posts a router connection report to the service manager. A report that cannot be
+     *          allocated ends the process: the machine is out of memory.
+     * \param   data    The data of the report.
+     **/
+    void _post_connection_report( ServiceManagerEventData && data );
+
+    /**
+     * \brief   Applies the records kept by _defer_unregister() and defer_register_consumer() in their
+     *          order. Runs in the service manager thread.
      **/
     void _process_reconcile();
 
@@ -499,18 +517,27 @@ private:
 //////////////////////////////////////////////////////////////////////////
 
     /**
-     * \brief   An unregister whose event could not be built.
+     * \brief   An unregister, or a register of a consumer, whose event could not be built.
      **/
-    struct PendingUnregister
+    struct PendingRecord
     {
-        uint32_t                mNumber;    //!< The number of the address.
-        ITEM_ID                 mCookie;    //!< The cookie of the address.
-        areg::DisconnectReason  mReason;    //!< The reason of the unregister.
-        bool                    mProvider;  //!< True for a provider, false for a consumer.
+        uint32_t                    mNumber;    //!< The number of the address.
+        ITEM_ID                     mCookie;    //!< The cookie of the address.
+        areg::DisconnectReason      mReason;    //!< The reason of the unregister.
+        bool                        mProvider;  //!< True for a provider, false for a consumer.
+        bool                        mRegister;  //!< True for a register of the consumer mProxy.
+        std::weak_ptr<ProxyBase>    mProxy;     //!< The proxy of a register.
     };
 
-    //!< The number of unregisters the pending table holds.
+    //!< The number of records the pending table holds.
     static constexpr uint32_t   PENDING_CAPACITY{ 64u };
+
+    /**
+     * \brief   Adds a record to the pending table and asks the service manager to apply it.
+     * \param   record  The record to add.
+     * \return  Returns true if the record is added; false if the table is full.
+     **/
+    bool _defer_record( PendingRecord && record ) noexcept;
 
 
 //////////////////////////////////////////////////////////////////////////
@@ -570,9 +597,9 @@ private:
      **/
     Event                           mReconcileEvent;
     /**
-     * \brief   The unregisters whose events could not be built.
+     * \brief   The unregisters and registers whose events could not be built, in their order.
      **/
-    PendingUnregister               mPending[PENDING_CAPACITY];
+    PendingRecord                   mPending[PENDING_CAPACITY];
     /**
      * \brief   The number of records in mPending.
      **/

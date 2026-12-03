@@ -14,6 +14,7 @@
  *
  ************************************************************************/
 #include "areg/component/ProxyBase.hpp"
+#include "areg/base/FatalError.hpp"
 
 #include "areg/base/Version.hpp"
 #include "areg/base/MemoryDefs.hpp"
@@ -511,10 +512,12 @@ std::shared_ptr<ProxyBase> ProxyBase::acquire_proxy( const String & roleName
             // A proxy without its state tables is never registered.
             LOG_ERR("No memory for the state tables of the proxy [ %s ], it is not created", ProxyAddress::to_path(Key).as_string());
             newProxy.reset();
-            if (ownerThread.startup_phase())
+            if (ownerThread.startup_phase() == false)
             {
-                ServiceManager::report_startup_failure();
+                areg::fatal_error( "out of memory: a service consumer cannot be created, check the application for a memory leak or the free RAM of the machine" );
             }
+
+            ServiceManager::report_startup_failure();
         }
 
         if ( newProxy.get() != nullptr )
@@ -549,9 +552,9 @@ std::shared_ptr<ProxyBase> ProxyBase::acquire_proxy( const String & roleName
     {
         proxy->register_service_listeners( );
         // Deferred during startup: run_dispatcher() registers all proxies after start_components() completes.
-        if (!ownerThread.startup_phase())
+        if (!ownerThread.startup_phase() && (ServiceManager::request_register_consumer( proxy->proxy_address( ) ) == false))
         {
-            static_cast<void>(ServiceManager::request_register_consumer( proxy->proxy_address( ) ));
+            ServiceManager::defer_register_consumer( proxy );
         }
     }
     else if ( proxy->is_connected() )

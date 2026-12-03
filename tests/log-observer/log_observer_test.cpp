@@ -270,27 +270,22 @@ namespace
 
     Env _env;
 
-    //!< Returns a free TCP port of the loopback interface.
-    uint16_t free_port()
+    //!< Returns the value of the key in the configuration file, or an empty string.
+    std::string config_value(const std::string & source, const std::string & key)
     {
-        const SOCKETHANDLE probe{ areg::socket_create() };
-        sockaddr_in bound{ };
-        bound.sin_family = AF_INET;
-        bound.sin_port   = 0u;
-        ::inet_pton(AF_INET, "127.0.0.1", &bound.sin_addr);
-        socklen_t length{ sizeof(bound) };
-        uint16_t result{ 0u };
-        if ( areg::is_valid_socket(probe)
-          && (::bind(probe, reinterpret_cast<sockaddr *>(&bound), sizeof(bound)) == 0)
-          && (::getsockname(probe, reinterpret_cast<sockaddr *>(&bound), &length) == 0) )
+        std::ifstream input(source);
+        std::string line;
+        while (std::getline(input, line))
         {
-            result = ntohs(bound.sin_port);
+            if ((line.rfind(key, 0) == 0) && (line.find('=') != std::string::npos))
+            {
+                const std::string value{ line.substr(line.find('=') + 1u) };
+                const std::size_t first{ value.find_first_not_of(" \t") };
+                return (first == std::string::npos) ? std::string() : value.substr(first, value.find_first_of(" \t#", first) - first);
+            }
         }
 
-        if (areg::is_valid_socket(probe))
-            areg::socket_close(probe);
-
-        return result;
+        return std::string();
     }
 
     //!< Rewrites the values of the keys and appends the keys the file does not have.
@@ -335,7 +330,6 @@ namespace
     {
         _env.binDir     = binDir;
         _env.collector  = collector;
-        _env.port       = free_port();
         const std::filesystem::path base{ std::filesystem::temp_directory_path() / ("areg-log-observer-" + name + "-" + std::to_string(areg::Process::instance().id())) };
         std::error_code error;
         std::filesystem::remove_all(base, error);
@@ -348,7 +342,8 @@ namespace
         _env.sourceLog      = _env.dir + "/source.log";
 
         const std::string installed{ binDir + "/config/areg.init" };
-        const std::map<std::string, std::string> logger{ {"logger::*::address::tcpip", "127.0.0.1"}, {"logger::*::port::tcpip", std::to_string(_env.port)} };
+        _env.port = static_cast<uint16_t>(std::atoi(config_value(installed, "logger::*::port::tcpip").c_str()));
+        const std::map<std::string, std::string> logger{ {"logger::*::address::tcpip", "127.0.0.1"} };
         std::map<std::string, std::string> observer{ logger };
         observer["log::*::enable::db"]  = "true";
         observer["log::*::db::engine"]  = "sqlite3";

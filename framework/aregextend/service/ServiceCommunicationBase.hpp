@@ -371,7 +371,7 @@ public:
     void disconnect_service_host() override;
 
     /**
-     * \brief   Returns true, if remote service is started and ready to operate.
+     * \brief   Returns true, if remote service is started and its socket listens: a client can connect.
      **/
     [[nodiscard]]
     bool is_host_connected() const override;
@@ -512,9 +512,17 @@ public:
      *          change of the error, one row when a start succeeds after failed attempts.
      *
      * \param   started     True if the connection started.
-     * \param   osError     The OS error of the attempt, or 0 if a thread or the listening failed.
+     * \param   osError     The OS error of the attempt, or 0 if a thread failed.
      **/
     void report_start(bool started, int32_t osError);
+
+    /**
+     * \brief   Creates, binds and listens the server socket under the lock, or closes it.
+     *
+     * \param   out_osError On failure, the OS error of the failed call.
+     * \return  Returns true if the socket listens.
+     **/
+    bool _open_listening_socket(int32_t & out_osError);
 
     /**
      * \brief   Call to restart the connection. Returns true if succeeded to reconnect.

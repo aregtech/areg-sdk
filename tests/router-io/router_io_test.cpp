@@ -85,29 +85,6 @@ namespace
         return condition;
     }
 
-    //!< Returns a free TCP port of the loopback interface.
-    uint16_t free_port()
-    {
-        const SOCKETHANDLE probe{ areg::socket_create() };
-        sockaddr_in bound{ };
-        bound.sin_family = AF_INET;
-        bound.sin_port   = 0u;
-        ::inet_pton(AF_INET, "127.0.0.1", &bound.sin_addr);
-        socklen_t length{ sizeof(bound) };
-        uint16_t result{ 0u };
-        if ( areg::is_valid_socket(probe)
-          && (::bind(probe, reinterpret_cast<sockaddr *>(&bound), sizeof(bound)) == 0)
-          && (::getsockname(probe, reinterpret_cast<sockaddr *>(&bound), &length) == 0) )
-        {
-            result = ntohs(bound.sin_port);
-        }
-
-        if (areg::is_valid_socket(probe))
-            areg::socket_close(probe);
-
-        return result;
-    }
-
     //!< Loads the installed configuration with the settings of this run into the process,
     //!< from memory. Returns true if the configuration was loaded.
     bool load_config(const std::string & binDir, const std::string & name, uint32_t pairs, const std::string & logFile)
@@ -124,7 +101,7 @@ namespace
             if (line.rfind("router::*::address::tcpip", 0) == 0)
                 line = "router::*::address::tcpip = 127.0.0.1";
             else if (line.rfind("router::*::port::tcpip", 0) == 0)
-                line = "router::*::port::tcpip = " + std::to_string(_port);
+                _port = static_cast<uint16_t>(std::atoi(line.substr(line.find('=') + 1u).c_str()));
             else if (line.rfind("net::*::tcpip::pairs", 0) == 0)
                 line = "net::*::tcpip::pairs = " + std::to_string(pairs);
             else if (((name == "duplicate-role") || (name == "name-collision-provider")) && (line.rfind("net::*::tcpip::keepalive", 0) == 0))
@@ -1460,10 +1437,9 @@ int main(int argc, char * argv[])
     const bool logged{ (argc > 4) && (std::strcmp(argv[4], "log") == 0) };
     const std::string logFile{ logged ? std::string(argv[3]) + "/config/router-io-" + name + "-" + std::to_string(pairs) + ".log" : std::string() };
     static_cast<void>(areg::socket_initialize());
-    _port = free_port();
-    if ((_port == 0u) || (load_config(argv[3], name, pairs, logFile) == false))
+    if ((load_config(argv[3], name, pairs, logFile) == false) || (_port == 0u))
     {
-        std::printf("FAIL: no free port or no configuration\n");
+        std::printf("FAIL: no configuration or no router port in it\n");
         return 1;
     }
 
@@ -1477,7 +1453,14 @@ int main(int argc, char * argv[])
         router.set_close_stalled(name != "slow-reader");
         if (router.setup_connection_data(areg::RemoteServiceKind::Router, static_cast<uint32_t>(areg::ConnectionType::Tcpip)) && router.connect_service_host())
         {
-            if (name == "stale-cache")
+            Client probe;
+            const bool listening{ connect_when_listening(probe) };
+            probe.close();
+            if ((listening == false) || (router.is_host_connected() == false))
+            {
+                std::printf("FAIL: the router of this run does not serve the port [ %u ] of the configuration; is another router running?\n", static_cast<uint32_t>(_port));
+            }
+            else if (name == "stale-cache")
                 result = case_stale_cache();
             else if (name == "wrong-client")
                 result = case_wrong_client();

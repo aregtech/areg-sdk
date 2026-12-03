@@ -56,6 +56,8 @@ class DispatcherThread;
  * Thread safety: all public methods are internally synchronized. start_timer() and stop_timer()
  * may be called from any thread.
  *
+ * An expiry event that cannot be allocated ends the process with areg::fatal_error().
+ *
  * \note    Timer names must not contain backslashes. Names are used in log output and scope
  *          identifiers.
  **/

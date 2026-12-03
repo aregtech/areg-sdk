@@ -30,6 +30,7 @@
 #include "areg/component/ServiceAddress.hpp"
 #include "areg/component/ServiceItem.hpp"
 #include "areg/component/StubAddress.hpp"
+#include "units/EventTestSupport.hpp"
 
 #include <functional>
 #include <string>
@@ -1498,6 +1499,31 @@ TEST(ProxyAddressTest, set_unknown_thread_invalidates_proxy)
     EXPECT_FALSE(proxy.is_valid());
 }
 
+/**
+ * \brief   A running dispatcher thread, given by name or by address, becomes the thread and the source of the proxy.
+ **/
+TEST(ProxyAddressTest, set_running_thread_moves_proxy_to_it)
+{
+    EventTestDispatcher dispatcher(areg::String("ProxyAddressTestThread"));
+    ASSERT_TRUE(dispatcher.start_ready());
+    const areg::ThreadAddress& address{ dispatcher.address() };
+
+    areg::ProxyAddress byName = make_proxy();
+    byName.set_thread(areg::String("ProxyAddressTestThread"));
+    EXPECT_EQ(byName.thread(), address);
+    EXPECT_EQ(byName.channel().source(), static_cast<uint32_t>(address));
+    EXPECT_TRUE(byName.is_valid());
+
+    areg::ProxyAddress byAddress = make_proxy();
+    byAddress.set_thread(address);
+    EXPECT_EQ(byAddress.thread(), address);
+    EXPECT_EQ(byAddress.channel().source(), static_cast<uint32_t>(address));
+    EXPECT_TRUE(byAddress.is_valid());
+    EXPECT_EQ(byAddress, byName);
+
+    dispatcher.shutdown(areg::WAIT_INFINITE);
+}
+
 ////////////////////////////////////////////////////////////////////////////
 // StubAddress
 ////////////////////////////////////////////////////////////////////////////
@@ -1886,6 +1912,31 @@ TEST(StubAddressTest, set_unknown_thread_invalidates_stub)
     stub.set_thread(areg::ThreadAddress(areg::String("NoSuchDispatcherThread")));
     EXPECT_FALSE(stub.thread().is_valid());
     EXPECT_FALSE(stub.is_valid());
+}
+
+/**
+ * \brief   A running dispatcher thread, given by name or by address, becomes the thread and the source of the stub.
+ **/
+TEST(StubAddressTest, set_running_thread_moves_stub_to_it)
+{
+    EventTestDispatcher dispatcher(areg::String("StubAddressTestThread"));
+    ASSERT_TRUE(dispatcher.start_ready());
+    const areg::ThreadAddress& address{ dispatcher.address() };
+
+    areg::StubAddress byName = make_stub();
+    byName.set_thread(areg::String("StubAddressTestThread"));
+    EXPECT_EQ(byName.thread(), address);
+    EXPECT_EQ(byName.channel().source(), static_cast<uint32_t>(address));
+    EXPECT_TRUE(byName.is_valid());
+
+    areg::StubAddress byAddress = make_stub();
+    byAddress.set_thread(address);
+    EXPECT_EQ(byAddress.thread(), address);
+    EXPECT_EQ(byAddress.channel().source(), static_cast<uint32_t>(address));
+    EXPECT_TRUE(byAddress.is_valid());
+    EXPECT_EQ(byAddress, byName);
+
+    dispatcher.shutdown(areg::WAIT_INFINITE);
 }
 
 ////////////////////////////////////////////////////////////////////////////

@@ -12,6 +12,10 @@
     <ImportGroup Label="PropertySheets">
         <Import Project="$(AregConfigDir)project_defaults.props"/>
     </ImportGroup>
+    <!-- The default toolset of the Visual Studio that builds the project. -->
+    <PropertyGroup>
+        <PlatformToolset Condition="'$(PlatformToolset)'==''">$(DefaultPlatformToolset)</PlatformToolset>
+    </PropertyGroup>
     <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
     <ImportGroup Label="ExtensionSettings">
     </ImportGroup>

@@ -122,6 +122,12 @@ public:
      **/
     void release_client();
 
+    /**
+     * \brief   Closes the connection to the router and reports it lost. The router then drops every
+     *          registration of this process, and the reconnect registers the current ones again.
+     **/
+    void drop_connection();
+
 //////////////////////////////////////////////////////////////////////////
 // Overrides
 //////////////////////////////////////////////////////////////////////////
@@ -294,6 +300,15 @@ private:
     [[nodiscard]]
     inline RouterClient & self() noexcept;
 
+    /**
+     * \brief   Queues a registration message to the router. A message that cannot be built or queued
+     *          drops the connection. Call it under the lock with a started connection.
+     *
+     * \param   msgRegister The message built for the router.
+     * \return  Returns true if the message is queued.
+     **/
+    bool _send_registration( MessageEnvelope && msgRegister );
+
 //////////////////////////////////////////////////////////////////////////
 // Member variables
 //////////////////////////////////////////////////////////////////////////
@@ -312,6 +327,11 @@ private:
      * \brief   The exit command of the router client, built with the object.
      **/
     Event                       mExitEvent;
+
+    /**
+     * \brief   The lost connection command of the router client, built with the object.
+     **/
+    Event                       mLostEvent;
 
 //////////////////////////////////////////////////////////////////////////
 // Forbidden calls

@@ -330,6 +330,15 @@ TEST(ServiceDefsTest, connection_state_of_disconnect_reason)
     {
         EXPECT_EQ(areg::service_connection(row.reason), row.state) << areg::as_string(row.reason);
     }
+
+    // A reason that is no DisconnectReason value gives Unknown, a disconnected state, as UndefinedReason does.
+    static const uint16_t unnamed[]{ 3u, 0x7777u, 0xFFFFu };
+    for (const uint16_t value : unnamed)
+    {
+        const ServiceConnectionState state{ areg::service_connection(static_cast<DisconnectReason>(value)) };
+        EXPECT_EQ(state, ServiceConnectionState::Unknown) << value;
+        EXPECT_TRUE(areg::is_service_disconnected(state)) << value;
+    }
 }
 
 //////////////////////////////////////////////////////////////////////////

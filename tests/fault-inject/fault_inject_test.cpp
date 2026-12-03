@@ -568,6 +568,45 @@ TEST( FaultInjectTest, service_start_finishes_and_retries_when_listen_is_refused
     );
 }
 
+// Reproduces the defect: a start whose listen failed reported the server connected until it stopped.
+TEST( FaultInjectTest, server_whose_listen_is_refused_is_never_reported_connected )
+{
+    AREG_EXPECT_IN_CHILD(
+        areg::Application::setup( false, false, false, true, false );
+        areg_fault::FaultScope faults;
+        ServerFixture fixture;
+        AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::SocketListen, EADDRINUSE ) );
+        AREG_CHILD_CHECK( fixture.server.connect_service_host( ) );
+        AREG_CHILD_CHECK( wait_start_finished( ) );
+        AREG_CHILD_CHECK( areg_fault::failed( areg_fault::FaultPoint::SocketListen ) == 1u && NOT_REPLACED );
+        AREG_CHILD_CHECK( fixture.server.connected_at_stop( ) == 0u );
+        AREG_CHILD_CHECK( fixture.server.is_host_connected( ) == false );
+        AREG_CHILD_CHECK( fixture.server.is_host_pending( ) );
+        AREG_CHILD_CHECK( connect_client( fixture.port ) == false );
+        fixture.stop( );
+        areg::Application::release( );
+    );
+}
+
+// Reproduces the defect: a start whose receive thread could not be created reported the server connected while it stopped.
+TEST( FaultInjectTest, server_whose_thread_is_refused_is_not_reported_connected_while_the_start_fails )
+{
+    AREG_EXPECT_IN_CHILD(
+        areg::Application::setup( false, false, false, true, false );
+        areg_fault::FaultScope faults;
+        ServerFixture fixture;
+        AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::ThreadCreate, EAGAIN, 1u, 1u ) );
+        AREG_CHILD_CHECK( fixture.server.connect_service_host( ) );
+        AREG_CHILD_CHECK( wait_start_finished( ) );
+        AREG_CHILD_CHECK( areg_fault::failed( areg_fault::FaultPoint::ThreadCreate ) == 1u );
+        AREG_CHILD_CHECK( fixture.server.connected_at_stop( ) == 0u );
+        AREG_CHILD_CHECK( fixture.server.is_host_connected( ) == false );
+        AREG_CHILD_CHECK( fixture.server.is_host_pending( ) );
+        fixture.stop( );
+        areg::Application::release( );
+    );
+}
+
 namespace
 {
     //!< A raw client of the server: it says hello, keeps the cookie the server tells, and writes
@@ -734,7 +773,7 @@ TEST( FaultInjectTest, service_reports_each_new_start_error_once )
     );
 }
 
-// A refused listen has no OS error at the start: it is still reported, as error 0.
+// A refused listen fails the start with its OS error, which the report names.
 TEST( FaultInjectTest, service_reports_a_refused_listen )
 {
     AREG_EXPECT_IN_CHILD(
@@ -752,7 +791,7 @@ TEST( FaultInjectTest, service_reports_a_refused_listen )
 
         const std::string text{ capture.stop( ) };
         AREG_CHILD_CHECK( log_capture::LogCapture::count( text, "row:Failed to start the server" ) == 1u );
-        AREG_CHILD_CHECK( log_capture::LogCapture::count( text, "OS error [ 0 ]" ) == 1u );
+        AREG_CHILD_CHECK( log_capture::LogCapture::count( text, ( "OS error [ " + std::to_string( EADDRINUSE ) + " ]" ).c_str( ) ) == 1u );
     );
 }
 #endif  // AREG_LOGGING
@@ -825,6 +864,30 @@ TEST( FaultInjectTest, service_stops_cleanly_while_listen_keeps_being_refused )
         AREG_CHILD_CHECK( fixture.server.is_host_connected( ) == false );
         fixture.stop( );
         AREG_CHILD_CHECK( connect_client( fixture.port ) == false );
+        areg::Application::release( );
+    );
+}
+
+// The wait of a running server for clients fails every time: the server reports the connection lost, starts again and accepts clients.
+TEST( FaultInjectTest, server_starts_again_when_its_wait_for_clients_keeps_failing )
+{
+    AREG_EXPECT_IN_CHILD(
+        areg::Application::setup( false, false, false, true, false );
+        areg_fault::FaultScope faults;
+        ServerFixture fixture;
+        AREG_CHILD_CHECK( fixture.server.connect_service_host( ) );
+        AREG_CHILD_CHECK( fixture.wait_listening( ) );
+        AREG_CHILD_CHECK( fixture.server.wait_started( 1u ) );
+
+        // The receive thread gives up after this number of failed waits in a row.
+        constexpr uint32_t failedWaits{ 5u };
+        AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::EpollWait, EBADF, 0u, failedWaits ) );
+        static_cast<void>( connect_client( fixture.port ) );
+        AREG_CHILD_CHECK( fixture.server.wait_started( 2u ) );
+        AREG_CHILD_CHECK( areg_fault::failed( areg_fault::FaultPoint::EpollWait ) == failedWaits && NOT_REPLACED );
+        AREG_CHILD_CHECK( fixture.server.mLostCalls.load( ) == 1u );
+        AREG_CHILD_CHECK( fixture.wait_listening( ) );
+        fixture.stop( );
         areg::Application::release( );
     );
 }
@@ -1970,7 +2033,7 @@ TEST( FaultInjectTest, log_database_whose_checkpoint_cannot_start_connects_and_s
         database.disconnect( );
     );
 
-    areg_sweep::sweep_in_children( 64u, areg_sweep::StepResult::Survived, [] ( uint32_t skip ) {
+    areg_sweep::sweep_in_children( 64u, areg_sweep::StepResult::Survived, { areg_sweep::FATAL_MUTEX, areg_sweep::FATAL_SYNC_EVENT }, [] ( uint32_t skip ) {
         warm_up_threads( );
         const std::filesystem::path file{ parent_database( "checkpoint.sqlog" ) };
         const areg::String path( file.string( ).c_str( ) );

@@ -17,7 +17,7 @@ target_compile_options(${AREG_ROUTER_IO_PROJECT} PRIVATE "${AREG_OPT_DISABLE_WAR
 foreach(_io_case stale-cache wrong-client partial-header partial-body invalid-type oversize slow-reader stop-while-flooding)
     foreach(_io_pairs 0 4)
         add_test(NAME ${AREG_ROUTER_IO_PROJECT}.${_io_case}.${_io_pairs} COMMAND ${AREG_ROUTER_IO_PROJECT} ${_io_case} ${_io_pairs} $<TARGET_FILE_DIR:${AREG_ROUTER_IO_PROJECT}>)
-        set_tests_properties(${AREG_ROUTER_IO_PROJECT}.${_io_case}.${_io_pairs} PROPERTIES TIMEOUT 300)
+        set_tests_properties(${AREG_ROUTER_IO_PROJECT}.${_io_case}.${_io_pairs} PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE)
     endforeach()
 endforeach()
 
@@ -44,13 +44,13 @@ foreach(_registration_case
     foreach(_io_pairs 0 4)
         add_test(NAME ${AREG_ROUTER_IO_PROJECT}.${_registration_case}.${_io_pairs}
             COMMAND ${AREG_ROUTER_IO_PROJECT} ${_registration_case} ${_io_pairs} $<TARGET_FILE_DIR:${AREG_ROUTER_IO_PROJECT}>)
-        set_tests_properties(${AREG_ROUTER_IO_PROJECT}.${_registration_case}.${_io_pairs} PROPERTIES TIMEOUT 300)
+        set_tests_properties(${AREG_ROUTER_IO_PROJECT}.${_registration_case}.${_io_pairs} PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE)
     endforeach()
 
     # The same case with the router scopes logged to a file, which the case then reads.
     if (AREG_LOGGING)
         add_test(NAME ${AREG_ROUTER_IO_PROJECT}.${_registration_case}.log
             COMMAND ${AREG_ROUTER_IO_PROJECT} ${_registration_case} 0 $<TARGET_FILE_DIR:${AREG_ROUTER_IO_PROJECT}> log)
-        set_tests_properties(${AREG_ROUTER_IO_PROJECT}.${_registration_case}.log PROPERTIES TIMEOUT 300)
+        set_tests_properties(${AREG_ROUTER_IO_PROJECT}.${_registration_case}.log PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE)
     endif()
 endforeach()
