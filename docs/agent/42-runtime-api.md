@@ -192,10 +192,11 @@ started shares with a component: `38-workers.md`, `recipes/07-worker-events/`.
 | `areg::set_fatal_handler` | `FatalHandler set_fatal_handler(FatalHandler handler) noexcept`, null restores the default | `FatalError.hpp:42` |
 
 `areg::Lock` is the RAII scope lock for any of them; `areg::ScopedLock` is the same for a
-lock of known type, a member `SpinLock` for example, without virtual calls. A lock, an internal
-event or a run-time proxy the system cannot create calls `areg::fatal_error(reason)` (`FatalError.hpp:50`): the default
-writes the reason and aborts, and an embedded application installs a handler that reaches
-a safe state. A `Lock` or `ScopedLock` that cannot take its object calls
+lock of known type, a member `SpinLock` for example, without virtual calls. A lock, an
+internal event or a run-time consumer the system cannot create calls
+`areg::fatal_error(reason)` (`FatalError.hpp:50`): the default writes the reason and
+aborts, and an embedded application installs a handler that reaches a safe state. A
+`Lock` or `ScopedLock` that cannot take its object calls
 `areg::report_lock_failure(reason)` (`FatalError.hpp:60`) and continues, or ends the
 process when the environment sets `AREG_LOCK_FAILURE_FATAL=1`. `std::mutex` is allowed;
 the framework's own waits and timeouts use the areg types. Never wait on any of them in a
