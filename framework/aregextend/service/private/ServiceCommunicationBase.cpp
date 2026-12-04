@@ -288,6 +288,7 @@ void ServiceCommunicationBase::connection_lost( SocketAccepted & clientSocket )
 
         remove_instance(cookie);
         areg::MessageEnvelope msgDisconnect{ areg::create_disconnect_request(cookie, channel) };
+        msgDisconnect.set_result(static_cast<uint32_t>(areg::DisconnectReason::ClientConnectionLost));
         send_received_message(std::move(msgDisconnect), areg::EventPriority::HighPrio);
     }
     else
@@ -845,6 +846,7 @@ void ServiceCommunicationBase::process_received_message(areg::MessageEnvelope & 
         {
             remove_instance( cookie );
             mServerConnection.close_connection( cookie );
+            msgReceived.set_result(static_cast<uint32_t>(areg::DisconnectReason::ClientConnectionClosed));
         }
 
         send_received_message( std::move(msgReceived), areg::EventPriority::HighPrio );

@@ -80,7 +80,7 @@ worker's current handler returns.
 ## 4. In a project from design.json
 
 Declare the worker on its service, beside `timers`. The generator writes its class, its
-`REGISTER_WORKER_THREAD`, one event per entry of `events` and every listener, added and
+`REGISTER_WORKER_THREAD`, the events of `events` and every listener, added and
 removed where sections 1-2 say; `gen_docs.py --example worker` prints a whole design.
 
 ```json
@@ -102,9 +102,11 @@ A provider body calls `send_set_paused(paused)`; it returns false until the work
 started. No `startup`, `shutdown` or `includes` line is needed. Two roles of such a
 provider run in threads of their own.
 
-`"start": false`: a body calls `start_sampler()`; `stop_sampler()` runs `sampler_release`
-(free a handler waiting on its own `areg::SyncEvent`), stops the thread, waits;
-stop then start replaces a stuck worker. Shutdown stops it.
+`"start": false`: a body calls `start_sampler()`; `stop_sampler()` drops its queued
+events, ends every handler's `hold(ms)` wait, stops the thread and waits only for work
+outside it; stop then start replaces a stuck thread. What it sent still arrives, in order,
+after the stopping handler: test the state the stop set. Shutdown stops it; a send then
+fails.
 
 ## 5. Who sends to whom
 

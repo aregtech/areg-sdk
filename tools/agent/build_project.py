@@ -21,9 +21,11 @@
 # Exit code 0 when every step passed, 1 otherwise.
 # ===========================================================================
 import argparse
+import contextlib
 import difflib
 import glob
 import hashlib
+import io
 import json
 import os
 import re
@@ -39,10 +41,10 @@ sys.path.insert(0, HERE)
 import gen_docs  # noqa: E402
 import fill_markers  # noqa: E402
 import gen_skeleton  # noqa: E402
+import run_scenarios  # noqa: E402
 
-# A fixed job count is right on every machine the corpus has to describe, and it
-# costs no page: $(nproc) is absent on macOS and spelled differently on Windows.
-DEFAULT_JOBS = 8
+# Parallel compile jobs: every processor of this machine.
+DEFAULT_JOBS = os.cpu_count() or 1
 # Seconds standard input may stay silent before --write or --edit stops waiting for it.
 INPUT_WAIT = 10
 
@@ -50,51 +52,83 @@ INPUT_WAIT = 10
 KEPT_OUTPUT = '{build}/scenarios/'
 
 
-def passed_lines(build, only=None):
-    """The lines a passing --run ends on; the last one names where the output is kept."""
-    ran = 'scenario "{}"'.format(only) if only else 'the scenarios'
-    return ['Every step passed, {} included. Report from the lines printed above;'.format(ran),
-            'each process\'s whole output is {}<scenario>/<n>-<process>.log, n its place '
-            'in "procs" from 0: grep there, never run again.'
-            .format(KEPT_OUTPUT.format(build=build.replace(os.sep, '/')))]
+# The file under the build directory that records a passing --run of every scenario.
+PASSED_RECORD = '.run-passed'
 
 
-# The one-call form of a change of a few lines, named where a step fails.
-EDIT_HOW = ('A few lines of design.json, scenarios.json or a file of your own change in '
-            'this same command: --edit <<\'AREG_EOF\', then "== <file>", "<<<<<<< SEARCH", '
-            'the lines as they are, "=======", the lines that replace them, '
-            '">>>>>>> REPLACE"; several blocks and files in one call. A design change and '
-            'the sections it adds go in the same call: "== fix.txt", "<<<<<<< SEARCH", '
-            '"=======", the "== <section>" lines and their code, ">>>>>>> REPLACE".')
+def passed_lines(build, only=None, again=False):
+    """The lines a passing --run ends on; the last one names where the output is kept.
+    Only the first full pass asks for the lines a requirement still lacks; again is a
+    full pass after one already recorded."""
+    if only:
+        lines = ['Every step passed, scenario "{}" included.'.format(only)]
+    elif again:
+        lines = ['Every step passed, the scenarios included. An earlier pass asked for the '
+                 'lines still missing, so the proof is final: a requirement no line above '
+                 'shows is reported as not shown, one areg guarantees (runbook section 8) '
+                 'as areg\'s.']
+    else:
+        lines = ['Every step passed, the scenarios included. A requirement of the task a run '
+                 'can show is proven only by a line above: add every one no line shows, as '
+                 'steps or scenarios, in one fix.txt call. One areg guarantees -- the value a '
+                 'subscriber gets at once, the order of one provider\'s messages, a peer told '
+                 'the other left (runbook section 8) -- is reported as areg\'s, even where '
+                 'the task counts only what a run shows: add none. '
+                 'This is asked once: the next pass '
+                 'is final. One no run can show is reported as not shown. The generated '
+                 'fail() logs "FAIL" and exits 1; a passing scenario with "exit": 1, such '
+                 'as peer-lost, shows that exit: add no test-only option for it.']
+    return lines + [
+        'Report from the lines printed above; each process\'s whole output is '
+        '{}<scenario>/<n>-<process>.log, n its place in "procs" from 0: grep there '
+        'instead of running again.'
+        .format(KEPT_OUTPUT.format(build=build.replace(os.sep, '/')))]
+
+
+def record_pass(root, build):
+    """Records a full pass under the build directory; true when one was recorded before."""
+    path = os.path.join(root, build, PASSED_RECORD)
+    again = os.path.isfile(path)
+    try:
+        with open(path, 'w', encoding='utf-8') as handle:
+            handle.write('passed\n')
+    except OSError:
+        pass
+    return again
+
+
+# The one-call form of every change, named where a step fails.
+EDIT_HOW = ('Send every section you change as fix.txt with this command, in one call: '
+            '--write fix.txt <<\'AREG_EOF\'; it is folded into bodies.txt. The same '
+            'here-document carries a few lines of design.json, scenarios.json or a file of '
+            'your own: "== <file>", "<<<<<<< SEARCH", the lines as they are, "=======", the '
+            'lines that replace them, ">>>>>>> REPLACE", several blocks and files; and a '
+            'whole scenario: "== scenario <name>" and its JSON object. A design change and '
+            'the sections it adds are one call.')
 
 # What to do when a step fails. Naming the step is the whole point of a chain:
 # a failure that does not say where it happened costs more than the requests saved.
 ADVICE = {
-    'documents': 'the spec was refused. The message names the file, the line and the '
-                 'rule: fix the spec, not the XML. "python3 {tools}/explain_rule.py '
-                 '<number>" explains a rule by its number. ' + EDIT_HOW,
+    'documents': 'the spec was refused, and the message above says what to correct: fix '
+                 'the spec, not the XML. ' + EDIT_HOW,
     'application': 'the documents generated, but the application could not be written '
                    'from them. The message names what the document lacks.',
     'contract': 'the sources break a rule of docs/agent/api.json. Every finding names '
-                'the file, the line and the rule. Fix them before building.',
+                'the file, the line and the rule. ' + EDIT_HOW,
     'configure': 'CMake could not configure. The generator runs here, so a refused '
                  'document appears in this output; anything else is CMakeLists.txt.',
     'scenarios': 'the application built, but a scenario did not pass. Each failure '
                  'names the process, what it was expected to write and what it '
-                 'wrote. "--only <name>" iterates on one. Send every section you '
-                 'change as fix.txt with this command, in one call: --write fix.txt '
-                 '<<\'AREG_EOF\'. It is folded into bodies.txt. ' + EDIT_HOW,
+                 'wrote. "--only <name>" iterates on one. ' + EDIT_HOW,
     'final': 'the final pass does not allow an open marker. A passing scenario says '
              'nothing about the requirement behind one: no body was written for it. '
              'Send its section as fix.txt with this command, in one call: '
              '--write fix.txt <<\'AREG_EOF\'.',
     'build': 'the compiler refused a source. The errors are above, each with the '
-             'line it is on: no second command is needed to see them. Send every '
-             'body you fix as fix.txt with this command, in one call: --write fix.txt '
-             '<<\'AREG_EOF\'. Never edit the generated file. A '
-             'provider that is abstract means the document gained a request the '
-             'application has no handler for: add the handler, or --regenerate and '
-             'fill the markers again. ' + EDIT_HOW,
+             'line it is on: no second command is needed to see them. Never edit the '
+             'code codegen.jar generated. A provider that is abstract means the document gained a '
+             'request the application has no handler for: add the handler, or '
+             '--regenerate and fill the markers again. ' + EDIT_HOW,
 }
 
 
@@ -272,22 +306,50 @@ EDIT_SHAPE = ('"== <file>", "<<<<<<< SEARCH", the lines as they are, "=======", 
 
 # A body lives in bodies.txt; a source holding one of these lines is written from it.
 GENERATED_SOURCE = re.compile(r'//\s*(TODO|body)\(you\)\s')
+WRITTEN_FROM_BODIES = 'it is written from bodies.txt'
 
 
-def parse_edits(text):
-    """Returns the blocks of an --edit as [(file, line, old lines, new lines)]."""
+def opens_block(lines, index):
+    """True when the first non-empty line after lines[index] opens a block."""
+    after = next((line for line in lines[index + 1:] if line.strip()), '')
+    return bool(EDIT_OPEN.match(after))
+
+
+def edit_blocks(text):
+    """True when text starts as an --edit does: a "== <file>" line and a block after it."""
+    lines = text.splitlines()
+    first = next((index for index, line in enumerate(lines) if line.strip()), None)
+    return first is not None and bool(EDIT_FILE.match(lines[first])) \
+        and opens_block(lines, first)
+
+
+def parse_edits(text, root=None):
+    """Returns the blocks of an --edit as [(file, line, old lines, new lines)].
+
+    A "== <section>" line outside a block, with no block after it, starts sections:
+    they and their code, up to the next "== <file>" of a block, are one fix.txt block
+    with no search lines. A "== fix.txt" line with no block after it starts them too.
+    """
     edits, target, state, start = [], None, None, 0
     old, new = [], []
-    for number, line in enumerate(text.splitlines(), 1):
+    lines = text.splitlines()
+    for number, line in enumerate(lines, 1):
+        if state == 'sections':
+            if EDIT_FILE.match(line) and opens_block(lines, number - 1):
+                edits.append((fill_markers.FIX_FILE, start, [], new))
+                state = None
+            else:
+                new.append(line)
+                continue
         if state is None:
             named = EDIT_FILE.match(line)
+            if named and not opens_block(lines, number - 1) and (
+                    named.group(1) == fill_markers.FIX_FILE or root is None
+                    or not os.path.isfile(os.path.join(root, named.group(1)))):
+                state, start, old = 'sections', number, []
+                new = [] if named.group(1) == fill_markers.FIX_FILE else [line]
+                continue
             if named:
-                if target == fill_markers.FIX_FILE and not any(
-                        edit[0] == target for edit in edits):
-                    fail('--edit line {}: "{}" follows "== {}" outside a block. Its '
-                         'sections go inside one with no search lines: "<<<<<<< SEARCH", '
-                         '"=======", the "== <section>" lines and their code, '
-                         '">>>>>>> REPLACE"'.format(number, line.strip()[:60], target))
                 target = named.group(1)
             elif EDIT_OPEN.match(line):
                 if target is None:
@@ -313,8 +375,12 @@ def parse_edits(text):
                  'before this one'.format(number, start))
         else:
             new.append(line)
-    if state is not None:
+    if state == 'sections':
+        edits.append((fill_markers.FIX_FILE, start, [], new))
+    elif state is not None:
         fail('--edit: the block of line {} has no ">>>>>>> REPLACE" line'.format(start))
+    edits = [edit for edit in edits if edit[0] != fill_markers.FIX_FILE or edit[2]
+             or any(line.strip() for line in edit[3])]
     if not edits:
         fail('--edit: standard input holds no block. Each block is {}'.format(EDIT_SHAPE))
     return edits
@@ -356,18 +422,31 @@ def split_file_edits(root, text):
     return '\n'.join(edits), '\n'.join(rest)
 
 
-def apply_file_blocks(root, target, text, made, appendable):
+def apply_file_blocks(root, target, text, made, appendable, refused=None):
     """Applies the "== <project file>" blocks of a bodies or fix text and returns the
-    rest, the sections alone."""
+    rest, the sections alone. Given a refused list, blocks that do not apply are added to
+    it instead of ending the call, and the sections are still returned."""
     edits, rest = split_file_edits(root, text)
     if not edits.strip():
         return text
+    # A fix text is folded into the bodies file after its blocks applied, so only a
+    # bodies text, which replaces that file whole, refuses a block on it.
+    closed = appendable if os.path.basename(target) == os.path.basename(appendable[-1]) \
+        else (os.path.basename(target),)
     if any(EDIT_FILE.match(line) and os.path.basename(
-            EDIT_FILE.match(line).group(1)) in appendable
+            EDIT_FILE.match(line).group(1)) in closed
            for line in edits.split('\n')):
         fail('--write {}: its sections are written as they are, so a block '
-             'cannot edit {} itself'.format(target, ' or '.join(appendable)))
-    apply_edits(root, edits, made, appendable)
+             'cannot edit {} itself{}'.format(
+                 target, ' or '.join(closed),
+                 '; a block on {} goes in --write {}'.format(appendable[-1], appendable[0])
+                 if len(closed) > 1 else ''))
+    # The sections of a bodies text replace the bodies file after the blocks applied.
+    kept = os.path.basename(target) != os.path.basename(appendable[-1]) or not rest.strip()
+    found = apply_edits(root, edits, made, appendable, refuse=refused is None,
+                        redirect=kept)
+    if refused is not None:
+        refused += found
     return rest
 
 
@@ -389,16 +468,122 @@ def edit_refusal(root, target, path, generated_dirs):
     for where, what in generated_dirs:
         if rel.startswith(where.rstrip('/') + '/'):
             return 'it is generated from {}: change that instead'.format(what)
-    if rel.endswith(('.cpp', '.hpp', '.h')):
-        with open(path, encoding='utf-8', errors='replace') as handle:
-            if GENERATED_SOURCE.search(handle.read()):
-                return ('it is written from bodies.txt: change its section in bodies.txt, '
-                        'or send it as fix.txt')
+    if body_names(path) is not None:
+        return WRITTEN_FROM_BODIES
     return None
 
 
-def replace_once(text, old, new):
-    """Returns (text, note) with old replaced by new, or (None, why)."""
+def body_names(path):
+    """The section names of the bodies a source file is written from, or None when
+    no body or marker of bodies.txt is in it."""
+    if not path.endswith(('.cpp', '.hpp', '.h')) or not os.path.isfile(path):
+        return None
+    with open(path, encoding='utf-8', errors='replace') as handle:
+        text = handle.read()
+    if not GENERATED_SOURCE.search(text):
+        return None
+    names = []
+    for line in text.split('\n'):
+        found = fill_markers.BODY_OPEN.search(line) or fill_markers.MARKER.search(line)
+        if found and found.group(1) not in names:
+            names.append(found.group(1))
+    return names
+
+
+def section_above(text, at):
+    """The "== <section>" name of a bodies text that holds the character at, or None."""
+    for line in reversed(text[:at].split('\n')):
+        found = fill_markers.HEADER.match(line)
+        if found:
+            return found.group(1)
+    return None
+
+
+def body_columns(text, old, new):
+    """old and new moved left to the column the bodies text holds those lines at, which
+    is left of the source file when a body is written from column one."""
+    stripped = [line.strip() for line in old]
+    first = next((index for index, line in enumerate(stripped) if line), None)
+    lines = text.split('\n')
+    starts = [index for index in range(len(lines) - len(old) + 1)
+              if [line.strip() for line in lines[index:index + len(old)]] == stripped]
+    if first is None or len(starts) != 1:
+        return old, new
+    have, got = old[first], lines[starts[0] + first]
+    cut = (len(have) - len(have.lstrip())) - (len(got) - len(got.lstrip()))
+    if cut <= 0:
+        return old, new
+    move = [line[min(cut, len(line) - len(line.lstrip())):] for line in old + new]
+    return move[:len(old)], move[len(old):]
+
+
+def bodies_refusal(bodies, names, why):
+    """The refusal of a block for a source written from bodies, naming its sections."""
+    return 'it is written from {}, its sections {}; {}. A whole section goes in fix.txt' \
+        .format(bodies, ', '.join('"== {}"'.format(name) for name in names) or 'none', why)
+
+
+def json_compact(text):
+    """The text without the whitespace outside JSON strings, and for each character
+    kept, its index in the text."""
+    kept, where, quoted, escaped = [], [], False, False
+    for index, char in enumerate(text):
+        if quoted:
+            if escaped:
+                escaped = False
+            elif char == '\\':
+                escaped = True
+            elif char == '"':
+                quoted = False
+        elif char == '"':
+            quoted = True
+        elif char.isspace():
+            continue
+        kept.append(char)
+        where.append(index)
+    return ''.join(kept), where
+
+
+def replace_json(text, old, new):
+    """Replaces old once, compared without the whitespace outside strings, or None."""
+    compact, where = json_compact(text)
+    wanted = json_compact('\n'.join(old))[0]
+    if not wanted or compact.count(wanted) != 1:
+        return None
+    start = compact.index(wanted)
+    first, last = where[start], where[start + len(wanted) - 1] + 1
+    return text[:first] + '\n'.join(new).strip() + text[last:]
+
+
+JSON_NAME = re.compile(r'"name"\s*:\s*"([^"]*)"')
+
+
+def json_owner(lines, index):
+    """The "name" of the nearest JSON object above line index that holds it, or None."""
+    depth = len(lines[index]) - len(lines[index].lstrip())
+    for line in reversed(lines[:index]):
+        found = JSON_NAME.search(line)
+        if found and len(line) - len(line.lstrip()) < depth:
+            return found.group(1)
+    return None
+
+
+def many_places(count, lines, at, json_file):
+    """The refusal of search lines found count times, at those line indexes."""
+    places = []
+    for index in at[:6]:
+        owner = json_owner(lines, index) if json_file else None
+        places.append('{}{}'.format(index + 1, ' in "{}"'.format(owner) if owner else ''))
+    named = json_file and any(' in ' in place for place in places)
+    return ('its search lines appear {} times (line {}): add a line around them that only '
+            'one place has{}'.format(count, ', '.join(places),
+                                     ', such as the "name" line of the one to change'
+                                     if named else ''))
+
+
+def replace_once(text, old, new, json_file=False):
+    """Returns (text, note) with old replaced by new, or (None, why). In a JSON file the
+    lines also match with the whitespace outside strings ignored."""
     if not any(line.strip() for line in old):
         return None, 'its search lines are empty. --write writes a whole file'
     found = text.count('\n'.join(old))
@@ -406,10 +591,11 @@ def replace_once(text, old, new):
         return text.replace('\n'.join(old), '\n'.join(new), 1), ''
     lines = text.split('\n')
     if found > 1:
-        first = old[0].strip()
-        at = [str(index + 1) for index, line in enumerate(lines) if first and first in line]
-        return None, ('its search lines appear {} times (line {}): add a line around them '
-                      'that only one place has'.format(found, ', '.join(at[:6])))
+        wanted, at, start = '\n'.join(old), [], text.find('\n'.join(old))
+        while start >= 0:
+            at.append(text.count('\n', 0, start))
+            start = text.find(wanted, start + 1)
+        return None, many_places(found, lines, at, json_file)
     size = len(old)
     stripped = [line.strip() for line in old]
     starts = [index for index in range(len(lines) - size + 1)
@@ -419,9 +605,11 @@ def replace_once(text, old, new):
         return '\n'.join(lines[:index] + new + lines[index + size:]), \
             ' (matched ignoring spaces at the ends of lines)'
     if len(starts) > 1:
-        return None, ('its search lines appear {} times (line {}): add a line around them '
-                      'that only one place has'
-                      .format(len(starts), ', '.join(str(index + 1) for index in starts[:6])))
+        return None, many_places(len(starts), lines, starts, json_file)
+    if json_file:
+        result = replace_json(text, old, new)
+        if result is not None:
+            return result, ' (matched ignoring the layout of the JSON)'
     if new and any(line.strip() for line in new) and text.count('\n'.join(new)) == 1:
         return None, ('its search lines are not in the file and its replacement is: it was '
                       'applied before, so leave this block out')
@@ -443,49 +631,253 @@ def replace_once(text, old, new):
                           stripped[best][:80]))
 
 
-def apply_edits(root, text, generated_dirs, appendable=None):
+def section_names(lines):
+    """The "== <section>" names of lines that begin with one, or [] otherwise."""
+    first = next((line.strip() for line in lines if line.strip()), '')
+    if not first.startswith('== '):
+        return []
+    return [line.strip()[3:].strip() for line in lines if line.strip().startswith('== ')]
+
+
+# A whole scenario of scenarios.json, given by its name and its JSON object.
+SCENARIO_LINE = re.compile(r'^==\s+scenario\s+(\S+)\s*$')
+
+
+def split_scenarios(text):
+    """Splits the "== scenario <name>" objects out of a text.
+
+    Returns ([(name, line, JSON text)], the rest). An object runs to the next "==" line.
+    """
+    found, rest, current, block = [], [], None, None
+    for number, line in enumerate(text.split('\n'), 1):
+        hit = SCENARIO_LINE.match(line)
+        if hit and block is not None:
+            fail('"== scenario {}" of line {} is inside the block of line {}: a scenario is '
+                 'no line of a file but a section of its own. End the block with ">>>>>>> '
+                 'REPLACE" before it and give "== scenario <name>" and its JSON object after '
+                 'the blocks. Nothing was written'.format(hit.group(1), number, block))
+        if EDIT_OPEN.match(line):
+            block = number
+        elif EDIT_CLOSE.match(line):
+            block = None
+        if hit:
+            current = [hit.group(1), number, []]
+            found.append(current)
+            continue
+        if current is not None and EDIT_FILE.match(line):
+            current = None
+        (current[2] if current is not None else rest).append(line)
+    return [(name, line, '\n'.join(body)) for name, line, body in found], '\n'.join(rest)
+
+
+def apply_scenarios(root, found, bodies):
+    """Adds each scenario of found to scenarios.json, or replaces the one of its name,
+    or refuses them all and writes nothing."""
+    if not found:
+        return
+    path = os.path.join(root, 'scenarios.json')
+    try:
+        with open(path, encoding='utf-8') as handle:
+            document = json.load(handle)
+        listed = document['scenarios']
+    except (OSError, ValueError, KeyError, TypeError):
+        fail('"== scenario": {} is not a scenario file this tool can add to'.format(path))
+    given = []
+    for name, line, text in found:
+        try:
+            scenario = json.loads(text)
+        except ValueError as error:
+            fail('"== scenario {}" of line {}: its object is not JSON: {}. Nothing was '
+                 'written'.format(name, line, error))
+        if not isinstance(scenario, dict) or not isinstance(scenario.get('procs'), list):
+            fail('"== scenario {}" of line {}: its object needs a "procs" list. Nothing was '
+                 'written'.format(name, line))
+        if scenario.setdefault('name', name) != name:
+            print('   note  "== scenario {}" of line {}: its object said "{}"; the "==" line '
+                  'names it'.format(name, line, scenario['name']))
+            scenario['name'] = name
+        given.append(scenario)
+    held = held_lists(path)
+    for scenario in given:
+        at = next((index for index, old in enumerate(listed)
+                   if isinstance(old, dict) and old.get('name') == scenario['name']), None)
+        if at is None:
+            listed.append(scenario)
+        else:
+            listed[at] = scenario
+        print('== scenario: "{}" {} in scenarios.json'.format(
+            scenario['name'], 'added' if at is None else 'replaced'))
+    with open(path, 'w', encoding='utf-8', newline='\n') as handle:
+        json.dump(document, handle, indent=2)
+        handle.write('\n')
+    carry_lists(root, path, held, bodies)
+
+
+# A section line of bodies.txt or fix.txt, which no JSON file holds.
+SECTION_LINE = re.compile(r'^==\s+[\w.:]+\s*$')
+
+# The project files a search block is looked up in when the file it names lacks it.
+SEARCHED_INPUTS = ('design.json', 'scenarios.json')
+
+
+def held_elsewhere(root, name, old, appendable):
+    """The one other project input that holds the search lines old, or None."""
+    others = [other for other in SEARCHED_INPUTS + tuple(appendable[-1:])
+              if other != name and other != fill_markers.FIX_FILE]
+    found = []
+    for other in others:
+        path = os.path.join(root, other)
+        if not os.path.isfile(path):
+            continue
+        with open(path, encoding='utf-8') as handle:
+            text = handle.read().replace('\r\n', '\n')
+        if replace_once(text, old, old, other.endswith('.json'))[0] is not None:
+            found.append(other)
+    return found[0] if len(found) == 1 else None
+
+
+def read_text(path):
+    """The text of a file with LF line ends, or '' when it cannot be read."""
+    try:
+        with open(path, encoding='utf-8', newline='') as handle:
+            return handle.read().replace('\r\n', '\n')
+    except (OSError, ValueError):
+        return ''
+
+
+def json_problem(text):
+    """Why text is not JSON, quoting the line around the error, or None when it is."""
+    try:
+        json.loads(text)
+    except ValueError as problem:
+        if not isinstance(problem, json.JSONDecodeError):
+            return str(problem)
+        before = problem.doc[:problem.pos].split('\n')[-1][-60:]
+        after = problem.doc[problem.pos:problem.pos + 20].split('\n')[0]
+        return '{}, in: {}{}'.format(problem, before, after)
+    return None
+
+
+def apply_edits(root, text, generated_dirs, appendable=None, refuse=True, redirect=True):
     """Applies every --edit block, or refuses them all and writes nothing. A block with
-    no search lines adds its lines to the end of a file in appendable."""
+    no search lines adds its lines to the end of a file in appendable. With refuse
+    false, the refusals are returned instead of ending the call; [] when all applied.
+    With redirect, a block for a source written from the bodies file is applied to the
+    bodies file instead."""
     appendable = (fill_markers.FIX_FILE, 'bodies.txt') if appendable is None else appendable
-    edits = parse_edits(text)
+    edits = parse_edits(text, root)
     files, order, refused, notes = {}, [], [], []
-    for target, start, old, new in edits:
-        path = os.path.abspath(target if os.path.isabs(target) else os.path.join(root, target))
-        name = os.path.relpath(path, root).replace(os.sep, '/')
+    redirected, starts = {}, {}
+
+    def load(path, name):
+        """The entry of one file: its text, whether it is CRLF, blocks applied, name."""
         if path not in files:
-            why = edit_refusal(root, target, path, generated_dirs)
-            if why:
-                refused.append('block of line {}, {}: {}'.format(start, target, why))
-                files[path] = None
-                continue
             raw = ''
             if os.path.isfile(path):
                 with open(path, encoding='utf-8', newline='') as handle:
                     raw = handle.read()
             files[path] = [raw.replace('\r\n', '\n'), '\r\n' in raw, 0, name]
             order.append(path)
-        entry = files[path]
+        return files[path]
+
+    def append(entry, lines):
+        body = entry[0] if not entry[0] or entry[0].endswith('\n') else entry[0] + '\n'
+        entry[0] = body + '\n'.join(lines) + '\n'
+        entry[2] += 1
+
+    for target, start, old, new in edits:
+        path = os.path.abspath(target if os.path.isabs(target) else os.path.join(root, target))
+        name = os.path.relpath(path, root).replace(os.sep, '/')
+        if path not in files and path not in redirected:
+            why = edit_refusal(root, target, path, generated_dirs)
+            names = body_names(path) if why == WRITTEN_FROM_BODIES else None
+            if names is not None and redirect:
+                redirected[path] = names
+            elif why:
+                if names is not None:
+                    why = bodies_refusal(appendable[-1], names, 'this call writes {} whole, '
+                                         'so change the section there'.format(appendable[-1]))
+                refused.append('block of line {}, {}: {}'.format(start, target, why))
+                files[path] = None
+                continue
+        if path in redirected:
+            bodies = appendable[-1]
+            kept = load(os.path.join(root, bodies), bodies)
+            moved, how = replace_once(kept[0], *body_columns(kept[0], old, new))
+            if moved is None:
+                refused.append('block of line {}, {}: {}'.format(
+                    start, name, bodies_refusal(bodies, redirected[path],
+                                                'the block was searched there: ' + how)))
+                continue
+            section = section_above(moved, len(os.path.commonprefix([kept[0], moved])))
+            kept[0] = moved
+            kept[2] += 1
+            notes.append('block of line {}: {} is written from {}, so its search was applied '
+                         'to {}{}'.format(start, name, bodies, bodies,
+                                          ' section "== {}"'.format(section) if section else ''))
+            continue
+        entry = load(path, name)
         if entry is None:
             continue
         if not any(line.strip() for line in old) and name in appendable:
-            body = entry[0] if not entry[0] or entry[0].endswith('\n') else entry[0] + '\n'
-            entry[0] = body + '\n'.join(new) + '\n'
-            entry[2] += 1
+            append(entry, new)
             continue
-        result, why = replace_once(entry[0], old, new)
+        section = next((line.strip() for line in new if SECTION_LINE.match(line)), None)
+        if name.endswith('.json') and section:
+            refused.append('block of line {}, {}: its replacement holds "{}", a section '
+                           'line, not JSON: end the block with ">>>>>>> REPLACE" before it, '
+                           'and the sections follow the blocks'.format(start, name, section))
+            continue
+        result, why = replace_once(entry[0], old, new, name.endswith('.json'))
+        if result is None and name != fill_markers.FIX_FILE:
+            elsewhere = held_elsewhere(root, name, old, appendable)
+            if elsewhere:
+                why += '; these lines are in {}: name that file'.format(elsewhere)
+        if result is None and name == fill_markers.FIX_FILE:
+            # fix.txt is folded into the bodies and removed by every run, so a search
+            # of it is meant for the bodies it went into.
+            bodies = appendable[-1]
+            kept = load(os.path.join(root, bodies), bodies)
+            moved, _ = replace_once(kept[0], old, new)
+            if moved is not None:
+                kept[0] = moved
+                kept[2] += 1
+                notes.append('block of line {}: fix.txt is folded into {} by every run, so '
+                             'its search was applied to {}'.format(start, bodies, bodies))
+                continue
+            if section_names(old) and section_names(new) \
+                    and set(section_names(old)) <= set(section_names(new)):
+                append(entry, new)
+                notes.append('block of line {}: fix.txt is folded into {} by every run; its '
+                             'replacement is whole sections, sent as fix.txt as they are'
+                             .format(start, bodies))
+                continue
+            why += ('. fix.txt is folded into {} and removed by every run: whole sections go '
+                    'in a block with no search lines, and lines inside a body are searched '
+                    'in {}'.format(bodies, bodies))
         if result is None:
             refused.append('block of line {}, {}: {}'.format(start, name, why))
             continue
         entry[0] = result
         entry[2] += 1
+        starts.setdefault(path, []).append(start)
         if why:
             notes.append('block of line {}{}'.format(start, why))
+    for path, lines in starts.items():
+        broken = json_problem(files[path][0]) if files[path][3].endswith('.json') else None
+        if broken and not json_problem(read_text(path)):
+            refused.append('block(s) of line {}, {}: the file they leave is not JSON: {}'
+                           .format(', '.join(map(str, lines)), files[path][3], broken))
     if refused:
+        if not refuse:
+            return refused
         fail('--edit applied nothing, every file is as it was:\n  ' + '\n  '.join(refused))
     scenarios = os.path.join(root, 'scenarios.json')
     held = held_lists(scenarios) if scenarios in order else {}
     for path in order:
         content, crlf, count, name = files[path]
+        if not count:
+            continue
         with open(path, 'w', encoding='utf-8', newline='\r\n' if crlf else '\n') as handle:
             handle.write(content)
         print('== edit: {}, {} block(s)'.format(name, count))
@@ -493,6 +885,7 @@ def apply_edits(root, text, generated_dirs, appendable=None):
         print('   ' + note)
     if held:
         carry_lists(root, scenarios, held, appendable[-1])
+    return []
 
 
 def held_lists(scenarios):
@@ -553,6 +946,71 @@ CHANGE_NOTE = re.compile(r'is only ever set from its own value|'
 CHANGES_ASKED = []
 # What a rewritten worksheet changed against the one it replaced.
 WORKSHEET_CHANGES = []
+# The same changes as one line naming each changed section and its line.
+WORKSHEET_POINTER = []
+# The most characters one call prints with the worksheet changes written out whole.
+OUTPUT_BUDGET = 18000
+# The most characters a failing call prints: a harness keeps the first and last 5,000 of a
+# failing command.
+FAILED_BUDGET = 9500
+# The most characters of the failure itself, which has to fall in the kept tail.
+FAILED_TAIL = 4800
+# The characters a failing step prints besides its log and advice: the FAILED line and
+# the lines explain() adds.
+FAILED_RESERVE = 400
+# The line that stands for a passing scenarios step a failing final check follows.
+SCENARIOS_HELD = ('   Every scenario passed; their lines are printed once the final check '
+                  'passes too.')
+
+
+class Counted:
+    """A stream that counts the characters written to it."""
+
+    def __init__(self, stream):
+        self.stream = stream
+        self.written = 0
+
+    def write(self, text):
+        self.written += len(text)
+        return self.stream.write(text)
+
+    def __getattr__(self, name):
+        return getattr(self.stream, name)
+
+
+def held_stream(extra=0):
+    """A stream that keeps what a step prints, counted as following what this call has
+    printed so far and `extra` characters more."""
+    held = Counted(io.StringIO())
+    held.written = getattr(sys.stdout, 'written', 0) + extra
+    return held
+
+
+def scenario_budget():
+    """The most characters run_scenarios.py prints when a scenario fails: the whole call
+    within FAILED_BUDGET when what it printed before leaves the room, else the failure,
+    the FAILED line and the advice within FAILED_TAIL. Each line is printed 3 characters
+    in, so a tenth is left for that."""
+    pointer = sum(len(line) + 1 for line in WORKSHEET_POINTER)
+    room = max(FAILED_TAIL, FAILED_BUDGET - getattr(sys.stdout, 'written', 0) - pointer)
+    return (room - len(ADVICE['scenarios']) - FAILED_RESERVE) * 10 // 11
+
+
+def verdicts_only(text):
+    """A passing scenarios step by its command, verdict and summary lines."""
+    kept = [line for line in text.splitlines()
+            if line.startswith('== ') or run_scenarios.VERDICT_LINE.match(line.strip())
+            or run_scenarios.SUMMARY_LINE.match(line.strip())]
+    return '\n'.join(kept + [SCENARIOS_HELD]) + '\n'
+
+
+def shown_changes(budget=OUTPUT_BUDGET, extra=0):
+    """The worksheet changes, or their one-line list when printing them whole, with
+    `extra` characters still to come, takes the output of this call past `budget`."""
+    size = sum(len(line) + 1 for line in WORKSHEET_CHANGES)
+    if WORKSHEET_POINTER and getattr(sys.stdout, 'written', 0) + extra + size > budget:
+        return WORKSHEET_POINTER
+    return WORKSHEET_CHANGES
 
 
 def collapse_notes(lines, record):
@@ -638,14 +1096,15 @@ def picked(lines, pattern, budget, context=6, skip=None):
 
     Each match brings the lines under it that belong to it -- the source line, the
     caret, the candidates -- so one finding arrives whole. Matches are taken from
-    the first, because a later one is usually a consequence of the first. A gap
-    between two matches is one None entry.
+    the first, because a later one is usually a consequence of the first. A finding
+    already kept word for word, a header's error in each source including it, is
+    kept once. A gap between two matches is one None entry.
     """
     hits = [i for i, line in enumerate(lines)
             if pattern.search(line) and not (skip and skip.search(line))]
     if not hits:
         return None
-    kept, last = [], -1
+    kept, last, seen = [], -1, set()
     for i in hits:
         if len(kept) >= budget:
             break
@@ -653,6 +1112,10 @@ def picked(lines, pattern, budget, context=6, skip=None):
         while (end < len(lines) and end - i <= context and FOLLOWS.search(lines[end])
                and not pattern.search(lines[end])):
             end += 1
+        finding = tuple(lines[i:end])
+        if finding in seen:
+            continue
+        seen.add(finding)
         start = max(i, last + 1)
         if start > last + 1 and last >= 0:
             kept.append(None)
@@ -707,7 +1170,7 @@ def show_passed(lines, tail):
 
 
 def run(step, command, cwd, kept=2, failed_kept=40, notes=None, build=None, heal=None,
-        explain=None):
+        explain=None, advise=None):
     """One step of the chain, and whether it passed.
 
     A step that passed prints its last `kept` lines and nothing more: a build log
@@ -717,7 +1180,8 @@ def run(step, command, cwd, kept=2, failed_kept=40, notes=None, build=None, heal
     earlier call are replaced by one line that counts them. With `build`, a failure
     whose cause is a stale CMake cache in that directory says how to clear it; with
     `heal`, that cache is cleared here and the step runs once more instead. With
-    `explain`, a failure also prints the lines it returns for the failed output.
+    `explain`, a failure also prints the lines it returns for the failed output. With
+    `advise`, a text it returns for the failed output replaces the step's advice.
     """
     print('== {}: {}'.format(step, ' '.join(command)))
     result = subprocess.run(command, cwd=cwd, capture_output=True, text=True)
@@ -725,23 +1189,61 @@ def run(step, command, cwd, kept=2, failed_kept=40, notes=None, build=None, heal
     if result.returncode != 0:
         said = '\n'.join(lines)
         if heal and STALE_CACHE.search(said) and heal(said):
-            return run(step, command, cwd, kept, failed_kept, notes, build, heal, explain)
-        show_failure(lines, failed_kept)
-        for line in explain(lines) if explain else []:
-            print('   ' + line)
-        print('')
-        print('FAILED at step "{}", exit {}.'.format(step, result.returncode))
-        advice = ADVICE.get(step, '')
-        if advice:
-            print(advice.format(tools=os.path.dirname(HERE)))
-        if build and STALE_CACHE.search(said):
-            print(STALE_ADVICE.format(build=build.replace(os.sep, '/'),
-                                      tried=getattr(heal, 'tried', '"{}"'.format(build))))
+            return run(step, command, cwd, kept, failed_kept, notes, build, heal, explain,
+                       advise)
+
+        def failure(tail):
+            """The text of the failure, with at most `tail` log lines naming an error."""
+            text = io.StringIO()
+            with contextlib.redirect_stdout(text):
+                show_failure(lines, tail)
+                for line in explain(lines) if explain else []:
+                    print('   ' + line)
+                print('')
+                print('FAILED at step "{}", exit {}.'.format(step, result.returncode))
+                advice = (advise(lines) if advise else None) or ADVICE.get(step, '')
+                if advice:
+                    print(advice.format(tools=os.path.dirname(HERE)))
+                if build and STALE_CACHE.search(said):
+                    print(STALE_ADVICE.format(build=build.replace(os.sep, '/'),
+                                              tried=getattr(heal, 'tried', '"{}"'.format(build))))
+            return text.getvalue()
+
+        block = failure(failed_kept)
+        changes = shown_changes(FAILED_BUDGET, len(block))
+        written = getattr(sys.stdout, 'written', 0) + sum(len(line) + 1 for line in changes)
+        tail = failed_kept
+        while (tail is not None and tail > 8 and len(block) > FAILED_TAIL
+               and written + len(block) > FAILED_BUDGET):
+            tail = max(8, tail * 2 // 3)
+            block = failure(tail)
+        for line in changes:
+            print(line)
+        sys.stdout.write(block)
         return False
     if notes:
         lines = collapse_notes(lines, notes)
     show_passed(lines, kept)
     return True
+
+
+def build_config(root, build):
+    """The configuration a build compiles, and whether the generator holds several.
+
+    A multi-config generator lists CMAKE_CONFIGURATION_TYPES in its cache and is told
+    Release; a single-config one compiles CMAKE_BUILD_TYPE, which areg's CMake sets to
+    Release when it is empty.
+    """
+    try:
+        with open(os.path.join(root, build, 'CMakeCache.txt'), encoding='utf-8',
+                  errors='replace') as handle:
+            cache = handle.read()
+    except OSError:
+        return 'Release', False
+    if re.search(r'^CMAKE_CONFIGURATION_TYPES:', cache, re.MULTILINE):
+        return 'Release', True
+    found = re.search(r'^CMAKE_BUILD_TYPE:\w+=(.*)$', cache, re.MULTILINE)
+    return (found.group(1).strip() if found else '') or 'Release', False
 
 
 # The line a scenario driver prints for a request whose response never arrived.
@@ -783,6 +1285,124 @@ def unanswered_triggers(lines, specs):
                 if bare:
                     said.append('Transitions on "{}" that run no "do": {}.'
                                 .format(request, ', '.join(bare)))
+    return said
+
+
+# A source location in a checker or compiler line: file:line, or MSVC's file(line).
+LOCATION = re.compile(r'((?:[A-Za-z]:)?[^\s:()"\']+\.(?:cpp|hpp|h|cxx|cc|hh|hxx))'
+                      r'(?::(\d+)|\((\d+))')
+ERROR_LINE = re.compile(r'\berror\b', re.IGNORECASE)
+
+# Sections listed after a failure, at most.
+SECTIONS_SHOWN = 12
+
+
+# A name the compiler does not know: GCC, Clang, MSVC.
+UNDECLARED = (re.compile(r"error: ['\u2018`](\w+)['\u2019`] was not declared in this scope"),
+              re.compile(r"error: use of undeclared identifier '(\w+)'"),
+              re.compile(r"error C2065: '(\w+)': undeclared identifier"))
+
+
+def raw_values(node):
+    """Every "raw:" value of a design, at any depth."""
+    if isinstance(node, dict):
+        return [text for value in node.values() for text in raw_values(value)]
+    if isinstance(node, list):
+        return [text for value in node for text in raw_values(value)]
+    return [node[4:]] if isinstance(node, str) and node.startswith('raw:') else []
+
+
+def raw_member_advice(lines, specs, bodied):
+    """The advice for a build whose only compiler errors are names a "raw:" value of the
+    design uses and no body declares yet, or None for any other failure."""
+    names = []
+    for line in lines:
+        if not (LOCATION.search(line) and ERROR_LINE.search(line)):
+            continue
+        found = [pattern.search(line) for pattern in UNDECLARED]
+        found = [match.group(1) for match in found if match]
+        if not found:
+            return None
+        if found[0] not in names:
+            names.append(found[0])
+    raw = set()
+    for spec in specs:
+        try:
+            with open(spec, encoding='utf-8') as handle:
+                values = raw_values(json.load(handle))
+        except (OSError, ValueError):
+            continue
+        for value in values:
+            raw.update(re.findall(r'[A-Za-z_]\w*', value))
+    if not names or any(name not in raw for name in names):
+        return None
+    said = ('{} {} named by a "raw:" value of the design and declared by no body: the '
+            '*_state section of the class that runs it declares {}.'
+            .format(', '.join(names), 'is' if len(names) == 1 else 'are',
+                    'it' if len(names) == 1 else 'them'))
+    if not bodied:
+        return (said + ' This build fails only until the bodies are written: read '
+                'worksheet.txt and send them, that section included, as the bodies call.')
+    return said + ' ' + EDIT_HOW
+
+
+def body_sections(root, bodies, lines):
+    """The section of bodies that holds each error line inside a filled body, as the
+    lines that list them, or nothing when no error line is inside one."""
+    src = os.path.realpath(os.path.join(root, 'src'))
+    sources = app_sources(src)
+    owners = {}
+    spans = {}
+    for rel, path in sources.items():
+        try:
+            with open(path, encoding='utf-8') as handle:
+                text = handle.read().splitlines()
+        except OSError:
+            continue
+        found, name, first = [], None, 0
+        for number, line in enumerate(text, 1):
+            opened = fill_markers.BODY_OPEN.search(line)
+            marker = opened or fill_markers.MARKER.search(line)
+            if marker:
+                owners.setdefault(marker.group(1), set()).add(rel)
+            if opened:
+                name, first = opened.group(1), number
+            elif name and fill_markers.BODY_END.search(line):
+                found.append((first, number, name))
+                name = None
+        spans[rel] = found
+    hits = {}
+    for line in lines:
+        if not ERROR_LINE.search(line):
+            continue
+        for match in LOCATION.finditer(line):
+            path = match.group(1)
+            if not os.path.isabs(path):
+                path = os.path.join(root, path)
+            try:
+                rel = os.path.relpath(os.path.realpath(path), src).replace(os.sep, '/')
+            except ValueError:
+                continue
+            number = int(match.group(2) or match.group(3))
+            for first, last, name in spans.get(rel, ()):
+                if first < number < last:
+                    if len(owners.get(name, ())) > 1:
+                        name = '{}:{}'.format(os.path.basename(rel), name)
+                    where = hits.setdefault(name, {}).setdefault(os.path.basename(rel), [])
+                    if number not in where:
+                        where.append(number)
+                    break
+    if not hits:
+        return []
+    said = ['The error lines inside a body, by the {} section that holds it; a section '
+            'sent as {} replaces that body:'.format(os.path.basename(bodies),
+                                                    fill_markers.FIX_FILE)]
+    for name, where in list(hits.items())[:SECTIONS_SHOWN]:
+        said.append('  == {}   ({})'.format(name, '; '.join(
+            '{}:{}'.format(base, ', '.join(str(number) for number in numbers))
+            for base, numbers in where.items())))
+    if len(hits) > SECTIONS_SHOWN:
+        said.append('  ... and {} more section(s)'.format(len(hits) - SECTIONS_SHOWN))
     return said
 
 
@@ -835,25 +1455,12 @@ PROGRAMS_SHAPE = '''  "programs": [
 def programs_of(specs):
     """The "programs" block of the specs, or an empty list.
 
-    A block that only restates the default shape -- one service, its provider in one
-    program and the component driving it in another, nothing used -- is the
-    application build_project.py writes without it, so it is not used.
+    A block is always used: its program, component and role names are the directories,
+    executables and roles of the application.
     """
-    found, interfaces = [], []
+    found = []
     for spec in specs:
-        loaded = gen_docs.load_spec(spec)[0]
-        found += loaded.get('programs') or []
-        interfaces += [entry for entry in loaded.get('interfaces') or []
-                       if isinstance(entry, dict)]
-    components = [component for program in found if isinstance(program, dict)
-                  for component in program.get('components') or []
-                  if isinstance(component, dict)]
-    kinds = sorted(kind for component in components
-                   for kind in gen_docs.COMPONENT_KINDS if component.get(kind))
-    if len(interfaces) == 1 and len(found) <= 2 and kinds == ['drives', 'provides'] \
-            and not any(component.get('uses') or len(component.get('roles') or []) > 1
-                        for component in components):
-        return []
+        found += gen_docs.load_spec(spec)[0].get('programs') or []
     return found
 
 
@@ -934,6 +1541,8 @@ def app_present(root, document):
 
 
 APP_STAMP = '.app-design'
+# The sources the last generation wrote, a JSON list of paths under src/.
+APP_FILES = '.app-files'
 
 
 def design_digest(specs):
@@ -1101,7 +1710,8 @@ def write_section(path, name, body):
     lines = fill_markers.read_lines(path) if os.path.isfile(path) else []
     start = next((index for index, line in enumerate(lines)
                   if fill_markers.HEADER.match(line)
-                  and fill_markers.HEADER.match(line).group(1) == name), None)
+                  and fill_markers.section_name(fill_markers.HEADER.match(line)) == name),
+                 None)
     if start is None:
         lines += ['== {}'.format(name)] + body
     else:
@@ -1110,6 +1720,18 @@ def write_section(path, name, body):
         lines[start + 1:end] = body + ([''] if end < len(lines) else [])
     with open(path, 'w', encoding='utf-8', newline='\n') as handle:
         handle.write('\n'.join(lines) + '\n')
+
+
+def spelled(sections, rel, marker, name):
+    """The key sections holds the body of marker in rel under: name, or the "<file>:marker"
+    spelling fill_markers.py also takes for it."""
+    if name in sections:
+        return name
+    for key in sections:
+        wanted, _, bare = key.rpartition(':')
+        if bare == marker and wanted and ('/' + rel).endswith('/' + wanted):
+            return key
+    return name
 
 
 def read_back(root, build, bodies, regenerate=False):
@@ -1156,8 +1778,9 @@ def read_back(root, build, bodies, regenerate=False):
         for marker, (body, span, pad) in sorted(found.items()):
             name = marker if len(owners.get(marker, ())) < 2 else \
                 '{}:{}'.format(os.path.basename(rel), marker)
-            section = written.get(name, written.get(marker) if name == marker else None)
-            last = applied.get(name)
+            name = spelled(written, rel, marker, name)
+            section = written.get(name)
+            last = applied.get(spelled(applied, rel, marker, name))
             if section is not None and dedent(section) == body:
                 if span:
                     anchors.append((span, pad, marker))
@@ -1206,9 +1829,11 @@ def closing_lines(root, bodies, specs):
     same = '  python3 {} {}'.format(
         os.path.join(HERE, 'build_project.py'),
         ' '.join('--spec ' + spec for spec in specs)).replace('  ', ' ')
+    changes = shown_changes()
     still_open = gen_skeleton.open_markers(os.path.join(root, 'src'))
     if not still_open:
-        return ['Every step passed. Next, and after every fix, the same command with --run:',
+        return ['Every step passed.'] + changes + [
+                'Next, and after every fix, the same command with --run:',
                 'it applies the worksheet, builds, runs the scenarios and the final check:',
                 '{} --run'.format(same)]
     if worksheet_has_code(os.path.join(root, bodies)):
@@ -1221,7 +1846,7 @@ def closing_lines(root, bodies, specs):
             except OSError:
                 pass
         return ['Every step passed. {} has no body yet for {} marker(s): {}.'
-                .format(bodies, still_open, ', '.join(names)),
+                .format(bodies, still_open, ', '.join(names))] + changes + [
                 'Send those sections from {}, and any section you change, as {}; '
                 'it is folded into {}. Write, apply, build and run in one call:'
                 .format(gen_skeleton.WORKSHEET, fill_markers.FIX_FILE, bodies),
@@ -1232,8 +1857,9 @@ def closing_lines(root, bodies, specs):
             length = ' ({} lines)'.format(sum(1 for _ in handle))
     except OSError:
         pass
+    holes = len(gen_skeleton.scenario_holes(os.path.join(root, 'scenarios.json')))
     first = ['Every step passed. {} marker(s) are open, so the application does nothing '
-             'yet.'.format(still_open)] + WORKSHEET_CHANGES
+             'yet.'.format(still_open + holes)] + changes
     if CHANGES_ASKED:
         first.append('{} design note(s) ask for a change to design.json:'
                      .format(len(CHANGES_ASKED)))
@@ -1241,60 +1867,136 @@ def closing_lines(root, bodies, specs):
             first += ['  ' + line.strip() for line in block.splitlines()]
         first.append('If you take one, change design.json and run this command again before '
                      'reading {}: it is rewritten then.'.format(gen_skeleton.WORKSHEET))
+    shown = len(changes) > 1
     return first + [
-            '{}: read {}{}{}, then write every section it lists into {}, apply it, '
+            '{}: {}write every section {} lists into {}, apply it, '
             'build and run the scenarios in one call:'
-            .format('Otherwise' if CHANGES_ASKED else 'Next', gen_skeleton.WORKSHEET,
-                    length, ', or only what changed' if WORKSHEET_CHANGES else '',
-                    bodies),
+            .format('Otherwise' if CHANGES_ASKED else 'Next',
+                    '' if shown else 'read {}{}{}, then '.format(
+                        gen_skeleton.WORKSHEET, length,
+                        ', or only what changed' if changes else ''),
+                    gen_skeleton.WORKSHEET if shown else 'it', bodies),
             "{} --write {} --run <<'AREG_EOF'".format(same, bodies)]
 
 
-# A count in the worksheet notes that moves with every marker added or removed.
-WORKSHEET_COUNT = re.compile(r'\d+ requests instead')
+# The counts in the worksheet notes that move with every marker added or removed.
+WORKSHEET_COUNT = re.compile(r'\d+ requests (?:instead|here)')
 
 
 def worksheet_sections(path):
-    """Each section of a worksheet by name as (first line, lines), the notes before the
-    first section under '', or None without a worksheet."""
+    """Each section of a worksheet by name as (first line, lines compared, their line
+    numbers, the lines as written), the notes before the first section under '', or
+    None without a worksheet."""
     try:
         with open(path, encoding='utf-8') as handle:
             lines = handle.read().splitlines()
     except (IOError, OSError):
         return None
-    sections, name, where = {'': [1, []]}, '', ''
+    sections, name, where = {'': [1, [], [], []]}, '', ''
     for number, line in enumerate(lines, 1):
         if line.startswith('== '):
             name = line[3:].strip()
-            sections[name] = [number, []]
-        elif line.startswith('#| ---- '):
+            sections[name] = [number, [], [], [line]]
+            continue
+        if line.startswith('#| ---- '):
             where = line[8:].strip()
-        elif line.startswith('#| ' + gen_skeleton.FILLED_HEAD):
+            name = 'the notes of ' + where
+            sections[name] = [number, [], [], []]
+            continue
+        if line.startswith('#| ' + gen_skeleton.FILLED_HEAD):
             name = 'the filled list of ' + where
-            sections[name] = [number, [line]]
-        else:
-            sections[name][1].append(WORKSHEET_COUNT.sub('', line))
+            sections[name] = [number, [], [], []]
+        sections[name][1].append(WORKSHEET_COUNT.sub('', line))
+        sections[name][2].append(number)
+        sections[name][3].append(line)
+    for name, entry in sections.items():
+        while name and entry[1] and not entry[1][-1].strip():
+            entry[1].pop()
     return sections
 
 
-def worksheet_changes(before, after):
-    """The line saying what a rewritten worksheet changed, or none."""
+# The most lines of a rewritten worksheet printed in place of a pointer to them.
+WORKSHEET_CHANGE_LINES = 150
+# The file under the build directory that holds what a rewritten worksheet changed.
+WORKSHEET_CHANGES_FILE = 'worksheet-changes.txt'
+
+
+def worksheet_changes(before, after, kept=(), pointer=False, written=None):
+    """The lines saying what a rewritten worksheet changed, with the changed text when
+    it is short and pointer is false, or none. A section in kept is still filled, so its
+    absence is no removal. written is (path, lines) of the file holding the changed
+    text, which the pointer names."""
     if before is None or after is None:
         return []
-    changed = []
-    matcher = difflib.SequenceMatcher(None, before[''][1], after[''][1], autojunk=False)
-    for tag, _, _, first, last in matcher.get_opcodes():
-        if tag in ('replace', 'insert'):
-            changed.append('line {}'.format(first + 1) if last == first + 1
-                           else 'lines {}-{}'.format(first + 1, last))
-    changed += ['{} (line {})'.format(name, after[name][0]) for name in after
-                if name and after[name][1] != (before.get(name) or [0, None])[1]]
+    changed, texts = worksheet_diff(before, after, kept)
     if not changed:
         return ['{} is rewritten and reads as before: a reading of it before this change '
                 'still holds.'.format(gen_skeleton.WORKSHEET)]
-    return ['{} is rewritten. Against the one before, only these are new or changed: {}. '
+    if not pointer and sum(len(text) for text in texts) <= WORKSHEET_CHANGE_LINES:
+        lines = ['{} is rewritten. Against the one before, only these are new or changed, '
+                 'and they follow as written; the rest reads as before, so {} is not read '
+                 'again:'.format(gen_skeleton.WORKSHEET, gen_skeleton.WORKSHEET)]
+        for text in texts:
+            lines += text
+        return lines + ['-- end of the changes.']
+    line = ('{} is rewritten. Against the one before, only these are new or changed: {}. '
             'A reading of it before this change needs only those.'
-            .format(gen_skeleton.WORKSHEET, ', '.join(changed))]
+            .format(gen_skeleton.WORKSHEET, ', '.join(changed)))
+    if written:
+        line += (' They are written out as they stand in {} ({} lines): read that file '
+                 'whole, in one call, instead of {}.'
+                 .format(written[0], written[1], gen_skeleton.WORKSHEET))
+    return [line]
+
+
+def write_worksheet_changes(path, before, after, kept=()):
+    """Writes what a rewritten worksheet changed to path, as worksheet_changes() prints
+    it whole, and returns its line count; with no change it removes path and returns 0."""
+    changed, texts = ([], []) if before is None or after is None \
+        else worksheet_diff(before, after, kept)
+    if not changed:
+        if os.path.isfile(path):
+            os.remove(path)
+        return 0
+    lines = ['#| What {} changed in the last design change, each part as it stands there.'
+             .format(gen_skeleton.WORKSHEET)]
+    for text in texts:
+        lines += text
+    lines.append('-- end of the changes.')
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'w', encoding='utf-8', newline='\n') as handle:
+        handle.write('\n'.join(lines) + '\n')
+    return len(lines)
+
+
+def worksheet_diff(before, after, kept=()):
+    """What a rewritten worksheet changed: a name for each change, and the lines of each
+    as the new worksheet holds them. A section in kept is still filled, so its absence
+    is no removal."""
+    changed, texts = [], []
+    numbers = after[''][2]
+    matcher = difflib.SequenceMatcher(None, before[''][1], after[''][1], autojunk=False)
+    for tag, old_first, old_last, first, last in matcher.get_opcodes():
+        if tag in ('replace', 'insert'):
+            start, end = numbers[first], numbers[last - 1]
+            changed.append('line {}'.format(start) if start == end
+                           else 'lines {}-{}'.format(start, end))
+            texts.append(['-- {} of the notes before the first section:'.format(changed[-1])]
+                         + after[''][3][first:last])
+        elif tag == 'delete':
+            changed.append('{} line(s) of the notes after line {} removed'
+                           .format(old_last - old_first, numbers[first - 1] if first else 0))
+            texts.append(['-- ' + changed[-1]])
+    for name in after:
+        if name and after[name][1] != (before.get(name) or [0, None])[1]:
+            changed.append('{} (line {})'.format(name, after[name][0]))
+            texts.append(after[name][3])
+    gone = [name for name in before if name and ' ' not in name and name not in after
+            and name not in kept]
+    if gone:
+        changed.append('removed: {}'.format(', '.join(gone)))
+        texts.append(['-- removed, so no body is written for them: {}'.format(', '.join(gone))])
+    return changed, texts
 
 
 def worksheet_has_code(path):
@@ -1347,6 +2049,7 @@ def write_manifest(root, specs):
 
 
 def main():
+    sys.stdout = Counted(sys.stdout)
     parser = argparse.ArgumentParser(
         description='Generate the documents and the application, then configure and '
                     'build the project.')
@@ -1385,7 +2088,8 @@ def main():
     parser.add_argument('--write', metavar='FILE', action='append', default=[],
                         help='write standard input to this project file first, then '
                              'run as usual: design.json, bodies.txt or fix.txt and '
-                             'its build in one call. Once per call')
+                             'its build in one call; input that starts with "== <file>" '
+                             'and a block is applied as --edit. Once per call')
     parser.add_argument('--edit', action='store_true',
                         help='read search/replace blocks from standard input and apply '
                              'them first: "== <file>", "<<<<<<< SEARCH", the lines as '
@@ -1402,30 +2106,49 @@ def main():
     if len(args.write) > 1:
         fail('--write takes one file per call: standard input holds one file')
     if args.edit and args.write:
-        fail('--edit and --write both read standard input: pass --edit alone, with the '
-             'sections inside it as a "== fix.txt" block: "<<<<<<< SEARCH", "=======", '
-             'the "== <section>" lines and their code, ">>>>>>> REPLACE"')
+        fail('--edit and --write both read standard input: pass --write fix.txt alone, '
+             'with the "== <section>" lines and the "== <file>" blocks in one here-document')
     made = [(args.outdir.replace(os.sep, '/'), 'design.json')] \
         if args.spec or read_manifest(root) else []
     made.append((args.build.replace(os.sep, '/'), 'the build'))
     appendable = (fill_markers.FIX_FILE, args.bodies.replace(os.sep, '/'))
     if args.edit:
-        text = read_input('--edit')
-        apply_edits(root, text, made, appendable)
+        found, text = split_scenarios(read_input('--edit'))
+        apply_scenarios(root, found, appendable[-1])
+        if text.strip() or not found:
+            apply_edits(root, text, made, appendable)
     for target in args.write:
         text = read_input('--write')
+        refused = []
         if os.path.basename(target) in appendable:
-            text = apply_file_blocks(root, target, text, made, appendable)
-            if not text.strip():
-                continue
-        write_input(root, target, text)
+            found, text = split_scenarios(text)
+            apply_scenarios(root, found, appendable[-1])
+            text = apply_file_blocks(root, target, text, made, appendable, refused)
+        elif edit_blocks(text):
+            print('== write: the input is search/replace blocks, applied as --edit; {} is not '
+                  'replaced'.format(target))
+            found, text = split_scenarios(text)
+            apply_scenarios(root, found, appendable[-1])
+            if text.strip() or not found:
+                apply_edits(root, text, made, appendable)
+            text = ''
+        if text.strip():
+            write_input(root, target, text)
+        if refused:
+            fail('--write {}: {}its "== <file>" blocks applied nothing, every file they name '
+                 'is as it was:\n  {}\nSend only those blocks again, corrected: --edit, or '
+                 '--write {} with the blocks alone, which keeps the sections there now'
+                 .format(target, 'its sections are written; ' if text.strip() else '',
+                         '\n  '.join(refused), target))
     for target in appendable:
         path = os.path.join(root, target)
         if args.no_fill or not os.path.isfile(path):
             continue
         with open(path, encoding='utf-8') as handle:
             text = handle.read()
-        rest = apply_file_blocks(root, target, text, made, appendable)
+        found, rest = split_scenarios(text)
+        apply_scenarios(root, found, appendable[-1])
+        rest = apply_file_blocks(root, target, rest, made, appendable)
         if rest != text:
             with open(path, 'w', encoding='utf-8') as handle:
                 handle.write(rest if rest.endswith('\n') else rest + '\n')
@@ -1538,11 +2261,19 @@ def main():
             command += ['--machine', machine]
         for spec in specs:
             command += ['--spec', spec]
+        command += ['--manifest', os.path.join(args.build, APP_FILES)]
         before = worksheet_sections(os.path.join(root, gen_skeleton.WORKSHEET))
         if not run('application', command, root, kept=200):
             return 1
-        WORKSHEET_CHANGES[:] = worksheet_changes(
-            before, worksheet_sections(os.path.join(root, gen_skeleton.WORKSHEET)))
+        after = worksheet_sections(os.path.join(root, gen_skeleton.WORKSHEET))
+        filled = fill_markers.expectations_of(os.path.join(root, 'scenarios.json'))[0]
+        held = '{}/{}'.format(args.build.replace(os.sep, '/').rstrip('/'),
+                              WORKSHEET_CHANGES_FILE)
+        count = write_worksheet_changes(os.path.join(root, held), before, after, filled)
+        written = (held, count) if count else None
+        WORKSHEET_CHANGES[:] = worksheet_changes(before, after, filled, written=written)
+        WORKSHEET_POINTER[:] = worksheet_changes(before, after, filled, pointer=True,
+                                                 written=written)
         keep_pristine(root, args.build)
         if specs:
             os.makedirs(os.path.join(root, args.build), exist_ok=True)
@@ -1591,7 +2322,7 @@ def main():
         if not run('contract',
                    [PYTHON, os.path.join(HERE, 'check_contract.py'), '.', '--strict',
                     '--allow-todo'],
-                   root, kept=1):
+                   root, kept=1, explain=lambda lines: body_sections(root, args.bodies, lines)):
             return 1
 
     # The first build compiles the framework itself, which is minutes rather than
@@ -1605,8 +2336,14 @@ def main():
     if not run('configure', ['cmake', '-B', args.build], root, kept=3,
                build=args.build, heal=stale_healer(root, args.build)):
         return 1
+    config, several = build_config(root, args.build)
+    print('   builds {}'.format(config))
     if not run('build',
-               ['cmake', '--build', args.build, '-j', str(args.jobs)], root, kept=3):
+               ['cmake', '--build', args.build, '-j', str(args.jobs)]
+               + (['--config', config] if several else []), root, kept=3,
+               explain=lambda lines: body_sections(root, args.bodies, lines),
+               advise=lambda lines: raw_member_advice(
+                   lines, specs, os.path.isfile(os.path.join(root, args.bodies)))):
         return 1
 
     print('')
@@ -1626,8 +2363,8 @@ def main():
         # leaves the compiler with nothing to relink and the binary with its old
         # time, and the guard would then refuse the build it was given, every time,
         # with no command able to clear it.
-        # run_scenarios.py bounds each process's output itself. A failure is only
-        # readable whole, and a pass carries the lead's lines the report is written from.
+        # A passing run prints whole: the report is written from it. A failing one fits
+        # scenario_budget(), and a passing one is held until the final check has run.
         scenarios = [PYTHON, os.path.join(HERE, 'run_scenarios.py'),
                      '--build', os.path.join(args.build, 'bin'), '--stale-ok',
                      '--keep', os.path.join(args.build, 'scenarios')]
@@ -1635,18 +2372,33 @@ def main():
             scenarios += ['--only', args.only]
         if args.verbose:
             scenarios.append('--verbose')
-        if not run('scenarios', scenarios, root, kept=None, failed_kept=None,
-                   explain=lambda lines: unanswered_triggers(lines, specs)):
+        else:
+            scenarios += ['--budget', str(scenario_budget())]
+        held = held_stream()
+        with contextlib.redirect_stdout(held):
+            passed = run('scenarios', scenarios, root, kept=None, failed_kept=None,
+                         explain=lambda lines: unanswered_triggers(lines, specs))
+        said = held.stream.getvalue()
+        if passed and not args.no_check:
+            brief = verdicts_only(said)
+            checked = held_stream(len(brief) + 1)
+            with contextlib.redirect_stdout(checked):
+                print('')
+                passed = run('final',
+                             [PYTHON, os.path.join(HERE, 'check_contract.py'), '.',
+                              '--strict'],
+                             root, kept=1,
+                             explain=lambda lines: body_sections(root, args.bodies, lines))
+            said = (said if passed else brief) + checked.stream.getvalue()
+        if not passed:
+            sys.stdout.write(said)
             return 1
-        if not args.no_check:
-            print('')
-            if not run('final',
-                       [PYTHON, os.path.join(HERE, 'check_contract.py'), '.',
-                        '--strict'],
-                       root, kept=1):
-                return 1
-        print('')
-        for line in passed_lines(args.build, args.only):
+        again = False if args.only else record_pass(root, args.build)
+        verdict = [''] + passed_lines(args.build, args.only, again)
+        for line in shown_changes(extra=len(said) + sum(len(line) + 1 for line in verdict)):
+            print(line)
+        sys.stdout.write(said)
+        for line in verdict:
             print(line)
         return 0
 

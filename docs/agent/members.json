@@ -641,6 +641,7 @@
   "is_valid_name",
   "is_valid_position",
   "is_valid_priority",
+  "is_valid_session",
   "is_valid_socket",
   "is_view",
   "is_warn_enabled",

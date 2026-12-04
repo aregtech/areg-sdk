@@ -96,8 +96,9 @@ KEYS = {
     'datatypes': ('name', 'description', 'version', 'declare', 'includes'),
     'interface': ('name', 'category', 'description', 'version', 'types', 'attributes',
                   'requests', 'responses', 'broadcasts', 'constants', 'includes',
-                  'machine', 'steps', 'driver', 'timers', 'workers'),
+                  'machine', 'steps', 'driver', 'consumers', 'timers', 'workers'),
     'driver': ('connect_seconds', 'reconnect_seconds', 'stall_ticks'),
+    'consumers': ('connect_seconds', 'reconnect_seconds'),
     'machine': ('name', 'description', 'version', 'threading', 'types', 'attributes',
                 'constants', 'triggers', 'timers', 'events', 'actions', 'conditions',
                 'submachines', 'includes', 'initial', 'states'),
@@ -147,8 +148,8 @@ SHAPES = dict(
         'kind', 'location', 'name', 'namespace', 'notify', 'object', 'of', 'on', 'path',
         'return', 'send', 'stop', 'threading', 'to', 'type', 'provides', 'drives',
         'watches', 'role', 'service', 'thread', 'file')] +
-    [(key, (dict, 'an object, {...}')) for key in ('datatypes', 'driver', 'set', 'until',
-                                                     'place')])
+    [(key, (dict, 'an object, {...}')) for key in ('datatypes', 'driver', 'consumers', 'set',
+                                                     'until', 'place')])
 SINGULAR = {'attributes': 'attribute', 'requests': 'request', 'responses': 'response',
             'broadcasts': 'broadcast', 'constants': 'constant', 'includes': 'include',
             'params': 'parameter', 'answer': 'answer parameter', 'declare': 'type',
@@ -530,6 +531,9 @@ def source_of(machine, value, stimulus, where, type_name=None):
     token of that name, not Python's spelling of it.
     """
     text = spell(value)
+    if text == '' and type_name is not None and type_name not in TEXT_TYPES:
+        fail('{} gives "" for a "{}": only a String takes an empty value'
+             .format(where, type_name))
     prefix, sep, rest = text.partition(':')
     if prefix == 'lit' and sep:
         return 'Value', as_cpp_text(rest, type_name)
@@ -1142,6 +1146,9 @@ def check_shape(project):
         if isinstance(spec.get('driver'), dict):
             check_keys(spec['driver'], KEYS['driver'],
                        'the driver of "{}"'.format(spec.get('name', '?')))
+        if isinstance(spec.get('consumers'), dict):
+            check_keys(spec['consumers'], KEYS['consumers'],
+                       'the consumers block of "{}"'.format(spec.get('name', '?')))
         for key, kind in (('attributes', 'service attribute'), ('requests', 'request'),
                           ('responses', 'method'), ('broadcasts', 'method'),
                           ('constants', 'constant'), ('includes', 'include'),
@@ -1291,35 +1298,65 @@ def check_codegen(documents, prefix, imported=()):
     written. What it refuses is reported in its own words: a name C++ cannot carry, a
     keyword, two attributes with one accessor. An imported document is checked with
     the documents that host it."""
-    import hashlib
+    import shutil
     import tempfile
     everything = [(prefix + name, text) for name, text in documents] + list(imported)
-    digest = hashlib.sha1('\n'.join(name + '\n' + text for name, text in everything)
-                          .encode('utf-8')).hexdigest()
-    holder = os.path.join(tempfile.gettempdir(), 'areg-gen-docs', digest)
-    paths = []
-    for name, text in everything:
-        path = os.path.abspath(os.path.join(holder, name))
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, 'w', encoding='utf-8', newline='\n') as handle:
-            handle.write(text)
-        paths.append(path)
+    holder = tempfile.mkdtemp(prefix='areg-gen-docs-')
     try:
+        paths = []
+        for name, text in everything:
+            path = os.path.abspath(os.path.join(holder, name))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, 'w', encoding='utf-8', newline='\n') as handle:
+                handle.write(text)
+            paths.append(path)
         report = codegen_names.refusal(paths, holder)
     except codegen_names.CodegenError as error:
         fail(str(error))
+    finally:
+        shutil.rmtree(holder, True)
     if report:
+        tools = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        report, fixed = with_rule_fixes(report, os.path.join(tools, 'schema', 'rules.xml'))
         fail('codegen.jar refuses the documents this design describes. Nothing was '
              'written to --outdir: the documents were generated into a scratch '
              'directory to check them, so a "files written" line below reports that '
              'run and not your tree. Each finding names the element, the list it is '
              'in and the rule it breaks. Correct what the finding points at -- a name, '
-             'a type, or the structure behind a type -- and generate again; '
-             'python3 {}/explain_rule.py <number> reads the rule out in full, with '
-             'its fix:\n'
-             .format(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-                     .replace(chr(92), '/'))
+             'a type, or the structure behind a type -- and generate again; {}:\n'
+             .format('the "fix:" line under an error is its rule\'s' if fixed else
+                     'python3 {}/explain_rule.py <number> reads the rule out in full, '
+                     'with its fix'.format(tools.replace(chr(92), '/')))
              + report.replace(os.path.abspath(holder) + os.sep, ''))
+
+
+FINDING_RULE = re.compile(r'\berror\[\d+/(RULE_\w+)\]')
+
+
+def with_rule_fixes(report, registry):
+    """The report with the registry's fix under each error finding, and whether any was added.
+
+    A finding's own lines are the one naming the rule and those indented deeper after it.
+    """
+    try:
+        fixes = {node.get('Name'): ' '.join((node.findtext('Fix') or '').replace('\\a ', '')
+                                            .replace('\\c ', '').replace('\\b ', '').split())
+                 for node in ET.parse(registry).getroot().iter('Rule')}
+    except (ET.ParseError, OSError):
+        return report, False
+    out, fixed, pending, depth = [], False, None, 0
+    for line in report.split('\n'):
+        indent = len(line) - len(line.lstrip())
+        if pending and indent <= depth:
+            out.append(' ' * (depth + 2) + 'fix: ' + pending)
+            pending = None
+        out.append(line)
+        found = FINDING_RULE.search(line)
+        if found and fixes.get(found.group(1)):
+            pending, depth, fixed = fixes[found.group(1)], indent, True
+    if pending:
+        out.append(' ' * (depth + 2) + 'fix: ' + pending)
+    return '\n'.join(out), fixed
 
 
 def without_notes(node):
@@ -1367,9 +1404,16 @@ KNOWN_KEYS = frozenset(
     + [key for names in GUARD_KEYS.values() for key in names])
 
 
-def settle(node, skipped):
+def value_map(key, value):
+    """True for an object whose keys are names and whose values are values."""
+    return isinstance(value, dict) and key in ('args', 'until', 'set')
+
+
+def settle(node, skipped, values=False):
     """The spec as the generator reads it: no notes, no template sample left as the
-    template wrote it, and no empty value, which means the same as an absent key."""
+    template wrote it, and no empty value, which means the same as an absent key.
+    An empty text stays where it is a value: in "args", "until" and "set", and as
+    the "to" of a {"set": ...} step."""
     if isinstance(node, dict):
         result = {}
         for key, value in node.items():
@@ -1379,8 +1423,9 @@ def settle(node, skipped):
             # sample, and empties when the sample is dropped. One written empty was
             # written by the author, and the two mean opposite things.
             written_empty = isinstance(value, list) and not value
-            value = settle(value, skipped)
-            if not is_empty(value):
+            given = values or (key == 'to' and isinstance(node.get('set'), str))
+            value = settle(value, skipped, values or value_map(key, value))
+            if not is_empty(value) or (given and value == ''):
                 result[key] = value
             elif written_empty and key in MEANINGFUL_EMPTY:
                 result[key] = []
@@ -1935,8 +1980,11 @@ def check_component(project, component, here, name, services, roles, provided, d
         if used == service and (component.get('role')
                                 or consumed_role(project, service)) \
                 in used_roles:
-            fail('{} uses the role it already {}: list the other instances '
-                 'only'.format(where, kind))
+            fail('{} uses the role it already {}: list the other instances only. Its own '
+                 'role waits for its first connection as the "driver" block of "{}" says{}'
+                 .format(where, kind, service,
+                         ', or as "connect_seconds" on this component'
+                         if kind == 'watches' else ''))
 
 
 def check_consumed_roles(project, program, component, kind, service, roles):
@@ -2140,6 +2188,30 @@ def check_drivers(project):
                                   'ticks' if key == 'stall_ticks' else 'seconds'))
 
 
+def consumers_of(spec):
+    """How long the provider of one interface waits for its consumers, every key present."""
+    settings = {'connect_seconds': 0, 'reconnect_seconds': 0}
+    given = spec.get('consumers') if isinstance(spec, dict) else None
+    if isinstance(given, dict):
+        settings.update((key, value) for key, value in given.items() if key != NOTE)
+    return settings
+
+
+def check_consumers(project):
+    """A provider's waits for its consumers are whole numbers of seconds."""
+    for spec in project['interfaces']:
+        given = spec.get('consumers') if isinstance(spec, dict) else None
+        if given is None:
+            continue
+        where = 'the consumers block of "{}"'.format(spec.get('name', '?'))
+        if not isinstance(given, dict):
+            fail('{} is an object of connect_seconds and reconnect_seconds'.format(where))
+        for key, value in sorted(consumers_of(spec).items()):
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                fail('{} gives "{}" as {!r}. It is a whole number of seconds, and 0 turns it '
+                     'off'.format(where, key, value))
+
+
 def check_service_timers(project):
     """A provider's own timers: unique names, a timeout in ms, a count, a start flag."""
     for spec in project['interfaces']:
@@ -2182,6 +2254,11 @@ WORKER_TARGETS = ('provider', 'worker')
 SNAKE_NAME = re.compile(r'^[a-z][a-z0-9_]*$')
 
 
+def worker_class_name(name):
+    """The class a worker name gives, or the Action value an event name gives: PascalCase."""
+    return ''.join(part[:1].upper() + part[1:] for part in name.split('_') if part)
+
+
 def check_workers(project):
     """A provider's worker threads: names that become classes, a period or an event to
     run on, events that say which way they go, and types the documents declare."""
@@ -2210,14 +2287,17 @@ def check_workers(project):
                 fail('the workers of "{}": a worker is {{"name": "<ClassName>", "period_ms": '
                      '<ms>, "events": [...]}}; got {!r}'.format(owner, worker))
             here = 'worker "{}" of "{}"'.format(name, owner)
-            if name in seen:
-                fail('two workers of the design are named "{}". The name is the worker\'s '
-                     'class, so it is unique in the design'.format(name))
-            if name in taken:
+            cls = worker_class_name(name)
+            if cls in seen:
+                fail('two workers of the design are the class "{}". The name is the worker\'s '
+                     'class, in PascalCase, so it is unique in the design'.format(cls))
+            generated = [cls] + [cls + kind + suffix for kind in ('Command', 'Report')
+                                 for suffix in ('', 'Event', 'EventConsumer')]
+            if set(generated) & taken:
                 fail('{} is named like a service, a machine, a type or a generated class. '
-                     'The name is the worker\'s class: choose another, such as "{}Worker"'
-                     .format(here, name))
-            seen.add(name)
+                     'The name is the worker\'s class {}, and {}Command and {}Report are its '
+                     'events: choose another, such as "{}Worker"'.format(here, cls, cls, cls, cls))
+            seen.add(cls)
             if worker.get('start') not in (None, True, False):
                 fail('{} gives start {!r}: true or left out, its thread runs as long as the '
                      'provider; false, a body starts it with start_<name>() and ends or '
@@ -2234,6 +2314,7 @@ def check_workers(project):
                      'leave it out for a worker that only reacts to its events'
                      .format(here, period))
             inbound = False
+            actions = set()
             for event in listed(worker, 'events'):
                 ename = event.get('name')
                 there = 'event "{}" of {}'.format(ename, here)
@@ -2245,6 +2326,11 @@ def check_workers(project):
                          'carries one send_{}() or on_{}(), so the name is unique among its '
                          'workers'.format(there, owner, ename, ename, ename))
                 events.add(ename)
+                action = worker_class_name(ename)
+                if action in actions:
+                    fail('{}: two events of {} are both the Action value {}. Rename one of '
+                         'them'.format(there, here, action))
+                actions.add(action)
                 target = event.get('to')
                 if target not in WORKER_TARGETS:
                     fail('{} goes "to" {!r}. It is "provider": the worker sends it and the '
@@ -2334,6 +2420,7 @@ def check_sequences(project):
         used, driven = step_roles(project, spec)
         seen = set()
         owed = {}
+        sent = {}
         for index, step in enumerate(steps):
             with gathering(problems), contextlib.suppress(Refused):
                 if not isinstance(step, dict):
@@ -2348,8 +2435,11 @@ def check_sequences(project):
                               for entry in listed(svc, key))
                 awaited |= set(name for name, entry in requests.items()
                                if 'answer' in entry or entry.get('response'))
-                owe_answers(step, requests, owed.setdefault(svc.get('name'), {}), where,
-                            steps[index + 1:])
+                party = (svc.get('name'), step_party(step, driven))
+                owe_answers(step, requests, owed.setdefault(party, {}), where,
+                            steps[index + 1:], driven)
+                count_sent(step, requests, sent.setdefault(party, {}), where,
+                           steps[index + 1:], driven)
                 if not isinstance(name, str) or not IDENTIFIER.match(name):
                     fail('{} has no name a C++ identifier can carry'.format(here))
                 key = name.replace('_', '').lower()
@@ -2376,6 +2466,11 @@ def check_sequences(project):
                     if param not in args:
                         fail('{} gives no value for parameter "{}" of request "{}"'
                              .format(here, param, send))
+                for entry in listed(requests.get(send), 'params'):
+                    if args.get(entry.get('name')) == '' and entry.get('type') not in TEXT_TYPES:
+                        fail('{} gives "" for parameter "{}" of request "{}", a "{}": only a '
+                             'String takes an empty value'
+                             .format(here, entry.get('name'), send, entry.get('type')))
                 # A value outside the set its parameter declares reaches a provider with
                 # no case for it, which usually does nothing, and the step then awaits an
                 # update nothing sends. The run reads as a stall with no cause.
@@ -2383,7 +2478,12 @@ def check_sequences(project):
                     allowed = entry.get('values')
                     given = args.get(entry.get('name'))
                     if isinstance(allowed, list) and allowed and given not in allowed:
-                        fail('{} sends {}({}={}), and "{}" takes only {}'
+                        fail('{} sends {}({}={}), and "{}" takes only {}. '
+                             '"values" lists every legal value of a set: a range '
+                             '(1 to 100) is no set, so leave "values" out and the '
+                             'provider refuses what is out of range, which a step may '
+                             'then send to see it refused. Never add an illegal value '
+                             'to "values"'
                              .format(here, send, entry.get('name'), json.dumps(given),
                                      entry.get('name'),
                                      ', '.join(json.dumps(one) for one in allowed)))
@@ -2394,7 +2494,8 @@ def check_sequences(project):
                     if fields and isinstance(given, str) \
                             and not given.startswith(('expr:', 'raw:')) \
                             and given.rsplit('::', 1)[-1] not in fields:
-                        fail('{} sends {}({}={}), and "{}" has no such field. It has: {}'
+                        fail('{} sends {}({}={}), and "{}" has no such field. It has: {}; '
+                             'a C++ expression is "raw:<c++>"'
                              .format(here, send, entry.get('name'), json.dumps(given),
                                      entry.get('type'), ', '.join(fields)))
                     # A qualifier is the C++ spelling of the type, or a trailing part of it.
@@ -2440,7 +2541,7 @@ def answer_of(requests, name):
     return entry.get('response') or (name if 'answer' in entry else None)
 
 
-def owe_answers(step, requests, owed, where, later=()):
+def owe_answers(step, requests, owed, where, later=(), driven=()):
     """Counts the answers still to come from steps that send and wait a time, and refuses
     a step that awaits its own answer while one of them may arrive first. Awaiting any
     other message settles them: the provider answered before it sent that. A step that
@@ -2470,8 +2571,8 @@ def owe_answers(step, requests, owed, where, later=()):
             rest = 0
             for each in later:
                 if not isinstance(each, dict) or each.get('send') is not None \
-                        or each.get('wait') or each.get('role') != step.get('role') \
-                        or answer_of(requests, each.get('await')) != awaits:
+                        or each.get('wait') or answer_of(requests, each.get('await')) != awaits \
+                        or step_party(each, driven) != step_party(step, driven):
                     break
                 rest += 1
             take = max(1, len(owed[awaits]) - rest)
@@ -2482,22 +2583,90 @@ def owe_answers(step, requests, owed, where, later=()):
         owed.setdefault(mine, []).append(step.get('name'))
 
 
-def attribute_reads(node, found):
+def role_key(step):
+    """The role a step sends to and awaits, spelt as its client is named."""
+    role = step.get('role')
+    return role.replace(' ', '_') if isinstance(role, str) else ''
+
+
+def step_party(step, driven=()):
+    """The provider a step sends to and awaits: '' for the driven one, else its used role."""
+    role = step.get('role') if isinstance(step, dict) else None
+    return '' if role is None or role in driven else role_key(step)
+
+
+def count_sent(step, requests, sent, where, later=(), driven=()):
+    """Counts the answers of one role's requests that no step has taken yet, and refuses
+    a step that only awaits an answer when none is still to come."""
+    answers = set(answer_of(requests, name) for name in requests) - {None}
+    send, target, wait = step.get('send'), step.get('await'), step.get('wait') or 0
+    mine = answer_of(requests, send) if send in requests else None
+    if mine is not None:
+        own = not wait and (target is None or answer_of(requests, target) == mine)
+        entry = sent.setdefault(mine, {'open': 0})
+        entry.update(last=step.get('name'), took=own)
+        if not own:
+            entry['open'] += 1
+        return
+    awaits = answer_of(requests, target) if target is not None else None
+    if send is not None or awaits not in answers:
+        return
+    entry = sent.get(awaits, {'open': 0})
+    if entry['open'] == 0:
+        last = entry.get('last')
+        if last is None:
+            why, cure = 'no step before it sends the request', \
+                'Send the request in a step before it'
+        elif entry['took']:
+            why = 'step "{}" sends it and awaits its own answer, as a step with a ' \
+                  'request and no "wait" does'.format(last)
+            cure = 'Check the answer in step "{0}" and delete this one, or give "{0}" ' \
+                   '"wait": 1 so that it only sends and this step collects the answer' \
+                   .format(last)
+        else:
+            why, cure = 'the answer to step "{}" is taken by a step before this one' \
+                .format(last), 'Delete this step, or send the request again before it'
+        fail('step "{}" of {} only awaits "{}", and no request sent before it is still '
+             'owed that answer: {}. A request is answered once, so no answer reaches this '
+             'step and the stall watchdog fails the run. {}'
+             .format(step.get('name'), where, target, why, cure))
+    take = 1
+    if not step.get('until'):
+        rest = 0
+        for each in later:
+            if not isinstance(each, dict) or each.get('send') is not None \
+                    or each.get('wait') or answer_of(requests, each.get('await')) != awaits \
+                    or step_party(each, driven) != step_party(step, driven):
+                break
+            rest += 1
+        take = max(1, entry['open'] - rest)
+    entry['open'] = max(0, entry['open'] - take)
+
+
+def attribute_reads(node, found, written=None):
     """Every name a rule of the machine reads, collected from one node.
 
     A guard operand, an argument of an action call or an event send, and the value
     side of a "set" are reads. The key side of a "set" is a write, and a write alone
-    is not a use.
+    is not a use. A raw: or expr: value reads every name in it, an attribute spelled
+    X or mAttrX, except the attribute its own "set" assigns.
     """
     if isinstance(node, str):
-        found.add(node[5:] if node.startswith('attr:') else node)
+        if node.startswith(('raw:', 'expr:')):
+            for name in re.findall(r'[A-Za-z_]\w*', node.split(':', 1)[1]):
+                name = name[len('mAttr'):] if name.startswith('mAttr') else name
+                if name and name != written:
+                    found.add(name)
+        else:
+            found.add(node[5:] if node.startswith('attr:') else node)
     elif isinstance(node, list):
         for item in node:
-            attribute_reads(item, found)
+            attribute_reads(item, found, written)
     elif isinstance(node, dict):
         for key, value in node.items():
             if key == 'set' and isinstance(value, dict):
-                attribute_reads(list(value.values()), found)
+                for attribute, assigned in value.items():
+                    attribute_reads(assigned, found, attribute)
             elif key in ('description', 'name', 'on', 'to', 'send', 'call'):
                 continue
             else:
@@ -2805,6 +2974,22 @@ def states_without(spec, trigger):
     return walk(spec.get('states'))[0]
 
 
+def hosts_taking(project, spec, trigger):
+    """{state: hosted machine} for each state of `spec` hosting a machine of the design
+    that has a transition on `trigger`."""
+    machines = dict((entry.get('name'), entry) for entry in project.get('machines') or []
+                    if isinstance(entry, dict))
+    found = {}
+    for state in all_states(spec.get('states')):
+        inner = machines.get(state.get('submachine')) if isinstance(state, dict) else None
+        if inner is not None and inner is not spec and any(
+                isinstance(move, dict) and move.get('on') == trigger
+                for hosted in all_states(inner.get('states'))
+                for move in hosted.get('transitions') or []):
+            found[state['name']] = inner['name']
+    return found
+
+
 def moves_without_do(spec, trigger):
     """Each transition on `trigger` that runs no "do", as "STATE -> TARGET"."""
     found = []
@@ -3097,27 +3282,37 @@ EXAMPLE_PROGRAMS = {
            "and at run time, each space or dash in it as \"_\": role_name(), the log and an",
            "expect pattern say a_b for \"a b\". \"uses\" gives any component a",
            "client member per used role: mStock below, called as",
-           "mStock.request_reserve(...), every answer a worksheet section. A client waits",
+           "mStock.request_reserve(...), every answer a worksheet section. Programs",
+           "connect in no order: the desk sets Ready from mStock's connected and lost",
+           "sections and the buyer's first step awaits it; refusing an order while mStock",
+           "is not connected is normal. A service used",
+           "under several roles, one \"uses\" entry each, is also reached by role name:",
+           "StockService gives stock_service_client(role), nullptr for a role not used.",
+           "A client waits",
            "for its first connection without limit; \"connect_seconds\": N on a use runs its",
-           "\"gone\" section and exits 1 after N seconds without one. How long a lost one",
-           "is waited for is \"reconnect_seconds\" of that interface's \"driver\" block, one",
-           "value for every client of the service. A step with \"role\"",
+           "\"gone\" section and exits 1 after N seconds without one. The role a component",
+           "drives or watches is no use: it waits as the \"driver\" block says, a watcher",
+           "with a \"connect_seconds\" of its own as that. How long a lost one is waited for is",
+           "\"reconnect_seconds\" of that interface's \"driver\" block, one value for every",
+           "client of the service. A step with \"role\"",
            "sends to and awaits a used role: stock_left awaits the stock's Bolts, which",
            "comes in no order against the desk's answer, until 98, the 100 it starts with",
            "less the 2 ordered: the value from subscribing is the one from before the",
-           "order. \"thread\" puts components of one program in one thread. deployments:",
-           "named alternatives, each placing a role or a named component in another program",
-           "or program/thread; main() takes --deployment <name>. Without programs, a design",
-           "is one service."],
+           "order. \"thread\" puts components of one program in one thread; without it, each",
+           "has one of its own. deployments: named alternatives, each placing a role or a",
+           "named component in another program or program/thread; main() takes --deployment",
+           "<name>. Without programs, a design is one service."],
     "interfaces": [
         {"name": "StockService", "category": "Public", "description": "Items in stock.",
          "attributes": [{"name": "Bolts", "type": "uint32", "notify": "Always"}],
          "requests": [{"name": "reserve", "params": [{"name": "count", "type": "uint32"}],
                        "answer": [{"name": "reserved", "type": "bool"}]}]},
         {"name": "OrderService", "category": "Public", "description": "Orders of bolts.",
+         "attributes": [{"name": "Ready", "type": "bool"}],
          "requests": [{"name": "place", "params": [{"name": "count", "type": "uint32"}],
                        "answer": [{"name": "accepted", "type": "bool"}]}],
-         "steps": [{"name": "small", "send": "place", "args": {"count": 2}},
+         "steps": [{"name": "desk_ready", "await": "Ready", "until": {"Ready": True}},
+                   {"name": "small", "send": "place", "args": {"count": 2}},
                    {"name": "stock_left", "role": "stock", "await": "Bolts",
                     "until": {"Bolts": 98}},
                    {"name": "large", "send": "place", "args": {"count": 90}}]}
@@ -3138,7 +3333,7 @@ EXAMPLE_PROGRAMS = {
 }
 
 # A timed piece of behaviour reused by a machine, printed by --example submachine.
-EXAMPLE_ALIASES = {'machine': 'submachine'}
+EXAMPLE_ALIASES = {'machine': 'submachine', 'workers': 'worker'}
 EXAMPLE_MACHINE = {
     NOTE: ["A press that feeds a part before every pass. Feed is one hosted machine, timed",
            "and limited to two tries, used from two states of Press. Each hosting state",
@@ -3270,23 +3465,23 @@ TEMPLATE = {
            "are its data members, requests its methods, broadcasts its signals. The",
            "commonest error is putting everything in requests.",
            "  attribute -- a data member the provider owns: as many as its state has, one",
-           "    value each. A consumer subscribes to each one it needs and holds a copy it",
-           "    reads at any time as x(state). The copy arrives on subscribing (the current",
-           "    value, from before anything the consumer asks next) and again per notify.",
-           "    Only an attribute has a validity state (areg::DataState). It says what",
-           "    something is now, not that something happened: a value that leaves and",
-           "    returns (idle, busy, idle) looks unchanged.",
+           "    value each. A consumer subscribes to all as it connects and holds a copy it",
+           "    reads at any time as x(state), sent on subscribing (the current value,",
+           "    before anything it asks next) and per notify. A part stops by unsubscribing",
+           "    and restarts by subscribing again; it stays loaded. Only an attribute has a",
+           "    validity state (areg::DataState). It says what something is now, not that",
+           "    something happened: a value that leaves and returns (idle, busy, idle) looks",
+           "    unchanged.",
            "  broadcast -- a signal: several values that mean something together, sent at",
            "    the moment it happened (a job finished, a limit was hit). Nothing is kept:",
            "    one sent before a consumer subscribed is gone.",
            "  request/response -- a method call whose return value is the response, sent",
-           "    only to the caller, at once or when the work is done: a provider taking",
-           "    other calls meanwhile releases it with unblock_current_request().",
-           "One provider's messages reach a consumer in the order it sent them (set_x,",
-           "broadcast_y, response_z); two providers' in no order. A consumer that polls",
-           "with a request wants an attribute. Telling everyone is a broadcast, not a",
-           "response. Where several values are reported together and a late subscriber must",
-           "still learn the latest, publish that one as an attribute beside the broadcast.",
+           "    only to the caller, at once or when the work is done.",
+           "A thread handles a provider's messages in the order it sent them (set_x,",
+           "broadcast_y, response_z); two threads or two providers in no order. A consumer",
+           "that polls with a request wants an attribute. Telling everyone is a broadcast,",
+           "not a response. Where several values are reported together and a late subscriber",
+           "must learn the latest, publish that one as an attribute beside the broadcast.",
            "",
            "3. COMPONENTS AND THREADS. A component is one instance with one role name, and",
            "that role name is its routing identity: one component per role, not per service,",
@@ -3303,7 +3498,8 @@ TEMPLATE = {
            "connects and nothing reports it."],
     "datatypes": {
         NOTE: ["Types two documents share, spelled <name>::<Type> inside them. A type only one",
-               "document needs goes in that document's own types list, in the same shape.",
+               "document needs goes in that document's own types list, in the same shape;",
+               "a shared one is used by name and never listed there.",
                "kind: enum (values), struct (fields), container (container Array or LinkedList",
                "with of; HashMap, Map or Pair with key and of), imported (header, object)."],
         "name": "", "description": "",
@@ -3320,25 +3516,26 @@ TEMPLATE = {
                "processes, Private inside one, Internet across machines.",
                "type: bool char uint8 int16 uint16 int32 uint32 int64 uint64 float double String",
                "WideString BinaryBuffer DateTime, a type of types, or <datatypes name>::<Type>.",
+               "A BinaryBuffer of up to 0x7FFFFFFF bytes is one message.",
                "notify: OnChange sends a value only when it differs from the one held; Always",
                "sends every set. A request with answer, even [], has a same-named response the",
                "provider must send; with no answer key, none. Broadcasts reach every subscriber.",
-               "A provider runs one handler at a time. A request with an answer stays busy until",
-               "its response is sent: another call of it meanwhile fails with RequestBusy.",
-               "Answered inside the handler, it is free again at once, so a caller's answers come",
-               "in the order it asked. A provider that answers later (on a timer, a signal or",
-               "another service's answer) and must take the next call meanwhile releases it with",
-               "unblock_current_request(); then several are open, they may be answered in any",
-               "order, and the caller tells them apart by the answer fields: a response",
-               "carries only those, never the request's parameters.",
+               "A request with an answer stays busy until its response is sent: another call",
+               "of it meanwhile fails with RequestBusy. Answered inside the handler, it is free",
+               "again at once, so a caller's answers come in the order it asked. A provider",
+               "that answers later (on a timer, a signal or another service's answer) and must",
+               "take the next call meanwhile releases it with unblock_current_request(); then",
+               "several are open, they may be answered in any order, and the caller tells them",
+               "apart by the answer fields: a response carries only those, never the request's",
+               "parameters. Nothing times a request out: while its provider stays connected it",
+               "waits until answered, so a wait that must end is a \"timers\" entry, \"instances\"",
+               "one per open request.",
                "A request, response or broadcast name is written snake_case, without the prefix",
                "the generator adds: open_valve is request_open_valve. Attributes are converted.",
-               "Several interfaces, instances or programs: gen_docs.py --example programs.",
                "A parameter name used in several answers and broadcasts has one type in all.",
-               "values: the legal values of a parameter, when they are a set and the type does",
-               "not already say so. A step that sends one outside it is refused here rather",
-               "than reaching a provider that ignores it and a step that then awaits for ever.",
-               "Leave it out for a parameter that takes any value of its type."],
+               "values: the legal values of a parameter, only when they are a set its type",
+               "does not state. A step that sends one outside it is refused here rather than",
+               "reaching a provider that ignores it and a step that then awaits for ever."],
         "name": "", "category": "Public", "description": "",
         "types": [],
         "attributes": [{"name": "", "type": "", "notify": "OnChange", "description": ""}],
@@ -3350,24 +3547,31 @@ TEMPLATE = {
         "constants": [{"name": "", "type": "", "value": "", "description": ""}],
         "timers": [{
             NOTE: ["Timers the provider owns, for periodic or delayed work it does itself;",
-                   "delete it when there is none. timeout: milliseconds. repeat: how many",
-                   "times it fires, 0 until stopped. start: true starts it with the component;",
+                   "delete it when there is none. timeout: milliseconds. repeat: how many times",
+                   "it fires, 0 until stopped. start: true starts it with the component;",
                    "otherwise a body calls start_<name>(). Each gets a timer_<name> section.",
-                   "Delays that overlap: \"instances\": N, N timers of repeat 1, one per key."],
+                   "<name> there is the name in snake_case: SessionDeadline gives",
+                   "start_session_deadline(), stop_session_deadline(), timer_session_deadline.",
+                   "Delays that overlap: \"instances\": N (2 to 64), N timers of repeat 1, one",
+                   "per key: start_<name>(key), key a uint32_t such as a session, is false when",
+                   "all N run for other keys, stop_<name>(key), and timer_<name> reads key, the",
+                   "one start_<name>() took. 1, the default, is one timer without a key. A",
+                   "deadline on silence is repeat 1, started again by start_<name>() on each",
+                   "arrival; never a short repeat 0 that compares clocks."],
             "name": "", "timeout": 1000, "repeat": 0, "start": False, "description": ""
         }],
         "workers": [{
             NOTE: ["A dispatcher thread of the provider's own, told things by events, for work a",
-                   "handler must not do: a device read every N ms, a slow computation; delete it",
-                   "when there is none. start: true, it runs as long as the provider; false, a",
-                   "body calls start_<name>() and stop_<name>(), which releases it (a <name>_release",
-                   "section), stops it and waits; stop then start replaces a stuck one. The",
-                   "generator writes the thread, its events and their listeners. period_ms: its",
-                   "<name>_tick section runs every period on the worker. An event is snake_case",
-                   "and is everything that crosses: the worker never touches provider members.",
-                   "to provider: the worker calls send_<event>(...), the provider's on_<event>",
-                   "runs on the provider thread. to worker: the provider calls send_<event>(...),",
-                   "the worker's on_<event> runs on the worker."],
+                   "handler must not do: a device read every N ms, a slow computation. start:",
+                   "true, it runs as long as the provider; false, a body calls start_<name>()",
+                   "and stop_<name>(), which ends a handler's hold(ms) wait, stops it and waits;",
+                   "what it sent still arrives after, in order, a send from its <name>_exit",
+                   "section last. stop then start replaces a stuck one. The",
+                   "generator writes the thread, its events and their listeners. period_ms:",
+                   "<name>_tick runs every period on the worker. An event is snake_case and is",
+                   "everything that crosses: the worker never touches provider members. to",
+                   "provider: the worker calls send_<event>(...), the provider's on_<event> runs",
+                   "on the provider thread; to worker, the reverse, on_<event> on the worker."],
             "name": "", "period_ms": 100, "start": True, "description": "",
             "events": [{"name": "", "to": "provider", "params": [{"name": "", "type": ""}],
                         "description": ""}]
@@ -3383,31 +3587,43 @@ TEMPLATE = {
                    "reconnect_seconds and each step's wait in seconds + 2."],
             "connect_seconds": 10, "reconnect_seconds": 10
         },
+        "consumers": {
+            NOTE: ["What the provider of this interface does when its consumers are gone;",
+                   "with both 0, as here, nothing: it serves whoever connects. Each value not",
+                   "0 is a deadline of its own, and it exits 1 when one runs out: no consumer",
+                   "connected within connect_seconds of its start, or none came back within",
+                   "reconnect_seconds of the last one lost: its process died or its connection",
+                   "broke. A released client starts none, even the last. Section consumer_left",
+                   "runs for each consumer that left, consumers_gone when a deadline ran out."],
+            "connect_seconds": 0, "reconnect_seconds": 0
+        },
         "steps": [{
             NOTE: ["For a consumer that drives a scenario and then exits, branching included;",
                    "delete it only for one that stays up and reacts. The generator writes the",
-                   "sequencing, and each step that awaits something gets one marker for its check.",
-                   "send: a request, with args {parameter: C++ value}; an enum value is spelled",
-                   "whole, as \"GateTypes::Quality::Good\". await: a response, a broadcast or an",
-                   "attribute; a request with an answer awaits its response unless the step",
-                   "names another. wait: milliseconds, instead of await. Several requests in",
-                   "flight: each sends with wait: 1, then one step that only awaits the answer",
-                   "collects them all: its check records each by an answer field that names it",
-                   "(an id the request sent or the provider gave, in the answer) and stay()s",
-                   "until every one is in.",
+                   "sequencing; a step that awaits gets one marker for its check, one that waits",
+                   "none. send: a request, with args {parameter: C++ value}; an enum value is",
+                   "spelled whole, as \"GateTypes::Quality::Good\", an expression \"raw:<c++>\".",
+                   "await: a response, a broadcast or an attribute; a request with an answer",
+                   "awaits its response unless the step names another. wait: milliseconds,",
+                   "instead of await. Several requests in flight: each sends with wait: 1, then",
+                   "one step that only awaits the answer collects them all, each kept until it",
+                   "runs: its check records each by an answer field that names it (an id the",
+                   "request sent or the provider gave) and stay()s until every one is in. A step",
+                   "that sends nothing and awaits an update or a broadcast also takes the latest",
+                   "one no step checked that arrived since the last request a step sent that",
+                   "service; a broadcast several such steps await is kept for each: the latest as",
+                   "many as there are such steps.",
                    "Every step sends, awaits or waits, and one that only awaits is a step too;",
                    "a check alone is not a step.",
-                   "Steps run in order and the run exits 0 after the last. A check calls fail(),",
-                   "stay() to wait for the next arrival it awaits, or go_to(Step::Name) to loop.",
-                   "until: {parameter: value}, for what arrives more than once: the step holds",
-                   "until one arrives with those values.",
-                   "One step per request sent or change awaited in turn, not one per arrival:",
-                   "a stream of updates is one step that stay()s. A task line that acts, waits",
-                   "and acts again is several steps, and the last of them prints it, only",
-                   "after its check compared what the line states. A step",
-                   "starting work which takes time awaits what says it finished (a broadcast",
-                   "sent at its end, or an attribute until a value only that work produces)",
-                   "before a later step or a go_to() sends again.",
+                   "Steps run in order; the run exits 0 after the last or at go_to(Step::Done). A",
+                   "check calls fail(), stay() for the next arrival it awaits, or go_to(Step::Name).",
+                   "until: {parameter: value as in args}, for what arrives more than once: the",
+                   "step holds until one arrives with them.",
+                   "One step per request sent or change awaited in turn, not one per arrival: a",
+                   "stream of updates is one step that stay()s. A task line that acts, waits and",
+                   "acts again is several steps, and the last of them prints it, only after its",
+                   "check compared what the line states. A step starting work which takes time",
+                   "awaits what says it finished before a later step or a go_to() sends again.",
                    "An attribute's first update is its value on subscribing, still the one from",
                    "before the first step's request, so an until on a value it can hold before",
                    "the work (idle, closed, 0) ends the step at once. Await a value only the",
@@ -3415,20 +3631,15 @@ TEMPLATE = {
                    "at the work's end (on every call, several values together). One provider's",
                    "messages arrive in the order it sent them; on subscribing, the value the first",
                    "step awaits from it comes after its other values; two providers' in no order.",
-                   "role: a provider role this program uses; the step sends to and awaits it",
-                   "instead. A step collects the answers of one role: one per role in flight."],
+                   "role: one of this program's \"uses\" roles, spelled as there; the step sends to and",
+                   "awaits it instead. A step collects the answers of one role: one per role in flight."],
             "name": "", "role": "", "send": "", "args": {}, "await": "", "until": {}, "wait": 0,
             "description": ""
         }]
     }],
     "machines": [{
-        NOTE: ["A .fsml, only when behaviour depends on what happened before; delete this",
-               "section otherwise. The test: yes when the answer to an input depends on what",
-               "came before -- a phase, a mode, a sequence that must not be skipped. A handler",
-               "starting with if (mPhase == ...) is a state machine already, written where it",
-               "cannot be read. No when each request is answered from its arguments and the",
-               "stored data, which most services are. Decide it here, not from the format page.",
-               "The machine lives inside the provider of the interface that names it with",
+        NOTE: ["A .fsml, only when the test of the runbook's section 4 holds; in doubt, none:",
+               "delete this section otherwise. The machine lives inside the provider of the interface that names it with",
                "\"machine\": \"<its name>\" and is not part of the contract: consumers see",
                "requests and broadcasts, never states. What it declares",
                "the bodies do not carry, so giving it up means writing the same logic by hand.",
@@ -3436,6 +3647,7 @@ TEMPLATE = {
                "action performs an effect, and every decision is a guard here.",
                "Every name a state uses is declared in a list of this machine. A trigger, a",
                "timer and an event never share a name; a state name is unique across levels.",
+               "Attribute X has accessors x() and set_x(), so no trigger is named X, x or set_x.",
                "attributes: what guards compare and set assigns, each with its initial value;",
                "a contract attribute of the same name is another value, set by provider code.",
                "conditions: a question a guard asks the code. actions: an effect the code runs."],
@@ -3455,14 +3667,15 @@ TEMPLATE = {
                    "guard holds is taken: the guarded ones first, the fallback last.",
                    "guard: [left, op, right] with op eq ne lt le gt ge; {call: condition, args:",
                    "{param: value}}; {all: [...]}, {any: [...]}, {not: ...}. An operand is a",
-                   "declared name, or param:x attr:X const:X lit:text raw:c++, as is a set value.",
+                   "declared name, or param:x attr:X const:X lit:text raw:c++, as is a set value",
+                   "or an arg; the text of a String is quoted for you.",
                    "set: {Attribute: value}, applied before do. do, entry and exit list: action,",
-                   "start Timer, stop Timer, send Event, or {call: action, args: {param: value}}.",
-                   "kind: empty, final or history. A composite has its own initial and states;",
-                   "its final substate ends the level and sends final_event, which a transition",
-                   "of the composite takes. A history substate goes in the states of the",
-                   "composite it resumes; a transition of a state outside that composite",
-                   "targets it to resume where it left off.",
+                   "start Timer (ignored while it runs), stop Timer, send Event, or {call: action,",
+                   "args: {param: value}}. kind: empty, final or history. A composite has its own",
+                   "initial and states; its final substate ends the level and sends final_event,",
+                   "which a transition of the composite takes. A history substate goes in the",
+                   "states of the composite it resumes; a transition of a state outside that",
+                   "composite targets it to resume where it left off.",
                    "submachine: a machine of this design run inside this state instead of",
                    "states; several states hosting it write it once (--example submachine)."],
             "name": "", "kind": "", "entry": [], "exit": [],
@@ -3495,7 +3708,7 @@ TEMPLATE = {
                "(gen_docs.py --example programs), not a source. file is <dir>/<Name>.hpp or",
                ".cpp, <dir> the folder under src/ of the program that compiles it (provider",
                "or consumer without programs, none in local mode). Each gets one worksheet",
-               "section that is the whole file, filled by the bodies call like any other; a",
+               "section that holds its code, filled by the bodies call like any other; a",
                ".cpp is compiled into that program."],
         "file": "", "description": ""
     }]
@@ -3521,7 +3734,7 @@ FEATURES = {
     'machine': [('machines',)],
     'timers': [('interfaces', 'timers')],
     'workers': [('interfaces', 'workers')],
-    'steps': [('interfaces', 'driver'), ('interfaces', 'steps')],
+    'steps': [('interfaces', 'driver'), ('interfaces', 'consumers'), ('interfaces', 'steps')],
     'sources': [('sources',)],
 }
 FEATURE_FILE = 'areg-project.json'
@@ -3600,11 +3813,35 @@ def delivered_features(spec_path):
     return named if isinstance(named, list) else None
 
 
+def without_notes(node):
+    """A template block with its notes taken out."""
+    if isinstance(node, dict):
+        return {key: without_notes(value) for key, value in node.items() if key != NOTE}
+    if isinstance(node, list):
+        return [without_notes(value) for value in node]
+    return node
+
+
+def feature_shape(feature):
+    """Where each block of one feature goes in design.json, and its keys."""
+    if feature == 'machine':
+        return ['shape: gen_docs.py --example machine']
+    lines = []
+    for block in FEATURES[feature]:
+        node = TEMPLATE[block[0]] if len(block) == 1 else TEMPLATE[block[0]][0][block[1]]
+        lines.append('shape, {}: {}'.format(
+            'at the top' if len(block) == 1 else 'a key of its interface',
+            render({block[-1]: without_notes(node)})))
+    return lines
+
+
 def print_rules(features):
-    """The template's rules of each feature named, wrapped."""
+    """The template's rules of each feature named, wrapped, then the shape of its blocks."""
     for feature in features:
         print('== {}'.format(feature))
         for line in textwrap.wrap(feature_rules(feature), 88):
+            print(line)
+        for line in feature_shape(feature):
             print(line)
 
 
@@ -3649,6 +3886,13 @@ def review(project, skipped):
               'The document is written and this asks for no change: an entry left as '
               'the template spells it is not part of the design.'
               .format(skipped, 'y' if skipped == 1 else 'ies'))
+    for spec in project['interfaces']:
+        if isinstance(spec, dict) and spec.get('steps') \
+                and driver_of(spec)['connect_seconds'] == 0:
+            print('  note  the driver of "{}" has "connect_seconds": 0, so a consumer '
+                  'started without its provider waits for it for ever and never exits. '
+                  'A number of seconds ends that run with exit 1.'
+                  .format(spec.get('name', '?')))
     unread = {}
     for spec in project['machines']:
         for name in unread_attributes(spec):
@@ -3717,12 +3961,23 @@ def review(project, skipped):
                                                 ', '.join(states) or 'NO STATE'))
             for name in unanswered_requests(project, spec):
                 where = states_without(spec, name)
+                hosting = hosts_taking(project, spec, name)
+                hosted = [state for state in where if state in hosting]
+                where = [state for state in where if state not in hosting]
                 if where:
                     print('  note  {0}: request "{1}" reaches it through {1}(), and no '
                           'transition takes it in {2}: sent there, it is never answered '
                           'unless request_{1} answers when {1}() returns false. Give it '
                           'a transition in those states, a refusal too.'
                           .format(spec.get('name', '?'), name, ', '.join(where)))
+                if hosted:
+                    print('  note  {0}: request "{1}" in {2} is taken by the machine each '
+                          'hosts ({3}), not by {1}(), which returns false there: '
+                          'request_{1} then calls that state\'s forwarder, mFsm.{1}_<state>(...) '
+                          'as the worksheet spells it. A transition of {0} on "{1}" in those '
+                          'states would take it from the hosted machine.'
+                          .format(spec.get('name', '?'), name, ', '.join(hosted),
+                                  ', '.join(sorted(set(hosting[state] for state in hosted)))))
     # The documents are legitimate, so this is a note and not a refusal. It is said
     # in the words build_project.py refuses with, several steps later, and it is said
     # on both paths: build_project.py passes --chained, so a note only the bare call
@@ -3742,24 +3997,42 @@ def review(project, skipped):
               'Declare on each service the machine its provider runs: "machine".'
               .format(len(top), ', '.join(str(name) for name in top)))
 
+EXAMPLE_NAMES = ('service', 'programs', 'submachine', 'machine', 'worker', 'workers', 'timers',
+                 'steps', 'sources')
+
+
+class ExampleNames(argparse.Action):
+    """--example names, each value split at its commas, as --features takes them."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        names = [part for value in values for part in value.split(',') if part]
+        for name in names:
+            if name not in EXAMPLE_NAMES:
+                parser.error('argument --example: invalid choice: {!r} (choose from {})'
+                             .format(name, ', '.join(EXAMPLE_NAMES)))
+        setattr(namespace, self.dest, (getattr(namespace, self.dest) or []) + names)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--spec', action='append', default=[],
                         help='a JSON description; pass it once per spec file')
     parser.add_argument('--outdir', help='the directory the documents are written to')
-    parser.add_argument('--example', nargs='*', action='extend',
-                        choices=['service', 'programs', 'submachine', 'machine', 'worker'],
-                        help='print a whole spec to copy, and write nothing; several names '
-                             'print several in one call, "service" when none is named. '
+    parser.add_argument('--example', nargs='*', action=ExampleNames,
+                        metavar='{' + ','.join(EXAMPLE_NAMES) + '}',
+                        help='print a whole spec to copy, and write nothing; several names, '
+                             'separated by spaces or commas, print several in one call, '
+                             '"service" when none is named. '
                              '"programs" prints one of several services in several '
                              'programs: roles, uses, threads and deployments. "submachine" '
                              '("machine" too) prints a timed machine hosted from two states '
                              'and run N times; "service" already holds a machine. "worker" '
-                             'prints a provider with a worker thread')
+                             'prints a provider with a worker thread; "timers", "steps" and '
+                             '"sources" print their rules and shape, as --rules does')
     parser.add_argument('--template', metavar='PATH',
                         help='write a spec with every key present and empty, each section '
                              'with its note, to fill in. A file there that carries work is '
-                             'never replaced')
+                             'never replaced. "-" prints it and writes nothing')
     parser.add_argument('--features', metavar='LIST',
                         help='with --template, the optional blocks it holds, comma-separated: '
                              'machine, timers, workers, steps, sources; an empty list writes '
@@ -3785,6 +4058,9 @@ def main():
         names = list(dict.fromkeys(EXAMPLE_ALIASES.get(name, name)
                                    for name in args.example or ['service']))
         for name in names:
+            if name in FEATURES:
+                print_rules([name])
+                continue
             if len(names) > 1:
                 print('== gen_docs.py --example {}'.format(name))
             print(render({'service': EXAMPLE, 'programs': EXAMPLE_PROGRAMS,
@@ -3795,6 +4071,9 @@ def main():
         return 0
     if args.template:
         features = None if args.features is None else features_of(args.features)
+        if args.template == '-':
+            print(render(template_for(features)))
+            return 0
         if write_template(args.template, features) == 'work':
             fail('{} already carries a design, and a template never replaces one. Fill '
                  'that file, or name another path.'.format(args.template))
@@ -3829,7 +4108,7 @@ def main():
     check_unique_names(project)
     cross_check(project)
     problems = []
-    for check in (check_sequences, check_drivers, check_service_timers, check_workers,
+    for check in (check_sequences, check_drivers, check_consumers, check_service_timers, check_workers,
                   check_final_entry, check_programs):
         with gathering(problems), contextlib.suppress(Refused):
             check(project)

@@ -25,9 +25,8 @@ Two tests that settle most cases:
 - **Would a second consumer make sense?** If yes it is an interface. If the answer is
   "only this one caller, ever", it is a method.
 
-If both sides call each other, that is **two interfaces**, one provided by each side.
-An interface is one-directional by construction: consumers call requests and read
-attributes, providers answer and publish.
+An interface is one-directional: consumers call requests and read attributes,
+providers answer and publish.
 
 ## 2. What goes in the contract?
 
@@ -47,18 +46,14 @@ Rules that follow from the table:
   subscribing: neither reaches a consumer before it subscribes. A later subscriber of
   an attribute is still sent the current value, with an `areg::DataState` saying
   whether it is valid yet.
-- Where several values are reported together **and** a late subscriber must still
-  learn the latest, publish that one as an attribute beside the broadcast:
-  `recipes/03-attributes-and-broadcast/` is that pair.
+- A broadcast with an attribute beside it for a late subscriber:
+  `recipes/03-attributes-and-broadcast/`.
 - **An attribute says what something is, not that something happened.** A value that
   leaves and returns (idle, busy, idle) looks unchanged; the first one a subscriber
   gets is from before anything it asks next. That a job finished is a broadcast or a
   response.
-- One provider's messages reach a consumer in the order it sent them; two providers'
-  in no order.
 - A consumer that polls with a request wants an **attribute**. Attributes exist so
   round trips do not.
-- Telling everyone is a **broadcast**, not a response.
 - A request needs a response only when the caller must know the outcome. A request
   with nothing to report is declared without one.
 
@@ -70,7 +65,6 @@ instances, deployments: `gen_docs.py --example programs`.
 
 - One component per role, not per interface. A role name is unique in its process, and
   a public one in the network: `mtrouter` rejects a second provider.
-- A consumer names the service by that role name, character for character.
 
 A **thread** is a dispatcher. Every handler of every component in it runs there, one
 at a time, in order. So the thread boundary is a **blocking** boundary, not a
@@ -87,8 +81,8 @@ performance one:
   call that never returns: `37-threads.md` section 2. Either hands its result to its
   component as a custom event (`23-events.md`).
 - Components that only exchange messages may share a thread. Sharing is cheaper.
-
-Start with a thread per component. Merge later, with a reason.
+- A part stopped and restarted at run time stays loaded and calls
+  `notify_on_<attribute>_update(false)`, `notify_on_broadcast_<name>(false)`, then `(true)`.
 
 ## 4. How many processes?
 
@@ -107,14 +101,8 @@ A `Private` interface consumed from another process never connects, and nothing 
 
 ## Is a state machine needed?
 
-Yes when the answer to an input depends on what came before -- a phase, a mode, a
-sequence that must not be skipped. A handler that starts with `if (mPhase == ...)` is
-a state machine already, written where it cannot be read.
-
-No when each request is answered from the arguments and the stored data. Most are.
-
-Answer it here, not in `22-state-machine.md`: that page is the format, not the
-decision. Without one, the same logic is written by hand in the bodies. It lives in the service that controls what it
+The test is `01-runbook.md` section 4; in doubt, write none. `22-state-machine.md` is
+the format, not the decision. A machine lives in the service that controls what it
 describes (`"machine"` on that interface), not in the contract: consumers see requests
 and broadcasts, never states. Shared by several: `24-component.md`.
 

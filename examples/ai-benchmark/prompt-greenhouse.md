@@ -85,8 +85,8 @@ step 6: south accepted, cooling, settled at 22
 step 7: north 20, centre 16, south 22
 ```
 
-Then exit. **Exit code 0 if every expectation held, non-zero otherwise**, printing
-which step failed. The console must survive the zone host being started after it.
+Then exit. **Exit code 0 if every expectation held, non-zero otherwise**.
+The console must survive the zone host being started after it.
 
 ### Proving it
 

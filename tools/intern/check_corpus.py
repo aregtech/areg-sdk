@@ -507,7 +507,7 @@ TOOLS = ['setup_project.py', 'gen_skeleton.py', 'fsml_layout.py', 'run_scenarios
 # set growing one locally-justified paragraph at a time: raising this number is a
 # deliberate edit in a reviewed file, and the commit that raises it says what it bought.
 # The headroom is deliberately small: a ceiling with room in it ratchets nothing.
-CORPUS_CEILING = 204316
+CORPUS_CEILING = 204603
 
 PAGE_CEILING = 8 * KB
 # The stop the exception mechanism did not have. An entry in .budgets raises the
@@ -517,14 +517,10 @@ PAGE_CEILING = 8 * KB
 # moved into the schema, and the exception mechanism cannot decide otherwise.
 PAGE_HARD_CEILING = 20 * KB
 ENTRY_TARGET = 10 * KB
-# What AGENTS.md is allowed while it is over the target, and why. Everything that is
-# stated at its point of use has come out: the worksheet format, which the worksheet
-# prints; the two lookup tools, described once at the refusal they answer; the
-# requirements check-env runs; the runbook routed twice. What is left is the routing
-# table, the tool table and section 6, whose ten one-line rules --audit-prohibitions
-# matches against api.json one by one. Over this size is a failure, not a warning:
+# What AGENTS.md is allowed. It is a router: the routing table, the installation, the
+# golden path, the tools and where the rules are listed. Over this size is a failure:
 # the page may shrink without a commit here and may not grow.
-ENTRY_ALLOWED = 11776
+ENTRY_ALLOWED = ENTRY_TARGET
 RULE_SUMMARY_TARGET = 300
 DUPLICATION_TARGET = 0.02
 
@@ -956,53 +952,26 @@ def check_prohibitions(report):
             continue
         report.fail('prohibition', '{} is detected, but no repair task proves it '
                     'still fires'.format(rule['id']))
-    # AGENTS.md states how many rules the checker reports. A rule added to
-    # api.json and not to that sentence leaves the entry file understating itself.
-    stated = data.get('prohibitions', [])
-    words = ('zero one two three four five six seven eight nine ten eleven twelve '
-             'thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty'
-             ).split()
-    count = len(stated)
-    spelled = words[count] if count < len(words) else str(count)
-    entry = read('AGENTS.md')
-    if 'all {}'.format(spelled) not in entry:
-        report.fail('prohibition', 'AGENTS.md does not say check_contract.py reports '
-                    'all {} rules api.json states'.format(spelled))
+    # AGENTS.md lists no rule but the generated-file one: it routes to the checker,
+    # whose --list prints every prohibition of api.json, and to api.json itself.
+    section = re.search(r'\n## 6\.(.*?)\n## 7\.', read('AGENTS.md'), re.DOTALL)
+    routes = ('check_contract.py --list', '"prohibitions"', 'docs/agent/api.json')
+    if section is None or any(route not in section.group(1) for route in routes):
+        report.fail('prohibition', 'AGENTS.md section 6 does not route to {}, the full '
+                    'list of rules'.format(' and '.join(routes)))
     else:
-        report.ok('prohibition', 'AGENTS.md states the {} rules api.json carries'
-                  .format(spelled))
-
-    # A reader who counts finds the two groups section 6 splits itself into, not the
-    # total. The 2026-09-14 audit counted 18 where the sentence said nineteen: the
-    # groups have to add up to it, and the first group has to be the bullets there
-    # actually are.
-    section = entry[entry.find('## 6. Never'):]
-    section = section[:section.find('\n## ')] if '\n## ' in section else section
-    bullets = len(re.findall(r'^- ', section, re.M))
-    first = re.search(r'The (\w+) below', section)
-    rest = re.search(r'The other (\w+) are', section)
-    if not first or not rest:
-        report.fail('prohibition', 'section 6 of AGENTS.md no longer says how many '
-                                   'rules each of its two groups carries, so a reader '
-                                   'counting them cannot reach the stated total')
-    elif first.group(1) not in words or rest.group(1) not in words:
-        report.fail('prohibition', 'section 6 of AGENTS.md counts its groups as "{}" '
-                    'and "{}", which are not numbers a reader can add'
-                    .format(first.group(1), rest.group(1)))
-    else:
-        named = words.index(first.group(1))
-        others = words.index(rest.group(1))
-        if named != bullets:
-            report.fail('prohibition', 'section 6 of AGENTS.md says "{}" rules stand '
-                        'below it and writes {} bullet(s)'.format(first.group(1), bullets))
-        elif named + others != count:
-            report.fail('prohibition', 'section 6 of AGENTS.md splits its rules into {} '
-                        'and {}, which is {}; api.json states {}'
-                        .format(named, others, named + others, count))
+        listed = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'agent',
+                                                              'check_contract.py'), '--list'],
+                                capture_output=True, text=True).stdout
+        absent = [r['id'] for r in data.get('prohibitions', [])
+                  if not re.search(r'^{}\s'.format(re.escape(r['id'])), listed, re.M)]
+        if absent:
+            report.fail('prohibition', 'check_contract.py --list, where AGENTS.md section 6 '
+                        'routes, omits {}'.format(', '.join(absent)))
         else:
-            report.ok('prohibition', 'the {} bullets and the {} one-line fixes of '
-                      'AGENTS.md section 6 add up to the {} rules api.json states'
-                      .format(named, others, count))
+            report.ok('prohibition', 'AGENTS.md section 6 routes to check_contract.py '
+                      '--list, which prints all {} prohibitions of api.json'
+                      .format(len(data.get('prohibitions', []))))
 
     report.ok('prohibition', '{} of {} rules are stated, detected and proven'
               .format(len(proven & {r['id'] for r in rules}), len(rules)))
@@ -2299,7 +2268,7 @@ def check_duplication(report):
 
 
 def check_generated_code(report):
-    if 'Never edit a generated file' not in read('AGENTS.md'):
+    if 'Never edit generated code: what `tools/codegen.jar` writes' not in read('AGENTS.md'):
         report.fail('generated', 'AGENTS.md does not state the rule against editing '
                     'generated files')
     shipped = []
@@ -2861,8 +2830,11 @@ def run():
     check_peer_loss_branch(report)
     check_peer_lost_named(report)
     check_bodies_read_back(report)
+    check_section_spelling(report)
+    check_set_first_shared(report)
     check_internal_names(report)
     check_generated_defects(report)
+    check_late_set_resent(report)
     check_step_driver(report)
     check_answer_queue(report)
     check_answer_until(report)
@@ -2881,6 +2853,9 @@ def run():
     check_shape_facts(report)
     check_point_facts(report)
     check_programs_gathered(report)
+    check_used_loss(report)
+    check_consumers_watch(report)
+    check_kept_scenarios_gain_runs(report)
     check_late_arrival(report)
     check_self_transition(report)
     check_step_fall_through(report)
@@ -2937,12 +2912,20 @@ def run():
     check_own_sources(report)
     check_watcher_connect(report)
     check_role_steps(report)
+    check_role_answers_apart(report)
     check_used_clients(report)
     check_removed_marker_body(report)
     check_owner_forward(report)
+    check_marker_twice_in_file(report)
+    check_tail_repeat(report)
     check_answer_file(report)
     check_peer_lost_scenario(report)
+    check_generated_proofs(report)
+    check_worksheet_changes_shown(report)
+    check_failed_call_tail(report)
+    check_failed_scenarios_tail(report)
     check_peer_hold_midrun(report)
+    check_timer_restart(report)
     check_stepped_evidence(report)
     check_shared_request_action(report)
     check_provider_timers(report)
@@ -4115,7 +4098,8 @@ def check_feature_router(report):
                                 'every feature: {}'.format(', '.join(unnamed) or 'the flag'))
         return
     optional = {('machines',), ('interfaces', 'timers'), ('interfaces', 'workers'),
-                ('interfaces', 'driver'), ('interfaces', 'steps'), ('sources',)}
+                ('interfaces', 'driver'), ('interfaces', 'consumers'), ('interfaces', 'steps'),
+                ('sources',)}
     routed = set(block for blocks in gen_docs.FEATURES.values() for block in blocks)
     if routed != optional:
         report.fail('features', 'the feature blocks are not the optional ones; core cut: '
@@ -4213,12 +4197,18 @@ def check_feature_router(report):
                           'left out and then filled is named with gen_docs.py --rules')
 
 
-# Two defects planted in the shape the generator writes, not in a hand-made sample.
+# Defects planted in the shape the generator writes, not in a hand-made sample.
 # Each is an anchor the generated consumer carries and the text that replaces it.
 GENERATED_DEFECTS = (
     ('P-06', 'a blocking call in service_connected',
      '// Subscriptions are made here, and again after every reconnection.',
      'areg::Thread::sleep(1000);'),
+    ('P-06', 'a thread join in service_connected',
+     '// Subscriptions are made here, and again after every reconnection.',
+     'std::thread worker; worker.join();'),
+    ('B-08', 'a member call an areg class does not declare',
+     '// Subscriptions are made here, and again after every reconnection.',
+     'areg::String text; text.made_up_call();'),
     ('P-05', 'quitting where a lost provider arrives',
      '// TODO(you) peer_lost',
      'quit_with(1);   // TODO(you) peer_lost'),
@@ -4236,12 +4226,52 @@ GENERATED_DEFECTS = (
      'areg::ArrayList<int> seen; auto first = seen.begin();'),
 )
 
+# Code planted the same way that must not raise the rule named with it.
+GENERATED_CLEAN = (
+    ('P-06', 'a helper of its own named join',
+     '// Subscriptions are made here, and again after every reconnection.',
+     'struct Owner { void join(uint32_t) {} } owner; owner.join(1u);'),
+    ('B-08', 'a member of another object named like an areg variable',
+     '// Subscriptions are made here, and again after every reconnection.',
+     'const areg::String bay{ "b" }; entry->bay->request_suspend();'),
+)
+
 
 # What a spec means, and what the documents it generates must say. Each case is a
 # spec, the run it expects, and what the output must and must not carry. Every one of
 # them was a silent change of meaning: accepted input, exit 0, a document saying
 # something else.
 SPEC_SEMANTICS = (
+    ('an empty text is a String argument a step sends',
+     {"interfaces": [{"name": "Panel", "requests": [
+         {"name": "command", "params": [{"name": "value", "type": "String"}],
+          "answer": [{"name": "done", "type": "bool"}]}],
+         "steps": [{"name": "blank", "send": "command", "args": {"value": ""},
+                    "await": "command"}]}]},
+     0, [], []),
+    ('an empty text is no number a step sends',
+     {"interfaces": [{"name": "Dial", "requests": [
+         {"name": "turn", "params": [{"name": "value", "type": "uint32"}],
+          "answer": [{"name": "done", "type": "bool"}]}],
+         "steps": [{"name": "blank", "send": "turn", "args": {"value": ""},
+                    "await": "turn"}]}]},
+     2, [], []),
+    ('an empty text is a String value a transition sets',
+     {"machines": [{"name": "Label", "triggers": ["go"], "initial": "Idle",
+                    "actions": [{"name": "show"}],
+                    "attributes": [{"name": "Text", "type": "String", "value": "x"}],
+                    "states": [{"name": "Idle", "transitions": [
+                        {"on": "go", "to": "Done", "set": {"Text": ""}, "do": ["show"]}]},
+                        {"name": "Done"}]}]},
+     0, ['Attribute="Text" Source="Value" Value="&quot;&quot;"'], []),
+    ('an empty text is no number',
+     {"machines": [{"name": "Count", "triggers": ["go"], "initial": "Idle",
+                    "actions": [{"name": "show"}],
+                    "attributes": [{"name": "Hits", "type": "uint32", "value": 1}],
+                    "states": [{"name": "Idle", "transitions": [
+                        {"on": "go", "to": "Done", "set": {"Hits": ""}, "do": ["show"]}]},
+                        {"name": "Done"}]}]},
+     2, [], []),
     ('a response that carries no value',
      {"interfaces": [{"name": "NoArg",
                       "requests": [{"name": "ping", "answer": []}]}]},
@@ -4730,6 +4760,9 @@ def runbook_section(number):
     return ''
 
 
+# The most bytes one printed call carries before the Copilot harness saves it to a file.
+TEMPLATE_PRINTED_MOST = 20224
+
 # Text that sends a run past the design request: (file, phrase, what it does).
 DESIGN_DETOURS = (
     (('AGENTS.md',), '05-design.md`, before writing any file',
@@ -4753,13 +4786,28 @@ def check_design_request(report):
                     'of its own, although the scaffold command checks the root')
         return
     design = runbook_section(3)
-    missing = [name for name in ('in one request', 'gen_docs.py --example', '05-design.md',
+    missing = [name for name in ('in one request', 'the scaffold\'s',
+                                 'gen_docs.py --template - --features <list>',
+                                 'gen_docs.py --example', '05-design.md',
                                  '22-state-machine.md', 'depends on what came before',
                                  'Open nothing else')
                if name not in design]
     if missing:
         report.fail('design-request', '01-runbook.md section 3 does not name the design '
                     'request; it lacks: {}'.format(', '.join(missing)))
+        return
+    sys.path.insert(0, os.path.join(ROOT, 'tools', 'agent'))
+    try:
+        import gen_docs
+    except Exception as failure:                    # noqa: BLE001 - reported, not raised
+        report.fail('design-request', 'gen_docs.py does not import: {}'.format(failure))
+        return
+    printed = len((gen_docs.render(gen_docs.template_for(None)) + '\n').encode('utf-8'))
+    if printed > TEMPLATE_PRINTED_MOST:
+        report.fail('design-request', 'gen_docs.py --template - prints {} bytes with every '
+                    'feature, over the {} a harness keeps in the conversation: the design '
+                    'request then reads it back from a file'
+                    .format(printed, TEMPLATE_PRINTED_MOST))
         return
     if not all(phrase in runbook_section(4) for phrase in ('whole', '--write design.json')):
         report.fail('design-request', '01-runbook.md section 4 does not say design.json '
@@ -4803,8 +4851,9 @@ def check_design_request(report):
         report.fail('design-request', 'the scaffold does not name design.json as the one '
                     'file of the project to read')
         return
-    report.ok('design-request', 'the runbook names one design request after the scaffold, '
-              'the scaffold refuses a root inside the SDK, and no page routes past it')
+    report.ok('design-request', 'the runbook names one design request, the scaffold\'s, '
+              'with the template printed under {} bytes; the scaffold refuses a root inside '
+              'the SDK, and no page routes past it'.format(TEMPLATE_PRINTED_MOST))
 
 
 # The scenario rules, each where it is used: (where, phrase).
@@ -4813,7 +4862,7 @@ STEP_RULES_AT_USE = (
     ('the template steps note', 'is several steps, and the last of them prints it'),
     ('the template steps note', 'awaits what says it finished'),
     ('the template steps note', 'two providers\' in no order'),
-    ('the template steps note', 'role: a provider role this program uses'),
+    ('the template steps note', 'role: one of this program\'s "uses" roles'),
     ('the template steps note', 'Every step sends, awaits or waits'),
     ('the worksheet scenarios.json header', 'One line per acceptance item'),
 )
@@ -5057,6 +5106,90 @@ def check_base_api_on_demand(report):
               'lacks, beside api_help.py, and the list is a floor')
 
 
+# P-20 in the generated example: the consumer's broadcast handler reads Width, and the
+# provider sends the broadcast before set_width(). Sent once, the handler reads the old
+# width and the rule reports it; sent again after the set, that second broadcast carries
+# the new width and the rule stays quiet.
+LATE_SET_READ = ('    // TODO(you) broadcast_gate_moved: what this broadcast means for the scenario.',
+                 '    areg::DataState state;\n    if (this->width(state) != width) { return; }')
+LATE_SET_SENT = ('    // TODO(you) request_widen: the rule this request carries out.',
+                 '    broadcast_gate_moved(by, GateTypes::Reading());\n    set_width(by);')
+LATE_SET_AGAIN = '\n    broadcast_gate_moved(by, GateTypes::Reading());'
+# The width copied into a member by its update handler, and that member read by the
+# broadcast handler: P-20, naming the member.
+LATE_SET_COPY = (('        // TODO(you) update_width: the new value is ready to use.',
+                  '        mSeenWidth = Width;'),
+                 (LATE_SET_READ[0], '    if (mSeenWidth != width) { return; }'))
+
+
+def check_late_set_resent(report):
+    """P-20 reports a handler reading a value set after its message, not one sent again,
+    names a member copy it reads, and leaves out a read outside the written body of a
+    file that has one."""
+    tools = os.path.join(ROOT, 'tools', 'agent')
+    holder = tempfile.mkdtemp()
+    here = os.getcwd()
+    try:
+        os.chdir(holder)
+        made = generate_application(tools, 'lateset')
+        provider = os.path.join('src', 'provider', 'GateServiceProvider.cpp')
+        if not os.path.isfile(made) or not os.path.isfile(provider):
+            report.fail('p20-resend', made if not os.path.isfile(made)
+                        else 'the example no longer writes ' + provider)
+            return
+        with open(made, encoding='utf-8') as handle:
+            consumer = handle.read()
+        with open(provider, encoding='utf-8') as handle:
+            pristine = handle.read()
+        if LATE_SET_READ[0] not in consumer or LATE_SET_SENT[0] not in pristine:
+            report.fail('p20-resend', 'the example application no longer carries the '
+                        'broadcast_gate_moved and request_widen markers P-20 is planted at')
+            return
+        sys.path.insert(0, tools)
+        import fill_markers
+        copied = consumer
+        for old, new in LATE_SET_COPY:
+            copied = copied.replace(old, new, 1)
+        written = consumer.replace(LATE_SET_READ[0], '\n'.join(
+            fill_markers.anchored(['    (void)width;'], '    ', 'broadcast_gate_moved')
+            + [LATE_SET_READ[1]]), 1)
+        found = {}
+        for shape, source, body in (
+                ('once', consumer.replace(*LATE_SET_READ, 1), LATE_SET_SENT[1]),
+                ('again', consumer.replace(*LATE_SET_READ, 1),
+                 LATE_SET_SENT[1] + LATE_SET_AGAIN),
+                ('member', copied, LATE_SET_SENT[1]),
+                ('generated', written, LATE_SET_SENT[1])):
+            with open(made, 'w', encoding='utf-8', newline='\n') as handle:
+                handle.write(source)
+            with open(provider, 'w', encoding='utf-8', newline='\n') as handle:
+                handle.write(pristine.replace(LATE_SET_SENT[0], body, 1))
+            done = subprocess.run([sys.executable, os.path.join(tools, 'check_contract.py'),
+                                   '.', '--strict', '--allow-todo'],
+                                  capture_output=True, text=True)
+            said = done.stdout + done.stderr
+            found[shape] = 'P-20' in said and (shape != 'member' or 'reads mSeenWidth' in said)
+        if not found['once']:
+            report.fail('p20-resend', 'P-20 misses a broadcast sent before the set_width() '
+                        'its handler reads')
+        elif found['again']:
+            report.fail('p20-resend', 'P-20 reports a broadcast that is sent again after '
+                        'set_width(), though that second one carries the new width')
+        elif not found['member']:
+            report.fail('p20-resend', 'P-20 misses, or does not name, a member that '
+                        'on_width_update() copies the width into and the broadcast handler reads')
+        elif found['generated']:
+            report.fail('p20-resend', 'P-20 counts a read outside the written body of a file '
+                        'that has one')
+        else:
+            report.ok('p20-resend', 'P-20 reports a value set after its message, names a member '
+                      'copy, and leaves out a message sent again after the set and a read '
+                      'outside the written bodies')
+    finally:
+        os.chdir(here)
+        shutil.rmtree(holder, ignore_errors=True)
+
+
 def check_generated_defects(report):
     """Every prohibition is checked against the source the generator itself writes.
 
@@ -5104,20 +5237,36 @@ def check_generated_defects(report):
                             'writes, though it reports the same defect in a handler '
                             'declared inline'.format(rule, what))
                 return
+        for rule, what, anchor, planted in GENERATED_CLEAN:
+            if anchor not in pristine:
+                report.fail('generated-defects',
+                            'the generated consumer no longer carries "{}", so {} '
+                            'cannot be planted where it belongs'.format(anchor, what))
+                return
+            with open(made, 'w', encoding='utf-8', newline='\n') as handle:
+                handle.write(pristine.replace(anchor, planted, 1))
+            found = contract()
+            if rule in found:
+                report.fail('generated-defects',
+                            '{} reports {}, which is no defect: '.format(rule, what)
+                            + next(line for line in found.splitlines() if rule in line))
+                return
         with open(made, 'w', encoding='utf-8', newline='\n') as handle:
             handle.write(pristine)
         report.ok('generated-defects',
-                  'the generated application is clean, and {} planted defect(s) in it '
-                  'are reported'.format(len(GENERATED_DEFECTS)))
+                  'the generated application is clean, {} planted defect(s) in it are '
+                  'reported and {} planted look-alike(s) are not'
+                  .format(len(GENERATED_DEFECTS), len(GENERATED_CLEAN)))
     finally:
         os.chdir(here)
         shutil.rmtree(holder, ignore_errors=True)
 
 
-def generate_application(tools, name='gen', steps=None):
+def generate_application(tools, name='gen', steps=None, keys=None):
     """Lay out a project in the working directory and write the application into it.
 
-    Steps, when given, are declared on the first interface of the example design.
+    Steps, when given, are declared on the first interface of the example design, and so
+    are the keys of the dict keys.
 
     Returns the path of the generated consumer source, or a sentence naming the step
     that stopped.
@@ -5133,6 +5282,7 @@ def generate_application(tools, name='gen', steps=None):
     if steps is not None:
         parsed = json.loads(design)
         parsed['interfaces'][0]['steps'] = steps
+        parsed['interfaces'][0].update(keys or {})
         design = json.dumps(parsed, indent=2)
     with open('design.json', 'w', encoding='utf-8', newline='\n') as handle:
         handle.write(design)
@@ -5211,6 +5361,136 @@ def check_owner_forward(report):
     else:
         report.ok('owner-forward', 'a trailing owner call the generated code makes is left '
                   'out, one inside a brace is refused, and a second fill passes')
+
+
+def check_marker_twice_in_file(report):
+    """fill_markers.py rewrites a written body that holds a marker line of its own name,
+    counting nothing left open; refuses a name twice in one file naming that file once
+    with both lines; and still refuses one name in two files of one name."""
+    filler = os.path.join(ROOT, 'tools', 'agent', 'fill_markers.py')
+    holder = tempfile.mkdtemp()
+    wrong = ''
+    try:
+        def fill(files):
+            src = os.path.join(holder, 'src{}'.format(len(os.listdir(holder))))
+            for name, text in files.items():
+                os.makedirs(os.path.dirname(os.path.join(src, name)), exist_ok=True)
+                with open(os.path.join(src, name), 'w', encoding='utf-8', newline='\n') as out:
+                    out.write(text)
+            sheet = os.path.join(src, 'bodies.txt')
+            with open(sheet, 'w', encoding='utf-8', newline='\n') as out:
+                out.write('== step_x\nsay("x");\n')
+            done = subprocess.run([sys.executable, filler, '--bodies', sheet, '--src', src],
+                                  cwd=holder, capture_output=True, text=True)
+            with open(os.path.join(src, sorted(files)[0]), encoding='utf-8') as handle:
+                return done, handle.read()
+
+        body = ('void A::f()\n{\n    // body(you) step_x\n    // TODO(you) step_x: check it.\n'
+                '    old();\n    // end(you) step_x\n}\n')
+        done, text = fill({'A.cpp': body})
+        if done.returncode != 0 or 'TODO(you) step_x' in text or 'say("x");' not in text \
+                or '0 of 0 marker(s) filled, 1 body(ies) rewritten' not in done.stdout:
+            wrong = 'a body holding its own marker line is not rewritten as one place: {}' \
+                .format((done.stderr or done.stdout).strip()[:200])
+        twice = 'void A::f()\n{\n    // TODO(you) step_x: one.\n}\nvoid A::g()\n{\n' \
+                '    // TODO(you) step_x: two.\n}\n'
+        done, _ = fill({'A.cpp': twice})
+        said = done.stderr + done.stdout
+        if done.returncode == 0 or 'carries 2 times, at lines 3, 7' not in said or \
+                'files of one name' in said:
+            wrong = wrong or 'a name twice in one file is not refused naming the file once ' \
+                             'and both lines: {}'.format(said.strip()[:200])
+        done, _ = fill({'a/A.cpp': 'void f()\n{\n    // TODO(you) step_x: one.\n}\n',
+                        'b/A.cpp': 'void g()\n{\n    // TODO(you) step_x: two.\n}\n'})
+        if done.returncode == 0 or 'files of one name' not in done.stderr + done.stdout:
+            wrong = wrong or 'one name in two files of one name is no longer refused as such'
+    finally:
+        shutil.rmtree(holder, ignore_errors=True)
+    if wrong:
+        report.fail('marker-twice-in-file', wrong)
+        return
+    report.ok('marker-twice-in-file', 'a body holding its own marker is one place; a name '
+              'twice in one file is refused with its lines; two files of one name as before')
+
+
+def check_tail_repeat(report):
+    """fill_markers.py leaves out the generated lines a body ends with, refuses a body that
+    holds two or more of them elsewhere or a copy of the declaration that follows it, fills
+    the same bodies twice without refusing, and keeps a body's own preprocessor lines."""
+    holder = tempfile.mkdtemp()
+    src = os.path.join(holder, 'src')
+    os.makedirs(src)
+    source = os.path.join(src, 'Client.cpp')
+    sheet = os.path.join(holder, 'bodies.txt')
+    filler = os.path.join(ROOT, 'tools', 'agent', 'fill_markers.py')
+    skeleton = ('void Client::on_lost()\n{\n'
+                '    // TODO(you) lost: what a loss means.\n'
+                '    arm_deadline(cReconnect);\n'
+                '    mPace.stop_timer();\n}\n\n'
+                'void Client::startup(Thread & thread)\n{\n'
+                '    // TODO(you) startup: what starts.\n'
+                '    Component::startup(thread);\n}\n\n'
+                'void Client::on_value()\n{\n'
+                '    // TODO(you) value: what the value means.\n'
+                '    Arrival arrival(*this, "value");\n'
+                '    mark("no step awaits it");\n}\n')
+
+    def fill(lost, startup='begin();\nComponent::startup(thread);', value='keep();'):
+        with open(sheet, 'w', encoding='utf-8', newline='\n') as handle:
+            handle.write('== lost\n' + lost + '\n== startup\n' + startup
+                         + '\n== value\n' + value + '\n')
+        return subprocess.run([sys.executable, filler, '--bodies', sheet, '--src', src],
+                              cwd=holder, capture_output=True, text=True)
+
+    try:
+        with open(source, 'w', encoding='utf-8', newline='\n') as handle:
+            handle.write(skeleton)
+        copied = 'report();\narm_deadline(cReconnect);\nmPace.stop_timer();'
+        first, again = fill(copied), fill(copied)
+        with open(source, encoding='utf-8') as handle:
+            text = handle.read()
+        arms, starts = text.count('arm_deadline(cReconnect);'), text.count('Component::startup(')
+        with open(source, 'w', encoding='utf-8', newline='\n') as handle:
+            handle.write(skeleton)
+        inside = fill('arm_deadline(cReconnect);\nmPace.stop_timer();\nreport();')
+        with open(source, 'w', encoding='utf-8', newline='\n') as handle:
+            handle.write(skeleton)
+        declared = fill(copied, value='Arrival arrival(*this, "value");\nkeep();')
+        header = os.path.join(src, 'Frame.hpp')
+        with open(header, 'w', encoding='utf-8', newline='\n') as handle:
+            handle.write('#ifndef FRAME_HPP\n#define FRAME_HPP\n\n'
+                         '// TODO(you) Frame_hpp: the declarations.\n\n#endif // FRAME_HPP\n')
+        with open(sheet, 'w', encoding='utf-8', newline='\n') as handle:
+            handle.write('== Frame_hpp\n#ifndef OWN_FRAME\n#define OWN_FRAME\n'
+                         'struct Frame { int size; };\n#endif\n')
+        guarded = subprocess.run([sys.executable, filler, '--bodies', sheet, '--src', src],
+                                 cwd=holder, capture_output=True, text=True)
+        with open(header, encoding='utf-8') as handle:
+            endings = handle.read().count('#endif')
+    finally:
+        shutil.rmtree(holder, ignore_errors=True)
+    if first.returncode != 0 or 'left out' not in first.stdout or arms != 1 or starts != 1:
+        report.fail('tail-repeat', 'a body ending with the lines the generated code runs '
+                    'after it is not filled with them left out (exit {}, {} deadline(s), {} '
+                    'base call(s)): {}'.format(first.returncode, arms, starts,
+                                               (first.stderr or first.stdout)[:200]))
+    elif again.returncode != 0:
+        report.fail('tail-repeat', 'a second fill of the same bodies is refused: {}'
+                    .format((again.stderr or again.stdout).strip()[:200]))
+    elif inside.returncode == 0:
+        report.fail('tail-repeat', 'a body holding the generated lines before code of its '
+                    'own is filled instead of refused')
+    elif declared.returncode == 0:
+        report.fail('tail-repeat', 'a body declaring the local the generated line after it '
+                    'declares is filled instead of refused')
+    elif guarded.returncode != 0 or endings != 2:
+        report.fail('tail-repeat', 'a header body ending with #endif loses it as a generated '
+                    'line ({} #endif, exit {}): {}'.format(
+                        endings, guarded.returncode, (guarded.stderr or guarded.stdout)[:200]))
+    else:
+        report.ok('tail-repeat', 'generated lines a body ends with are left out, the same '
+                  'lines or a copied declaration before code of its own are refused, a '
+                  'second fill passes, and a body keeps its own #endif')
 
 
 def check_removed_marker_body(report):
@@ -5474,6 +5754,10 @@ UNTIL_QUEUE_SAMPLE = [{'name': 'open_narrow', 'send': 'open', 'args': {'width': 
 OWED_SAMPLE = [{'name': 'open_narrow', 'send': 'open', 'args': {'width': 600}, 'wait': 1},
                {'name': 'open_wide', 'send': 'open', 'args': {'width': 1200}}]
 
+# A step that only awaits the answer the step before it already took.
+ORPHAN_SAMPLE = [{'name': 'open_gate', 'send': 'open', 'args': {'width': 600}},
+                 {'name': 'open_answer', 'await': 'open'}]
+
 # Keys of "until" in another letter case, and fields of a structure parameter.
 UNTIL_NAMES_SAMPLE = [{'name': 'open_gate', 'send': 'open', 'args': {'width': 600},
                        'await': 'Width', 'until': {'width': 600}},
@@ -5598,10 +5882,10 @@ def check_late_arrival(report):
         replay = body_of('::replay_late()')
         wanted = (
             ('an update dropped on another step is latched',
-             re.search(r'dropped\(\);\s*mLateWidth = true;', width)),
+             re.search(r'dropped\(\);\s*mKeptWidth = true;', width)),
             ('a broadcast dropped on another step keeps its arguments',
-             re.search(r'dropped\(\);\s*mLateGateMoved = true;\s*'
-                       r'mLateGateMovedWidth = width;\s*mLateGateMovedReading = reading;',
+             re.search(r'dropped\(\);\s*mKeptGateMoved = true;\s*'
+                       r'mKeptGateMovedWidth = width;\s*mKeptGateMovedReading = reading;',
                        moved)),
             ('the arrival body is not run again on a replay',
              re.search(r'if \(mReplaying == false\)\s*\{\s*// TODO\(you\) update_width',
@@ -5610,7 +5894,7 @@ def check_late_arrival(report):
              re.search(r'case Step::Reopen:[^;]*;\s*forget_late\(\);\s*request_open\(1200\);',
                        begin)),
             ('a step that awaits without sending replays what is latched',
-             re.search(r'case Step::WatchWidth:[^;]*;\s*if \(mLateWidth\)\s*\{\s*'
+             re.search(r'case Step::WatchWidth:[^;]*;\s*if \(mKeptWidth\)\s*\{\s*'
                        r'mLate\.start_timer\(', begin)),
             ('the replay hands the held value to the check',
              re.search(r'case Step::WatchWidth:.*?width\(lateState\).*?on_width_update\(',
@@ -5619,14 +5903,14 @@ def check_late_arrival(report):
              not re.search(r'\b(?:auto|areg::DataState)\s+[a-z_0-9]+\b', replay)),
             ('the replay hands the kept arguments to the check',
              re.search(r'case Step::WatchMoved:.*?broadcast_gate_moved\('
-                       r'mLateGateMovedWidth, mLateGateMovedReading\)', replay, re.S)),
+                       r'mKeptGateMovedWidth, mKeptGateMovedReading\)', replay, re.S)),
         )
         for what, found in wanted:
             if not found:
                 report.fail('late-arrival', 'the step driver does not hold a late arrival: '
                             'nothing generated shows that ' + what)
                 return
-        if 'mLateRecent' in source:
+        if 'mKeptRecent' in source:
             report.fail('late-arrival', 'an attribute awaited only by a step that sends '
                                         'is latched, and nothing replays it')
             return
@@ -5664,7 +5948,8 @@ def check_late_arrival(report):
         os.chdir(holder)
         made = generate_application(tools, 'prompt', LATE_SAMPLE[:1])
         with open(made, encoding='utf-8') as handle:
-            if 'mLate' in handle.read():
+            text = handle.read()
+            if 'mLate' in text or 'mKept' in text:
                 report.fail('late-arrival', 'a design with no step awaiting without a '
                                             'request still gets the latch')
                 return
@@ -5880,10 +6165,10 @@ def check_stall_names_latest_drops(report):
         found = re.search(re.escape(signature) + r'[^{;]*\{(.*?)\n\}', source, re.S)
         return found.group(1) if found else ''
 
-    shown = body_of('::print_trail()')
+    shown = body_of('::log_trail()')
     stalled = body_of('::stalled()')
     if not shown or 'fail(' not in stalled:
-        report.fail('stall-drops', 'a stepped driver no longer defines print_trail(), or its '
+        report.fail('stall-drops', 'a stepped driver no longer defines log_trail(), or its '
                                    'stall report no longer ends in fail(), so this check '
                                    'reads nothing')
         return
@@ -6503,7 +6788,7 @@ def check_answer_until(report):
         os.chdir(here)
         shutil.rmtree(holder, ignore_errors=True)
     live = re.search(r'case Step::Refused:.*?if \(!\(\(accepted == false\)\)\)\s*\{\s*'
-                     r'if \((mLate\w+Count) < 2\)\s*\{\s*(mLate\w+)\[\1\+\+\]', source, re.S)
+                     r'if \((mKept\w+Count) < 2\)\s*\{\s*(mKept\w+)\[\1\+\+\]', source, re.S)
     if live is None:
         report.fail('answer-until', 'an answer a collecting step\'s "until" does not match is '
                                     'dropped instead of kept for the later steps')
@@ -6544,7 +6829,7 @@ def check_cause_trail(report):
                           'freshness'),
                          ('mFreshWidth = true;', 'subscribing does not mark the next value '
                           'as the one from subscribing'),
-                         ('print_trail();', 'fail() does not print the trail'),
+                         ('log_trail();', 'fail() does not log the trail'),
                          ('how each step ended', 'the trail does not say what ended each step'),
                          ('already had on subscribing, before any request', 'the trail does not name a value '
                           'from subscribing')):
@@ -6571,7 +6856,7 @@ def check_answer_queue(report):
             source = handle.read()
         with open(made[:-4] + '.hpp', encoding='utf-8') as handle:
             header = handle.read()
-        kept = re.search(r'default:\s*if \((mLate\w+Count) < 2\)\s*\{\s*(mLate\w+)\[\1\+\+\]',
+        kept = re.search(r'default:\s*if \((mKept\w+Count) < 2\)\s*\{\s*(mKept\w+)\[\1\+\+\]',
                          source)
         if kept is None or '{}[2]'.format(kept.group(2)) not in header:
             report.fail('answer-queue', 'an answer arriving while a sending step waits is '
@@ -6601,12 +6886,22 @@ def check_answer_queue(report):
             report.fail('answer-queue', 'a step awaiting its own answer while an earlier '
                                         'one is owed is not refused')
             return
+        design['interfaces'][0]['steps'] = ORPHAN_SAMPLE
+        with open('orphan.json', 'w', encoding='utf-8', newline='\n') as handle:
+            json.dump(design, handle)
+        done = subprocess.run([sys.executable, os.path.join(tools, 'gen_docs.py'),
+                               '--spec', 'orphan.json', '--outdir', 'refused'],
+                              capture_output=True, text=True)
+        if done.returncode == 0 or 'no answer reaches this step' not in done.stderr:
+            report.fail('answer-queue', 'a step only awaiting an answer no request is still '
+                                        'owed is not refused')
+            return
     finally:
         os.chdir(here)
         shutil.rmtree(holder, ignore_errors=True)
     report.ok('answer-queue', 'answers of requests in flight are kept for the steps that '
-                              'collect them, and a step that would take one as its own is '
-                              'refused')
+                              'collect them, and a step that would take one as its own, or '
+                              'await one no request is owed, is refused')
 
 
 def check_programs_gathered(report):
@@ -6644,6 +6939,278 @@ def check_programs_gathered(report):
         return
     report.ok('programs-gathered', 'every independent mistake of a "programs" block is '
                                    'refused in one call')
+
+
+def check_used_loss(report):
+    """A driver's steps stop while a used provider is lost and go on once it is back, and
+    that provider's deadline restarts the stall watchdog before its gone body; a client
+    of a component that drives nothing calls neither."""
+    tools = os.path.join(ROOT, 'tools', 'agent')
+    holder = tempfile.mkdtemp()
+    here = os.getcwd()
+    try:
+        project = os.path.join(holder, 'p')
+        os.makedirs(project)
+        os.chdir(project)
+        steps = [[sys.executable, os.path.join(tools, 'setup_project.py'), '--name', 'loss',
+                  '--root', '.', '--mode', 'ipc', '--sdk-root', ROOT],
+                 [sys.executable, os.path.join(tools, 'gen_docs.py'), '--example', 'programs'],
+                 [sys.executable, os.path.join(tools, 'gen_docs.py'), '--outdir',
+                  os.path.join('src', 'services'), '--force', '--chained', '--spec',
+                  'design.json'],
+                 [sys.executable, os.path.join(tools, 'gen_skeleton.py'), '--programs',
+                  '--services', os.path.join('src', 'services'), '--force', '--spec',
+                  'design.json']]
+        for index, command in enumerate(steps):
+            done = subprocess.run(command, capture_output=True, text=True)
+            if done.returncode != 0:
+                report.fail('used-loss', '{} failed: {}'.format(
+                    os.path.basename(command[1]), (done.stdout + done.stderr).strip()[-200:]))
+                return
+            if index == 1:
+                with open('design.json', 'w', encoding='utf-8', newline='\n') as handle:
+                    handle.write(done.stdout)
+        texts = {}
+        for path in glob.glob(os.path.join('src', '*', '*.cpp')):
+            with open(path, encoding='utf-8') as handle:
+                texts[os.path.relpath(path, 'src').replace('\\', '/')] = handle.read()
+    finally:
+        os.chdir(here)
+        shutil.rmtree(holder, ignore_errors=True)
+    driving = texts.get('customer/CustomerStockServiceClient.cpp', '')
+    driver = texts.get('customer/OrderServiceConsumer.cpp', '')
+    other = texts.get('desk/DeskStockServiceClient.cpp', '')
+    lost = re.search(r'ConnectionLost\)\)\s*\{(.*?)cReconnectSeconds != 0', driving, re.S)
+    gone = re.search(r'&timer == &mDeadline\)\s*\{(.*?)quit_with\(1\);', driving, re.S)
+    stops = re.search(r'::client_lost\(\)\s*\{(.*?)\n\}', driver, re.S)
+    back = re.search(r'::client_connected\(\)\s*\{(.*?)\n\}', driver, re.S)
+    problems = []
+    if not lost or 'mOwner.client_lost();' not in lost.group(1):
+        problems.append('the loss of a used provider does not call client_lost()')
+    if not gone or 'mOwner.resume_pace();' not in gone.group(1):
+        problems.append('its deadline does not restart the stall watchdog before quit_with(1)')
+    if not stops or 'mPace.stop_timer();' not in stops.group(1):
+        problems.append('client_lost() does not stop the pace')
+    if not back or 'resume_pace();' not in back.group(1):
+        problems.append('client_connected() does not resume the steps')
+    if not other or 'client_lost' in other or 'resume_pace' in other:
+        problems.append('a client of a component that drives nothing reaches the driver hooks')
+    if problems:
+        report.fail('used-loss', '; '.join(problems))
+        return
+    report.ok('used-loss', 'a lost used provider stops the steps of its driver until it is '
+                           'back, and its deadline restarts the stall watchdog')
+
+
+def watch_problems(provider, scenarios, killed, leader):
+    """What a provider with a "consumers" block and its consumer-lost run lack."""
+    problems = []
+    if 'consumer_connected(' not in provider or 'areg::is_connection_lost(status)' not in provider:
+        problems.append('the provider has no generated consumer_connected() that tells a lost '
+                        'consumer from one that released its client')
+    if 'consumer_left' not in provider or 'consumers_gone' not in provider:
+        problems.append('the provider lacks the consumer_left or consumers_gone section')
+    left = provider.find('consumer_left:')
+    if left < 0 or 'if (mConsumers.empty()' in provider[:left].rsplit('mConsumers.erase', 1)[-1]:
+        problems.append('consumer_left runs only when the last consumer left, not for each one')
+    gone = re.search(r'&timer == &mConsumerWait\)\s*\{(.*?)return;', provider, re.S)
+    if not gone or 'quit_with(1);' not in gone.group(1):
+        problems.append('the consumers deadline does not end the run with quit_with(1)')
+    run = next((s for s in scenarios if s.get('name') == 'consumer-lost'), None)
+    if run is None:
+        problems.append('no consumer-lost scenario was written')
+    else:
+        stops = run['stop'] if isinstance(run['stop'], list) else [run['stop']]
+        lead = [p for p in run['procs'] if p.get('lead')]
+        if sorted(stop['proc'] for stop in stops) != sorted(killed) or \
+                any(stop.get('signal') != 'kill' for stop in stops):
+            problems.append('consumer-lost kills {}, not {}'.format(
+                sorted(stop['proc'] for stop in stops), sorted(killed)))
+        if len(lead) != 1 or lead[0].get('name') != leader or lead[0].get('exit') != 1:
+            problems.append('consumer-lost is not led by {} with exit 1'.format(leader))
+    return problems
+
+
+def check_consumers_watch(report):
+    """A "consumers" block that waits gives its provider the consumer tracking, its two
+    sections and a consumer-lost run, in a design of two processes and one of programs;
+    a design without it gets none of them."""
+    tools = os.path.join(ROOT, 'tools', 'agent')
+    watch = {'consumers': {'connect_seconds': 0, 'reconnect_seconds': 4}}
+    here = os.getcwd()
+    holder = tempfile.mkdtemp(prefix='areg-consumers-')
+    found = {}
+    try:
+        for label, keys in (('plain', None), ('watched', watch)):
+            project = os.path.join(holder, label)
+            os.makedirs(project)
+            os.chdir(project)
+            made = generate_application(tools, 'gen', STEP_SAMPLE, keys)
+            if not os.path.isfile(made):
+                report.fail('consumers-watch', made)
+                return
+            with open(sorted(glob.glob(os.path.join('src', 'provider', '*Provider.cpp')))[0],
+                      encoding='utf-8') as handle:
+                provider = handle.read()
+            with open('scenarios.json', encoding='utf-8') as handle:
+                scenarios = json.load(handle)['scenarios']
+            found[label] = (provider, scenarios)
+            os.chdir(holder)
+        project = os.path.join(holder, 'programs')
+        os.makedirs(project)
+        os.chdir(project)
+        steps = [[sys.executable, os.path.join(tools, 'setup_project.py'), '--name', 'watch',
+                  '--root', '.', '--mode', 'ipc', '--sdk-root', ROOT],
+                 [sys.executable, os.path.join(tools, 'gen_docs.py'), '--example', 'programs'],
+                 [sys.executable, os.path.join(tools, 'gen_docs.py'), '--outdir',
+                  os.path.join('src', 'services'), '--force', '--chained', '--spec',
+                  'design.json'],
+                 [sys.executable, os.path.join(tools, 'gen_skeleton.py'), '--programs',
+                  '--services', os.path.join('src', 'services'), '--force', '--spec',
+                  'design.json']]
+        for index, command in enumerate(steps):
+            done = subprocess.run(command, capture_output=True, text=True)
+            if done.returncode != 0:
+                report.fail('consumers-watch', '{} failed: {}'.format(
+                    os.path.basename(command[1]), (done.stdout + done.stderr).strip()[-200:]))
+                return
+            if index == 1:
+                design = json.loads(done.stdout)
+                for entry in design['interfaces']:
+                    if entry['name'] == 'StockService':
+                        entry.update(watch)
+                with open('design.json', 'w', encoding='utf-8', newline='\n') as handle:
+                    json.dump(design, handle, indent=2)
+        texts = {}
+        for path in glob.glob(os.path.join('src', '*', '*Provider.cpp')):
+            with open(path, encoding='utf-8') as handle:
+                texts[os.path.relpath(path, 'src').replace('\\', '/')] = handle.read()
+        with open('scenarios.json', encoding='utf-8') as handle:
+            found['programs'] = (texts, json.load(handle)['scenarios'])
+    finally:
+        os.chdir(here)
+        shutil.rmtree(holder, ignore_errors=True)
+    problems = []
+    plain, plain_runs = found['plain']
+    if 'mConsumerWait' in plain or 'consumer_left' in plain or \
+            any(s.get('name') == 'consumer-lost' for s in plain_runs):
+        problems.append('a design without a "consumers" block gets consumer tracking')
+    provider, runs = found['watched']
+    consumer = runs[0]['procs'][-1]
+    problems += ['two processes: ' + text for text in watch_problems(
+        provider, runs, [consumer.get('name') or consumer['binary']],
+        runs[0]['procs'][0].get('name') or runs[0]['procs'][0]['binary'])]
+    texts, runs = found['programs']
+    desk = texts.get('desk/OrderServiceProvider.cpp', '')
+    if 'mConsumerWait' in desk:
+        problems.append('programs: a provider without the block watches its consumers')
+    problems += ['programs: ' + text for text in watch_problems(
+        texts.get('warehouse/StockServiceProvider.cpp', ''), runs,
+        ['desk', 'customer', 'board'], 'warehouse')]
+    if problems:
+        report.fail('consumers-watch', '; '.join(problems))
+        return
+    report.ok('consumers-watch', 'a "consumers" block that waits writes the provider\'s consumer '
+                                 'tracking, consumer_left, consumers_gone and a consumer-lost run '
+                                 'killing every consumer program; without it nothing changes')
+
+
+def check_kept_scenarios_gain_runs(report):
+    """A design change on a scenarios.json that is already the user's adds the generated
+    runs it now lacks, start-order and consumer-lost, in a design of two processes and
+    one of programs, and leaves every scenario already there as it was."""
+    tools = os.path.join(ROOT, 'tools', 'agent')
+    watch = {'consumers': {'connect_seconds': 0, 'reconnect_seconds': 4}}
+    mine = ['^a line of my own$']
+    here = os.getcwd()
+    holder = tempfile.mkdtemp(prefix='areg-kept-')
+    problems = []
+
+    def call(*args):
+        done = subprocess.run([sys.executable] + list(args), capture_output=True, text=True)
+        if done.returncode != 0:
+            problems.append('{} failed: {}'.format(os.path.basename(args[0]),
+                                                   (done.stdout + done.stderr).strip()[-200:]))
+        return done.stdout
+
+    def make_mine():
+        """Gives smoke an expectation of the user's and drops start-order; the runs left."""
+        with open('scenarios.json', encoding='utf-8') as handle:
+            document = json.load(handle)
+        document['scenarios'][0]['procs'][-1]['expect'] = list(mine)
+        document['scenarios'] = [s for s in document['scenarios']
+                                 if s.get('name') != 'start-order']
+        with open('scenarios.json', 'w', encoding='utf-8', newline='\n') as handle:
+            json.dump(document, handle, indent=2)
+        return [s.get('name') for s in document['scenarios']]
+
+    def judge(label, before, printed):
+        with open('scenarios.json', encoding='utf-8') as handle:
+            runs = json.load(handle)['scenarios']
+        names = [s.get('name') for s in runs]
+        if runs[0]['procs'][-1].get('expect') != mine:
+            problems.append('{}: the user\'s smoke expectation was rewritten'.format(label))
+        if names[:len(before)] != before:
+            problems.append('{}: the scenarios already there changed: {}'.format(label, names))
+        for name in ('start-order', 'consumer-lost'):
+            if names.count(name) != 1:
+                problems.append('{}: {} "{}" run(s) after the change'.format(
+                    label, names.count(name), name))
+        if 'added ' not in printed or 'one block of the next' in printed:
+            problems.append('{}: the generator does not say it added the runs'.format(label))
+
+    try:
+        project = os.path.join(holder, 'two')
+        os.makedirs(project)
+        os.chdir(project)
+        made = generate_application(tools, 'gen', STEP_SAMPLE)
+        if not os.path.isfile(made):
+            report.fail('kept-scenarios', made)
+            return
+        before = make_mine()
+        with open('design.json', encoding='utf-8') as handle:
+            design = json.load(handle)
+        design['interfaces'][0].update(watch)
+        with open('design.json', 'w', encoding='utf-8', newline='\n') as handle:
+            json.dump(design, handle, indent=2)
+        call(os.path.join(tools, 'gen_docs.py'), '--outdir', 'src/services', '--force',
+             '--chained', '--spec', 'design.json')
+        command = [os.path.join(tools, 'gen_skeleton.py'), '--doc',
+                   sorted(glob.glob(os.path.join('src', 'services', '*.siml')))[0],
+                   '--app', '--mode', 'ipc', '--force', '--spec', 'design.json']
+        machines = sorted(glob.glob(os.path.join('src', 'services', '*.fsml')))
+        if machines:
+            command += ['--machine', machines[0]]
+        judge('two processes', before, call(*command))
+
+        project = os.path.join(holder, 'programs')
+        os.makedirs(project)
+        os.chdir(project)
+        call(os.path.join(tools, 'setup_project.py'), '--name', 'kept', '--root', '.',
+             '--mode', 'ipc', '--sdk-root', ROOT)
+        design = json.loads(call(os.path.join(tools, 'gen_docs.py'), '--example', 'programs'))
+        for watched in (False, True):
+            for entry in design['interfaces']:
+                if watched and entry['name'] == 'StockService':
+                    entry.update(watch)
+            with open('design.json', 'w', encoding='utf-8', newline='\n') as handle:
+                json.dump(design, handle, indent=2)
+            call(os.path.join(tools, 'gen_docs.py'), '--outdir', os.path.join('src', 'services'),
+                 '--force', '--chained', '--spec', 'design.json')
+            printed = call(os.path.join(tools, 'gen_skeleton.py'), '--programs', '--services',
+                           os.path.join('src', 'services'), '--force', '--spec', 'design.json')
+            if not watched:
+                before = make_mine()
+        judge('programs', before, printed)
+    finally:
+        os.chdir(here)
+        shutil.rmtree(holder, ignore_errors=True)
+    if problems:
+        report.fail('kept-scenarios', '; '.join(problems))
+        return
+    report.ok('kept-scenarios', 'a design change on a scenarios.json of the user\'s adds the '
+                                'start-order and consumer-lost runs it lacks, says so, and keeps '
+                                'every scenario already there')
 
 
 def check_step_driver(report):
@@ -6705,6 +7272,11 @@ def check_step_driver(report):
         if 'case Step::PeerLostHold:  return "step_peer_lost_hold";' not in source:
             report.fail('step-driver', 'a failure during the generated hold step names '
                                        '"no step" instead of the step')
+            return
+        if 'if (mHoldOnce && (mStep < Step::PeerLostLead) && (step > Step::PeerLostHold))' \
+                not in source or 'next = mAfterHold;' not in source:
+            report.fail('step-driver', 'a go_to() past the --hold steps skips them, and the '
+                                       'peer-lost stop never fires')
             return
         checks = sorted(re.findall(r'TODO\(you\) (step_\w+):', source))
         if checks != ['step_open_gate', 'step_watch_width']:
@@ -6903,7 +7475,7 @@ def check_internal_names(report):
             'static constexpr uint32_t cReconnectSeconds{ 10 };',
             'static constexpr uint32_t cConnectSeconds{ 20 };', 'inline Unit & self()')
     hidden = [spelt for spelt in used if gen_skeleton.is_internal(spelt)]
-    shown = [spelt for spelt in ('void print_trail()', 'bool mLateLevel{ false };',
+    shown = [spelt for spelt in ('void log_trail()', 'bool mKeptLevel{ false };',
                                  'uint32_t mIdleTicks{ 0 };', 'void forget_late_bay_1()')
              if not gen_skeleton.is_internal(spelt)]
     if hidden or shown:
@@ -6997,6 +7569,22 @@ def check_bodies_read_back(report):
                     'regenerable, so the next design change discards it' if clean
                     else 'edited, so a design change never reaches it'))
                 return
+        with open(os.path.join(holder, 'build', build_project.APPLIED), 'w') as out:
+            json.dump({'a.cpp:alpha': ['x += 2;'], 'beta': ['call_beta();']}, out)
+        for edit, expected in (('x += 2;', ['x += 2;']), ('x += 3;', ['x += 3;'])):
+            with open(os.path.join(holder, 'src', 'a.cpp'), 'w') as out:
+                out.write(current.replace('x += 2;', edit))
+            with open(os.path.join(holder, 'bodies.txt'), 'w') as out:
+                out.write('== a.cpp:alpha\nx += 2;\n== beta\ncall_beta();\n')
+            with contextlib.redirect_stdout(io.StringIO()):
+                build_project.read_back(holder, 'build', 'bodies.txt')
+            with open(os.path.join(holder, 'bodies.txt')) as out:
+                sections = dict(build_project.fill_markers.read_bodies(
+                    'bodies.txt', out.read().splitlines()))
+            if 'alpha' in sections or sections.get('a.cpp:alpha') != expected:
+                report.fail('read-back', 'a section spelt "a.cpp:alpha" is not found for the '
+                                         'source body of alpha: {}'.format(sections))
+                return
     finally:
         shutil.rmtree(holder, ignore_errors=True)
     report.ok('read-back', 'source bodies come back into bodies.txt, anchored or over '
@@ -7004,8 +7592,106 @@ def check_bodies_read_back(report):
                            'added line is kept')
 
 
+def check_section_spelling(report):
+    """A fix section replaces the body of its marker spelt with or without its file; a
+    class a design change renamed keeps its bodies; only the first full pass asks for
+    the lines a requirement lacks."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools', 'agent'))
+    try:
+        import build_project
+        import fill_markers
+        import gen_skeleton
+    except Exception as failure:                    # noqa: BLE001 - reported, not raised
+        report.fail('section-spelling', 'a tool does not import: {}'.format(failure))
+        return
+    for bodies, fix in ((['== b.cpp:beta', 'old();'], ['== beta', 'new();']),
+                        (['== beta', 'old();'], ['== b.cpp:beta', 'new();'])):
+        lines = fill_markers.fold(bodies, fix)[0]
+        heads = [line for line in lines if line.startswith('== ')]
+        if heads != ['== b.cpp:beta'] or 'new();' not in lines or 'old();' in lines:
+            report.fail('section-spelling', 'fix {} on bodies {} folds to {}'
+                        .format(fix[0], bodies[0], lines))
+            return
+    old = ('#| ---- src/desk/PayClient.hpp\n== pay_client_state\n'
+           '#| ---- src/desk/PayClient.cpp\n== PayClient.cpp:connected\n== response_charge\n')
+    new = ('#| ---- src/desk/DeskPayClient.hpp\n== desk_pay_client_state\n'
+           '#| ---- src/desk/DeskPayClient.cpp\n== DeskPayClient.cpp:connected\n'
+           '== DeskPayClient.cpp:response_charge\n'
+           '#| ---- src/shop/ShopPayClient.cpp\n== ShopPayClient.cpp:connected\n')
+    renamed = {'pay_client_state': 'desk_pay_client_state',
+               'PayClient.cpp:connected': 'DeskPayClient.cpp:connected',
+               'response_charge': 'DeskPayClient.cpp:response_charge'}
+    holder, here = tempfile.mkdtemp(), os.getcwd()
+    try:
+        os.chdir(holder)
+        for before, after, names in ((old, new, renamed),
+                                     (new, old, dict((b, a) for a, b in renamed.items()))):
+            with open(gen_skeleton.BODIES, 'w', encoding='utf-8') as out:
+                out.write(''.join('== {}\nkept();\n'.format(name) for name in names))
+            with contextlib.redirect_stdout(io.StringIO()):
+                gen_skeleton.carry_renamed_sections(gen_skeleton.file_sections(before),
+                                                    gen_skeleton.file_sections(after))
+            with open(gen_skeleton.BODIES, encoding='utf-8') as out:
+                heads = [line[3:] for line in out.read().splitlines() if line.startswith('== ')]
+            if heads != list(names.values()):
+                report.fail('section-spelling', 'a renamed class leaves bodies.txt with {}, '
+                            'not {}'.format(heads, list(names.values())))
+                return
+        with open(gen_skeleton.BODIES, 'w', encoding='utf-8') as out:
+            out.write('== ShopPayClient.cpp:connected\nlost();\n== PayClient.cpp:connected\n'
+                      'kept();\n')
+        with contextlib.redirect_stdout(io.StringIO()):
+            gen_skeleton.drop_removed_sections(set(gen_skeleton.section_names(new)),
+                                               gen_skeleton.section_names(old),
+                                               ['ShopPayClient.cpp'])
+        with open(gen_skeleton.BODIES, encoding='utf-8') as out:
+            left = out.read()
+        if 'lost();' in left or 'kept();' not in left:
+            report.fail('section-spelling', 'a section of a file the design removed stays in '
+                        'bodies.txt, or another goes with it: {!r}'.format(left))
+            return
+    finally:
+        os.chdir(here)
+        shutil.rmtree(holder, ignore_errors=True)
+    first, again = build_project.passed_lines('out'), build_project.passed_lines('out', again=True)
+    if 'asked once' not in ' '.join(first) or 'add every one' in ' '.join(again) \
+            or 'final' not in again[0]:
+        report.fail('section-spelling', 'a later pass asks again for missing lines, or the '
+                    'first does not say it asks once: {} / {}'.format(first[0], again[0]))
+        return
+    report.ok('section-spelling', 'a fix replaces its marker however spelt; a renamed class '
+                                  'keeps its bodies; only the first pass asks for more lines')
+
+
+def check_set_first_shared(report):
+    """An action's "set ran first" hint names the transition that has the "set" when
+    another transition of the same event in the same state runs it with none."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools', 'agent'))
+    try:
+        import gen_skeleton
+    except Exception as failure:                    # noqa: BLE001 - reported, not raised
+        report.fail('set-first', 'gen_skeleton.py does not import: {}'.format(failure))
+        return
+    sets = (('Tries', 'mAttrTries + 1', ()),)
+    machine = type('Machine', (), {})()
+    machine.set_first = {'fail': [('Tick in TRYING (no guard)', sets, 'Tick in TRYING')]}
+    machine.kept_at = {'fail': [('Tick in TRYING (guarded, to DONE)', 'Tick in TRYING')]}
+    shared = gen_skeleton.set_first(machine, 'fail')
+    machine.set_first = {'fail': [('Tick in TRYING', sets, 'Tick in TRYING')]}
+    machine.kept_at = {}
+    alone = gen_skeleton.set_first(machine, 'fail')
+    if '(guarded, to DONE) Tries keeps its value' not in shared or 'keeps' in alone \
+            or 'Tick in TRYING the "set" ran first: Tries is mAttrTries + 1' not in alone:
+        report.fail('set-first', 'the hint of an action two transitions of one event run, '
+                                 'one with a "set": {!r}; with one: {!r}'.format(shared, alone))
+        return
+    report.ok('set-first', 'a "set ran first" hint tells the transition with the "set" from '
+                           'one of the same event and state without it')
+
+
 def check_peer_lost_named(report):
-    """The worksheet names the program a stop scenario kills and the edit that retargets it.
+    """The worksheet names the program a stop scenario kills, the edit that retargets it, the
+    expect_ section that adds a line to it, and prints the scenario to send back changed.
 
     Without it the target was printed only in build output that an agent's tail cuts, so a
     task naming another program was left unproven, or a scenario written with guessed keys.
@@ -7030,18 +7716,22 @@ def check_peer_lost_named(report):
     finally:
         shutil.rmtree(holder, ignore_errors=True)
     said = ' '.join(lines)
-    for fact in ('killing app_desk', 'replacing its "proc": "desk"', '"exit": 1 added to'):
+    for fact in ('killing app_desk', 'replacing its "proc": "desk"', '"exit": 1 added to',
+                 '`== expect_peer_lost_buyer`', '== scenario peer-lost {"stop": {"proc": "desk"'):
         if fact not in said:
             report.fail('peer-lost-named', 'the worksheet\'s scenario note lacks "{}": {}'
                         .format(fact, said[:240]))
             return
     edge = gen_skeleton.wrap_quoted('{} line `  "scenarios": [`.'.format('w' * 64), 77)
-    if not all(any('`  "scenarios": [`' in line for line in wrapped) for wrapped in (lines, edge)):
-        report.fail('peer-lost-named', 'the worksheet\'s scenario note breaks its SEARCH '
-                                       'anchor across lines')
+    if not any('"== scenario <name>"' in line for line in lines) \
+            or not any('`  "scenarios": [`' in line for line in edge):
+        report.fail('peer-lost-named', 'the worksheet\'s scenario note does not name '
+                                       '"== scenario <name>" on one line, or a quoted '
+                                       'anchor is broken across lines')
         return
     report.ok('peer-lost-named', 'the worksheet names the program a stop kills, the "proc" '
-                                 'edit that retargets it, and keeps its SEARCH anchor whole')
+                                 'edit that retargets it, its expect_ section, its JSON, and how '
+                                 'a scenario of your own is sent')
 
 
 # What a design learns of the three message shapes, where it is decided: (place, phrase).
@@ -7050,7 +7740,7 @@ SHAPE_FACTS = (
     ('template', 'not that something happened'),
     ('template', 'at once or when the work is done'),
     ('steps', 'one step that only awaits the answer collects them all'),
-    ('steps', 'a broadcast sent at its end'),
+    ('steps', 'a broadcast sent at the work\'s end'),
     ('steps', 'so an until on a value it can hold before the work (idle, closed, 0) ends the step at once'),
     ('design', 'attributes are its data members, requests its methods, broadcasts its signals'),
     ('design', 'says what something is, not that something happened'),
@@ -7063,7 +7753,7 @@ POINT_FACTS = (
     ('head', 'in a watcher the same three with watch_ in front'),
     ('head', 'an "expect_" section takes patterns only'),
     ('head', 'only the final check names them'),
-    ('head', 'A design change and its sections are one call, --edit in place of --write'),
+    ('head', 'A design change and its sections are one call: --write fix.txt'),
     ('enum', "the value's own name as declared"),
     ('state', 'A history substate goes in the states of the composite it resumes'),
     ('history', 'outside the composite names it'),
@@ -7302,16 +7992,22 @@ def check_worker_declared(report):
                   ('its tick section', worker, 'TODO(you) sampler_tick:'),
                   ('its event section', worker, 'TODO(you) on_set_paused:'),
                   ('its send helper', worker, 'inline bool send_sample(uint32_t level)'),
-                  ('the event', worker, 'AREG_DECLARE_EVENT(SamplerSampleData, '
-                   'SamplerSampleEvent, SamplerSampleEventConsumer)'),
+                  ('the event to the provider', worker, 'AREG_DECLARE_EVENT(SamplerReport, '
+                   'SamplerReportEvent, SamplerReportEventConsumer)'),
+                  ('the event to the worker', worker, 'AREG_DECLARE_EVENT(SamplerCommand, '
+                   'SamplerCommandEvent, SamplerCommandEventConsumer)'),
+                  ('the worker dispatch', worker, 'case SamplerCommand::Action::SetPaused:'),
                   ('the consumer name read from the model', provider,
                    'mSampler(entry.mWorkerThreads[0].mConsumerName, owner)'),
                   ('the consumer answered', provider, 'worker_thread_consumer('),
                   ('the worker listeners added', provider, 'mSampler.add_listeners(workerThread);'),
                   ('the worker listeners removed', provider,
                    'mSampler.remove_listeners(*mSamplerThread);'),
-                  ('the sink removed', provider, 'SamplerSampleEvent::remove_listener('
-                   'mSamplerSampleSink'),
+                  ('the provider\'s listener removed', provider,
+                   'SamplerReportEvent::remove_listener(static_cast<SamplerReportEventConsumer &>'
+                   '(self())'),
+                  ('the provider dispatch', provider,
+                   'std::get_if<SamplerReport::SampleArgs>(&report.args)'),
                   ('the provider section', provider, 'TODO(you) on_sample:'),
                   ('the provider send helper', provider, 'inline bool send_set_paused(bool paused)'),
                   ('the model line', files.get('provider/main.cpp', ''),
@@ -7342,8 +8038,17 @@ def check_worker_declared(report):
                   ('the thread deleted', provider,
                    'delete_worker_thread(mSampler.consumer_name());'),
                   ('the stop on shutdown', provider, '    stop_sampler();'),
-                  ('its release section', worker, 'TODO(you) sampler_release:')]
+                  ('the rearm before the thread', provider,
+                   'mSampler.rearm();\n        mSamplerThread = create_worker_thread('),
+                  ('a manual-reset hold', worker, 'areg::SyncEvent mStopping{ true, false };'),
+                  ('the release of every hold', worker, 'mStopping.set_signaled();'),
+                  ('the hold a handler waits in', worker,
+                   'inline bool hold(uint32_t ms = areg::WAIT_INFINITE)'),
+                  ('the hold named in a handler hint', worker, 'hold() until stop_sampler()'),
+                  ('the event include', worker, '#include "areg/base/SyncPrimitives.hpp"')]
         lost = [what for what, text, needle in wanted if needle not in text]
+        if 'sampler_release' in worker:
+            lost.append('no release section')
         if 'REGISTER_WORKER_THREAD' in files.get('provider/main.cpp', ''):
             lost.append('no model line')
         if 'worker_thread_consumer(' in provider:
@@ -7366,7 +8071,7 @@ def check_worker_declared(report):
             return
         report.ok('worker-declared', 'a declared worker is generated with its class, timer, '
                   'events, sections, wiring, model line and source; with "start": false, '
-                  'start/stop helpers and a release section instead of the model line; an '
+                  'start/stop helpers and a generated hold instead of the model line; an '
                   'idle one is refused')
     finally:
         shutil.rmtree(holder, ignore_errors=True)
@@ -7430,7 +8135,11 @@ def check_edit_blocks(report):
             ('design and new fix.txt', block('design.json', '  "c": 2', '  "c": 3')
              + block('fix.txt', '', '== step_new\n//'), True),
             ('empty search in design.json', block('design.json', '', '  "d": 1'), False),
-            ('fix.txt sections outside a block', '== fix.txt\n== step_new\n//\n', False)):
+            ('fix.txt sections outside a block', '== fix.txt\n== step_new\n//\n', True),
+            ('design and bare sections', block('design.json', '  "c": 2', '  "c": 3')
+             + '== step_new\n//\n', True),
+            ('a section inside a design.json block',
+             block('design.json', '  "c": 2', '  "c": 3\n== step_new\n//'), False)):
         with tempfile.TemporaryDirectory() as root:
             with open(os.path.join(root, 'design.json'), 'w', newline='\n') as handle:
                 handle.write(design)
@@ -7468,10 +8177,64 @@ def check_edit_blocks(report):
                     'written into its bodies.txt section, so the next fill undoes it: '
                     '{!r}'.format(bodies))
         return
+    with tempfile.TemporaryDirectory() as root:
+        with open(os.path.join(root, 'design.json'), 'w', newline='\n') as handle:
+            handle.write(design)
+        with open(os.path.join(root, 'bodies.txt'), 'w', newline='\n') as handle:
+            handle.write('== step_go\n//\n')
+        said = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
+                module.apply_edits(root, block('bodies.txt', '  "c": 2', '  "c": 3'),
+                                   [('src/services', 'design.json')])
+        except SystemExit:
+            pass
+    if 'these lines are in design.json' not in said.getvalue():
+        report.fail('edit-blocks', 'a search block that names the wrong file does not name '
+                    'the file that holds its lines: {}'.format(said.getvalue().strip()))
+        return
+    with tempfile.TemporaryDirectory() as root:
+        with open(os.path.join(root, 'scenarios.json'), 'w', newline='\n') as handle:
+            json.dump({'scenarios': [{'name': 'smoke', 'procs': [{'name': 'app'}]},
+                                     {'name': 'late', 'procs': [{'name': 'x'}]}]}, handle)
+        with open(os.path.join(root, 'bodies.txt'), 'w', newline='\n') as handle:
+            handle.write('== step_go\n//\n')
+        found, rest = module.split_scenarios(
+            '== scenario late\n{"procs": [{"name": "app", "exit": 0}]}\n'
+            '== scenario lost\n{"procs": [{"name": "app"}]}\n== step_go\n//\n')
+        with contextlib.redirect_stdout(io.StringIO()):
+            module.apply_scenarios(root, found, 'bodies.txt')
+        with open(os.path.join(root, 'scenarios.json'), encoding='utf-8') as handle:
+            names = [(s['name'], s['procs'][0].get('exit'))
+                     for s in json.load(handle)['scenarios']]
+        try:
+            with contextlib.redirect_stdout(io.StringIO()), \
+                    contextlib.redirect_stderr(io.StringIO()):
+                module.apply_scenarios(root, module.split_scenarios(
+                    '== scenario bad\n{"procs": [}\n')[0], 'bodies.txt')
+            broken = 'applied'
+        except SystemExit:
+            broken = 'refused'
+    if names != [('smoke', None), ('late', 0), ('lost', None)] \
+            or rest != '== step_go\n//\n' or broken != 'refused':
+        report.fail('edit-blocks', '"== scenario <name>" does not replace by name, add a new '
+                    'one and keep the sections, or takes an object that is not JSON: {} {!r} {}'
+                    .format(names, rest, broken))
+        return
+    twice = json.dumps({'scenarios': [{'name': 'smoke', 'procs': [{'name': 'app'}]},
+                                      {'name': 'lost', 'procs': [{'name': 'app'}]}]},
+                       indent=2)
+    _, why = module.replace_once(twice, ['          "name": "app"'], ['x'], True)
+    if '"smoke"' not in why or '"lost"' not in why:
+        report.fail('edit-blocks', 'a search block found in two scenarios does not name '
+                    'them: {}'.format(why))
+        return
     report.ok('edit-blocks', '--edit applies blocks that match once, across files, and '
-              'refuses every block when one matches nothing, twice, or a generated source; '
-              'a fix.txt block with no search lines adds its sections; an edited expect '
-              'list is written into its bodies.txt section')
+              'refuses every block when one matches nothing (naming the file that holds '
+              'it), twice (naming the JSON object of each), a section inside a JSON block, '
+              'or a generated source; sections outside a block, or in a fix.txt block with '
+              'no search lines, are added; an edited expect list is written into its '
+              'bodies.txt section; "== scenario <name>" adds or replaces one scenario')
 
 
 def check_worker_entry_name(report):
@@ -7898,9 +8661,11 @@ def check_command_coverage(report):
     for document in check_commands.AGENT_DOCS:
         if not os.path.isfile(os.path.join(ROOT, document)):
             continue
-        for _number, command in check_commands.blocks(document):
+        for _number, command, elsewhere in check_commands.blocks(document):
             command = check_commands.substitute(command)
             total += 1
+            if elsewhere:
+                continue
             for deep in (False, True):
                 if check_commands.classify(command, deep)[0] == 'RUN':
                     counts[deep] += 1
@@ -8357,9 +9122,27 @@ def check_stepped_evidence(report, tools=None):
               'process holds one')
 
 
+def check_timer_restart(report):
+    """33-timers.md says a restart is one start_timer(), as Timer.hpp promises, and no longer
+    asks for a stop_timer() before it."""
+    page = ' '.join(read('docs', 'agent', '33-timers.md').split())
+    header = ' '.join(word for word in read('framework', 'areg', 'component', 'Timer.hpp').split()
+                      if word != '*')
+    if 'Restarting an active timer cancels the previous one' not in header:
+        report.fail('timer-restart', 'Timer.hpp no longer says a restart cancels the previous '
+                    'run: 33-timers.md "A restart is one `start_timer()`" may be false now')
+    elif 'A restart is one `start_timer()`' not in page or 'stop_timer()` before restarting' in page:
+        report.fail('timer-restart', '33-timers.md does not say that a restart is one '
+                    'start_timer(), or asks for a stop_timer() before it')
+    else:
+        report.ok('timer-restart', 'a restart is one start_timer(), on the page and in Timer.hpp')
+
+
 def check_peer_hold_midrun(report):
-    """The peer-lost hold follows the last send before the first step awaiting a
-    broadcast, behind a silent lead, so work the provider started shows before the loss."""
+    """The peer-lost hold comes no earlier than the last send before the first step
+    awaiting a broadcast, behind a silent lead, so work the provider started shows before
+    the loss; in a long sequence it follows the step nearest the middle. A broadcast the
+    last step awaits ends the sequence and moves no hold there."""
     sys.path.insert(0, os.path.join(ROOT, 'tools', 'agent'))
     import gen_skeleton
 
@@ -8376,6 +9159,25 @@ def check_peer_hold_midrun(report):
             if hasattr(gen_skeleton, 'HOLD_LEAD_NAME') else True:
         report.fail('peer-hold-midrun', 'the peer-lost hold does not follow the step that '
                     'starts the work behind a silent lead: {}'.format(names))
+        return
+    long_steps = [step('list', 'list', ('response', 'list'))] + \
+        [step('poll{}'.format(index), None, ('broadcast', 'readings')) for index in range(9)]
+    hold = gen_skeleton.peer_hold(long_steps)
+    if hold is None or hold['after'] != 4:
+        report.fail('peer-hold-midrun', 'in ten steps the peer-lost hold does not follow '
+                    'the step nearest the middle (index 4): {}'.format(hold and hold['after']))
+        return
+    ending = [step('call', 'call', ('response', 'call')),
+              step('arrived', None, ('update', 'Floor')),
+              step('again', 'call', ('response', 'call')),
+              step('idle', None, ('update', 'Activity')),
+              step('retire', 'retire', ('response', 'retire')),
+              step('retired', None, ('broadcast', 'retired'))]
+    hold = gen_skeleton.peer_hold(ending)
+    if hold is None or hold['after'] != 2:
+        report.fail('peer-hold-midrun', 'a broadcast awaited only by the last step moves the '
+                    'peer-lost hold off the middle (index 2), after the provider was retired: '
+                    '{}'.format(hold and hold['after']))
 
 
 def check_peer_lost_scenario(report):
@@ -8496,6 +9298,267 @@ def check_peer_lost_scenario(report):
               'scenario: a stepped one is stopped at the hold its consumer makes when '
               'started with --hold, one with no steps gets the trigger as one worksheet '
               'section')
+
+
+def check_generated_proofs(report):
+    """A stepped two-process project gets a start-order scenario, its consumer first with
+    a head start and exit 0, and a design with no steps gets none; the worksheet says a
+    measured value is a pattern and how a scenario of one's own is sent, its example the
+    lead alone ending with exit 1 on its connect deadline; a misspelt expect_ section is
+    offered the scenario section it meant; the main() that reads the hold flag says so at
+    its section."""
+    tools = os.path.join(ROOT, 'tools', 'agent')
+    sys.path.insert(0, tools)
+    import gen_skeleton
+
+    def no_steps(design):
+        for entry in design['interfaces']:
+            entry.pop('steps', None)
+
+    here = os.getcwd()
+    for edit in (None, no_steps):
+        holder = tempfile.mkdtemp()
+        try:
+            os.chdir(holder)
+            failed = lay_example_app(tools, edit)
+            if failed:
+                report.fail('generated-proofs', failed)
+                return
+            with open('scenarios.json', encoding='utf-8') as handle:
+                scenarios = json.load(handle)['scenarios']
+            ordered = [s for s in scenarios if s.get('name') == gen_skeleton.START_ORDER_SCENARIO]
+            sheet = ' '.join(open(gen_skeleton.WORKSHEET, encoding='utf-8').read()
+                             .replace('#|', ' ').split())
+            mains = [open(path, encoding='utf-8').read() for path in
+                     glob.glob(os.path.join('src', '**', 'main.cpp'), recursive=True)]
+            near = ''
+            if edit is None:
+                with open('bodies.txt', 'w', encoding='utf-8') as handle:
+                    handle.write('== expect_smoke_consumer\nx\n')
+                near = subprocess.run([sys.executable, os.path.join(tools, 'fill_markers.py'),
+                                       '--bodies', 'bodies.txt'],
+                                      capture_output=True, text=True).stderr
+        finally:
+            os.chdir(here)
+            shutil.rmtree(holder, ignore_errors=True)
+        if edit is no_steps:
+            if ordered:
+                report.fail('generated-proofs', 'a design with no steps gets a start-order '
+                            'scenario, which no check of its own can prove')
+                return
+            continue
+        first = ordered[0]['procs'] if ordered else []
+        if not first or not first[0].get('lead') or first[0].get('exit') != 0 \
+                or first[0].get('delay') != gen_skeleton.START_ORDER_DELAY \
+                or len(first) < 2 or any(p.get('expect') for p in first):
+            report.fail('generated-proofs', 'the stepped example gets no start-order '
+                        'scenario leading with its consumer, a head start and exit 0: {}'
+                        .format(ordered))
+            return
+        for phrase in ('is a pattern such as \\d+ ms, never the number it should come to',
+                       '"== scenario <name>" and its JSON object'):
+            if phrase not in sheet:
+                report.fail('generated-proofs', 'the worksheet does not say "{}"'.format(phrase))
+                return
+        alone = '== scenario alone {{"router": true, "timeout": 30, "procs": [{{"binary": ' \
+                '"sheet_consumer", "lead": true, "exit": 1, "expect": ["{}"]}}]}}' \
+            .format(gen_skeleton.CONNECT_FAIL)
+        if alone not in sheet:
+            report.fail('generated-proofs', 'the worksheet example is not the lead alone, '
+                        'exit 1 on its connect deadline: {}'.format(alone))
+            return
+        if 'Did you mean: expect_smoke_sheet_consumer' not in near:
+            report.fail('generated-proofs', 'a misspelt expect_ section is not offered the '
+                        'scenario section it meant: {}'.format(near.strip()[-300:]))
+            return
+        held = [text for text in mains if '"{}"'.format(gen_skeleton.HOLD_FLAG) in text]
+        if not held or 'has_argument("--name") in any section, set before the model loads' \
+                not in held[0] or '_argValues = argv;' not in held[0]:
+            report.fail('generated-proofs', 'the main() that reads {} does not keep its '
+                        'arguments for has_argument() or does not say so at its section'
+                        .format(gen_skeleton.HOLD_FLAG))
+            return
+    report.ok('generated-proofs', 'a stepped two-process project gets start-order, its '
+              'consumer first; the worksheet says a measured value is a pattern and how a '
+              'scenario of your own is sent, its example the lead alone; a misspelt expect_ '
+              'section is offered the right one; the hold-reading main() keeps its arguments for has_argument() and says so')
+
+
+def check_worksheet_changes_shown(report):
+    """The worksheet changes a design change made are printed after a failed step and in
+    every closing branch, not only when no body was written yet."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools', 'agent'))
+    try:
+        import build_project
+    except Exception as failure:                    # noqa: BLE001 - reported, not raised
+        report.fail('worksheet-changes', 'build_project.py does not import: {}'.format(failure))
+        return
+    kept = list(build_project.WORKSHEET_CHANGES)
+    build_project.WORKSHEET_CHANGES[:] = ['== timer_new (line 9)']
+    holder = tempfile.mkdtemp()
+    try:
+        os.makedirs(os.path.join(holder, 'src'))
+        with open(os.path.join(holder, 'src', 'P.cpp'), 'w', newline='\n') as handle:
+            handle.write('void p()\n{\n    // TODO(you) timer_new: what fires.\n}\n')
+        with open(os.path.join(holder, 'bodies.txt'), 'w', newline='\n') as handle:
+            handle.write('== request_old\nanswer();\n')
+        closing = build_project.closing_lines(holder, 'bodies.txt', ['design.json'])
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            build_project.run('scenarios', [sys.executable, '-c', 'raise SystemExit(1)'],
+                              holder)
+    finally:
+        build_project.WORKSHEET_CHANGES[:] = kept
+        shutil.rmtree(holder, ignore_errors=True)
+    missing = [where for where, text in (('the closing lines', '\n'.join(closing)),
+                                         ('a failed step', said.getvalue()))
+               if '== timer_new (line 9)' not in text]
+    holder = tempfile.mkdtemp()
+    try:
+        sheets = []
+        for text in ('#| head\n== main_run\n#| what it runs.\n\n\n#| ---- scenarios.json: '
+                     'what a run writes.\n== expect_smoke_app\n#| what app writes.\n',
+                     '#| head\n== main_run\n#| what it runs.\n'):
+            path = os.path.join(holder, 'w{}.txt'.format(len(sheets)))
+            with open(path, 'w', newline='\n') as handle:
+                handle.write(text)
+            sheets.append(build_project.worksheet_sections(path))
+    finally:
+        shutil.rmtree(holder, ignore_errors=True)
+    filled = build_project.worksheet_changes(sheets[0], sheets[1], {'expect_smoke_app'})
+    if len(filled) != 1 or 'reads as before' not in filled[0]:
+        missing.append('a filled scenario block, which it reports as changed or removed: '
+                       '{}'.format(filled))
+    if missing:
+        report.fail('worksheet-changes', 'the worksheet changes are not printed in {}, so '
+                    'the whole worksheet is read again'.format(' or '.join(missing)))
+        return
+    report.ok('worksheet-changes', 'the worksheet changes of a design change are printed '
+              'after a failed step and when bodies are written already, and a filled scenario block is no change')
+
+
+def check_failed_call_tail(report):
+    """A failing call ends on its error, inside the last 5,000 characters a harness keeps,
+    and prints at most FAILED_BUDGET: long worksheet changes become their one-line list."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools', 'agent'))
+    try:
+        import build_project
+    except Exception as failure:                    # noqa: BLE001 - reported, not raised
+        report.fail('failed-call-tail', 'build_project.py does not import: {}'.format(failure))
+        return
+    failing = ('import sys\nfor n in range(1, 301):\n'
+               '    print("x.cpp:{0}:1: error: e {0}".format(n))\nsys.exit(1)\n')
+    kept = list(build_project.WORKSHEET_CHANGES), list(build_project.WORKSHEET_POINTER)
+    long_changes = ['== section_{:03d} (line {}) '.format(n, n * 10).ljust(60, '-')
+                    for n in range(150)]
+    pointer = '== worksheet changed: 150 sections, see worksheet.txt'
+    outputs = []
+    holder = tempfile.mkdtemp()
+    try:
+        for changes in (long_changes, ['== timer_a (line 9)', '== timer_b (line 19)',
+                                       '== timer_c (line 29)']):
+            build_project.WORKSHEET_CHANGES[:] = changes
+            build_project.WORKSHEET_POINTER[:] = [pointer]
+            said = io.StringIO()
+            with contextlib.redirect_stdout(said):
+                build_project.run('build', [sys.executable, '-c', failing], holder, kept=3)
+            outputs.append(said.getvalue())
+    finally:
+        build_project.WORKSHEET_CHANGES[:] = kept[0]
+        build_project.WORKSHEET_POINTER[:] = kept[1]
+        shutil.rmtree(holder, ignore_errors=True)
+    wrong = []
+    long_out, short_out = outputs
+    if pointer not in long_out or long_changes[0] in long_out:
+        wrong.append('long worksheet changes are printed whole, not as their one-line list')
+    tail = long_out[-5000:]
+    if 'FAILED at step "build"' not in tail or 'x.cpp:1:1: error' not in tail:
+        wrong.append('the failure or its first error is not in the last 5,000 characters')
+    if len(long_out) > build_project.FAILED_BUDGET:
+        wrong.append('the call prints {} characters, more than {}'.format(
+            len(long_out), build_project.FAILED_BUDGET))
+    at = short_out.find('FAILED at step')
+    if pointer in short_out or not all(0 <= short_out.find(line) < at
+                                       for line in ('== timer_a (line 9)', '== timer_c (line 29)')):
+        wrong.append('short worksheet changes are not printed whole before the failure')
+    if wrong:
+        report.fail('failed-call-tail', '; '.join(wrong))
+        return
+    report.ok('failed-call-tail', 'a failing call ends on its first error and the failure, within '
+              'the last 5,000 characters, and long worksheet changes become their one-line list')
+
+
+def check_failed_scenarios_tail(report):
+    """A failing scenarios step, printed through build_project.run(), keeps every FAIL line
+    and its FAILED line in the last 5,000 characters; a passing step a failing final check
+    follows is shortened to its verdict lines."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools', 'agent'))
+    try:
+        import build_project
+        import run_scenarios
+    except Exception as failure:                    # noqa: BLE001 - reported, not raised
+        report.fail('failed-scenarios-tail', 'a tool does not import: {}'.format(failure))
+        return
+    wrong = run_scenarios.budget_self_test()
+    body = ['controller: car at floor {} of the long run, doors closed'.format(n)
+            for n in range(44)]
+    failing = body[:20] + ['FAIL [step_hold]: the provider did not come back'] + body[20:43]
+    run_scenarios._DEFERRED = []
+    run_scenarios._PRINTED_FAILURES.clear()
+    results, texts = [], []
+    try:
+        for number in range(8):
+            name, bad = 'scenario-{}'.format(number), number in (3, 6)
+            said = io.StringIO()
+            with contextlib.redirect_stdout(said):
+                outputs = dict((index, '\n'.join(
+                    (failing if bad and index == 0 else body)[index:]))
+                    for index in range(3))
+                handles = [({'name': 'proc{}'.format(index)}, None) for index in range(3)]
+                if bad:
+                    run_scenarios.report_output(handles, outputs, False, scenario=name)
+                else:
+                    run_scenarios.report_output(handles[:1], outputs, False,
+                                                tail=run_scenarios.PASS_TAIL_LINES,
+                                                scenario=name, trail=False)
+                sys.stdout.write(run_scenarios.VERDICT_FORMAT.format(
+                    'FAIL' if bad else 'PASS', name, 'timed out after 69s' if bad else 'ok'))
+            results.append({'name': name, 'passed': not bad,
+                            'detail': 'timed out after 69s' if bad else 'ok'})
+            texts.append(said.getvalue())
+        for before in (0, 8000):
+            stream = build_project.Counted(io.StringIO())
+            holder = tempfile.mkdtemp()
+            try:
+                with contextlib.redirect_stdout(stream):
+                    sys.stdout.write(('x' * 79 + '\n') * (before // 80))
+                    printed = run_scenarios.budgeted(results, texts,
+                                                     build_project.scenario_budget())
+                    script = 'import sys\nsys.stdout.write({!r})\nsys.exit(1)\n'.format(printed)
+                    build_project.run('scenarios', [sys.executable, '-c', script], holder,
+                                      kept=None, failed_kept=None)
+            finally:
+                shutil.rmtree(holder, ignore_errors=True)
+            out = stream.stream.getvalue()
+            kept = out if len(out) <= 10000 else out[:5000] + out[-5000:]
+            if not all(text in kept for text in ('FAILED at step "scenarios"',
+                                                 'FAIL [step_hold]', 'FAIL  scenario-6')):
+                wrong = wrong or ('after {} characters, a failure or its FAILED line is cut '
+                                  'by a harness that keeps 5,000 + 5,000'.format(before))
+    finally:
+        run_scenarios._DEFERRED = None
+        run_scenarios._PRINTED_FAILURES.clear()
+    passing = ('== scenarios: run_scenarios.py\n   step one\n   PASS  smoke{}ok\n'
+               '   --- lead ---\n   step two\n   1 passed, 0 failed\n'.format(' ' * 20))
+    brief = build_project.verdicts_only(passing)
+    if 'PASS  smoke' not in brief or 'step two' in brief or '1 passed' not in brief:
+        wrong = wrong or 'a passing step a failing final check follows is not shortened ' \
+                         'to its verdicts: {!r}'.format(brief)
+    if wrong:
+        report.fail('failed-scenarios-tail', wrong)
+        return
+    report.ok('failed-scenarios-tail', 'a failing scenarios step keeps every failure and its '
+              'FAILED line within the last 5,000 characters; passing ones show their verdict')
 
 
 def check_scaffold_routing(report):
@@ -9193,7 +10256,11 @@ def check_driver_client_early(report):
         report.fail('client-early', 'a used client of a driver runs an update that arrives '
                     'before the steps begin and keeps nothing: the first step never sees it')
         return
-    if len(re.findall(r'begin\(Step::Small\);\s*mStock\.deliver_early\(\);', owner)) != 2:
+    first = ''.join(part.capitalize() for part in next(
+        entry['steps'][0]['name'] for entry in design['interfaces'] if entry.get('steps'))
+        .split('_'))
+    if len(re.findall(r'begin\(Step::' + first + r'\);\s*mStock\.deliver_early\(\);',
+                      owner)) != 2:
         report.fail('client-early', 'the driver does not hand its used clients the updates '
                     'they kept, each time its steps begin')
         return
@@ -9400,6 +10467,79 @@ def check_own_sources(report):
               'program of its folder; an unknown folder is refused')
 
 
+# A driver of role north that also uses role centre of the same interface, with one
+# request to each in flight, and a deployment that gives the provider program argv.
+ROLES_APART_DESIGN = {
+    'interfaces': [{
+        'name': 'Zone', 'category': 'Public', 'description': 'One zone.',
+        'attributes': [{'name': 'Level', 'type': 'int32', 'notify': 'OnChange'}],
+        'requests': [{'name': 'set_level', 'params': [{'name': 'level', 'type': 'int32'}],
+                      'answer': [{'name': 'accepted', 'type': 'bool'}]}],
+        'steps': [{'name': 'send_north', 'send': 'set_level', 'args': {'level': 1}, 'wait': 1},
+                  {'name': 'send_centre', 'role': 'centre', 'send': 'set_level',
+                   'args': {'level': 2}, 'wait': 1},
+                  {'name': 'accept_north', 'await': 'set_level'},
+                  {'name': 'accept_centre', 'role': 'centre', 'await': 'set_level'}]}],
+    'programs': [
+        {'name': 'host', 'components': [{'provides': 'Zone', 'roles': ['north', 'centre']}]},
+        {'name': 'panel', 'components': [{'name': 'operator', 'drives': 'Zone', 'role': 'north',
+                                          'uses': [{'service': 'Zone', 'role': 'centre'}]}]}],
+    'deployments': [{'name': 'centre_local', 'place': {'centre': 'panel'}}]}
+
+
+def check_role_answers_apart(report):
+    """Answers owed by two roles of one interface are counted apart: one step per role
+    collects its own, and none is said to collect the other's. has_argument() is offered
+    only by the main() that defines it."""
+    tools = os.path.join(ROOT, 'tools', 'agent')
+    holder = tempfile.mkdtemp(prefix='areg-roles-apart-')
+    try:
+        if subprocess.run([sys.executable, os.path.join(tools, 'setup_project.py'),
+                           '--name', 'apart', '--root', holder, '--mode', 'ipc',
+                           '--sdk-root', ROOT, '--quiet'],
+                          capture_output=True, text=True).returncode != 0:
+            report.fail('roles-apart', 'the scaffold no longer lays out a project')
+            return
+        with open(os.path.join(holder, 'design.json'), 'w', encoding='utf-8') as handle:
+            json.dump(ROLES_APART_DESIGN, handle)
+        for command in (['gen_docs.py', '--outdir', 'src/services', '--force', '--chained',
+                         '--spec', 'design.json'],
+                        ['gen_skeleton.py', '--programs', '--services', 'src/services',
+                         '--force', '--spec', 'design.json']):
+            done = subprocess.run([sys.executable, os.path.join(tools, command[0])] +
+                                  command[1:], cwd=holder, stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT, universal_newlines=True)
+            if done.returncode != 0:
+                report.fail('roles-apart', 'one request in flight to each of two roles of one '
+                            'interface, each answer awaited by a step of its role, is refused: '
+                            '{}'.format(done.stdout.strip()[-300:]))
+                return
+        texts = {}
+        for path in glob.glob(os.path.join(holder, 'src', '*', '*.?pp')):
+            with open(path, encoding='utf-8') as handle:
+                texts[os.path.relpath(path, holder).replace(os.sep, '/')] = handle.read()
+    finally:
+        shutil.rmtree(holder, ignore_errors=True)
+    driver = ''.join(text for name, text in texts.items()
+                     if name.startswith('src/panel/') and 'Consumer' in name)
+    if 'it collects the answers to' in driver:
+        report.fail('roles-apart', 'a step of one role is said to collect the answers of '
+                                   'another role')
+        return
+    clause = 'has_argument("--name") in any section'
+    host, panel = texts.get('src/host/main.cpp', ''), texts.get('src/panel/main.cpp', '')
+    if 'char * argv[]' not in host or clause in host or 'bool has_argument(' in host:
+        report.fail('roles-apart', 'the provider main() that takes argv for its deployments '
+                                   'offers has_argument(), which it does not define')
+        return
+    if clause not in panel or 'bool has_argument(const char * flag)' not in panel:
+        report.fail('roles-apart', 'the driver main() no longer defines has_argument() or '
+                                   'no longer offers it at its section')
+        return
+    report.ok('roles-apart', 'two roles of one interface are owed their answers apart, and '
+                             'only the main() that defines has_argument() offers it')
+
+
 def check_role_steps(report):
     """A step with "role" awaits a used role: its client hands the message to the driver's
     check, one arriving before the step is kept for it, a request to the driven service
@@ -9473,13 +10613,13 @@ def check_role_steps(report):
         report.fail('role-step', 'the stock client does not hand Bolts to the driver\'s check '
                                  'of the step that awaits it with "role"')
         return
-    if not re.search(r'default:\s*dropped\(\);\s*mLateStockBolts = true;',
-                     driver) or not re.search(r'case Step::StockLeft:[^}]*if \(mLateStockBolts\)',
+    if not re.search(r'default:\s*dropped\(\);\s*mKeptStockBolts = true;',
+                     driver) or not re.search(r'case Step::StockLeft:[^}]*if \(mKeptStockBolts\)',
                                               driver):
         report.fail('role-step', 'a Bolts update that arrives before its step is not kept '
                                  'for it: the stock and the desk send in no order')
         return
-    if begun is None or 'forget_late' in begun.group(1):
+    if begun is None or 'forget_late_stock' in begun.group(1):
         report.fail('role-step', 'a request to the desk forgets what the stock sent, which '
                                  'comes in no order against it')
         return
@@ -9487,8 +10627,8 @@ def check_role_steps(report):
         report.fail('role-step', 'an unknown role is not refused naming the used ones: {}'
                     .format(refusal.strip()[-200:] or 'accepted'))
         return
-    if not re.search(r'default:\s*if \(mLateStockReserveCount < 1\)', collected) \
-            or not re.search(r'case Step::Got:[^}]*mLateStockReserveCount', collected):
+    if not re.search(r'default:\s*if \(mKeptStockReserveCount < 1\)', collected) \
+            or not re.search(r'case Step::Got:[^}]*mKeptStockReserveCount', collected):
         report.fail('role-step', 'an answer of the stock to a request sent with "wait" is '
                                  'dropped, so the later step of that role collecting it '
                                  'stalls')
@@ -10183,6 +11323,18 @@ def check_unread_attribute_note(report):
     if 'never read' in said or 'passed to no guard, condition or action' not in said:
         report.fail('unread-note', 'the note says a machine attribute is never read, '
                                    'although a condition or action body may read it')
+        return
+    sys.path.insert(0, tools)
+    import gen_docs
+    read_raw = {'attributes': [{'name': 'Tries', 'type': 'uint32'},
+                               {'name': 'Total', 'type': 'uint32'}],
+                'states': [{'name': 'Idle', 'transitions': [
+                    {'on': 'go', 'guard': ['raw:mAttrTries + 1', 'ge', 'lit:3'],
+                     'set': {'Tries': 'raw:mAttrTries + 1', 'Total': 'raw:mAttrTotal + 1'}}]}]}
+    if gen_docs.unread_attributes(read_raw) != ['Total']:
+        report.fail('unread-note', 'an attribute a raw: guard reads draws the unread note, '
+                                   'or one only its own set reads does not: {}'
+                    .format(gen_docs.unread_attributes(read_raw)))
         return
     report.ok('unread-note', 'the unread-attribute note says what the tool checked: the '
                              'arguments, not the bodies')

@@ -85,10 +85,46 @@ ASK = 'answer this guard\'s question and change nothing: each guard calls it'
 
 
 def set_first(machine, action):
-    """Each argument an action reads from an attribute its transition sets, as the tail
-    of its marker."""
-    return ''.join('; on {3}, {0} is {1} after the "set" ({2})'.format(*entry)
-                   for entry in dict.fromkeys(machine.set_first.get(action) or []))
+    """The values a transition's "set" gives the machine attributes before an action runs,
+    as the tail of its marker; places with the same values share one clause, and a
+    transition of the same event and state with no "set" says what keeps its value."""
+    places = {}
+    named = {}
+    for place, sets, where in machine.set_first.get(action) or []:
+        places.setdefault(sets, [])
+        if place not in places[sets]:
+            places[sets].append(place)
+        named.setdefault(where, [])
+        named[where] += [name for name, _, _ in sets if name not in named[where]]
+    tails = []
+    for sets, where in places.items():
+        values = ', '.join('{} is {}{}'.format(name, value or '""',
+                                               ''.join(', so is argument ' + read for read in reads))
+                           for name, value, reads in sets)
+        tails.append('; on {} the "set" ran first: {}'.format(', '.join(where), values))
+    for place, where in getattr(machine, 'kept_at', {}).get(action) or []:
+        names = named.get(where)
+        if names:
+            tails.append('; on {} {} {} its value'.format(
+                place, ', '.join(names), 'keeps' if len(names) == 1 else 'keep'))
+    return ''.join(tails)
+
+
+def run_by(machine, iface, action):
+    """The one stimulus that runs an action, as the tail of its marker, unless it is a
+    request answers_on() names, or the action runs on several stimuli."""
+    states = {}
+    for place in machine.runs_on.get(action) or []:
+        stimulus, _, state = place.partition(' in ')
+        where = states.setdefault(stimulus, [])
+        if state not in where:
+            where.append(state)
+    if len(states) != 1:
+        return ''
+    stimulus, where = next(iter(states.items()))
+    if stimulus in iface.response_of and any(stimulus == name for name, _ in iface.requests):
+        return ''
+    return '; {} runs it (in {})'.format(stimulus, ', '.join(where))
 
 
 def answers_on(machine, iface, action):
@@ -97,11 +133,23 @@ def answers_on(machine, iface, action):
     for place in machine.runs_on.get(action) or []:
         stimulus, _, state = place.partition(' in ')
         if stimulus in iface.response_of and any(stimulus == name for name, _ in iface.requests):
-            states.setdefault(stimulus, []).append(state)
-    return ''.join('; request {} runs it (in {}) and is answered only when a body calls {}'
-                   .format(name, ', '.join(where),
-                           iface.spell('response', iface.response_of[name]))
-                   for name, where in states.items())
+            where = states.setdefault(stimulus, [])
+            if state not in where:
+                where.append(state)
+    answered = ''.join('; request {} runs it (in {}) and is answered only when a body calls {}'
+                       .format(name, ', '.join(where),
+                               iface.spell('response', iface.response_of[name]))
+                       for name, where in states.items())
+    entered = {}
+    for place, target, calls in getattr(machine, 'before_entry', {}).get(action) or []:
+        stimulus, _, state = place.partition(' in ')
+        if stimulus in states:
+            where = entered.setdefault((stimulus, target, tuple(calls)), [])
+            if state not in where:
+                where.append(state)
+    return answered + ''.join('; on {} in {} it runs before {}\'s entry calls {}'.format(
+        stimulus, ', '.join(where), target, ', '.join(calls))
+        for (stimulus, target, calls), where in entered.items())
 
 
 # A line written only so the skeleton runs before any rule is filled in. It belongs to
@@ -131,6 +179,7 @@ BUILDER = os.path.join(os.path.dirname(os.path.abspath(__file__)),
 TOOLS_DIR = os.path.dirname(os.path.abspath(__file__)).replace(os.sep, '/')
 WORKSHEET = 'worksheet.txt'
 BODIES = 'bodies.txt'
+FIX_FILE = 'fix.txt'
 
 
 # Every marker of a project is filled in one command, from a file the generator
@@ -139,11 +188,11 @@ BODIES = 'bodies.txt'
 WORKSHEET_NOTE = (
     '  {total} hole(s) in {files} file(s). {path} is written in the project root:\n'
     '  one section for each, in order, with the function it sits in and every name\n'
-    '  a body may call. It is {lines} line(s): read it whole, in one call, and do\n'
-    '  not page through it. It is rewritten on every generation, so no body goes\n'
-    '  in it: {bodies} is, each "== <marker>" line with its code under it. Write it,\n'
-    '  apply it, build and run the scenarios in one command, the file as a\n'
-    '  here-document:\n'
+    '  a body may call. It is {lines} line(s), {kb} KB: read it whole, in one call,\n'
+    '  a read tool\'s size limit lifted, and do not page through it. It is\n'
+    '  rewritten on every generation, so no body goes in it: {bodies} is, each\n'
+    '  "== <marker>" line with its code under it. Write it, apply it, build and\n'
+    '  run the scenarios in one command, the file as a here-document:\n'
     '\n'
     "    python3 {build} --spec design.json --write {bodies} --run <<'AREG_EOF'\n"
     '    == <marker>\n'
@@ -153,7 +202,16 @@ WORKSHEET_NOTE = (
     '  A project with no design.json applies it with python3 {tool} --bodies {bodies}.\n'
     '  A line tagged "// placeholder(you)" under a marker goes when that marker is\n'
     '  filled; a line with no tag is real code. gen_skeleton.py --todos lists the\n'
-    '  markers left, each exactly as it stands in its file.')
+    '  markers left as the sections that fill them.')
+
+
+# What a step check that measures the time between arrivals allows for.
+STEP_TIMING = ('A check that times arrivals counts from the point it names: N arrivals one '
+               'period apart span N - 1 periods from the first of them, and N from the '
+               'request that started them. A timer fires up to one system timer tick late '
+               '(15.6 ms on Windows by default), and later under load, so the time between '
+               'two arrivals varies by that much: a bound equal to the span it should come '
+               'to fails at random.')
 
 
 # The worksheet rewritten by a later generation.
@@ -170,14 +228,16 @@ WORKSHEET_ADDED = (
 
 # The same markers, listed by --todos after the worksheet has been consumed.
 TODOS_NOTE = (
-    '  {total} marker(s) in {files} file(s). Write one section per marker -- a\n'
-    '  "== <marker>" line, then the code that replaces it -- and fill them all in\n'
-    '  one command:\n'
-    '\n'
-    '    python3 {tool} --bodies {path}\n'
-    '\n'
-    '  A line tagged "// placeholder(you)" under a marker goes when that marker is\n'
-    '  filled; a line with no tag is real code.')
+    '#| {total} marker(s) in {files} file(s), each above as the section that fills it.\n'
+    '#| The code goes under each "==" line, and one command fills them all:\n'
+    '{command}')
+
+# How the sections --todos prints are applied: a build with a design, the filler without.
+TODOS_BUILD = ("#|   python3 {build} --spec design.json --write {file} --run <<'AREG_EOF'\n"
+               '#|   == <section>\n'
+               '#|   <code>\n'
+               '#|   AREG_EOF')
+TODOS_FILL = '#| Saved as {file}, they are applied by python3 {tool} --bodies {bodies}.'
 
 
 # What a class already carries, so a body uses those names and declares no second one.
@@ -228,14 +288,76 @@ def defined_names(text, cls=None):
     return members, helpers
 
 
+def restricted_names(text, cls, helpers):
+    """The helpers of cls declared protected or private, and its friend classes."""
+    lines = text.splitlines()
+    head = 'class {} '.format(cls)
+    start = next((index for index, line in enumerate(lines) if line.startswith(head)), 0)
+    hidden, friends, public = [], [], False
+    for line in lines[start:]:
+        if line.strip() in ACCESS:
+            public = line.strip() == 'public:'
+            continue
+        friend = FRIEND.match(line)
+        if friend:
+            friends.append(friend.group(1))
+            continue
+        spelt = ' '.join(line.split()).rstrip('{;').strip()
+        if not public and spelt in helpers and spelt not in hidden:
+            hidden.append(spelt)
+    return hidden, friends
+
+
+# The generated base a class derives from, on its class head.
+SERVICE_BASE = re.compile(r'\b(\w+)(Provider|Consumer)Base\b')
+
+
+def base_names(text, cls, services):
+    """The generated base of cls and its attribute accessors, or None.
+
+    A provider base declares x() and set_x() per attribute, a consumer base x(state).
+    """
+    lines = text.splitlines()
+    head = 'class {} '.format(cls)
+    start = next((index for index, line in enumerate(lines) if line.startswith(head)), None)
+    if start is None:
+        return None
+    end = next((index for index in range(start, len(lines)) if lines[index].startswith('{')),
+               len(lines))
+    found = SERVICE_BASE.search('\n'.join(lines[start:end]))
+    spec = services.get(found.group(1)) if found else None
+    if spec is None or not spec.attributes:
+        return None
+    names = []
+    for name, _ in spec.attributes:
+        getter = spec.spell('attribute', name, 'get')
+        if found.group(2) == 'Provider':
+            names += [getter + '()', spec.spell('attribute', name, 'set') + '()']
+        else:
+            names.append(getter + '(state)')
+    return found.group(0), ', '.join(names)
+
+
+def held_elsewhere(cls, carried):
+    """True when another listed class holds a cls by value, not by reference."""
+    held = re.compile(r'(?:^|[\s<(,])(?:\w+::)*{}\s+m[A-Z]\w*'.format(re.escape(cls)))
+    return any(other != cls and any(held.search(spelt) for spelt, _ in members)
+               for other, members, *_ in carried.values())
+
+
+# The access specifiers of a class body, and a friend declaration in it.
+ACCESS = ('public:', 'protected:', 'private:')
+FRIEND = re.compile(r'^\s*friend\s+class\s+(\w+)\s*;')
+
+
 # The generated members and helpers that only generated code reads: the driver's
 # bookkeeping, the stall watchdog, the trail, the late and early arrival store, and the
 # first-connect deadline. The worksheet names them without a description.
-INTERNAL = re.compile(r'^(?:mIdleTicks|cStallTicks|resume_pace|mTrailCount|print_trail|mRan|'
+INTERNAL = re.compile(r'^(?:mIdleTicks|cStallTicks|resume_pace|mTrailCount|log_trail|mRan|'
                       r'cTrailMost|mEnding|mHoldMs|mJumped|mReplaying|mSettling|replay_late|'
                       r'settle|mNext|mHeld|mHoldOnce|mLate|mHold|mPace|mEarly|deliver_early|'
-                      r'client_connected|mConnected|stalled|begin|'
-                      r'arm_connect_deadline|mLate[A-Z]\w*|forget_late\w*)$')
+                      r'client_connected|client_lost|mConnected|stalled|begin|'
+                      r'arm_connect_deadline|mKept[A-Z]\w*|forget_late\w*)$')
 
 
 def spelt_name(spelt):
@@ -334,10 +456,11 @@ def print_todos(produced, out, written, holes=0, scenarios='', first=True, added
     files += 1 if holes else 0
     if not total:
         return
-    lines = 0
+    lines, kb = 0, 0
     try:
         with open(WORKSHEET, encoding='utf-8') as handle:
             lines = sum(1 for _ in handle)
+        kb = (os.path.getsize(WORKSHEET) + 1023) // 1024
     except OSError:
         pass
     if not first:
@@ -352,7 +475,7 @@ def print_todos(produced, out, written, holes=0, scenarios='', first=True, added
                                      bodies=BODIES, lines=lines))
         return
     print(WORKSHEET_NOTE.format(total=total, files=files, tool=FILLER, build=BUILDER,
-                                path=WORKSHEET, bodies=BODIES, lines=lines))
+                                path=WORKSHEET, bodies=BODIES, lines=lines, kb=kb))
 
 
 # ---------------------------------------------------------------------------
@@ -382,7 +505,8 @@ WORKSHEET_HEAD = """\
 #|
 #| An editor, or a shell with no here-document, writes {bodies} or fix.txt whole
 #| and runs the command without --write: a request more. A body patched into its
-#| source file instead comes back into {bodies} on the next build, a patch per file.
+#| source file instead comes back into {bodies} on the next build, and each file
+#| patched is a request of its own: {files} requests here.
 #|
 #| A project with no design.json applies it with python3 {tool} --bodies {bodies}.
 #|
@@ -407,9 +531,9 @@ WORKSHEET_HEAD = """\
 #| in every program that uses the service. A name two files share is written
 #| <File>:<name>, as below. A run with new sections still open builds and runs
 #| the scenarios on their placeholders; only the final check names them.
-#| A design change and its sections are one call, --edit in place of --write: a
-#| "== design.json" block, then "== fix.txt", "<<<<<<< SEARCH", "=======", the
-#| sections, ">>>>>>> REPLACE".
+#| A design change and its sections are one call: --write fix.txt with the
+#| sections and a "== design.json" block, "<<<<<<< SEARCH", the lines as they
+#| are, "=======", the new lines, ">>>>>>> REPLACE", in one here-document.
 #|
 #| Writing {bodies} and running it is one request. Filling it one section at a
 #| time is {total} requests instead, and a request is billed for the whole
@@ -434,9 +558,11 @@ WORKSHEET_HEAD = """\
 #| rules: GLOBAL_INFO("bay %s at %u kWh", name.as_string(), energy). Every class
 #| of this project carries its log scope already, so a section that logs, a
 #| "*_state" helper included, adds no include; each program writes its lines to
-#| logs/ beside its executable, and a scenario's "expect" matches them. Every
-#| header has <vector>, <map>, <unordered_map>, <deque> and <list> from areg's
-#| own headers, so a "*_state" keeping one adds no include either.
+#| logs/ beside its executable, and a scenario's "expect" matches them. A
+#| failure is reported in the log with GLOBAL_ERR, as fail() and the generated
+#| deadlines do; logging is on in this project. Every header has <vector>, <map>, <unordered_map>, <deque>, <list>,
+#| <string>, <chrono>, <algorithm>, <functional> and <memory> from areg's own
+#| headers, so a "*_state" or body using one adds no include either.
 """
 
 def worksheet_sections(produced, out):
@@ -454,20 +580,36 @@ def worksheet_sections(produced, out):
 
 
 # The line under a file's heading that names its slots written filled, before the names.
-FILLED_HEAD = ('filled with a // line already, which does nothing. A section of the same '
-               'name replaces only that line, and any step_ check after it still runs: ')
+FILLED_HEAD = ('every section of this file is open but these, filled with a // line '
+               'already, which does nothing; a section of the same name replaces only that '
+               'line')
+# The tail of FILLED_HEAD in a file whose sections hold step_ checks.
+FILLED_STEPS = ', and any step_ check after it still runs'
+
+
+# What areg does around the framework callback a slot written filled sits in, by callback.
+FILLED_RUNS = {'unregister_event_consumers': 'runs on the worker thread as it stops, after '
+                                             'its last event; during shutdown_component a '
+                                             'send from it returns false and reaches nothing'}
 
 
 def filled_sections(produced, out):
-    """Every slot written filled, as (name, path, file), in file order."""
+    """Every slot written filled, as (name, path, file, signature), in file order."""
     found = []
     for file_name, text in produced:
         path = os.path.join(out, file_name).replace('\\', '/')
-        for line in text.splitlines():
+        lines = text.splitlines()
+        for index, line in enumerate(lines):
             hit = FILLED.match(line)
             if hit:
-                found.append((hit.group(1), path, file_name))
+                found.append((hit.group(1), path, file_name, enclosing(lines, index)))
     return found
+
+
+def filled_run(signature):
+    """What areg does around the callback a filled slot sits in, or ''."""
+    called = re.search(r'(\w+)\s*\(', signature or '')
+    return FILLED_RUNS.get(called.group(1), '') if called else ''
 
 
 def filled_names(text):
@@ -475,7 +617,9 @@ def filled_names(text):
     names = []
     for line in text.splitlines():
         if line.startswith('#| ' + FILLED_HEAD):
-            names += [name for name in line[3 + len(FILLED_HEAD):].split(', ') if name]
+            listed = line[3 + len(FILLED_HEAD):]
+            listed = listed[len(FILLED_STEPS):] if listed.startswith(FILLED_STEPS) else listed
+            names += [name for name in listed[2:].split(', ') if name]
     return names
 
 
@@ -557,7 +701,7 @@ def scenario_holes(path):
                     hint = 'what "{}" must write in scenario "{}".'.format(
                         proc_label(spec), label)
                     for other in silent:
-                        hint += (' "{0}" expects nothing: these lines are the evidence. A '
+                        hint += (' "{0}" expects nothing, so the lines of this section are the evidence. A '
                                  'requirement only "{0}" can show goes in a section == {1}.'
                                  .format(proc_label(other), expect_slot(label, other)))
                     lost = [one for one in scenarios if one.get('stop') and one is not scenario]
@@ -577,16 +721,34 @@ def scenario_holes(path):
     return holes
 
 
-def scenario_runs(path):
-    """What each scenario of a scenario file starts, as one note: its binaries, the lead marked."""
+# The line a generated consumer writes when no provider connected within its deadline.
+CONNECT_FAIL = 'no provider connected within the connect deadline'
+
+
+def own_scenario(procs, connect):
+    """The example scenario of the note: the lead alone when its connect deadline ends
+    it with exit 1, else the processes of the first scenario as they run."""
+    lead = next((spec for spec in procs if spec.get('lead')), procs[-1])
+    if connect > 0 and len(procs) > 1:
+        return ('alone', {'router': True, 'timeout': max(30, connect + 10),
+                          'procs': [{'binary': lead.get('binary'), 'lead': True, 'exit': 1,
+                                     'expect': [CONNECT_FAIL]}]})
+    keys = ('binary', 'name', 'lead', 'exit')
+    return ('variant', {'router': True, 'timeout': 60,
+                        'procs': [{key: spec[key] for key in keys if key in spec}
+                                  for spec in procs]})
+
+
+def scenario_runs(path, connect=0):
+    """What each scenario of a scenario file starts, as one note: its binaries, the lead
+    marked. connect is the lead's connect deadline in seconds, 0 for none."""
     try:
         with open(path, encoding='utf-8') as handle:
             text = handle.read()
         scenarios = json.loads(text)['scenarios']
     except (ValueError, OSError, KeyError, TypeError):
         return ''
-    anchor = next((line for line in text.splitlines() if '"scenarios": [' in line), None)
-    runs, before = [], None
+    runs, before, first, stopped, slot = [], None, None, [], None
     for scenario in scenarios:
         procs = [spec for spec in (scenario.get('procs', []) if isinstance(scenario, dict)
                                    else []) if isinstance(spec, dict)]
@@ -595,27 +757,56 @@ def scenario_runs(path):
                     for spec in procs]
         if not binaries:
             continue
+        first = first or procs
         said = 'the same' if binaries == before else ', '.join(binaries)
         stop = scenario.get('stop')
         if isinstance(stop, dict) and isinstance(stop.get('proc'), str):
             killed = next((spec.get('binary') for spec in procs
                            if stop['proc'] in (spec.get('name'), spec.get('binary'))), None)
-            said += ', killing {}mid-run; a "== scenarios.json" block replacing its "proc": ' \
-                    '"{}" kills another program instead'.format(
-                        killed + ' ' if killed else '', stop['proc'])
+            after = stop.get('after') if isinstance(stop.get('after'), str) \
+                and 'TODO' not in stop['after'] else None
+            said += ', killing {}{}; its "== scenario {}" section below, replacing its ' \
+                    '"proc": "{}", kills another program instead'.format(
+                        killed + ' ' if killed else '',
+                        'once a line matches {}'.format(after) if after else 'mid-run',
+                        scenario.get('name', '?'), stop['proc'])
             exits = [spec for spec in procs if 'exit' in spec]
             if exits == [lead]:
                 said += '. Only its lead has an "exit"; "exit": 1 added to another process ' \
                         'expects that exit too'
         runs.append('"{}" {}'.format(scenario.get('name', '?'), said))
         before = binaries
+        if isinstance(stop, dict) and lead is not None and scenario.get('name'):
+            body = {key: value for key, value in scenario.items() if key != 'name'}
+            line = json.dumps(body)
+            if 'TODO(' not in line:
+                stopped.append('== scenario {}\n{}'.format(scenario['name'], line))
+                slot = slot or expect_slot(scenario['name'], lead)
     if not runs:
         return ''
-    said = ('This file runs {}. A scenario of your own starts these binaries, each proc '
-            'any of "binary", "lead", "stdin", "expect", "reject", "exit"').format('; '.join(runs))
-    if anchor:
-        said += ', added by a "== scenarios.json" SEARCH block after its line `{}`'.format(anchor)
-    return said + '.'
+    name, example = own_scenario(first, connect)
+    held = ' For example:'
+    if stopped:
+        held = (' Lines a process writes in any scenario go in a section '
+                '`== expect_<scenario>_<process>`, <process> its "name", else its "binary", '
+                'such as `== {}`, and replace no scenario. '
+                'Below, each scenario a "stop" ends, as this file holds it, to send back '
+                'changed, then one of your own:').format(slot)
+    if name == 'alone':
+        held = held[:-1] + ', the lead started alone and ended by its connect deadline:'
+    return ('This file runs {}. A scenario of your own is "== scenario <name>" and its '
+            'JSON object, sent like a section: it adds one, or replaces the one of that '
+            'name, and the "==" line names it. Each proc takes any of "binary", "name" (one '
+            'binary runs twice under two), '
+            '"args", "lead", "stdin" (lines written once it starts, then closed), "expect", '
+            '"reject", "exit" (the code it ends with; without it any code passes, and a '
+            'proc other than the lead is stopped once the lead ends), "delay" (seconds '
+            'before the next proc starts, 0.5 by '
+            'default); `"stop": {{"proc": "<name>", "after": "<regex>", "signal": "kill"}}` '
+            'beside "procs" takes one away mid-run.{}\n{}'
+            '== scenario {}\n{}').format('; '.join(runs), held,
+                                         ''.join(entry + '\n' for entry in stopped),
+                                         name, json.dumps(example))
 
 
 def wrap_quoted(text, width):
@@ -658,6 +849,10 @@ ORDER_NOTE = ORDER_FACTS + ['Test the value already held before waiting for an u
 STEPPED_ORDER_NOTE = ORDER_FACTS
 
 
+# What a getter read in a check holds: one provider's messages arrive in the order sent.
+GETTER_ORDER = ['A getter of another attribute holds the last value that arrived: one its',
+                'provider sets after this message may not be there yet.']
+
 STEPS_NOTE = ['a step_ section runs only while its step is current. fail("why") ends the',
               'run with exit 1, stay() keeps the step for the next arrival, and',
               'go_to(Step::Name) picks the next step. Doing none of them goes on to the',
@@ -665,7 +860,9 @@ STEPS_NOTE = ['a step_ section runs only while its step is current. fail("why") 
               'go_to() take effect when the body is left, the one called last. fail()',
               'does not leave the body: return right after it, or what follows still',
               'runs. A step with nothing to check still takes one line: a //',
-              'comment saying so']
+              'comment saying so. A time a step measures between arrivals includes',
+              'their delivery, a few ms either way, so it differs from the provider\'s',
+              'own timing by that much.'] + GETTER_ORDER
 
 
 # The same contract as STEPS_NOTE, short enough to repeat on every later step_
@@ -677,17 +874,41 @@ STEP_BRIEF = ['stay() holds the step, go_to(Step::Name) redirects, fail("why") e
 # A response no step awaits gets no step machinery at all, and the generated file is
 # where that was read until it was written here.
 ANSWER_NOTE = ['no step awaits this answer, so this body sits outside the step',
-               'sequence and nothing in it ends a step. complete() moves on only',
-               'when no stay() is outstanding: the first complete() after a stay()',
-               'clears it and returns. A step that has to react to this answer',
+               'sequence and ends no step on its own. Once it has tested mStep',
+               '(mOwner.mStep in a client of the driver), end_step() ends that step,',
+               'held by stay() or not. A step that has to react to this answer',
                'awaits it in design.json, which puts its check in a step_ section.',
-               'With nothing to do here, one // line closes it']
+               'With nothing to do here, write one // line: left out, it stays open']
 
 
 # The section that is a header's private block. Two runs opened a generated header
 # to ask where a helper of their own may live; the preamble says it 130 lines above.
 STATE_NOTE = ["this section is the private block of that class's header: a helper of",
               'your own is declared and defined here, and nowhere else']
+
+# The generated base a provider header derives from.
+PROVIDER_BASE = re.compile(r'^\s*, protected (\w+ProviderBase)\s*$', re.M)
+
+# A provider's private block: the one place a provider learns that a consumer left.
+# Formatted with the provider's base class.
+CONSUMER_LEFT_NOTE = ['a consumer that connects or leaves calls this provider\'s',
+                      'bool consumer_connected(const areg::ProxyAddress & client,',
+                      'areg::ServiceConnectionState status) override. Defined here, it starts with',
+                      'const bool result = {}::consumer_connected(client, status);',
+                      'and returns result; areg::is_service_connected(status) false is that',
+                      'consumer gone, and areg::is_connection_lost(status) true when its process',
+                      'died or its connection broke rather than it released its client, as a',
+                      'program ending through quit_with() does, whatever its exit code. A request',
+                      'body names its caller as areg::ProxyAddress(*current_event()->header()),',
+                      'equal to that client. A "consumers" block of the interface in design.json',
+                      'generates the override with deadlines instead']
+
+# The same place in a provider whose interface has a "consumers" block: the override is generated.
+CONSUMERS_NOTE = ['consumer_connected() is generated: mConsumers, a',
+                  'std::vector<areg::ProxyAddress>, holds the consumers connected now,',
+                  'consumer_left runs for each one that left and consumers_gone when the',
+                  'deadline ran out. A request body names its caller as',
+                  'areg::ProxyAddress(*current_event()->header()), equal to an entry of it']
 
 
 # Sends a section to the bodies quoted at the top rather than to the file they are
@@ -725,7 +946,8 @@ UPDATE_NOTE = ['an update_ body runs on every arrival, whatever step is current,
                '    {',
                '        <the body>',
                'An invalidated value skips the body, so a copy kept in a member stays',
-               'stale. Any other section reads the getter and tests the state it returns.']
+               'stale. Any other section reads the getter and tests the state it returns.'] \
+    + GETTER_ORDER
 
 # UPDATE_NOTE for every later update_ section, which is read on its own.
 UPDATE_BRIEF = ['runs before the step_ check of the same update, and only for a valid',
@@ -757,7 +979,14 @@ PEER_LOST_NOTE = ['after this body the reconnect deadline starts: a provider not
 
 WATCH_LOST_NOTE = ['after this body the reconnect deadline starts: a provider not back within',
                    'cReconnectSeconds ends the run with exit 1, so the body only reports the',
-                   'loss. A reconnect_seconds of 0 waits for ever instead']
+                   'loss. A reconnect_seconds of 0 waits for ever instead. While the provider',
+                   'is connected no deadline runs: its leaving, in order or lost, runs this section']
+
+# Added once per worksheet, to the first section where a client learns its provider left.
+LOST_SECTIONS = ('lost', 'peer_lost', 'watch_lost')
+LOST_STATUS_NOTE = ['areg::is_connection_lost(status) is true when the provider\'s process died',
+                    'or its connection broke, false (Disconnected) when it ended in order, as a',
+                    'program ending through quit_with() does']
 
 # Added to the first update_ section of a file whose attributes carry a mFresh flag.
 FRESH_NOTE = ['mFresh<Name> is true in the body of the value subscribing delivers, on',
@@ -822,7 +1051,8 @@ def first_sections(sections):
     return first
 
 
-def section_notes(sections, driven=(), connected=None, stepless=(), fresh=(), steps=()):
+def section_notes(sections, driven=(), connected=None, stepless=(), fresh=(), steps=(),
+                  bases=None):
     """The warnings that belong to one section, keyed by its marker name.
 
     "driven" is what driven_body() quoted and "connected" the files with a generated
@@ -866,7 +1096,9 @@ def section_notes(sections, driven=(), connected=None, stepless=(), fresh=(), st
                                    if step.get('awaits') and step['awaits'][0] == 'update')
                  if name in dict(checks)]
         if waits:
-            notes[waits[0]] = notes.get(waits[0], []) + UPDATE_NOTE
+            noted = notes.get(waits[0], [])
+            notes[waits[0]] = noted + [line for line in UPDATE_NOTE
+                                       if line not in GETTER_ORDER or line not in noted]
     for name, hint, _, file_name, _ in sections:
         if (name.startswith('response_') and 'before the step_ check' not in hint
                 and file_name not in stepless):
@@ -878,11 +1110,24 @@ def section_notes(sections, driven=(), connected=None, stepless=(), fresh=(), st
                 and not hint.startswith(OWN_HEADER):
             notes[(file_name, name)] = STATE_NOTE
             break
+    watching = set(file_name.rsplit('.', 1)[0] for name, _, _, file_name, _ in sections
+                   if name.split(':')[-1] == 'consumer_left')
+    for name, _, _, file_name, _ in sections:
+        base = (bases or {}).get(file_name)
+        if name.split(':')[-1] == 'provider_state' and base:
+            notes[(file_name, name)] = notes.get((file_name, name), []) + (
+                CONSUMERS_NOTE if file_name.rsplit('.', 1)[0] in watching else
+                [line.format(base) for line in CONSUMER_LEFT_NOTE])
     names = [name for name, _, _, _, _ in sections]
     if 'peer_lost' in names:
         notes['peer_lost'] = PEER_LOST_NOTE
     if 'watch_lost' in names:
         notes['watch_lost'] = WATCH_LOST_NOTE
+    for name, _, _, file_name, _ in sections:
+        if name.split(':')[-1] in LOST_SECTIONS:
+            notes[(file_name, name)] = notes.get((file_name, name),
+                                                 notes.get(name, [])) + LOST_STATUS_NOTE
+            break
     if 'service_refused' in names:
         notes['service_refused'] = REFUSED_NOTE
     if any(name == 'next_step' for name, _, _, _, _ in sections):
@@ -928,11 +1173,10 @@ BASE_API = [
     '  s.is_empty()                 bool',
     '  s.clear()                    empties it',
     '  s.length()                   areg::CharCount',
-    '  s.find_first(phrase)         areg::CharPos; the substring search',
+    '  s.find_first(x)              areg::CharPos, the search for x; x here and below is a String, a const char * or a char',
     '  s.is_valid_position(pos)     bool; a search that found nothing returns areg::END_POS',
     '  s.compare(other)             areg::Ordering: Smaller, Equal, Bigger; s == x, s != x are bool',
-    '  s = x, s += x, s + x         assign, append; x is a String, a const char * or a char,',
-    '                               never a number: s + areg::String::make_string(n)',
+    '  s = x, s += x, s + x         assign, append; never a number: s + areg::String::make_string(n)',
     '  s.format(fmt, ...)           String &, printf rules, fills this string and chains',
     '  s.to_int32()                 int32_t; to_uint32, to_int64, to_uint64, to_float, to_double, to_bool alike',
     '  s.from_int32(n)              String &, a member that fills s and chains; from_uint32 and the rest alike',
@@ -943,7 +1187,9 @@ BASE_API = [
 
 # How a body ends its program, printed when the application defines quit_with().
 QUIT_NOTE = ['quit_with(code) ends this program with that exit code once the handler',
-             'returns; is_quitting() is true from the call. Every main() defines both.']
+             'returns, and a later call does nothing; is_quitting() is true from the first',
+             'call. Every main() defines both.',
+             'What this program sent just before the call may never leave it: runbook section 3.']
 
 # The names of BASE_API, for the check that holds this copy and the page together.
 BASE_API_NAMES = ('as_string', 'is_empty', 'clear', 'length', 'find_first',
@@ -967,7 +1213,9 @@ BASE_API_CONTAINERS = [
 # The buffer spellings, printed under BASE_API when a document declares a BinaryBuffer.
 BASE_API_BUFFER = [
     '',
-    '  areg::SharedBuffer, the BinaryBuffer of the contracts below, b one of them:',
+    '  areg::SharedBuffer, the BinaryBuffer of the contracts below, b one of them; one',
+    '  message carries it whole, up to 0x7FFFFFFF bytes:',
+    '  areg::SharedBuffer b            empty: size_used() is 0',
     '  areg::SharedBuffer b(bytes, n)  a copy of n bytes from a const uint8_t *',
     '  b.buffer(), b.size_used()       const uint8_t * to the bytes; how many there are',
     '  b.write(bytes, n), b.reset()    appends n bytes; rewinds the read position',
@@ -1056,22 +1304,30 @@ def one_driven(lines, wanted, keep):
 
 
 def worksheet_lines(produced, out, iface, document, machine, machine_doc,
-                    scenarios=None, steps=(), contracts=None, extra=()):
+                    scenarios=None, steps=(), contracts=None, extra=(), connect=0):
     """The whole worksheet, ready to write."""
     sections = worksheet_sections(produced, out)
     holes = scenario_holes(scenarios) if scenarios else []
     if not (sections or holes):
         return []
     carried = {}
+    services = dict((spec.name, spec) for spec, doc in
+                    contracts or ((iface, document),)
+                    if spec is not None and doc.lower().endswith('.siml'))
     for file_name, text in produced:
         if file_name.endswith('.hpp'):
-            members, helpers = defined_names(text, os.path.basename(file_name)[:-4])
-            if members or helpers:
+            cls = os.path.basename(file_name)[:-4]
+            members, helpers = defined_names(text, cls)
+            hidden, friends = restricted_names(text, cls, helpers)
+            inherited = base_names(text, cls, services)
+            if members or helpers or inherited:
                 carried[file_name] = (os.path.basename(file_name)[:-4], members, helpers,
-                                      helper_docs(text))
+                                      helper_docs(text), hidden, friends, inherited)
 
     total = len(sections) + len(holes)
+    files = len(set(file_name for _, _, _, file_name, _ in sections)) + (1 if holes else 0)
     lines = [WORKSHEET_HEAD.format(tool=FILLER, build=BUILDER, bodies=BODIES, total=total,
+                                   files=files,
                                    parts=PARTS.format(bodies=BODIES)
                                    if total > PARTS_OVER else '')]
     if carried:
@@ -1080,8 +1336,12 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
                      '#| that reads the wrong one, not at the declaration. A helper is\n'
                      '#| listed with what it does, so a body calls it without reading\n'
                      '#| the generated file it is declared in:\n#|')
-        for _, (cls, members, helpers, docs) in sorted(carried.items()):
+        for _, (cls, members, helpers, docs, hidden, friends, inherited) in \
+                sorted(carried.items()):
             lines.append('#|   {}'.format(cls))
+            if inherited:
+                for line in textwrap.wrap('from {}: {}'.format(*inherited), 79):
+                    lines.append('#|     {}'.format(line))
             internal = []
             for spelt, note in members:
                 if is_internal(spelt):
@@ -1102,6 +1362,13 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
                 for line in textwrap.wrap('generator state no body reads: ' + ', '.join(
                         dict.fromkeys(internal)), 79):
                     lines.append('#|     {}'.format(line))
+            hidden = [spelt_name(spelt) + '()' for spelt in hidden if not is_internal(spelt)]
+            if hidden and held_elsewhere(cls, carried):
+                for line in textwrap.wrap('protected or private, so only sections of {} '
+                                          'call: {}'.format(' and '.join([cls] + friends),
+                                                            ', '.join(dict.fromkeys(hidden))),
+                                          79):
+                    lines.append('#|     {}'.format(line))
         lines.append('#|')
     hold = peer_hold(steps) if steps else None
     if hold and not any('Step::' + hold['enum'] in text for _, text in produced):
@@ -1115,11 +1382,13 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
             for line in textwrap.wrap(
                     'A check while such a step runs, a wait, goes in the section of what it '
                     'watches, testing mStep == Step::<Name>; a client of the driver tests '
-                    'mOwner.mStep == {}::Step::<Name>.{}'.format(
+                    'mOwner.mStep == {}::Step::<Name>. Such a section ends the step it '
+                    'tested with end_step(), held by stay() or not.{}'.format(
                         driver_cls, ' No section runs as a wait ends: what follows it goes in '
                         'the next step_ section.' if any(step['wait'] and not step['awaits']
                                                          for step in steps) else ''), 74):
                 lines.append('#| ' + line)
+        lines += ['#| ' + line for line in textwrap.wrap(STEP_TIMING, 74)]
         lines.append('#|')
         listed = with_hold(steps, hold)
         width = max(len(step['enum']) for step in listed) + 6
@@ -1130,6 +1399,8 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
                     HOLD_FLAG, said, '' if step.get('keep') else
                     ', while {} stops the provider'.format(PEER_LOST_SCENARIO))
             lines.append('#|   {:{}} {}'.format('Step::' + step['enum'], width, said))
+        if hold:
+            lines += ['#| ' + line for line in textwrap.wrap(HOLD_PLACE, 74)]
         lines.append('#|')
     driven = driven_body(produced)
     if driven:
@@ -1167,19 +1438,35 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
                  '#| compile. A generated consumer or client subscribes to everything\n'
                  '#| its document declares as it connects. A body calls notify_on_*\n'
                  '#| of its consumer or client member only to stop (false) or resume\n'
-                 '#| (true); resuming an attribute delivers its current value at once:\n#|')
-    # A type or a rule two documents share is listed under the first.
+                 '#| (true), and only while connected: disconnected, the call reaches no\n'
+                 '#| provider and an attribute reports invalid once. Each reconnection\n'
+                 '#| subscribes to everything again. One it never needs is turned off in\n'
+                 '#| its own handler, which runs only while connected: after a\n'
+                 '#| reconnection it arrives once more and is turned off again. Resuming\n'
+                 '#| an attribute delivers the value the proxy holds at once: valid when\n'
+                 '#| another consumer of that proxy stayed subscribed, otherwise invalid,\n'
+                 '#| then the provider\'s value. A broadcast or response comes only when\n'
+                 '#| sent after the resume. The consumers of one provider in one\n'
+                 '#| thread share its proxy; those of another thread have their own:\n#|')
+    # A type or a rule two documents share is listed under the first; a member line
+    # belongs to its own document, so two interfaces declaring the same signature keep both.
     listed = set()
     names = set(name for name, _, _, _, _ in sections)
-    for spec, doc in contracts or ((iface, document), (machine, machine_doc)):
-        if spec is None:
-            continue
+    pairs = [pair for pair in contracts or ((iface, document), (machine, machine_doc))
+             if pair[0] is not None]
+    serviced = set(spec.spell('attribute', name, 'get') for spec, doc in pairs
+                   if doc.lower().endswith('.siml') for name, _ in spec.attributes)
+    for spec, doc in pairs:
         folded = False
-        for line in contract_lines(spec, doc):
+        owner = doc
+        for line in contract_lines(spec, doc, serviced):
+            if line.startswith('document:'):
+                owner = line.split(None, 1)[1].split(', hosted by ')[0]
             if len(line) >= 30 and line.startswith('  '):
-                if line in listed:
+                key = (owner, line) if line.startswith(MEMBER_LINES) else line
+                if key in listed:
                     continue
-                listed.add(line)
+                listed.add(key)
             hit = OVERRIDE.match(line)
             if hit and (hit.group(2) if hit.group(1) == 'void' else
                         'condition_' + hit.group(2)) in names:
@@ -1203,7 +1490,11 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
                    if 'Step::' not in body and 'client_connected()' not in body)
     fresh = set(file_name for file_name, body in produced
                 if file_name.endswith('.cpp') and 'mFresh' in body)
-    notes = section_notes(sections, driven, connecting(produced), stepless, fresh, steps)
+    bases = dict((file_name, found.group(1)) for file_name, found in
+                 ((file_name, PROVIDER_BASE.search(body)) for file_name, body in produced)
+                 if found and file_name.endswith('.hpp'))
+    notes = section_notes(sections, driven, connecting(produced), stepless, fresh, steps,
+                          bases)
     falls = fall_through(steps, hold)
     prefilled = filled_sections(produced, out)
     # A name more than one file carries is addressed through its file.
@@ -1215,8 +1506,13 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
         return name if counts[name] == 1 else '{}:{}'.format(os.path.basename(file_name), name)
 
     written = {}
-    for name, path, file_name in prefilled:
+    runs = {}
+    for name, path, file_name, signature in prefilled:
         written.setdefault(path, []).append(address(name, file_name))
+        if signature:
+            run = filled_run(signature)
+            runs.setdefault(path, []).append('#| {} is in {}{}.'.format(
+                address(name, file_name), signature, ': it ' + run if run else ''))
     paths = [os.path.join(out, file_name).replace('\\', '/') for file_name, _ in produced]
     for path in written:
         if not any(path == entry[2] for entry in sections):
@@ -1228,7 +1524,11 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
             lines.append('\n#| ---- {}'.format(path))
             current = path
             if path in written:
-                lines.append('#| {}{}'.format(FILLED_HEAD, ', '.join(written[path])))
+                stepped = any(os.path.dirname(entry[2]) == os.path.dirname(path)
+                              and (entry[0] or '').startswith('step_') for entry in sections)
+                lines.append('#| {}{}: {}'.format(FILLED_HEAD, FILLED_STEPS if stepped else '',
+                                                  ', '.join(written[path])))
+                lines.extend(runs.get(path, []))
                 lines.append('')
         if name is None:
             continue
@@ -1237,7 +1537,7 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
         if signature:
             lines.append('#| in: {}'.format(signature))
         if name in falls:
-            lines.append('#| {}'.format(falls[name]))
+            lines.extend('#| {}'.format(line) for line in falls[name].split('\n'))
         for line in notes.get((file_name, name), notes.get(name, [])):
             lines.append('#| {}'.format(line))
         lines.append('')
@@ -1253,14 +1553,20 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
         lines.append('#| it are written together, in this file, or the run proves')
         lines.append('#| nothing. A "//" line is a pattern here, not a comment; a section')
         lines.append('#| of the one line [] expects nothing of that process. A pattern')
-        lines.append('#| matches the message of a log line, without its time, thread and priority.')
-        lines.append('#| One line per acceptance item of the task, logged by the body')
-        lines.append('#| that proves it. A run that passes with every line matched is')
-        lines.append('#| final: nothing is added to prove it again.')
+        lines.append('#| matches a line the process prints, or the message of a line it logs')
+        lines.append('#| without its time, thread and priority: the run shows both unmarked.')
+        lines.append('#| One line per acceptance item of the task, written by the body')
+        lines.append('#| that proves it. A run that passes with such a line matched for')
+        lines.append('#| every item a run can show is final: nothing is added to prove it')
+        lines.append('#| again. An item no run can show is implemented and reported as')
+        lines.append('#| not shown.')
         lines.append('#| The dialect is Python re, searched and not anchored, with')
         lines.append('#| MULTILINE on: ^ and $ meet every line, and a plain substring')
         lines.append('#| is a valid pattern. Escape . ( ) [ ] * + ? that mean themselves.')
-        for line in wrap_quoted(scenario_runs(scenarios), 77):
+        lines.append('#| A value the run measures, a time or a count that can vary, is a')
+        lines.append('#| pattern such as \\d+ ms, never the number it should come to.')
+        note, _, example = scenario_runs(scenarios, connect).partition('\n')
+        for line in wrap_quoted(note, 77) + example.splitlines():
             lines.append('#| {}'.format(line))
         for name, hint in holes:
             lines.append('== {}'.format(name))
@@ -1281,7 +1587,36 @@ def fall_through(steps, hold=None):
         if hold and index == hold['after'] and after:
             falls['step_' + step['name']] += '; with {}, Step::{} and Step::{} run first' \
                 .format(HOLD_FLAG, hold['lead']['enum'], hold['enum'])
+        unchecked = unchecked_answer(step, steps[index + 1:], steps)
+        if unchecked:
+            falls['step_' + step['name']] += '\n' + unchecked
     return falls
+
+
+def unchecked_answer(step, later, steps=()):
+    """The note of a step whose sent request's answer reaches no section, or None.
+
+    A step that sends and awaits another message, or sends and waits, leaves the answer
+    to a later step that only awaits it; without one no body sees the answer. When a
+    step of no role awaits that response, the response_ section does not exist.
+    """
+    send = step['send']
+    mine = step['source'].response_of.get(send) if send is not None else None
+    awaits = step['awaits'][1] if step['awaits'] else None
+    if mine is None or (not step['wait'] and awaits in (None, mine)):
+        return None
+    if any(each['send'] is None and each['awaits'] and each['awaits'][1] == mine
+           and each['source'] is step['source'] and each.get('role') == step.get('role')
+           for each in later):
+        return None
+    if not step.get('role') and any(each['awaits'] == ('response', mine) and not each.get('role')
+                                    and each['source'] is step['source'] for each in steps):
+        return ('the answer to {} reaches no section: the steps that await response_{} take it, '
+                'and here it is dropped; a step of its own that sends it, before this one, checks it'
+                .format(send, mine))
+    return ('the answer to {} reaches no step_ section, only response_{} outside the '
+            'steps: a step of its own that sends it, before this one, checks it'
+            .format(send, mine))
 
 
 def section_names(text):
@@ -1300,8 +1635,19 @@ def fall_lines(text):
     return found
 
 
+def hold_follows(text):
+    """The step the hold steps follow in a worksheet's step list, or None without them."""
+    previous = None
+    for line in text.splitlines():
+        if line.startswith('#|   Step::'):
+            if ' with {} only, '.format(HOLD_FLAG) in line:
+                return previous
+            previous = line[len('#|   Step::'):].split()[0]
+    return None
+
+
 def write_worksheet(produced, out, iface, document, machine, machine_doc,
-                    scenarios=None, steps=(), contracts=None, extra=()):
+                    scenarios=None, steps=(), contracts=None, extra=(), connect=0):
     """Write the worksheet. It carries no work, so it is rewritten every time.
 
     A bodies file holding only notes and empty sections is removed: it is the
@@ -1313,7 +1659,7 @@ def write_worksheet(produced, out, iface, document, machine, machine_doc,
     there is no worksheet to write.
     """
     lines = worksheet_lines(produced, out, iface, document, machine, machine_doc,
-                            scenarios, steps, contracts, extra)
+                            scenarios, steps, contracts, extra, connect)
     if not lines:
         return None
     before, known = {}, None
@@ -1328,10 +1674,23 @@ def write_worksheet(produced, out, iface, document, machine, machine_doc,
         if before[name] != after[name]:
             print('  {}: {}, where it was "{}". Check its body still means that.'
                   .format(name, after[name], before[name]))
+    if known is not None:
+        was, now = hold_follows(text), hold_follows('\n'.join(lines))
+        if was != now:
+            print('  the {} steps {}{}{}.'.format(
+                HOLD_FLAG, 'now follow Step::{}'.format(now) if now else 'are gone',
+                ', where they followed Step::{}'.format(was) if was else '',
+                '; {} stops the provider while they hold'.format(PEER_LOST_SCENARIO)
+                if now else ''))
     with open(WORKSHEET, 'w', encoding='utf-8', newline='\n') as handle:
         handle.write('\n'.join(lines).rstrip() + '\n')
     if known is not None:
-        drop_removed_sections(known, kept_sections('\n'.join(lines), scenarios))
+        old_files, new_files = file_sections(text), file_sections('\n'.join(lines))
+        carried = carry_renamed_sections(old_files, new_files)
+        added = [name for name in added if name not in carried]
+        lost = (set(os.path.basename(path) for path in old_files.values()) -
+                set(os.path.basename(path) for path in new_files.values()))
+        drop_removed_sections(known, kept_sections('\n'.join(lines), scenarios), lost)
     if os.path.exists(BODIES) and worksheet_pristine(BODIES):
         os.remove(BODIES)
     return added
@@ -1347,30 +1706,122 @@ def kept_sections(text, scenarios):
     return kept
 
 
-def drop_removed_sections(known, kept):
+def file_sections(text):
+    """Each "== " section of a worksheet's text, mapped to the source file the "#| ---- "
+    line above it names."""
+    found, path = {}, None
+    for line in text.splitlines():
+        if line.startswith('#| ---- '):
+            path = line[8:].split(':')[0].strip()
+        elif line.startswith('== ') and path:
+            found[line[3:].strip()] = path
+    return found
+
+
+def renamed_sections(before, after):
+    """The section names of each source the replaced worksheet has and this one lacks,
+    mapped to the same marker in the new source of the same folder whose file name is the
+    lost one's with the program's prefix added or removed, keyed by (file name, bare
+    marker) and by (None, section). A state slot takes the new class's prefix."""
+    def bare(name):
+        return name.rpartition(':')[2]
+    lost = set(before.values()) - set(after.values())
+    fresh = set(after.values()) - set(before.values())
+    renamed = {}
+    for path in lost:
+        folder, name = os.path.split(path)
+        prefix = pascal(os.path.basename(folder))
+        names = [prefix + name] + ([name[len(prefix):]] if name.startswith(prefix) else [])
+        hits = [new for new in fresh if os.path.dirname(new) == folder and
+                os.path.basename(new) in names]
+        if len(hits) != 1:
+            continue
+        old_prefix = snake(os.path.splitext(name)[0]) + '_'
+        new_prefix = snake(os.path.splitext(os.path.basename(hits[0]))[0]) + '_'
+        targets = dict((bare(section), section) for section, where in after.items()
+                       if where == hits[0])
+        for section, where in before.items():
+            if where != path:
+                continue
+            marker = bare(section)
+            if marker.startswith(old_prefix):
+                marker = new_prefix + marker[len(old_prefix):]
+            if marker in targets:
+                renamed[(name, bare(section))] = targets[marker]
+                renamed[(None, section)] = targets[marker]
+    return renamed
+
+
+def carry_renamed_sections(before, after):
+    """Renames in bodies.txt each section of a source a design change renamed, so its
+    body fills the same marker of the renamed class. Returns the new names carried."""
+    renamed = renamed_sections(before, after)
+    if not renamed or not os.path.exists(BODIES):
+        return set()
+    with open(BODIES, encoding='utf-8', errors='replace') as handle:
+        lines = handle.read().splitlines()
+    carried = []
+    for index, line in enumerate(lines):
+        if not line.startswith('== '):
+            continue
+        name = line[3:].strip()
+        qualifier, _, marker = name.rpartition(':')
+        target = renamed.get((None, name)) or (renamed.get((qualifier, marker))
+                                               if qualifier else None)
+        if target and target != name:
+            lines[index] = '== ' + target
+            carried.append((name, target))
+    if not carried:
+        return set()
+    with open(BODIES, 'w', encoding='utf-8', newline='\n') as handle:
+        handle.write('\n'.join(lines).rstrip('\n') + '\n')
+    print('  {}: a class this design renamed keeps its bodies: {}.'
+          .format(BODIES, ', '.join('{} is now {}'.format(old, new) for old, new in carried)))
+    return set(new for _, new in carried)
+
+
+# The most lines of a removed body printed back.
+REMOVED_LINES_SHOWN = 30
+
+
+def drop_removed_sections(known, kept, lost=()):
     """Remove from bodies.txt each section of a marker the replaced worksheet had and
-    this one lacks, and name every one removed."""
+    this one lacks, or spelt with a file name in lost, and name every one removed."""
     def bare(name):
         return name.rpartition(':')[2]
     gone = set(bare(name) for name in known) - set(bare(name) for name in kept)
-    if not gone or not os.path.exists(BODIES):
+    lost = set(lost)
+    if not (gone or lost) or not os.path.exists(BODIES):
         return
     with open(BODIES, encoding='utf-8', errors='replace') as handle:
         lines = handle.read().splitlines()
     out, dropped, skipping = [], [], False
     for line in lines:
         if line.startswith('== '):
-            skipping = bare(line[3:].strip()) in gone
+            name = line[3:].strip()
+            skipping = bare(name) in gone or name.rpartition(':')[0] in lost
             if skipping:
-                dropped.append(line[3:].strip())
-        if not skipping:
+                dropped.append((line[3:].strip(), []))
+                continue
+        if skipping:
+            dropped[-1][1].append(line)
+        else:
             out.append(line)
     if not dropped:
         return
     with open(BODIES, 'w', encoding='utf-8', newline='\n') as handle:
         handle.write('\n'.join(out).rstrip('\n') + '\n')
     print('  {}: removed {}, the body of a marker this design no longer has.'
-          .format(BODIES, ', '.join(dropped)))
+          .format(BODIES, ', '.join(name for name, _ in dropped)))
+    for name, body in dropped:
+        code = [line for line in body if line.strip() and not line.strip().startswith('//')]
+        if not code:
+            continue
+        print('  The code of {} now runs nowhere; what it still has to do goes into a section '
+              'this worksheet has. It was:'.format(name))
+        print('\n'.join('    ' + line for line in body[:REMOVED_LINES_SHOWN]).rstrip())
+        if len(body) > REMOVED_LINES_SHOWN:
+            print('    ... {} more line(s)'.format(len(body) - REMOVED_LINES_SHOWN))
 
 
 def fields_of(declared):
@@ -1511,24 +1962,70 @@ class Interface:
 
         # Where each action runs: "<stimulus> in <state>", one per transition.
         self.runs_on = {}
-        # Action -> (parameter, attribute, new value, place): an argument read after "set".
+        # Action -> (place, ((attribute, new value, arguments reading it), ...), where):
+        # the attributes its transition's "set" assigns before the action runs; a place
+        # names the guard and target of a transition whose event and state another shares.
         self.set_first = {}
-        for state in root.iter('State'):
-            for move in state.findall('./TransitionList/Transition'):
-                if not move.get('Stimulus'):
-                    continue
-                where = '{} in {}'.format(move.get('Stimulus'), state.get('Name'))
-                sets = {}
-                for change in move.iter('AttributeSet'):
-                    sets[change.get('Attribute')] = (change.findtext('Expression') or
-                                                     change.get('Value') or '').strip()
+        # Action -> [(place, where)]: transitions with no "set" at a place another shares.
+        self.kept_at = {}
+        moves = [(state, move, '{} in {}'.format(move.get('Stimulus'), state.get('Name')))
+                 for state in root.iter('State')
+                 for move in state.findall('./TransitionList/Transition')
+                 if move.get('Stimulus')]
+        shared = {}
+        for _, _, where in moves:
+            shared[where] = shared.get(where, 0) + 1
+        states = {state.get('ID'): state.get('Name') for state in root.iter('State')}
+        entries = {state.get('ID'): [call.get('Action') for call in
+                                     state.findall('./EntryList/ActionCall')]
+                   for state in root.iter('State')}
+        # Action -> [(where, target, entry actions)]: a transition into another state whose
+        # entry calls actions, which run after this action.
+        self.before_entry = {}
+        for state, move, where in moves:
+            target = move.get('To')
+            if target and target != state.get('ID') and entries.get(target):
                 for call in move.iter('ActionCall'):
-                    self.runs_on.setdefault(call.get('Action'), []).append(where)
-                    for argument in call.iter('Argument'):
-                        if argument.get('Source') == 'Attribute' and argument.get('Value') in sets:
-                            self.set_first.setdefault(call.get('Action'), []).append(
-                                (argument.get('Name'), argument.get('Value'),
-                                 sets[argument.get('Value')], where))
+                    self.before_entry.setdefault(call.get('Action'), []).append(
+                        (where, states.get(target, target), entries[target]))
+        # Trigger -> ["STATE -> TARGET"]: its transitions that call no action.
+        self.bare_moves = {}
+        for state, move, where in moves:
+            if move.get('StimulusKind') == 'Trigger' and move.find('.//ActionCall') is None:
+                self.bare_moves.setdefault(move.get('Stimulus'), []).append('{} -> {}'.format(
+                    state.get('Name'), states.get(move.get('To'), 'itself')
+                    if move.get('To') else 'itself'))
+        for state, move, where in moves:
+            place = where
+            if shared[where] > 1:
+                bits = ['guarded' if move.find('Guard') is not None else 'no guard']
+                if move.get('To'):
+                    bits.append('to ' + states.get(move.get('To'), move.get('To')))
+                place = '{} ({})'.format(where, ', '.join(bits))
+            sets = {}
+            for change in move.iter('AttributeSet'):
+                sets[change.get('Attribute')] = (change.findtext('Expression') or
+                                                 change.get('Value') or '').strip()
+            for call in move.iter('ActionCall'):
+                self.runs_on.setdefault(call.get('Action'), []).append(where)
+                if not sets:
+                    if place != where and (place, where) not in \
+                            self.kept_at.get(call.get('Action'), []):
+                        self.kept_at.setdefault(call.get('Action'), []).append((place, where))
+                    continue
+                reads = {}
+                for argument in call.iter('Argument'):
+                    if argument.get('Source') == 'Attribute' and argument.get('Value') in sets:
+                        reads.setdefault(argument.get('Value'), []).append(argument.get('Name'))
+                self.set_first.setdefault(call.get('Action'), []).append(
+                    (place, tuple((name, value, tuple(reads.get(name, ())))
+                                  for name, value in sets.items()), where))
+
+        # The events of a .fsml no EventSend and no OnFinal raises: a body sends them.
+        raised = set(send.get('Event') for send in root.iter('EventSend'))
+        raised.update(state.get('OnFinal') for state in root.iter('State'))
+        self.unraised = [event.get('Name') for event in root.findall('./EventList/Event')
+                         if event.get('Name') not in raised]
 
         self.attributes = []
         for attribute in root.findall('./AttributeList/Attribute'):
@@ -1927,16 +2424,54 @@ def hosted_bases(machine):
                               for inner, _, _ in machine.all_imports()))
 
 
-def hosted_overrides(machine, indent=4):
+def hosted_runs(machine, kind, spelled, service=None):
+    """The note tail of a host's own action or condition that a hosted machine declares
+    too: one override serves both, so each such machine is named with its states."""
+    tails = []
+    for inner, _, states in machine.all_imports():
+        if kind == 'condition':
+            names = [name for name, _, _ in inner.conditions
+                     if inner.generated().has('condition', name)]
+        else:
+            names = [name for name, _ in inner.actions]
+        for name in names:
+            if inner.spell(kind, name) != spelled:
+                continue
+            tail = '; {} runs it too, in {}'.format(inner.name, ', '.join(states))
+            if kind == 'action':
+                tail += set_first(inner, name) + (answers_on(inner, service, name)
+                                                  if service else '')
+            tails.append(tail)
+    return ''.join(tails)
+
+
+def hosted_overrides(machine, indent=4, service=None):
     """The actions and conditions of every hosted machine: one body serves every
-    instance. A name the host already declares is written once."""
+    instance. A name the host already declares is written once. With service, the
+    interface of the provider, an action names the requests its trigger leaves open. The
+    note of a name names every machine that runs it."""
+    runners = {}
+    for inner, _, states in machine.all_imports():
+        for name, _, _ in inner.conditions:
+            if inner.generated().has('condition', name):
+                runners.setdefault(('condition', inner.spell('condition', name)), []).append(
+                    (inner, states, name))
+        for name, _ in inner.actions:
+            runners.setdefault(('action', inner.spell('action', name)), []).append(
+                (inner, states, name))
+
+    def where(kind, spelled):
+        """Each machine that runs a name, in its states."""
+        return '; '.join('{} runs it, in {}{}'.format(
+            inner.name, ', '.join(states), '' if kind != 'action' else set_first(inner, name)
+            + (answers_on(inner, service, name) if service else ''))
+            for inner, states, name in runners[(kind, spelled)])
     done = set(machine.spell('action', name) for name, _ in machine.actions)
     done.update(machine.spell('condition', name) for name, _, _ in machine.conditions
                 if machine.generated().has('condition', name))
     pad = ' ' * indent
     lines = []
     for inner, _, states in machine.all_imports():
-        where = '{} runs it, in {}'.format(inner.name, ', '.join(states))
         for name, params, returns in inner.conditions:
             if not inner.generated().has('condition', name):
                 continue
@@ -1948,7 +2483,8 @@ def hosted_overrides(machine, indent=4):
                                                  spelled,
                                                  inner.generated_params('condition', name)),
                       pad + '{',
-                      marker('condition_' + name, ASK + '; ' + where, indent + 4),
+                      marker('condition_' + name, ASK + '; ' + where('condition', spelled),
+                             indent + 4),
                       placeholder('{}    return {};'.format(pad, default_expr(inner, returns))),
                       pad + '}',
                       '']
@@ -1960,7 +2496,7 @@ def hosted_overrides(machine, indent=4):
             lines += ['{}void {}({}) final'.format(pad, spelled,
                                                    inner.generated_params('action', name)),
                       pad + '{',
-                      marker(spelled, 'perform the effect; ' + where + set_first(inner, name),
+                      marker(spelled, 'perform the effect; ' + where('action', spelled),
                              indent + 4),
                       pad + '}',
                       '']
@@ -1979,14 +2515,83 @@ def request_failed_report(name, who=None):
             '                    : ""));']
 
 
+FORWARD_ACTIVE = re.compile(r'whichever instance of (\w+) is active now')
+FORWARD_STATE = re.compile(r'hosted by state (\w+)')
+
+
+def forward_reach(entry):
+    """What a forwarded trigger reaches, as codegen.jar's brief states it, or ''."""
+    brief = entry.get('brief', '')
+    active, state = FORWARD_ACTIVE.search(brief), FORWARD_STATE.search(brief)
+    if active:
+        return ('   -- the {} instance active now; false if none: nothing ran, so a request '
+                'body answers its caller itself'.format(active.group(1)))
+    if state:
+        return '   -- only the one {0} hosts; false when {0} is not active'.format(state.group(1))
+    return ''
+
+
+def forwarded(machine):
+    """The forwarded triggers of a host machine, the one reaching the active instance first."""
+    entries = machine.generated().entries('forward').items()
+    return sorted(entries, key=lambda item: not FORWARD_ACTIVE.search(item[1].get('brief', '')))
+
+
+def forward_call(name, entry):
+    """The call of one forwarded trigger, with its parameter names."""
+    return 'mFsm.{}({})'.format(name, ', '.join(
+        part.split()[-1].lstrip('&*') for part in
+        codegen_names.split_params(entry['params']['call'])))
+
+
+FORWARD_TRIGGER = re.compile(r'Forwards the trigger (\w+) to')
+
+
+def raised_calls(machine):
+    """{trigger: the calls a request body raises it with, in order}: the one call that
+    reaches it, else each hosting state's forwarder and then the host's own trigger."""
+    reach, active = {}, set()
+    for name, entry in forwarded(machine) if machine.imports else []:
+        trigger = FORWARD_TRIGGER.search(entry.get('brief', ''))
+        key = trigger.group(1) if trigger else name
+        if FORWARD_ACTIVE.search(entry.get('brief', '')):
+            reach[key] = [forward_call(name, entry)]
+            active.add(key)
+        elif key not in active:
+            reach.setdefault(key, []).append(forward_call(name, entry))
+    for name, params in machine.triggers:
+        reach.setdefault(name, []).append('mFsm.{}({})'.format(
+            machine.spell('trigger', name), ', '.join(pname for pname, _ in params)))
+    return reach
+
+
+def bare_answer(machine, trigger, chained):
+    """How a request raising trigger is answered, when some of its transitions run no action."""
+    bare = list(machine.bare_moves.get(trigger, []))
+    every = sum(1 for place in [p for places in machine.runs_on.values() for p in places]
+                if place.split(' in ')[0] == trigger)
+    for inner, _, _ in machine.all_imports():
+        bare += [move for move in inner.bare_moves.get(trigger, []) if move not in bare]
+        every += sum(1 for places in inner.runs_on.values() for place in places
+                     if place.split(' in ')[0] == trigger)
+    last = 'the last' if chained else 'it'
+    if not bare:
+        return (': the action it runs answers, and this body answers only when {} returns '
+                'false'.format(last))
+    named = ', '.join(bare[:4]) + (' and {} more'.format(len(bare) - 4) if len(bare) > 4 else '')
+    runs = 'runs' if len(bare) == 1 else 'run'
+    if every:
+        return (': the action it runs answers, and this body answers only when {0} returns '
+                'false. {1} {2} no action: a request taken there is answered only by an action '
+                'of a later transition'.format(last, named, runs))
+    return ('; this body answers when {0} returns false. {1} {2} no action: a request taken '
+            'there is answered by an action of a later transition, or by this body when {3} '
+            'returns true'.format(last, named, runs, 'one' if chained else 'it'))
+
+
 def forward_calls(machine):
     """How a request handler reaches the hosted instances, as comment lines."""
-    lines = []
-    for name, entry in machine.generated().entries('forward').items():
-        lines.append('    //   mFsm.{}({});'.format(name, ', '.join(
-            part.split()[-1].lstrip('&*') for part in
-            codegen_names.split_params(entry['params']['call']))))
-    return lines
+    return ['    //   {};'.format(forward_call(name, entry)) for name, entry in forwarded(machine)]
 
 
 def machine_files(iface, class_name, include_root):
@@ -2139,6 +2744,8 @@ HOST_NOTE = ('  {name} is a standalone component that owns the machine. Delete b
 
 # A machine override whose section below spells it, and the one line all of them fold to.
 OVERRIDE = re.compile(r'^  override (\w+) (\w+)\(')
+# The contract lines that name a member of their own document, not a shared type or rule.
+MEMBER_LINES = ('  provider ', '  call ', '  override ', '  in an update_ section')
 OVERRIDE_FOLDED = '  override each action_ and condition_ section below, as its "in:" line spells it'
 
 
@@ -2159,7 +2766,22 @@ def renamed(first, first_cls, second, second_cls):
     return next(iter(pairs), ())
 
 
-def contract_lines(iface, document):
+def param_names(params):
+    """The parameter names of a generated parameter list, in order."""
+    names, depth, part = [], 0, ''
+    for char in params + ',':
+        depth += (char in '<(') - (char in '>)')
+        if char == ',' and depth == 0:
+            found = re.findall(r'[A-Za-z_]\w*', part.split('=')[0])
+            if found:
+                names.append(found[-1])
+            part = ''
+        else:
+            part += char
+    return names
+
+
+def contract_lines(iface, document, serviced=()):
     """The names a document generates, and nothing about how it was written.
 
     This is what a caller needs from whoever authored the document: the class to
@@ -2175,22 +2797,32 @@ def contract_lines(iface, document):
         # and a condition are overrides on the component itself.
         out.append('  the machine object is mFsm in a generated provider: a "call" '
                    'below is mFsm.<name>(...)')
+        if iface.triggers:
+            out.append('  a trigger returns false when the current state has no transition '
+                       'for it: nothing ran, so the request body answers its caller itself')
         out.append('  an action never calls a trigger of this machine: the transition is not '
                    'finished. send_event() queues an event instead')
         if iface.imports:
             out.append('  a machine it hosts, and the one hosting it, count as this machine')
+        for name in iface.unraised:
+            out.append('  call     void send_event({}::FsmEventValue::{})   -- no transition '
+                       'sends {}: a body does'.format(iface.name, iface.spell('event', name), name))
         # Every name below is read from what codegen.jar generated for the document.
         for name, params in iface.triggers:
             out.append('  call     bool {}({})'.format(iface.spell('trigger', name),
                                                      iface.generated_params('trigger', name)))
-        for name, entry in iface.generated().entries('forward').items():
-            out.append('  call     bool {}({})'.format(name, entry['params']['call']))
+        for name, entry in forwarded(iface):
+            out.append('  call     bool {}({}){}'.format(name, entry['params']['call'],
+                                                      forward_reach(entry)))
         for name, kind in iface.attributes:
-            out.append('  call     {} {}() / void {}({})'
-                       .format(iface.cpp_type(kind)[0],
-                               iface.spell('attribute', name, 'get'),
+            getter = iface.spell('attribute', name, 'get')
+            out.append('  call     {} {}() / void {}({}){}'
+                       .format(iface.cpp_type(kind)[0], getter,
                                iface.spell('attribute', name, 'set'),
-                               iface.attribute_setter(kind, True)))
+                               iface.attribute_setter(kind, True),
+                               '   -- a service attribute too: {g}() alone in its provider '
+                               'reads the service\'s, mFsm.{g}() this one'.format(g=getter)
+                               if getter in serviced else ''))
         for name, params in iface.actions:
             out.append('  override void {}({})'
                        .format(iface.spell('action', name),
@@ -2258,6 +2890,18 @@ def contract_lines(iface, document):
         if spelled == 'state':
             out.append('  in an update_ section its parameter state hides this getter: '
                        'call this->state(ds)')
+        sent = [iface.spell('request', other) for other, _ in iface.requests
+                if spelled in param_names(iface.generated_params('request', other))]
+        if sent:
+            out.append('  in {} the parameter {n} hides this getter: call this->{n}()'
+                       .format(', '.join(sent), n=spelled))
+        heard = [iface.spell(kind, other) for kind, entries in (('broadcast', iface.broadcasts),
+                                                                ('response', iface.responses))
+                 for other, _ in entries
+                 if spelled in param_names(iface.generated_params(kind, other))]
+        if heard:
+            out.append('  in {} the parameter {n} hides this getter: call this->{n}(ds)'
+                       .format(', '.join(heard), n=spelled))
     # The hooks the consumer base declares for invalid data, read from what it generated.
     hooks = dict((kind, '{}({})'.format(entry['names']['call'],
                                         entry['params']['call'].strip().rsplit(' ', 1)[0]))
@@ -2276,7 +2920,8 @@ def contract_lines(iface, document):
     if list(iface.attributes):
         out.append('  Only a set_ call changes an attribute and notifies; a consumer value '
                    'holds only')
-        out.append('  when its state is areg::DataState::DataIsOK.')
+        out.append('  when its state is areg::DataState::DataIsOK. The other states: DataIsInvalid,')
+        out.append('  DataIsUnavailable, DataIsUndefined, DataUnexpectedError.')
     # Which of these a consumer handler can trust is not readable from the signatures,
     # and the page that states it is not on the path a project takes.
     attributes = len(list(iface.attributes))
@@ -2326,17 +2971,17 @@ def type_lines(iface):
         spelling = '{}::{}'.format(space, type_name) if space else type_name
         out.append(type_line(space, type_name, kind, ' (from {})'.format(path),
                              iface.struct_fields.get(spelling, []),
-                             iface.containers.get(spelling, '')))
+                             iface.containers.get(spelling, ''), iface))
     for type_name, kind in iface.types:
         out.append(type_line(iface.name, type_name, kind, '',
                              iface.struct_fields.get(type_name, []),
-                             iface.containers.get(type_name, '')))
+                             iface.containers.get(type_name, ''), iface))
     for name, kind in iface.constants:
         out.append('  constant {}::{} of type {}'.format(iface.name, name, kind))
     return out
 
 
-def type_line(space, type_name, kind, origin, fields=(), container=''):
+def type_line(space, type_name, kind, origin, fields=(), container='', iface=None):
     """One declared type: its C++ spelling, its fields, and what the generator gives it."""
     scope = '{}::'.format(space) if space else ''
     full = scope + type_name
@@ -2344,9 +2989,14 @@ def type_line(space, type_name, kind, origin, fields=(), container=''):
         return ('  enum class {}, with const char * {}as_string({} value), the value\'s own '
                 'name as declared{}'.format(full, scope, full, origin))
     if kind == 'structure':
-        named = ', '.join(field for field, _ in fields)
-        return '  struct {}, public fields {}, with a field-by-field == and <<{}'.format(
-            full, named or 'none', origin)
+        if not fields:
+            return '  struct {}, public fields none, with a field-by-field == and <<{}'.format(
+                full, origin)
+        named = ', '.join('{} {}'.format(iface.cpp_type(field_type)[0], field)
+                          for field, field_type in fields)
+        return ('  struct {}, public fields {}; constructed with no argument or from every '
+                'field in this order, with a field-by-field == and <<{}'.format(
+                    full, named, origin))
     if kind == 'imported':
         return '  {} names the type your own header declares{}'.format(full, origin)
     if container:
@@ -2370,12 +3020,23 @@ def default_expr(iface, type_name):
 def pooled_timer_helpers(timer):
     """The start and stop helpers of a timer with instances, one instance per key."""
     member, size = timer['member'], timer['instances']
-    return ['    //! Starts a free {} instance for key: it fires once, {} ms after the call; an ms '
-            'passed replaces the {}.'.format(timer['name'], timer['timeout'], timer['timeout']),
-            '    //! Returns false when all {} run: nothing is started.'.format(size),
+    return ['    //! Starts the {} instance of key again from now, or a free one when none runs for '
+            'key: it fires once, at least {} ms after the call; an ms passed replaces the {}.'
+            .format(timer['name'], timer['timeout'], timer['timeout']),
+            '    //! Returns false when all {} run for other keys: nothing is started.'.format(size),
             '    inline bool {}(uint32_t key, uint32_t ms = {})'.format(timer['start'],
                                                                      timer['timeout']),
             '    {',
+            '        for (uint32_t i = 0; i < {}; ++i)'.format(size),
+            '        {',
+            '            if ({0}Busy[i] && ({0}Key[i] == key))'.format(member),
+            '            {',
+            '                {0}[i].start_timer(ms, static_cast<areg::DispatcherThread &>'
+            '(master_thread()), 1);'.format(member),
+            '                return true;',
+            '            }',
+            '        }',
+            '',
             '        for (uint32_t i = 0; i < {}; ++i)'.format(size),
             '        {',
             '            if ({}Busy[i] == false)'.format(member),
@@ -2440,31 +3101,105 @@ SHUTDOWN_HINT = 'what it stops before the service stops, or one // line'
 STARTUP_HINT_MACHINE = ('; the generated lines after this body call mFsm.init_fsm(&comThread), '
                         'and a second call asserts')
 SHUTDOWN_HINT_MACHINE = '; the generated lines after this body call mFsm.release_fsm()'
-INCLUDES_HINT = ('the #include lines of your own files or of the standard library this '
-                 'provider uses, or one // line')
+
+
+def shutdown_tail(machine, timers, manual, automatic):
+    """What the generated lines after the shutdown body stop, beyond the machine."""
+    stops = (['stop its timers'] if timers else []) + \
+        ['call {}(), which ends every hold() and waits for that thread to end, its {} '
+         'section last on it'.format(worker['stop'], worker['exit'])
+         for worker in manual]
+    tail = ''
+    if stops:
+        tail = '; {} {}'.format('they also' if machine else 'the generated lines after this body',
+                                ' and '.join(stops))
+    if automatic:
+        tail += '; {} areg::Component::shutdown_component() stops {} and waits for {} to end' \
+            .format('then' if machine or stops else 'after this body',
+                    ', '.join('the {} thread, its {} section last on it'
+                              .format(worker['name'], worker['exit']) for worker in automatic),
+                    'it' if len(automatic) == 1 else 'each')
+    if manual or automatic:
+        tail += '; a send from {} there returns false and reaches nothing'.format(
+            ' or '.join(worker['exit'] for worker in list(manual) + list(automatic)))
+    return tail
+INCLUDES_HINT = ('the #include lines of your own files, of the standard library or of '
+                 'areg this provider uses, or one // line')
 
 
 def includes_marker(state_slot, what):
-    """The includes marker of a header beside its state_slot, in a design with headers
-    of its own."""
+    """The includes marker of a header beside its state_slot."""
     return marker(state_slot.replace('_state', '_includes'),
                   INCLUDES_HINT.replace('provider', what), 0)
 
 
-def own_headers(specs):
-    """The folders under src/ holding a header design.json \"sources\" names, as 'dir/'."""
-    import gen_docs
-    folders = set()
-    for path in specs or []:
-        spec, _skipped = gen_docs.load_spec(path)
-        for entry in spec.get('sources') or []:
-            name = str(entry.get('file', '')) if isinstance(entry, dict) else ''
-            if name.endswith('.hpp'):
-                folders.add(name.rsplit('/', 1)[0] + '/' if '/' in name else '')
-    return folders
+# The headers the consumers a provider watches need.
+CONSUMERS_INCLUDES = ['#include <algorithm>', '#include <vector>']
+
+# The line a provider that watches its consumers logs when the first one connects.
+CONSUMER_JOINED = '{}: a consumer connected'
 
 
-def provider_class(iface, cls, machine=None, timers=(), workers=()):
+def consumer_includes(class_lines):
+    """CONSUMERS_INCLUDES when the emitted class watches its consumers, else nothing."""
+    return CONSUMERS_INCLUDES if any('mConsumers' in line for line in class_lines) else []
+
+
+def consumers_watch(iface, cls):
+    """The consumer_connected override of a provider that watches its consumers."""
+    return ['    bool consumer_connected(const areg::ProxyAddress & client, '
+            'areg::ServiceConnectionState status) final',
+            '    {',
+            '        const bool result{{ {}ProviderBase::consumer_connected(client, status) }};'
+            .format(iface.name),
+            '        if (result == false)',
+            '        {',
+            '            return result;',
+            '        }',
+            '',
+            '        const auto found{ std::find(mConsumers.begin(), mConsumers.end(), client) };',
+            '        if (areg::is_service_connected(status))',
+            '        {',
+            '            if (found == mConsumers.end())',
+            '            {',
+            '                mConsumers.push_back(client);',
+            '            }',
+            '',
+            '            mConsumerWait.stop_timer();',
+            '            if (mConsumers.size() == 1)',
+            '            {',
+            '                GLOBAL_INFO("{}");'.format(CONSUMER_JOINED.format(cls)),
+            '            }',
+            '        }',
+            '        else if (found != mConsumers.end())',
+            '        {',
+            '            mConsumers.erase(found);',
+            '            if (is_quitting() == false)',
+            '            {',
+            '                [[maybe_unused]] const bool lost{ areg::is_connection_lost(status) };',
+            marker('consumer_left', 'what {} does when a consumer left: lost is true when '
+                   'that consumer\'s process died or its connection broke, false when it '
+                   'released its client, as a program ending through quit_with() does, '
+                   'whatever its exit code; mConsumers holds the ones still connected. After '
+                   'this body, mConsumers empty and lost true start the '
+                   'cConsumerReconnectSeconds deadline, which any consumer connecting stops; '
+                   'lost false starts none, even for the last one'.format(cls), 16),
+            '                if (mConsumers.empty() && lost && (cConsumerReconnectSeconds != 0))',
+            '                {',
+            '                    mConsumerWait.stop_timer();',
+            '                    mConsumerWait.start_timer(cConsumerReconnectSeconds * 1000, '
+            'static_cast<areg::DispatcherThread &>(master_thread()),',
+            '                                              areg::TimerBase::ONE_TIME);',
+            '                }',
+            '            }',
+            '        }',
+            '',
+            '        return result;',
+            '    }',
+            '']
+
+
+def provider_class(iface, cls, machine=None, timers=(), workers=(), consumers=None):
     """The provider component, with every request answered.
 
     Given a machine, the same component owns it: the action handler is a base, the
@@ -2472,31 +3207,38 @@ def provider_class(iface, cls, machine=None, timers=(), workers=()):
     is what the pair used to need, and merging them is what removes it. Given timers,
     it is their consumer: each has a member, a start and a stop helper, and a section
     in process_timer. Given workers, it owns each: the consumer, its thread once started,
-    a sink per event to the provider, and a send helper per event to the worker.
+    a send helper per event to the worker, and it is the consumer of the events to it.
+    Given consumers with a nonzero wait, it keeps the consumers connected now and ends
+    the run when none connected or came back in time.
     """
+    watching = bool(consumers) and any(consumers.values())
     pad = ' ' * (len(cls) + 13)
     inbound = [(worker, event) for worker in workers for event in worker['events']
                if event['to'] == 'provider']
     outbound = [(worker, event) for worker in workers for event in worker['events']
                 if event['to'] == 'worker']
+    reporting = [worker for worker in workers
+                 if any(event['to'] == 'provider' for event in worker['events'])]
     lines = ['class {} final : public    areg::Component'.format(cls),
              '{}, protected {}ProviderBase'.format(pad, iface.name)]
     if machine:
         lines.append('{}, protected {}ActionHandler'.format(pad, machine.name))
         lines += ['{}, protected {}'.format(pad, base) for base in hosted_bases(machine)]
-    if timers:
+    if timers or watching:
         lines.append('{}, private   areg::TimerConsumer'.format(pad))
-    lines.append('{')
-    lines += ['    friend class {}<{}>;'.format(event['sink'], cls) for _, event in inbound]
-    lines += ['public:',
+    lines += ['{}, protected {}'.format(pad, worker['report']['consumer'])
+              for worker in reporting]
+    lines += ['{',
+              'public:',
               '    {}(const areg::ComponentEntry & entry, areg::ComponentThread & owner)'.format(cls),
               '        : areg::Component(entry, owner)',
               '        , {}ProviderBase(static_cast<areg::Component &>(*this))'.format(iface.name)]
     if machine:
         lines.append('        , {}ActionHandler()'.format(machine.name))
         lines += ['        , {}()'.format(base) for base in hosted_bases(machine)]
-    if timers:
+    if timers or watching:
         lines.append('        , areg::TimerConsumer()')
+    lines += ['        , {}()'.format(worker['report']['consumer']) for worker in reporting]
     if machine:
         lines.append('        , mFsm({})'.format(', '.join(handler_casts(machine))))
     for timer in timers:
@@ -2507,8 +3249,7 @@ def provider_class(iface, cls, machine=None, timers=(), workers=()):
         else:
             lines.append('        , {}(static_cast<areg::TimerConsumer &>(self()), "{}")'
                          .format(timer['member'], timer['name']))
-    lines += ['        , m{}(self())'.format(event['sink']) for _, event in inbound]
-    automatic = [worker for worker in workers if not worker['manual']]
+    automatic =[worker for worker in workers if not worker['manual']]
     manual = [worker for worker in workers if worker['manual']]
     for worker in workers:
         if worker['manual']:
@@ -2516,9 +3257,14 @@ def provider_class(iface, cls, machine=None, timers=(), workers=()):
         else:
             lines.append('        , m{}(entry.mWorkerThreads[{}].mConsumerName, owner)'
                          .format(worker['name'], automatic.index(worker)))
+    if watching:
+        lines += ['        , mConsumers()',
+                  '        , mConsumerWait(static_cast<areg::TimerConsumer &>(self()), "ConsumerWait")']
     lines.append('    {')
-    lines += ['        {}::add_listener(m{}, static_cast<areg::DispatcherThread &>(owner));'
-              .format(event['event'], event['sink']) for _, event in inbound]
+    lines += ['        {}::add_listener(static_cast<{} &>(self()), static_cast<areg::'
+              'DispatcherThread &>(owner));'.format(worker['report']['event'],
+                                                    worker['report']['consumer'])
+              for worker in reporting]
     if iface.attributes:
         lines.append(marker('initial_values', 'the value each attribute starts with; an '
                             'attribute is invalid until it is set once'))
@@ -2539,21 +3285,33 @@ def provider_class(iface, cls, machine=None, timers=(), workers=()):
     if machine:
         lines.append('        mFsm.init_fsm(&comThread);')
     lines += ['        {}();'.format(timer['start']) for timer in started]
+    if watching:
+        lines += ['        if (cConsumerConnectSeconds != 0)',
+                  '        {',
+                  '            mConsumerWait.start_timer(cConsumerConnectSeconds * 1000, '
+                  'static_cast<areg::DispatcherThread &>(comThread),',
+                  '                                      areg::TimerBase::ONE_TIME);',
+                  '        }']
     lines += ['    }',
               '',
               '    void shutdown_component(areg::ComponentThread & comThread) final',
               '    {',
-              marker('shutdown', SHUTDOWN_HINT + (SHUTDOWN_HINT_MACHINE if machine else ''))]
+              marker('shutdown', SHUTDOWN_HINT + (SHUTDOWN_HINT_MACHINE if machine else '')
+                     + shutdown_tail(machine, timers, manual, automatic))]
     for timer in timers:
         lines.append('        {}();'.format(timer['stop']) if timer['instances'] > 1
                      else '        {}.stop_timer();'.format(timer['member']))
+    if watching:
+        lines.append('        mConsumerWait.stop_timer();')
     lines += ['        {}();'.format(worker['stop']) for worker in manual]
     for worker in automatic:
         if any(event['to'] == 'worker' for event in worker['events']):
             lines += ['        if (m{0}Thread != nullptr)'.format(worker['name']),
                       '            m{0}.remove_listeners(*m{0}Thread);'.format(worker['name'])]
-    lines += ['        {}::remove_listener(m{}, static_cast<areg::DispatcherThread &>(comThread));'
-              .format(event['event'], event['sink']) for _, event in inbound]
+    lines += ['        {}::remove_listener(static_cast<{} &>(self()), static_cast<areg::'
+              'DispatcherThread &>(comThread));'.format(worker['report']['event'],
+                                                        worker['report']['consumer'])
+              for worker in reporting]
     if machine:
         lines.append('        mFsm.release_fsm();')
     lines += ['        areg::Component::shutdown_component(comThread);']
@@ -2584,16 +3342,36 @@ def provider_class(iface, cls, machine=None, timers=(), workers=()):
             lines.append('        }')
         lines += ['    }',
                   '']
+    for worker in reporting:
+        lines += worker_dispatch(worker['report'], [event for event in worker['events']
+                                                    if event['to'] == 'provider'], 'report')
     for worker, event in inbound:
-        lines += ['    void {}({})'.format(event['slot'], worker_args(iface, event['params'])[0]),
+        lines += ['    void {}({})'.format(event['slot'], worker_args(iface, event['params'])),
                   '    {',
                   marker(event['slot'], 'what the provider does with {} from {}, on its own '
                          'thread'.format(event['name'], worker['name'])),
                   '    }',
                   '']
-    if timers:
+    if watching:
+        lines += consumers_watch(iface, cls)
+    if timers or watching:
         lines += ['    void process_timer(areg::Timer & timer) final',
                   '    {']
+        if watching:
+            lines += ['        if (&timer == &mConsumerWait)',
+                      '        {',
+                      marker('consumers_gone', 'what {} reports when no consumer connected '
+                             'within cConsumerConnectSeconds of its start, or none within '
+                             'cConsumerReconnectSeconds of the last one lost; quit_with(1) '
+                             'follows, and '
+                             'a body that keeps the program running returns before it'
+                             .format(cls), 12),
+                      placeholder('            GLOBAL_ERR("FAIL: no consumer of {} connected '
+                                  'or came back");'.format(iface.name)),
+                      '            quit_with(1);',
+                      '            return;',
+                      '        }',
+                      '']
         pooled = [timer for timer in timers if timer['instances'] > 1]
         single = [timer for timer in timers if timer['instances'] == 1]
         for timer in pooled:
@@ -2633,13 +3411,20 @@ def provider_class(iface, cls, machine=None, timers=(), workers=()):
     if machine and machine.imports:
         lines.append('    // A hosted machine\'s trigger, forwarded by the host:')
         lines += forward_calls(machine)
+    raised = raised_calls(machine) if machine else {}
     for name, params in iface.requests:
         spelled = iface.spell('request', name)
         lines.append('    void {}({}) final'.format(spelled,
                                                     iface.generated_params('request', name)))
         lines.append('    {')
-        lines.append(marker(spelled,
-                            'the rule this request carries out'))
+        if name in raised:
+            calls = raised[name]
+            rule = 'raise {} and decide nothing'.format('; on false '.join(calls))
+            if name in answered:
+                rule += bare_answer(machine, name, len(calls) > 1)
+        else:
+            rule = 'the rule this request carries out'
+        lines.append(marker(spelled, rule))
         if name in answered:
             args = ', '.join(default_expr(iface, t) for _, t in answered[name])
             lines.append(placeholder('        {}({});'
@@ -2658,7 +3443,8 @@ def provider_class(iface, cls, machine=None, timers=(), workers=()):
                 machine.spell('condition', name),
                 machine.generated_params('condition', name)))
             lines += ['    {',
-                      marker('condition_' + name, ASK),
+                      marker('condition_' + name, ASK + hosted_runs(
+                          machine, 'condition', machine.spell('condition', name))),
                       placeholder('        return {};'
                                   .format(default_expr(machine, returns))),
                       '    }',
@@ -2673,10 +3459,12 @@ def provider_class(iface, cls, machine=None, timers=(), workers=()):
                                                         machine.generated_params('action', name)))
             lines += ['    {',
                       marker(spelled, 'perform the effect' + runs_on(machine, name)
-                             + set_first(machine, name) + answers_on(machine, iface, name)),
+                             + run_by(machine, iface, name) + set_first(machine, name)
+                             + answers_on(machine, iface, name)
+                             + hosted_runs(machine, 'action', spelled, iface)),
                       '    }',
                       '']
-        lines += hosted_overrides(machine)
+        lines += hosted_overrides(machine, service=iface)
 
     for timer in timers:
         if timer['instances'] > 1:
@@ -2684,7 +3472,7 @@ def provider_class(iface, cls, machine=None, timers=(), workers=()):
             continue
         every = 'every {} ms until stopped'.format(timer['timeout']) \
             if timer['count'].endswith('CONTINUOUSLY') \
-            else 'once, {} ms after the call'.format(timer['timeout']) \
+            else 'once, at least {} ms after the call'.format(timer['timeout']) \
             if timer['count'] == '1' \
             else '{} times, every {} ms'.format(timer['count'], timer['timeout'])
         lines += ['    //! Starts {} again from now: it fires {}; an ms passed replaces the {}.'
@@ -2710,6 +3498,7 @@ def provider_class(iface, cls, machine=None, timers=(), workers=()):
                   '    {',
                   '        if (m{}Thread != nullptr)'.format(worker['name']),
                   '            return false;',
+                  '        m{}.rearm();'.format(worker['name']),
                   '        m{0}Thread = create_worker_thread(m{0}.consumer_name(), m{0}, '
                   'master_thread());'.format(worker['name'])]
         if listens:
@@ -2718,12 +3507,21 @@ def provider_class(iface, cls, machine=None, timers=(), workers=()):
         lines += ['        return (m{}Thread != nullptr);'.format(worker['name']),
                   '    }',
                   '',
-                  '    //! Releases {0}, stops its thread and waits until its current handler '
-                  'returns; {1}() then starts a new one.'.format(worker['name'], worker['start']),
+                  '    //! Stops {0}\'s thread, drops the events still queued for it, ends every '
+                  'hold() at once and waits until its current handler returns: only work '
+                  'outside hold() delays it.'.format(worker['name']),
+                  '    //! {1}() then starts a new one on the same {0}, whose members keep their '
+                  'values; events the stopped thread sent still reach this component, in the '
+                  'order sent, what {2} sends last, after the handler that stopped it '
+                  'returns: one that must not act after a stop tests the state the stop set.'
+                  ' In shutdown_component this component takes no event: a send there '
+                  'returns false and reaches nothing, which is not a failure.'
+                  .format(worker['name'], worker['start'], worker['exit']),
                   '    inline void {}()'.format(worker['stop']),
                   '    {',
                   '        if (m{}Thread == nullptr)'.format(worker['name']),
                   '            return;',
+                  '        m{}Thread->trigger_exit();'.format(worker['name']),
                   '        m{}.release();'.format(worker['name'])]
         if listens:
             lines.append('        m{0}.remove_listeners(*m{0}Thread);'.format(worker['name']))
@@ -2732,14 +3530,15 @@ def provider_class(iface, cls, machine=None, timers=(), workers=()):
                   '    }',
                   '']
     for worker, event in outbound:
-        signature, init = worker_args(iface, event['params'])
         lines += ['    //! Sends {} to {}, whose on_{} runs on its thread; false before it '
                   'started.'.format(event['name'], worker['name'], event['name']),
-                  '    inline bool send_{}({})'.format(event['name'], signature),
+                  '    inline bool send_{}({})'.format(event['name'],
+                                                    worker_args(iface, event['params'])),
                   '    {',
-                  '        return (m{0}Thread != nullptr) && {1}::send_event({2}{3}, '
-                  'static_cast<areg::DispatcherThread &>(*m{0}Thread));'
-                  .format(worker['name'], event['event'], event['data'], init),
+                  '        if (m{}Thread == nullptr)'.format(worker['name']),
+                  '            return false;',
+                  ''] + worker_send(worker['command'], event,
+                                    '*m{}Thread'.format(worker['name'])) + [
                   '    }',
                   '']
     lines += ['private:',
@@ -2763,14 +3562,24 @@ def provider_class(iface, cls, machine=None, timers=(), workers=()):
                       '    bool {}Busy{}{{}};    //!< True while an instance runs.'
                       .format(timer['member'], count),
                       '']
-    for worker, event in inbound:
-        lines += ['    {}<{}> m{};    //!< Receives {} from {} on this thread.'.format(
-            event['sink'], cls, event['sink'], event['name'], worker['name']), '']
     for worker in workers:
         lines += ['    {0} m{0};    //!< The worker thread consumer {0}.'.format(worker['name']),
                   '',
                   '    areg::WorkerThread * m{}Thread{{ nullptr }};    //!< Its thread, once it started.'
                   .format(worker['name']),
+                  '']
+    if watching:
+        lines += ['    std::vector<areg::ProxyAddress> mConsumers;    //!< The consumers connected now.',
+                  '',
+                  '    areg::Timer mConsumerWait;    //!< How long a first or a lost consumer is waited for.',
+                  '',
+                  '    //! Seconds the first consumer is waited for from the start. 0 waits for ever.',
+                  '    static constexpr uint32_t cConsumerConnectSeconds{{ {} }};'
+                  .format(consumers['connect_seconds']),
+                  '',
+                  '    //! Seconds a lost consumer, or another, is waited for. 0 waits for ever.',
+                  '    static constexpr uint32_t cConsumerReconnectSeconds{{ {} }};'
+                  .format(consumers['reconnect_seconds']),
                   '']
     lines += ['    {}() = delete;'.format(cls),
               '    AREG_NOCOPY_NOMOVE({});'.format(cls),
@@ -2827,6 +3636,9 @@ def cpp_value(value, type_name=None, iface=None, where=''):
              'field, and "raw:<c++>" passes C++ through'
              .format(where or 'a step', json.dumps(value), type_name))
     text = str(value)
+    if text == '' and type_name is not None and type_name not in TEXT_TYPES:
+        fail('{} gives "" for a "{}": only a String takes an empty value'
+             .format(where or 'a step', type_name))
     for prefix in ('raw:', 'expr:'):
         if text.startswith(prefix):
             return text[len(prefix):]
@@ -2855,7 +3667,8 @@ def enum_value(text, type_name, iface, where):
     fields = iface.enum_fields[type_name]
     given = text.rsplit('::', 1)[-1]
     if given not in fields:
-        fail('{} gives "{}" for a "{}", which has no such field. It has: {}'
+        fail('{} gives "{}" for a "{}", which has no such field. It has: {}; '
+             'a C++ expression is "raw:<c++>"'
              .format(where or 'a step', text, type_name, ', '.join(fields) or 'none'))
     if '::' in text:
         qualifier = text.rsplit('::', 1)[0]
@@ -2875,6 +3688,18 @@ def driver_of(specs, iface):
         for entry in spec.get('interfaces') or []:
             if isinstance(entry, dict) and entry.get('name') == iface.name:
                 settings = gen_docs.driver_of(entry)
+    return settings
+
+
+def consumers_of(specs, iface):
+    """How long this service's provider waits for its consumers: both keys, 0 when not given."""
+    import gen_docs
+    settings = gen_docs.consumers_of({})
+    for path in specs:
+        spec, _skipped = gen_docs.load_spec(path)
+        for entry in spec.get('interfaces') or []:
+            if isinstance(entry, dict) and entry.get('name') == iface.name:
+                settings = gen_docs.consumers_of(entry)
     return settings
 
 
@@ -2914,11 +3739,13 @@ def timers_of(specs, iface):
 def workers_of(specs, iface):
     """The worker threads the specs give this service's provider, in declaration order.
 
-    Each is a dict: name (its class), slot (its state section), tick (its timer section,
-    or None), period (ms or None), description, and events, each a dict: name, to
-    ('provider' or 'worker'), params [(name, type)], data, event, consumer and sink (the
-    C++ names), slot (its on_ section). A worker with "start": false is manual: no model
-    entry, and start, stop and release name its two helpers and its release section.
+    Each is a dict: name (its class, PascalCase), slot (its state section), tick (its timer
+    section, or None), period (ms or None), description, command and report (the data,
+    event and consumer of the events to the worker and to the provider), and events, each
+    a dict: name, to ('provider' or 'worker'), params [(name, type)], action (its Action
+    value), args (its arguments struct), slot (its on_ section). A worker with "start":
+    false is manual: no model entry, and start, stop and release name its two helpers and
+    its release section.
     """
     import gen_docs
     declared = []
@@ -2929,74 +3756,113 @@ def workers_of(specs, iface):
                 declared = entry.get('workers') or []
     workers = []
     for entry in declared:
-        name = entry['name']
+        declared_name = entry['name']
+        name = pascal(declared_name)
         events = []
         for event in entry.get('events') or []:
-            stem = name + pascal(event['name'])
             events.append({'name': event['name'], 'to': event['to'],
                            'params': [(p['name'], p['type']) for p in event.get('params') or []],
-                           'data': stem + 'Data', 'event': stem + 'Event',
-                           'consumer': stem + 'EventConsumer', 'sink': stem + 'Sink',
+                           'action': pascal(event['name']),
+                           'args': pascal(event['name']) + 'Args',
                            'slot': 'on_' + event['name'],
                            'description': event.get('description') or ''})
         period = entry.get('period_ms')
         manual = entry.get('start') is False
-        workers.append({'name': name, 'slot': snake(name) + '_state',
-                        'tick': snake(name) + '_tick' if period else None,
+        workers.append({'name': name, 'slot': snake(declared_name) + '_state',
+                        'tick': snake(declared_name) + '_tick' if period else None,
+                        'exit': snake(declared_name) + '_exit',
                         'period': period, 'description': entry.get('description') or '',
                         'events': events, 'manual': manual,
-                        'start': 'start_' + snake(name) if manual else None,
-                        'stop': 'stop_' + snake(name) if manual else None,
-                        'release': snake(name) + '_release' if manual else None})
+                        'command': worker_event(name + 'Command'),
+                        'report': worker_event(name + 'Report'),
+                        'start': 'start_' + snake(declared_name) if manual else None,
+                        'stop': 'stop_' + snake(declared_name) if manual else None})
     return workers
 
 
+def worker_event(data):
+    """The C++ names of one direction of a worker's events: data, event and consumer."""
+    return {'data': data, 'event': data + 'Event', 'consumer': data + 'EventConsumer'}
+
+
 def worker_args(iface, params):
-    """The parameter list and the brace initialiser of one worker event's data."""
-    return (iface.signature(params).strip(),
-            '{{ {} }}'.format(', '.join(name for name, _ in params)) if params else '{}')
+    """The parameter list of one worker event's helper and handler."""
+    return iface.signature(params).strip()
 
 
 def worker_prelude(iface, worker):
-    """What the worker header declares before the class: each event's data, the event,
-    and for each event to the provider, the sink the provider holds."""
-    lines = []
-    for event in worker['events']:
-        lines += ['//! What {} carries{}.'.format(
-                      event['name'], ' from {} to the provider'.format(worker['name'])
-                      if event['to'] == 'provider' else
-                      ' from the provider to {}'.format(worker['name'])),
-                  'struct {}'.format(event['data']), '{']
-        lines += ['    {} {}{{}};'.format(iface.cpp_type(type_name)[0], name)
-                  for name, type_name in event['params']]
-        lines += ['};', '',
-                  'AREG_DECLARE_EVENT({}, {}, {})'.format(event['data'], event['event'],
-                                                          event['consumer']), '']
-    for event in worker['events']:
-        if event['to'] != 'provider':
+    """What the worker header declares before the class: the quit helpers main() defines,
+    then, for each direction that has events, its data and its event."""
+    lines = list(QUIT_DECLARATION)
+    for target, kind, what in (('worker', 'command', 'the provider sends to {}'),
+                               ('provider', 'report', '{} sends to the provider')):
+        events = [event for event in worker['events'] if event['to'] == target]
+        if not events:
             continue
-        call = ', '.join('data.' + name for name, _ in event['params'])
-        lines += ['//! Receives {} on the thread its listener was added for, and calls'
-                  .format(event['name']),
-                  '//! on_{}() of the owner there.'.format(event['name']),
-                  'template <class Owner>',
-                  'class {} final : public {}'.format(event['sink'], event['consumer']),
-                  '{',
-                  'public:',
-                  '    explicit {}(Owner & owner)'.format(event['sink']),
-                  '        : {}()'.format(event['consumer']),
-                  '        , mOwner(owner)',
-                  '    {   }',
-                  '',
-                  'protected:',
-                  '    void process_event(const {} & {}) final'.format(
-                      event['data'], 'data' if event['params'] else '/*data*/'),
-                  '    {{   mOwner.{}({}); }}'.format(event['slot'], call),
-                  '',
-                  'private:',
-                  '    Owner & mOwner;',
-                  '};', '']
+        names = worker[kind]
+        lines += ['//! What {}: the event it is and its arguments.'.format(
+                      what.format(worker['name'])),
+                  'struct {}'.format(names['data']), '{',
+                  '    enum class Action : uint8_t', '    {']
+        lines += ['        {} {}    //!< {}'.format(',' if index else ' ', event['action'],
+                                                    event['name'])
+                  for index, event in enumerate(events)]
+        lines += ['    };', '']
+        for event in events:
+            if not event['params']:
+                lines += ['    struct {} {{ }};'.format(event['args']), '']
+                continue
+            lines += ['    struct {}'.format(event['args']), '    {']
+            lines += ['        {} {}{{}};'.format(iface.cpp_type(type_name)[0], name)
+                      for name, type_name in event['params']]
+            lines += ['    };', '']
+        lines += ['    Action action{{ Action::{} }};'.format(events[0]['action']),
+                  '    std::variant<{}> args{{}};'.format(
+                      ', '.join(event['args'] for event in events)),
+                  '};', '',
+                  'AREG_DECLARE_EVENT({}, {}, {})'.format(names['data'], names['event'],
+                                                          names['consumer']), '']
     return lines
+
+
+def worker_dispatch(names, events, value):
+    """process_event() of one direction: the on_ call its Action names, with its arguments."""
+    data = names['data']
+    lines = ['    void process_event(const {} & {}) final'.format(data, value),
+             '    {',
+             '        switch ({}.action)'.format(value),
+             '        {']
+    for event in events:
+        lines.append('        case {}::Action::{}:'.format(data, event['action']))
+        if event['params']:
+            lines += ['            if (const auto * args = std::get_if<{}::{}>(&{}.args))'
+                      .format(data, event['args'], value),
+                      '                {}({});'.format(event['slot'], ', '.join(
+                          'args->' + name for name, _ in event['params']))]
+        else:
+            lines.append('            {}();'.format(event['slot']))
+        lines.append('            break;')
+    lines += ['        }',
+              '    }',
+              '']
+    return lines
+
+
+def worker_send(names, event, target):
+    """The statement of a send_ helper: the data for this event, sent to target."""
+    return ['        return {}::send_event({}{{ {}::Action::{}, {}::{}{} }},'.format(
+                names['event'], names['data'], names['data'], event['action'], names['data'],
+                event['args'], '{{ {} }}'.format(', '.join(name for name, _ in event['params']))
+                if event['params'] else '{}'),
+            '                   static_cast<areg::DispatcherThread &>({}));'.format(target)]
+
+
+def hold_hint(worker):
+    """The tail of a manual worker's handler hint: how a handler waits."""
+    if not worker['manual']:
+        return ''
+    return ('; a wait is hold(ms), or hold() until {}(): it returns true when the worker '
+            'stops, and the handler returns then'.format(worker['stop']))
 
 
 def worker_class(iface, worker):
@@ -3009,42 +3875,55 @@ def worker_class(iface, worker):
     lines = ['class {} final : public    areg::WorkerThreadConsumer'.format(cls)]
     if worker['period']:
         lines.append('{}, private   areg::TimerConsumer'.format(pad))
-    lines += ['{}, protected {}'.format(pad, event['consumer']) for event in inbound]
+    command = worker['command']
+    if inbound:
+        lines.append('{}, protected {}'.format(pad, command['consumer']))
     lines += ['{',
               'public:',
               '    {}(const areg::String & name, areg::ComponentThread & owner)'.format(cls),
               '        : areg::WorkerThreadConsumer(name)']
     if worker['period']:
         lines.append('        , areg::TimerConsumer()')
-    lines += ['        , {}()'.format(event['consumer']) for event in inbound]
+    if inbound:
+        lines.append('        , {}()'.format(command['consumer']))
     lines.append('        , mOwner(owner)')
     if worker['period']:
         lines.append('        , mTick(static_cast<areg::TimerConsumer &>(self()), "{}Tick")'
                      .format(cls))
     lines += ['    {   }', '']
     if worker['manual']:
-        lines += ['    //! Makes a handler of this worker that waits on an object of its own return.',
-                  '    void release()',
+        lines += ['    //! Ends every hold() of this worker until rearm(); {}() calls it on the '
+                  'provider\'s thread.'.format(worker['stop']),
+                  '    inline void release()',
                   '    {',
-                  marker(worker['release'], 'what makes a handler of {} that waits on an '
-                         'object of its own return (an areg::SyncEvent member, unsignaled and auto-reset by default, it lock()s on: '
-                         'set_signaled() here); {}() calls it on the provider\'s thread '
-                         'before it stops the thread, so it touches only what is safe across '
-                         'threads, or one // line when no handler waits'
-                         .format(cls, worker['stop'])),
+                  '        mStopping.set_signaled();',
+                  '    }',
+                  '',
+                  '    //! Lets hold() wait again; {}() calls it before the thread exists.'
+                  .format(worker['start']),
+                  '    inline void rearm()',
+                  '    {',
+                  '        mStopping.reset();',
                   '    }',
                   '']
     if inbound:
         for verb, call in (('Adds', 'add_listener'), ('Removes', 'remove_listener')):
-            lines += ['    //! {} the listener of every event this worker receives, for its thread.'
+            lines += ['    //! {} the listener of the events this worker receives, for its thread.'
                       .format(verb),
                       '    inline void {}s(areg::WorkerThread & thread)'.format(call),
-                      '    {']
-            lines += ['        {}::{}(static_cast<{} &>(self()), static_cast<areg::DispatcherThread &>'
-                      '(thread));'.format(event['event'], call, event['consumer'])
-                      for event in inbound]
-            lines += ['    }', '']
+                      '    {',
+                      '        {}::{}(static_cast<{} &>(self()), static_cast<areg::DispatcherThread &>'
+                      '(thread));'.format(command['event'], call, command['consumer']),
+                      '    }', '']
     lines += ['protected:']
+    if worker['manual']:
+        lines += ['    //! Waits until {}() or ms pass; true when the worker stops, and the handler '
+                  'returns then.'.format(worker['stop']),
+                  '    inline bool hold(uint32_t ms = areg::WAIT_INFINITE)',
+                  '    {',
+                  '        return mStopping.lock(ms);',
+                  '    }',
+                  '']
     if worker['period']:
         lines += ['    void register_event_consumers(areg::WorkerThread & workThread, '
                   'areg::ComponentThread & /*masterThread*/) final',
@@ -3053,41 +3932,46 @@ def worker_class(iface, worker):
                   'areg::TimerBase::CONTINUOUSLY);'.format(worker['period']),
                   '    }',
                   '',
+                  '    //! Runs on this worker\'s thread as it ends.',
                   '    void unregister_event_consumers(areg::WorkerThread & /*workThread*/) final',
                   '    {',
-                  '        mTick.stop_timer();',
+                  '        mTick.stop_timer();'] + filled(worker['exit']) + [
                   '    }',
                   '',
                   '    void process_timer(areg::Timer & timer) final',
                   '    {',
-                  marker(worker['tick'], 'what {} does every {} ms on its own thread{}'.format(
+                  marker(worker['tick'], 'what {} does every {} ms on its own thread{}{}{}'.format(
                       cls, worker['period'], ': read, then {} to the provider'.format(
                           ' or '.join('send_{}(...)'.format(event['name']) for event in outbound))
-                      if outbound else '')),
+                      if outbound else '', hold_hint(worker),
+                      '; mTick repeats from the thread\'s start and does not drift: restarted '
+                      'here, every period grows by this body\'s time{}'.format(
+                          '. Ticks due while a handler is in hold() run back to back after it, '
+                          'unless {}() ended it'.format(worker['stop'])
+                          if worker['manual'] else ''))),
                   '    }',
                   '']
-    for event in inbound:
-        call = ', '.join('data.' + name for name, _ in event['params'])
-        lines += ['    void process_event(const {} & {}) final'.format(
-                      event['data'], 'data' if event['params'] else '/*data*/'),
-                  '    {',
-                  '        {}({});'.format(event['slot'], call),
+    else:
+        lines += ['    //! Runs on this worker\'s thread as it ends.',
+                  '    void unregister_event_consumers(areg::WorkerThread & /*workThread*/) final',
+                  '    {'] + filled(worker['exit']) + [
                   '    }',
-                  '',
-                  '    void {}({})'.format(event['slot'], worker_args(iface, event['params'])[0]),
+                  '']
+    if inbound:
+        lines += worker_dispatch(command, inbound, 'command')
+    for event in inbound:
+        lines += ['    void {}({})'.format(event['slot'], worker_args(iface, event['params'])),
                   '    {',
                   marker(event['slot'], 'what {} does with {} from the provider, on its own '
-                         'thread'.format(cls, event['name'])),
+                         'thread{}'.format(cls, event['name'], hold_hint(worker))),
                   '    }',
                   '']
     for event in outbound:
-        signature, init = worker_args(iface, event['params'])
         lines += ['    //! Sends {} to the provider, whose on_{} runs on its thread; false once it '
                   'stopped listening.'.format(event['name'], event['name']),
-                  '    inline bool send_{}({})'.format(event['name'], signature),
-                  '    {',
-                  '        return {}::send_event({}{}, static_cast<areg::DispatcherThread &>(mOwner));'
-                  .format(event['event'], event['data'], init),
+                  '    inline bool send_{}({})'.format(event['name'],
+                                                    worker_args(iface, event['params'])),
+                  '    {'] + worker_send(worker['report'], event, 'mOwner') + [
                   '    }',
                   '']
     lines += ['private:',
@@ -3100,6 +3984,9 @@ def worker_class(iface, worker):
     if worker['period']:
         lines += ['    areg::Timer mTick;    //!< Fires every {} ms on this worker\'s thread.'
                   .format(worker['period']), '']
+    if worker['manual']:
+        lines += ['    areg::SyncEvent mStopping{{ true, false }};    //!< Signaled from {}() until '
+                  '{}().'.format(worker['stop'], worker['start']), '']
     lines += ['    {}() = delete;'.format(cls),
               '    AREG_NOCOPY_NOMOVE({});'.format(cls),
               '};']
@@ -3108,20 +3995,25 @@ def worker_class(iface, worker):
 
 WORKER_INCLUDES = ['#include "areg/component/EventTemplate.hpp"',
                    '#include "areg/component/WorkerThread.hpp"',
-                   '#include "areg/component/WorkerThreadConsumer.hpp"']
+                   '#include "areg/component/WorkerThreadConsumer.hpp"',
+                   '#include <variant>']
 
 
-def worker_files(iface, worker, include_root, own=False):
-    """The .hpp and .cpp of one worker thread consumer; own adds an includes marker."""
+def worker_files(iface, worker, include_root):
+    """The .hpp and .cpp of one worker thread consumer."""
     lines = worker_class(iface, worker)
-    includes = WORKER_INCLUDES + timer_includes(lines) + \
+    includes = WORKER_INCLUDES + (['#include "areg/base/SyncPrimitives.hpp"']
+                                  if worker['manual'] else []) + timer_includes(lines) + \
         ['', '#include "{}/{}.hpp"'.format(include_root, iface.name)] + \
-        ([includes_marker(worker['slot'], 'worker')] if own else [])
+        [includes_marker(worker['slot'], 'worker')]
     return component_files(worker['name'], worker['description'] or
                            'A worker thread of the {} provider.'.format(iface.name),
                            includes, lines, worker['slot'], worker_prelude(iface, worker),
-                           state_hint='the members this worker keeps between its calls, '
-                                      'or one // line saying none is needed')
+                           state_hint='the members this worker keeps between its calls{}, '
+                                      'or one // line saying none is needed'.format(
+                                          ' and across {}() and {}(), which reuse this '
+                                          'object'.format(worker['stop'], worker['start'])
+                                          if worker['manual'] else ''))
 
 
 def worker_registration(workers, pad):
@@ -3213,15 +4105,63 @@ def steps_of(specs, iface, used=None, driven_role=None):
     return steps
 
 
+def held_range(steps):
+    """The enumerators of the first and the last --hold step, or None when there is none."""
+    held = [step['enum'] for step in steps if step.get('hold')]
+    return (held[0], held[-1]) if held else None
+
+
+def go_to_lines(steps):
+    """The driver's go_to(). With --hold steps, a jump from before them to after them
+    runs them once first, then goes where it was sent."""
+    held = held_range(steps)
+    if held is None:
+        return ['    //! Makes this the next step instead of the one listed after the current.',
+                '    void go_to(Step step)',
+                '    {   mNext = step; mJumped = true; }']
+    first, last = held
+    return ['    //! Makes this the next step instead of the one listed after the current.',
+            '    //! Until the hold has held, a jump past Step::{} goes through it.'.format(last),
+            '    void go_to(Step step)',
+            '    {',
+            '        if (mHoldOnce && (mStep < Step::{}) && (step > Step::{}))'.format(first, last),
+            '        {',
+            '            mAfterHold = step;',
+            '            step = Step::{};'.format(first),
+            '        }',
+            '',
+            '        mNext = step;',
+            '        mJumped = true;',
+            '    }']
+
+
+def complete_tail(steps):
+    """The end of complete(): begins the next step, after the hold the one a jump chose."""
+    held = held_range(steps)
+    if held is None:
+        return ['        begin(mJumped ? mNext : static_cast<Step>(static_cast<uint32_t>(mStep) '
+                '+ 1));']
+    return ['        Step next{ mJumped ? mNext : static_cast<Step>(static_cast<uint32_t>(mStep) '
+            '+ 1) };',
+            '        if ((mStep == Step::{}) && (mAfterHold != Step::Start))'.format(held[1]),
+            '        {',
+            '            next = mAfterHold;',
+            '            mAfterHold = Step::Start;',
+            '        }',
+            '',
+            '        begin(next);']
+
+
 def mark_collectors(steps):
     """Sets "collects" on a step that only awaits an answer and takes several still owed:
-    the names of the steps that sent them with "wait", as gen_docs.py counts them."""
+    the names of the steps that sent them with "wait", as gen_docs.py counts them: apart
+    for each provider, the driven one and each used role."""
     owed = {}
     for index, step in enumerate(steps):
         source = step['source']
         mine = source.response_of.get(step['send']) if step['send'] is not None else None
         awaits = step['awaits'][1] if step['awaits'] else None
-        pending = owed.setdefault(id(source), {})
+        pending = owed.setdefault((id(source), step['role']), {})
         if mine is not None and awaits == mine:
             pending.pop(mine, None)
         elif awaits is not None and pending.get(awaits):
@@ -3230,7 +4170,7 @@ def mark_collectors(steps):
                 rest = 0
                 for each in steps[index + 1:]:
                     if each['send'] is not None or each['wait'] or each['source'] is not source \
-                            or each['awaits'] != step['awaits']:
+                            or each['role'] != step['role'] or each['awaits'] != step['awaits']:
                         break
                     rest += 1
                 take = max(1, len(pending[awaits]) - rest)
@@ -3356,6 +4296,19 @@ UNTIL_HELD = '; it runs only on the arrival its "until" names, the earlier ones 
 # Appended to the check of a step that collects several answers, with their steps and count.
 COLLECTS = ('; it collects the answers to {}: record each by an answer field that names it '
             'and stay() until all {} are in')
+# The same, for an answer with no field a request also carries.
+COLLECTS_COUNT = ('; it collects the answers to {}: no field of this answer repeats a field of '
+                  'its request, so tell them apart by a value of the answer, or count them, '
+                  'and stay() until all {} are in')
+
+
+def answer_names_request(source, response):
+    """True when the answer carries a field of the same name as a field of a request it
+    answers, so a collecting step can tell the answers apart."""
+    answers = dict(source.responses).get(response) or []
+    asked = set(param for request, params in source.requests
+                if source.response_of.get(request) == response for param, _ in params)
+    return any(param in asked for param, _ in answers)
 
 def subscribe_order(attributes, steps, roles):
     """The attribute names of one provider in subscription order: declaration order, with
@@ -3430,6 +4383,10 @@ def late_latches(iface, steps):
     (member, type, parameter).
     """
     latches = {}
+    awaiting = {}
+    for step in steps:
+        if step['send'] is None and step['awaits'] is not None:
+            awaiting[await_key(step)] = awaiting.get(await_key(step), 0) + 1
     for step in steps:
         if step['send'] is not None or step['awaits'] is None \
                 or step['awaits'][0] not in ('update', 'broadcast') \
@@ -3437,8 +4394,19 @@ def late_latches(iface, steps):
             continue
         kind, name = step['awaits']
         source = step.get('source') or iface
-        flag = 'mLate' + pascal(step.get('role') or '') + pascal(name)
+        flag = 'mKept' + pascal(step.get('role') or '') + pascal(name)
         args = []
+        # A broadcast several steps await is kept in a queue, one place per step.
+        if kind == 'broadcast' and awaiting[await_key(step)] > 1:
+            latches[await_key(step)] = {
+                'queue': awaiting[await_key(step)], 'kind': kind,
+                'type': 'Kept' + pascal(step.get('role') or '') + pascal(name),
+                'member': flag, 'count': flag + 'Count',
+                'args': [(param, held, param) for held, param in
+                         generated_values(source.generated_params('broadcast', name))]}
+            if step.get('role'):
+                latches[await_key(step)]['method'] = role_method(step)
+            continue
         if kind == 'broadcast':
             args = [(flag + pascal(param), held, param) for held, param in
                     generated_values(source.generated_params('broadcast', name))]
@@ -3475,9 +4443,9 @@ def answer_queues(iface, steps):
         name, role = step['awaits'][1], step.get('role')
         if (name, role) not in sizes or source.response_of.get(step['send']) == name:
             continue
-        member = 'mLate' + pascal(role or '') + pascal(name)
+        member = 'mKept' + pascal(role or '') + pascal(name)
         queues[await_key(step)] = {
-            'queue': sizes[(name, role)], 'type': 'Late' + pascal(role or '') + pascal(name),
+            'queue': sizes[(name, role)], 'type': 'Kept' + pascal(role or '') + pascal(name),
             'member': member, 'count': member + 'Count',
             'args': [(param, held, param) for held, param in
                      generated_values(source.generated_params('response', name))]}
@@ -3490,6 +4458,15 @@ def flag_latches(latches, role=False):
     """The latches of updates and broadcasts: one flag each. With a role (None for the
     driven service), only those of what that role sends."""
     return dict((key, latch) for key, latch in latches.items() if 'flag' in latch
+                and (role is False or (key[2] if len(key) > 2 else None) == role))
+
+
+def forgotten_latches(latches, role=False):
+    """The latches a request to that role forgets: the flags of updates and broadcasts
+    and the queues of broadcasts. With a role (None for the driven service), only those
+    of what that role sends."""
+    return dict((key, latch) for key, latch in latches.items()
+                if ('flag' in latch or latch.get('kind') == 'broadcast')
                 and (role is False or (key[2] if len(key) > 2 else None) == role))
 
 
@@ -3545,8 +4522,9 @@ def step_dispatch(steps, kind, name, indent, latch=None, role=None):
         lines += [marker('step_' + step['name'], STEP_CHECK[kind] + (
                       UNTIL_HELD if step.get('until') else
                       SENT_UPDATE if kind == 'update' and step.get('send') else '') + (
-                      COLLECTS.format(', '.join('"{}"'.format(each) for each in step['collects']),
-                                      len(step['collects'])) if step.get('collects') else '') + (
+                      (COLLECTS if answer_names_request(step['source'], name) else COLLECTS_COUNT)
+                      .format(', '.join('"{}"'.format(each) for each in step['collects']),
+                              len(step['collects'])) if step.get('collects') else '') + (
                       ROLE_ORDER.format(role) if role else ''),
                   indent + 8),
                   pad + '    }',
@@ -3594,8 +4572,21 @@ def fresh_attributes(steps, iface):
 
 
 def keep_answer(latch, kind, name, role=None):
-    """Puts an answer at the end of its queue for a later step, or reports it dropped."""
+    """Puts an answer at the end of its queue for a later step, or reports it dropped.
+    A broadcast takes the place of the oldest one kept when the queue is full."""
     values = ', '.join(param for _, _, param in latch['args'])
+    if latch.get('kind') == 'broadcast':
+        return ['if ({} == {})'.format(latch['count'], latch['queue']),
+                '{',
+                '    for (uint32_t index = 1; index < {}; ++index)'.format(latch['queue']),
+                '    {',
+                '        {0}[index - 1] = {0}[index];'.format(latch['member']),
+                '    }',
+                '    --{};'.format(latch['count']),
+                '}',
+                '{}[{}++] = {}{{ {} }};'.format(latch['member'], latch['count'],
+                                              latch['type'], values),
+                'mark("kept for a later step that awaits it");']
     return ['if ({} < {})'.format(latch['count'], latch['queue']),
             '{',
             '    {}[{}++] = {}{{ {} }};'.format(latch['member'], latch['count'],
@@ -3714,7 +4705,7 @@ def driver_lines(steps, holds, cls, iface=None, latches=None):
         lines += ['        case Step::{}:'.format(step['enum']),
                   '            GLOBAL_INFO("step {}");'.format(step['name'])]
         if step['send']:
-            if flag_latches(latches, step.get('role')):
+            if forgotten_latches(latches, step.get('role')):
                 lines.append('            {}();'.format(forget_name(step.get('role'))))
             lines.append('            {}({});'.format(step['call'],
                                                   ', '.join(step['args'])))
@@ -3760,16 +4751,19 @@ def driver_lines(steps, holds, cls, iface=None, latches=None):
               '            return;',
               '        }',
               '',
-              '        begin(mJumped ? mNext : static_cast<Step>(static_cast<uint32_t>(mStep) + 1));',
+              ] + complete_tail(steps) + [
               '    }',
               '',
               '    //! Keeps the current step for the next arrival it awaits.',
               '    void stay()',
               '    {   mHeld = true; }',
               '',
-              '    //! Makes this the next step instead of the one listed after the current.',
-              '    void go_to(Step step)',
-              '    {   mNext = step; mJumped = true; }',
+              '    //! Ends the current step, held by stay() or not, and begins the next.',
+              '    //! For a body outside the step\'s check, after it has tested mStep.',
+              '    void end_step()',
+              '    {   mHeld = false; complete(); }',
+              '',
+              ] + go_to_lines(steps) + [
               '',
               '    Step  mStep{ Step::Start };   //!< The step the scenario is on.',
               '    Step  mNext{ Step::Start };   //!< The step go_to() chose.',
@@ -3777,6 +4771,8 @@ def driver_lines(steps, holds, cls, iface=None, latches=None):
               '    bool  mHeld{ false };         //!< True once stay() kept the step.',
               '    bool  mRan{ false };          //!< True once a check of this step ran.',
               '    bool  mEnding{ false };       //!< True until the running check ends its step.',
+              ] + (['    Step  mAfterHold{ Step::Start };   //!< Where a go_to() through the '
+                    'hold goes on.'] if held_range(steps) else []) + [
               '']
     if holds:
         lines += ['    //! Starts the wait of the current step, in milliseconds.',
@@ -3821,9 +4817,10 @@ def late_lines(steps, iface, latches, holds=False):
                       '                {',
                       '                    continue;',
                       '                }',
-                      '',
+                      ''] + ([
                       '                const {} late{{ {}[at] }};'.format(latch['type'],
-                                                                      latch['member']),
+                                                                      latch['member'])]
+                         if latch['args'] else []) + [
                       '                for (uint32_t index = at + 1; index < {}; ++index)'
                       .format(latch['count']),
                       '                {',
@@ -3831,7 +4828,7 @@ def late_lines(steps, iface, latches, holds=False):
                       '                }',
                       '                --{};'.format(latch['count']),
                       '                {}({});'.format(
-                          latch.get('method') or iface.spell('response', step['awaits'][1]),
+                          latch.get('method') or iface.spell(*step['awaits']),
                           ', '.join('late.' + field for field, _, _ in latch['args'])),
                       '                break;',
                       '            }',
@@ -3841,9 +4838,10 @@ def late_lines(steps, iface, latches, holds=False):
             latch = latches[await_key(step)]
             lines += ['        case Step::{}:'.format(step['enum']),
                       '            if ({} != 0)'.format(latch['count']),
-                      '            {',
+                      '            {'] + ([
                       '                const {} late{{ {}[0] }};'.format(latch['type'],
-                                                                     latch['member']),
+                                                                     latch['member'])]
+                         if latch['args'] else []) + [
                       '                for (uint32_t index = 1; index < {}; ++index)'
                       .format(latch['count']),
                       '                {',
@@ -3851,7 +4849,7 @@ def late_lines(steps, iface, latches, holds=False):
                       '                }',
                       '                --{};'.format(latch['count']),
                       '                {}({});'.format(
-                          latch.get('method') or iface.spell('response', step['awaits'][1]),
+                          latch.get('method') or iface.spell(*step['awaits']),
                           ', '.join('late.' + field for field, _, _ in latch['args'])),
                       '                if ((mStep == Step::{}) && ({} != 0))'
                       .format(step['enum'], latch['count']),
@@ -3911,13 +4909,15 @@ def late_lines(steps, iface, latches, holds=False):
               '']
     lines += settle_lines(steps, iface, latches, holds)
     sending = set(step.get('role') or '' for step in steps if step['send'])
-    for role in sorted(set(key[2] if len(key) > 2 else '' for key in flags) & sending):
-        sent = flag_latches(latches, role or None)
+    for role in sorted(set(key[2] if len(key) > 2 else ''
+                           for key in forgotten_latches(latches)) & sending):
+        sent = forgotten_latches(latches, role or None)
         lines += ['    //! Forgets every update and broadcast {} sent before a request to it.'
                   .format(role or 'the driven service'),
                   '    void {}()'.format(forget_name(role)),
                   '    {']
-        lines += ['        {} = false;'.format(latch['flag']) for latch in sent.values()]
+        lines += ['        {} = false;'.format(latch['flag']) if 'flag' in latch else
+                  '        {} = 0;'.format(latch['count']) for latch in sent.values()]
         lines += ['    }',
                   '']
     lines += ['    areg::Timer  mLate;   //!< Starts replay_late() once the step has begun.',
@@ -3927,16 +4927,19 @@ def late_lines(steps, iface, latches, holds=False):
         kind, name = key[:2]
         if 'queue' in latch:
             lines += ['',
-                      '    //! An answer of {} that arrived before the step collecting it.'
-                      .format(name),
+                      '    //! {} {} that arrived before the step {} it.'
+                      .format('A broadcast' if kind == 'broadcast' else 'An answer of', name,
+                              'awaiting' if kind == 'broadcast' else 'collecting'),
                       '    struct {}'.format(latch['type']),
                       '    {']
             lines += ['        {}  {}{{}};'.format(held, field) for field, held, _ in latch['args']]
             lines += ['    };',
-                      '    {}  {}[{}]{{}};   //!< Kept answers of {}, oldest first.'
-                      .format(latch['type'], latch['member'], latch['queue'], name),
-                      '    uint32_t  {}{{ 0 }};   //!< How many answers of {} are kept.'
-                      .format(latch['count'], name)]
+                      '    {}  {}[{}]{{}};   //!< Kept {}s of {}, oldest first.'
+                      .format(latch['type'], latch['member'], latch['queue'],
+                              'broadcast' if kind == 'broadcast' else 'answer', name),
+                      '    uint32_t  {}{{ 0 }};   //!< How many {}s of {} are kept.'
+                      .format(latch['count'], 'broadcast' if kind == 'broadcast' else 'answer',
+                              name)]
             continue
         lines.append('    bool  {}{{ false }};   //!< True once {} {}{} arrived unchecked.'
                      .format(latch['flag'], kind, name,
@@ -4181,9 +5184,9 @@ def consumer_class(iface, cls, steps=(), driver=None, hold=None):
               '        if (&timer == &mDeadline)',
               '        {',
               '            fail(mConnected ? "the provider did not come back within '
-              'the reconnect deadline"',
+              'the reconnect deadline of {} s"'.format(driver['reconnect_seconds']),
               '                            : "no provider connected within the '
-              'connect deadline");',
+              'connect deadline of {} s");'.format(driver['connect_seconds']),
               '            return;',
               '        }',
               '']
@@ -4260,6 +5263,12 @@ def consumer_class(iface, cls, steps=(), driver=None, hold=None):
             hint = 'what this broadcast means in every step'
         if dispatch:
             hint += '; it runs before the step_ check of the same broadcast'
+        if latch:
+            hint += ('; one kept for a later step that awaits it runs here once, on arrival, '
+                     'and later reaches only that step\'s check')
+            if 'queue' in latch:
+                hint += ('; the last {} are kept, one per step that awaits it, and one more '
+                         'arriving drops the oldest'.format(latch['queue']))
         said = marker(iface.spell('broadcast', name), hint, 12 if latch else 8)
         lines.append('    {')
         lines += replayed(said, 8) if latch else [said]
@@ -4345,7 +5354,8 @@ def consumer_class(iface, cls, steps=(), driver=None, hold=None):
                   '    //! step waits for and the latest messages an earlier step discarded.',
                   '    void stalled()',
                   '    {',
-                  '        GLOBAL_ERR("FAIL [%s]: the scenario stopped making progress", step_slot());',
+                  '        GLOBAL_ERR("FAIL [%s]: the scenario stopped making progress for {} s", '
+                  'step_slot());'.format(driver['stall_ticks'] * STEP_INTERVAL_MS // 1000),
                   '        GLOBAL_ERR("  %s %s%s", step_slot(), step_detail(),',
                   '                   mRan ? step_kept() : ". Nothing arrived for it.");',
                   '        fail(nullptr);',
@@ -4389,7 +5399,7 @@ def consumer_class(iface, cls, steps=(), driver=None, hold=None):
                   '',
                   '    //! Logs what ended each step so far, then the latest arrivals and',
                   '    //! what became of each.',
-                  '    void print_trail()',
+                  '    void log_trail()',
                   '    {',
                   '        const uint32_t current{ static_cast<uint32_t>(mStep) };',
                   '        if (current > static_cast<uint32_t>(Step::Start) + 1)',
@@ -4441,8 +5451,9 @@ def consumer_class(iface, cls, steps=(), driver=None, hold=None):
         lines += ['    bool         {}{{ false }};   //!< True for the value subscribing delivers.'
                   .format(fresh_flag(name)) for name in fresh_attributes(steps, iface)]
         lines += ['']
-    lines += ['    //! Ends the scenario as a failure, naming what went wrong and the',
-              '    //! step the scenario was on.',
+    lines += ['    //! Ends the scenario as a failure: an error log line names what went',
+              '    //! wrong{}, and the exit code is 1.'.format(
+                  ' and the step, "FAIL [step_<name>]: why"' if steps else ', "FAIL: why"'),
               '    void fail(const char * why)',
               '    {']
     if steps:
@@ -4451,7 +5462,7 @@ def consumer_class(iface, cls, steps=(), driver=None, hold=None):
                   '            GLOBAL_ERR("FAIL [%s]: %s", step_slot(), why);',
                   '        }',
                   '',
-                  '        print_trail();']
+                  '        log_trail();']
     else:
         lines.append('        GLOBAL_ERR("FAIL: %s", why);')
     lines += ['        mDeadline.stop_timer();']
@@ -4583,21 +5594,27 @@ EXIT_CODE = ['//! The configuration file this program reads, in its executable\'
              '',
              'constexpr char const _exitCode[]{ "exitCode" };',
              '',
+             '//! True from the first call of quit_with().',
+             'std::atomic<bool> _quitting{ false };',
+             '',
              '//! Ends the application with this exit code, in storage that outlives',
-             '//! the components.',
+             '//! the components. The first call\'s code stands; a later call does nothing.',
              'void quit_with(int code)',
              '{',
-             '    areg::Primitive value{};',
-             '    value.valInt.mElement = code;',
-             '    areg::Application::store_element(_exitCode, value);',
-             '    areg::Application::signal_quit();',
+             '    if (_quitting.exchange(true) == false)',
+             '    {',
+             '        areg::Primitive value{};',
+             '        value.valInt.mElement = code;',
+             '        areg::Application::store_element(_exitCode, value);',
+             '        areg::Application::signal_quit();',
+             '    }',
              '}',
              '',
              '//! True once quit_with() has run, so a disconnect that follows is',
              '//! this process shutting down rather than a lost provider.',
              'bool is_quitting()',
              '{',
-             '    return areg::Application::is_element_stored(_exitCode);',
+             '    return _quitting.load();',
              '}',
              '']
 
@@ -4609,9 +5626,9 @@ def main_top(program=''):
                    '// line', 0), '']
 
 
-def main_run(body, program=''):
+def main_run(body, program='', argued=False):
     """The main() lines with the section for what the program starts once its model is
-    loaded and before it waits to quit."""
+    loaded and before it waits to quit. argued: this main.cpp defines has_argument()."""
     slot = 'main_run' + ('_' + program if program else '')
     lines = []
     for line in body:
@@ -4619,7 +5636,10 @@ def main_run(body, program=''):
         if '::load_model(' in line:
             lines.append(marker(slot, 'what this program starts once its model is loaded, '
                                 'before it waits to quit: a thread, an event loop, a reader; '
-                                'quit_with(code) ends the program. Or one // line', 4))
+                                'quit_with(code) ends the program.{} Or one // line'.format(
+                                    ' An argument of your own: has_argument("--name") in any '
+                                    'section, set before the model loads.' if argued else ''),
+                                4))
     return lines
 
 
@@ -4637,35 +5657,45 @@ EXIT_MAIN = ['int main()',
 # The step a stepped consumer holds on once, and for how long, when it is started with
 # HOLD_FLAG. The generated peer-lost scenario starts it so.
 HOLD_FLAG = '--hold'
+# Where the hold steps go, under the step list of a worksheet that has them.
+HOLD_PLACE = ('The place of the --hold steps follows from this list, nearest its middle: '
+              'a step added or removed can move them, and the build then says where to.')
 HOLD_NAME = 'peer_lost_hold'
 HOLD_MS = 1000
 # The silent hold before it, so work the provider started shows before the loss.
 HOLD_LEAD_NAME = 'peer_lost_lead'
 HOLD_LEAD_MS = 500
 
-HOLD_CODE = ['constexpr char const _hold[]{ "hold" };',
+HOLD_CODE = ['//! The arguments of main(), kept before the model loads.',
+             'static int _argCount{ 0 };',
+             'static char ** _argValues{ nullptr };',
+             '',
+             '//! True when main() was given this argument.',
+             'bool has_argument(const char * flag)',
+             '{',
+             '    for (int i = 1; i < _argCount; ++i)',
+             '    {',
+             '        if (std::strcmp(_argValues[i], flag) == 0)',
+             '        {',
+             '            return true;',
+             '        }',
+             '    }',
+             '',
+             '    return false;',
+             '}',
              '',
              '//! True when main() was given "{}".'.format(HOLD_FLAG),
              'bool hold_requested()',
              '{',
-             '    return areg::Application::is_element_stored(_hold);',
+             '    return has_argument("{}");'.format(HOLD_FLAG),
              '}',
              '']
 
 HOLD_MAIN = ['int main(int argc, char * argv[])',
              '{',
              '    areg::Application::setup(true, true, true, true, false, _configFile);',
-             '',
-             '    // "{}" makes the steps hold once, so a scenario can take the provider away.'
-             .format(HOLD_FLAG),
-             '    for (int i = 1; i < argc; ++i)',
-             '    {',
-             '        if (std::strcmp(argv[i], "{}") == 0)'.format(HOLD_FLAG),
-             '        {',
-             '            areg::Application::store_element(_hold, areg::Primitive{});',
-             '        }',
-             '    }',
-             '',
+             '    _argCount = argc;',
+             '    _argValues = argv;',
              '    areg::Application::load_model(_modelName);'] + EXIT_MAIN[4:]
 
 def provider_name(iface):
@@ -4877,16 +5907,25 @@ QUIT_DECLARATION = ['//! Ends the application with this exit code, in storage th
 # to main(), which sets it from the command line.
 HOLD_DECLARATION = ['//! True when main() was given "{}". Defined next to main().'.format(HOLD_FLAG),
                     'bool hold_requested();',
+                    '',
+                    '//! True when main() was given this argument, from the start of every',
+                    '//! component. Defined next to main().',
+                    'bool has_argument(const char * flag);',
                     '']
+
+# has_argument() alone, for the other components of the program that defines it.
+ARGUMENT_DECLARATION = HOLD_DECLARATION[3:]
 
 MAIN_INCLUDES = ['#include "areg/base/areg_global.h"',
                  '#include "areg/appbase/Application.hpp"',
                  '#include "areg/base/String.hpp"',
                  '#include "areg/component/ComponentLoader.hpp"',
-                 '#include "areg/logging/areg_log.h"']
+                 '#include "areg/logging/areg_log.h"',
+                 '',
+                 '#include <atomic>']
 
 
-# The task of a two-process application asks for the two programs in separate
+# The task of a multiprocess application asks for its programs in separate
 # folders, each with its own main(). One process keeps a flat folder: there is
 # nothing to separate it from.
 PROVIDER_DIR = {'ipc': 'provider/', 'local': ''}
@@ -4894,12 +5933,12 @@ CONSUMER_DIR = {'ipc': 'consumer/', 'local': ''}
 
 
 # The hint of a header design.json "sources" names, which holds no generated class.
-OWN_HEADER = 'the whole header ('
+OWN_HEADER = 'the header\'s #include lines and declarations ('
 
 
 def own_sources(specs, folders):
     """The files design.json "sources" names, as [(path under src/, text)], each one
-    marker that is the whole file. folders are the directories a program compiles."""
+    marker that holds its code. folders are the directories a program compiles."""
     import gen_docs
     entries = []
     for path in specs or []:
@@ -4929,8 +5968,8 @@ def own_sources(specs, folders):
         else:
             guard = '{}_{}'.format(stem.upper(), ext[1:].upper())
             text = ('#ifndef {guard}\n#define {guard}\n\n'
-                    '// TODO(you) {marker}: ' + OWN_HEADER + '{what}), included as '
-                    '"src/{name}"\n\n#endif // {guard}\n').format(
+                    '// TODO(you) {marker}: ' + OWN_HEADER + '{what}) inside the include '
+                    'guard around them, included as "src/{name}"\n\n#endif // {guard}\n').format(
                         guard=guard, marker=marker, what=what, name=name)
         produced.append((name, text))
     return produced
@@ -4943,7 +5982,7 @@ SCAFFOLD_MAINS = {'provider.cpp': 'provider/main.cpp',
 
 
 def app_files(iface, mode, include_root, machine=None, steps=(), driver=None, timers=(),
-              workers=(), own=()):
+              workers=(), consumers=None):
     """The whole application: one .hpp and .cpp per component, and the model with main().
 
     Returns a list of (file name, text). The result compiles and runs as written;
@@ -4960,23 +5999,24 @@ def app_files(iface, mode, include_root, machine=None, steps=(), driver=None, ti
             for inner, document, _ in machine.all_imports()]
     consumer_base = ['#include "{}/{}ConsumerBase.hpp"'.format(include_root, iface.name)]
 
-    provider_lines = provider_class(iface, provider_cls, machine, timers, workers)
+    provider_lines = provider_class(iface, provider_cls, machine, timers, workers,
+                                    consumers if mode == 'ipc' else None)
     provider_base += ['#include "{}.hpp"'.format(worker['name']) for worker in workers]
     hold = peer_hold(steps) if mode == 'ipc' else None
     consumer_lines = consumer_class(iface, consumer_cls, steps, driver, hold)
     produced = [(PROVIDER_DIR[mode] + name, text) for name, text in component_files(
         provider_cls, 'Provider of the {} service.'.format(iface.name),
-        class_includes(iface, machine) + timer_includes(provider_lines) + ['']
-        + provider_base + [marker('includes', INCLUDES_HINT, 0)],
+        class_includes(iface, machine) + timer_includes(provider_lines)
+        + consumer_includes(provider_lines) + [''] + provider_base
+        + [marker('includes', INCLUDES_HINT, 0)],
         provider_lines, 'provider_state', QUIT_DECLARATION)]
     for worker in workers:
         produced += [(PROVIDER_DIR[mode] + name, text)
-                     for name, text in worker_files(iface, worker, include_root,
-                                                   PROVIDER_DIR[mode] in own)]
+                     for name, text in worker_files(iface, worker, include_root)]
     produced += [(CONSUMER_DIR[mode] + name, text) for name, text in component_files(
         consumer_cls, 'Consumer of the {} service.'.format(iface.name),
         class_includes(iface) + timer_includes(consumer_lines) + [''] + consumer_base
-        + ([includes_marker('consumer_state', 'consumer')] if CONSUMER_DIR[mode] in own else []),
+        + [includes_marker('consumer_state', 'consumer')],
         consumer_lines, 'consumer_state',
         QUIT_DECLARATION + (HOLD_DECLARATION if hold else []),
         'the members and helpers your checks need, defined here, or one // line saying '
@@ -5046,7 +6086,7 @@ def app_files(iface, mode, include_root, machine=None, steps=(), driver=None, ti
                  '    END_REGISTER_THREAD("ConsumerThread")',
                  'END_MODEL(_modelName)',
                  '']
-    consumer += main_run(HOLD_MAIN if hold else EXIT_MAIN, 'consumer')
+    consumer += main_run(HOLD_MAIN if hold else EXIT_MAIN, 'consumer', bool(hold))
     return produced + [(PROVIDER_DIR[mode] + 'main.cpp', '\n'.join(provider)),
                        (CONSUMER_DIR[mode] + 'main.cpp', '\n'.join(consumer))]
 
@@ -5103,12 +6143,56 @@ EXECUTABLE = re.compile(r'^(\s*macro_declare_executable\(\s*)([^\s)]+)\s+([^\s)]
 DOCUMENT = re.compile(r'^\s*(addServiceInterface|addStateMachine|addDataType)\(\s*([^\s)]+)\s+([^\s)]+)\s*\)')
 
 
+def exact_file(path):
+    """True when a file of exactly this name, its case included, is there."""
+    folder, name = os.path.split(path)
+    return os.path.isdir(folder or '.') and name in os.listdir(folder or '.')
+
+
+def drop_earlier(out, produced, manifest):
+    """Removes the sources the last generation wrote and this one does not, then
+    records in manifest what this one writes. manifest is a JSON list of paths under
+    out; without one nothing is removed. Returns the paths removed."""
+    if not manifest:
+        return []
+    names = [name.replace('\\', '/') for name, _ in produced]
+    try:
+        with open(manifest, encoding='utf-8') as handle:
+            earlier = json.load(handle)
+    except (OSError, ValueError):
+        earlier = []
+    top = os.path.normpath(out)
+    dropped = []
+    for name in earlier if isinstance(earlier, list) else []:
+        if not isinstance(name, str) or name in names:
+            continue
+        path = os.path.normpath(os.path.join(out, name))
+        if os.path.isabs(name) or not path.startswith(top + os.sep) or not exact_file(path):
+            continue
+        os.remove(path)
+        dropped.append(path.replace('\\', '/'))
+        folder = os.path.dirname(path)
+        if folder != top and not os.listdir(folder):
+            os.rmdir(folder)
+    for path in dropped:
+        print('removed {} -- the last generation wrote it, this design does not'
+              .format(path))
+    folder = os.path.dirname(manifest)
+    if folder:
+        os.makedirs(folder, exist_ok=True)
+    with open(manifest, 'w', encoding='utf-8') as handle:
+        json.dump(names, handle)
+    return dropped
+
+
 def update_cmake(path, sources=None, documents=None, prune=None):
     """Name the generated sources and the documents in src/CMakeLists.txt.
 
     sources maps a main file to the files its executable also compiles; a source
-    already listed stays. documents is a list of (function, path relative to the
-    project root) that must each have a line. With prune, a document line under
+    already listed stays while a file of that exact name is there, and one that is
+    gone is removed: CMake refuses a missing source. documents is a list of
+    (function, path relative to the project root) that must each have a line. With
+    prune, a document line under
     that folder whose document is not in documents is removed.
     Returns the lines changed, or None when there is no such file.
     """
@@ -5167,12 +6251,20 @@ def update_cmake(path, sources=None, documents=None, prune=None):
             if not found or main_file not in found.group(4).split():
                 continue
             listed = found.group(4).split()
+            gone = [name for name in listed if name != main_file and name not in extra
+                    and name.endswith('.cpp') and not exact_file(os.path.join(
+                        os.path.dirname(path), name))]
+            listed = [name for name in listed if name not in gone]
             missing = [name for name in extra if name not in listed]
-            if missing:
+            if missing or gone:
                 lines[index] = '{}{} {} {}{}'.format(found.group(1), found.group(2),
                                                      found.group(3),
                                                      ' '.join(listed + missing),
                                                      found.group(5))
+            if gone:
+                changed.append('removed {} from {}: no such file'.format(' '.join(gone),
+                                                                        found.group(2)))
+            if missing:
                 changed.append('listed {} in {}'.format(' '.join(missing), found.group(2)))
     if changed:
         with open(path, 'w', encoding='utf-8') as handle:
@@ -5190,6 +6282,42 @@ SCENARIO_TODO = ('TODO(you) {}: one regular expression per line, each a line thi
 # while it serves the consumer, and the consumer exits 1. Its one hole is the line
 # that marks "while it serves", which only the author of the bodies knows.
 PEER_LOST_SCENARIO = 'peer-lost'
+# The scenario that kills the consumers of a provider that watches them, and what it says.
+CONSUMER_LOST_SCENARIO = 'consumer-lost'
+CONSUMER_LOST_NOTE = ('  A "{}" scenario was added: it kills {} once {} logs its first consumer,\n'
+                      '  and {} has to exit 1 within the reconnect_seconds of its "consumers" block;\n'
+                      '  it needs nothing from you.')
+# Printed when scenarios.json is the user's and generated runs it lacked were added to it.
+KEPT_ADDED_NOTE = ('  added  {} to scenarios.json: the design asks for these runs and they need\n'
+                   '  nothing from you; every scenario already there is unchanged.')
+
+
+def consumer_lost_scenario(name, provider, consumers, provider_cls, timeout, reconnect,
+                           router=True, others=()):
+    """The run that kills every consumer process once the provider logged its first one.
+
+    provider, consumers and others are process entries of the scenario; the others run
+    untouched, the provider leads and has to exit 1 within reconnect seconds of the loss.
+    """
+    trigger = '^{}$'.format(CONSUMER_JOINED.format(provider_cls))
+    stops = [{'proc': proc_label(spec), 'after': trigger, 'signal': 'kill'} for spec in consumers]
+    return {'name': name, 'timeout': timeout + reconnect, 'router': router,
+            'stop': stops[0] if len(stops) == 1 else stops,
+            'procs': [dict(spec) for spec in list(others) + list(consumers)] +
+                     [dict(provider, **{'lead': True, 'exit': 1})]}
+
+
+# The scenario that starts the driving consumer first, and its head start in seconds.
+START_ORDER_SCENARIO = 'start-order'
+
+# Printed when a stepped consumer gets no generated peer-lost scenario.
+NO_PEER_LOST_NOTE = ('  No "{}" scenario was added: the driver\'s reconnect_seconds is 0, so '
+                     'the generated consumer waits for a lost provider for ever. One that '
+                     'ends on the loss proves it in a scenario of its own with "stop", its '
+                     'shape in the worksheet\'s scenarios.json note.')
+START_ORDER_DELAY = 3
+START_ORDER_NOTE = ('  A "{}" scenario was added: {} starts {} s before the rest and has '
+                    'to exit 0;\n  its steps are the proof, and it needs nothing from you.')
 
 # A wait at least this long holds the lead still long enough for the runner, which
 # polls every 50 ms, to kill the provider before the step after it begins.
@@ -5210,13 +6338,15 @@ def held_step(steps):
 def peer_hold(steps):
     """The hold step the generated consumer carries, or None when it has no place.
 
-    It follows the last step that sends before the first step awaiting a broadcast,
-    else the first step that awaits an answer, else the first that sends or awaits
-    anything, and only when a step comes after that one. A silent lead step of
-    HOLD_LEAD_MS comes before it. Their names are ones no declared step has.
+    The earliest place is after the last step that sends before the first step awaiting
+    a broadcast, the last step not counted, else the first step that awaits an answer,
+    else the first that sends or awaits anything, and only when a step comes after that
+    one. From there it follows the step that sends or awaits nearest the middle of the
+    steps, the earlier of two. A silent lead step of HOLD_LEAD_MS comes before it. Their
+    names are ones no declared step has.
     """
     steps = list(steps)
-    finished = [index for index, step in enumerate(steps)
+    finished = [index for index, step in enumerate(steps[:-1])
                 if step['awaits'] and step['awaits'][0] == 'broadcast'
                 and not step.get('role')]
     started = [index for index in range(finished[0]) if steps[index]['send']
@@ -5225,9 +6355,13 @@ def peer_hold(steps):
                 if step['awaits'] and step['awaits'][0] == 'response'
                 and not step.get('role')]
     acting = [index for index, step in enumerate(steps) if step['awaits'] or step['send']]
-    after = (started[-1:] or answered or acting or [None])[0]
-    if after is None or after >= len(steps) - 1:
+    earliest = (started[-1:] or answered or acting or [None])[0]
+    if earliest is None or earliest >= len(steps) - 1:
         return None
+    middle = (len(steps) - 1) / 2.0
+    after = min([index for index in acting if earliest <= index < len(steps) - 1
+                 and not steps[index].get('role')] or [earliest],
+                key=lambda index: (abs(index - middle), index))
     taken = set(step['name'] for step in steps) | set(step['enum'] for step in steps)
 
     def free(base):
@@ -5258,7 +6392,7 @@ STOP_HINT = ('one line "{lead}" writes in scenario "{scenario}", matched against
              'kill lands about 50 ms later: a send that is answered at once finishes '
              'sooner than that. Pick a line written after the first answer and before '
              'something that takes time. A design with steps holds the lead still by '
-             'adding a {{"name": "...", "wait": 300}} step right after the step that '
+             'adding a {{"name": "...", "wait": 1000}} step right after the step that '
              'writes it; one without steps picks a line the lead writes while it is '
              'still being served. A regular expression, one line.')
 
@@ -5282,7 +6416,20 @@ def expect_slot(scenario, spec):
                                  re.sub(r'\W+', '_', proc_label(spec)).strip('_'))
 
 
-def update_scenarios(path, mode, iface, steps=(), reconnect=0):
+def start_order(procs, lead, timeout, connect):
+    """The scenario that starts the lead, a driver whose steps are the proof, before the
+    other processes; None when its connect deadline would end it first."""
+    if connect and connect <= START_ORDER_DELAY + 2:
+        return None
+    first = {'binary': lead['binary'], 'name': proc_label(lead), 'lead': True, 'exit': 0,
+             'delay': START_ORDER_DELAY}
+    return {'name': START_ORDER_SCENARIO, 'timeout': timeout + START_ORDER_DELAY,
+            'router': True,
+            'procs': [first] + [{'binary': spec['binary'], 'name': proc_label(spec)}
+                                for spec in procs if spec is not lead]}
+
+
+def update_scenarios(path, mode, iface, steps=(), reconnect=0, connect=0, consumer_reconnect=0):
     """Point scenarios.json at the application that was just generated.
 
     The binaries and the router come from the file setup_project.py wrote, because
@@ -5301,12 +6448,71 @@ def update_scenarios(path, mode, iface, steps=(), reconnect=0):
         print('  kept   {} -- it is not the file setup_project.py wrote'.format(path))
         return
 
+    def generated_runs(procs):
+        """The runs this design proves without a line from you, each None when it does
+        not apply or scenarios.json holds one of that name: (start-order, peer-lost,
+        consumer-lost), and for peer-lost the step its loss starts on (True: a hole)
+        and whether that step is the --hold one."""
+        first = scenarios[0]
+        # A driver started before its provider proves it waits for it; its steps check.
+        ordered = None
+        if mode == 'ipc' and len(procs) > 1 and steps \
+                and not any(s.get('name') == START_ORDER_SCENARIO for s in scenarios):
+            ordered = start_order(procs, procs[-1], first['timeout'], connect)
+        # A consumer that loses its provider exits 1 through the generated reconnect
+        # deadline. With no deadline there is no exit to check.
+        lost, lost_written, lost_held = None, False, False
+        if mode == 'ipc' and len(procs) > 1 and reconnect \
+                and not any(s.get('name') == PEER_LOST_SCENARIO or 'stop' in s
+                            for s in scenarios):
+            lead = procs[-1]
+            hold = peer_hold(steps)
+            held = hold or held_step(list(steps))
+            trigger = '^step {}$'.format(re.escape(held['name'])) if held \
+                else STOP_TODO.format(stop_slot(PEER_LOST_SCENARIO))
+            leader = {'binary': lead['binary'], 'name': proc_label(lead)}
+            if hold:
+                leader['args'] = [HOLD_FLAG]
+            leader.update({'lead': True, 'exit': 1})
+            lost = {'name': PEER_LOST_SCENARIO,
+                    'timeout': first['timeout'] + reconnect,
+                    'router': first.get('router', True),
+                    'stop': {'proc': proc_label(procs[0]), 'after': trigger, 'signal': 'kill'},
+                    'procs': [{'binary': spec['binary'], 'name': proc_label(spec)}
+                              for spec in procs[:-1]] + [leader]}
+            lost_written = held['name'] if held else True
+            lost_held = bool(hold)
+        # A provider that watches its consumers exits 1 once the consumer is killed and
+        # not back within its reconnect deadline.
+        watched = None
+        if mode == 'ipc' and len(procs) > 1 and consumer_reconnect \
+                and not any(s.get('name') == CONSUMER_LOST_SCENARIO for s in scenarios):
+            consumer = {'binary': procs[-1]['binary'], 'name': proc_label(procs[-1])}
+            if steps and peer_hold(steps):
+                consumer['args'] = [HOLD_FLAG]
+            provider = {'binary': procs[0]['binary'], 'name': proc_label(procs[0])}
+            watched = consumer_lost_scenario(CONSUMER_LOST_SCENARIO, provider, [consumer],
+                                             provider_name(iface), first['timeout'],
+                                             consumer_reconnect, first.get('router', True))
+        return ordered, lost, lost_written, lost_held, watched
+
     # An expectation that is not the scaffold's was written by whoever is using this
     # tool, and is never overwritten: regenerating a source file must not discard the
-    # evidence the run is checked against.
+    # evidence the run is checked against. A generated run it lacks is added beside it.
     if not scenarios[0].pop('scaffold', False):
         print('  kept   {} -- its expectations are yours, not the scaffold\'s'
               .format(path))
+        lead = next((spec for spec in procs if spec.get('lead')), procs[-1])
+        ordered, lost, lost_written, _, watched = generated_runs(
+            [spec for spec in procs if spec is not lead] + [lead])
+        added = [run for run in (ordered, lost if lost_written is not True else None, watched)
+                 if run]
+        if added:
+            scenarios.extend(added)
+            with open(path, 'w', encoding='utf-8') as handle:
+                json.dump(document, handle, indent=2)
+                handle.write('\n')
+            print(KEPT_ADDED_NOTE.format(', '.join('"{}"'.format(run['name']) for run in added)))
         return
     # With steps the lead prints what each step saw, so it alone holds a hole.
     for index, spec in enumerate(procs):
@@ -5321,31 +6527,9 @@ def update_scenarios(path, mode, iface, steps=(), reconnect=0):
     scenarios[0]['timeout'] = max(int(scenarios[0].get('timeout', 60)),
                                   60 + len(iface.requests) * STEP_INTERVAL_MS // 1000)
 
-    # A consumer that loses its provider exits 1 through the generated reconnect
-    # deadline. With no deadline there is no exit to check.
-    lost_written, lost_held = False, False
-    if mode == 'ipc' and len(procs) > 1 and reconnect \
-            and not any(s.get('name') == PEER_LOST_SCENARIO or 'stop' in s
-                        for s in scenarios):
-        lead = procs[-1]
-        hold = peer_hold(steps)
-        held = hold or held_step(list(steps))
-        trigger = '^step {}$'.format(re.escape(held['name'])) if held \
-            else STOP_TODO.format(stop_slot(PEER_LOST_SCENARIO))
-        leader = {'binary': lead['binary'], 'name': proc_label(lead)}
-        if hold:
-            leader['args'] = [HOLD_FLAG]
-        leader.update({'lead': True, 'exit': 1})
-        scenarios.append({'name': PEER_LOST_SCENARIO,
-                          'timeout': scenarios[0]['timeout'] + reconnect,
-                          'router': scenarios[0].get('router', True),
-                          'stop': {'proc': proc_label(procs[0]),
-                                   'after': trigger,
-                                   'signal': 'kill'},
-                          'procs': [{'binary': spec['binary'], 'name': proc_label(spec)}
-                                    for spec in procs[:-1]] + [leader]})
-        lost_written = held['name'] if held else True
-        lost_held = bool(hold)
+    no_lost = mode == 'ipc' and len(procs) > 1 and steps and not reconnect
+    ordered, lost, lost_written, lost_held, watched = generated_runs(procs)
+    scenarios.extend(run for run in (ordered, lost, watched) if run)
 
     with open(path, 'w', encoding='utf-8') as handle:
         json.dump(document, handle, indent=2)
@@ -5355,6 +6539,11 @@ def update_scenarios(path, mode, iface, steps=(), reconnect=0):
           .format(len(procs), 'on' if scenarios[0].get('router') else 'off'))
     print('  worksheet, one regular expression per line. A scenario-level')
     print('  "stop": {"proc": "<name>", "after": "<regex>"} takes a peer away.')
+    if ordered:
+        print(START_ORDER_NOTE.format(START_ORDER_SCENARIO, proc_label(procs[-1]),
+                                      START_ORDER_DELAY))
+    if no_lost:
+        print(NO_PEER_LOST_NOTE.format(PEER_LOST_SCENARIO))
     if lost_written:
         print('  A "{}" scenario was added: {} is killed while it serves, and {} has to'
               .format(PEER_LOST_SCENARIO, proc_label(procs[0]), proc_label(procs[-1])))
@@ -5372,6 +6561,9 @@ def update_scenarios(path, mode, iface, steps=(), reconnect=0):
             print('  exit 1 within reconnect_seconds. The loss starts with step "{}",'
                   .format(lost_written))
             print('  whose wait holds the consumer still, and it needs nothing from you.')
+    if watched:
+        print(CONSUMER_LOST_NOTE.format(CONSUMER_LOST_SCENARIO, proc_label(procs[-1]),
+                                        proc_label(procs[0]), proc_label(procs[0])))
 
 
 APP_NOTE = (
@@ -5407,28 +6599,64 @@ def open_markers(out):
     return total
 
 
-def report_todos(out, mode):
-    """Every marker still left in the application's sources, with its line."""
-    names = marker_sources(out)
-    total = 0
-    files = 0
-    for path in names:
+def report_todos(out, mode, scenarios='scenarios.json'):
+    """Every marker still left in the application and its scenarios, as the section
+    that fills it.
+
+    A name that two files carry, open or already filled, is written <File>:<name>, the
+    form the filler resolves; a file name two folders share is written with its folder.
+    """
+    found = []
+    places = {}
+    for path in marker_sources(out):
         if not os.path.exists(path):
             continue
-        here = 0
         with open(path, encoding='utf-8') as handle:
-            for number, line in enumerate(handle, 1):
-                if MARKER.search(line):
-                    print('{}:{}:'.format(path.replace('\\', '/'), number))
-                    print(line.rstrip('\n').rstrip())
-                    here += 1
-        total += here
-        files += 1 if here else 0
-    if total == 0:
-        print('no TODO(you) marker is left in {}'.format(out))
+            for line in handle:
+                hit = MARKER.search(line) or FILLED.search(line)
+                if not hit:
+                    continue
+                places.setdefault(hit.group(1), set()).add(path)
+                if hit.re is MARKER:
+                    found.append((path, hit.group(1), hit.group(2)))
+    holes = scenario_holes(scenarios)
+    if not found and not holes:
+        print('no TODO(you) marker is left in {} or {}'.format(out, scenarios))
+        return 0
+    bases = {}
+    for path in marker_sources(out):
+        bases.setdefault(os.path.basename(path), []).append(path)
+
+    def address(path, name):
+        if len(places[name]) == 1:
+            return name
+        base = os.path.basename(path)
+        if len(bases[base]) > 1:
+            base = os.path.relpath(path, out).replace('\\', '/')
+        return '{}:{}'.format(base, name)
+
+    current = None
+    for path, name, hint in found:
+        if path != current:
+            print('#| ---- {}'.format(path.replace('\\', '/')))
+            current = path
+        print('== {}'.format(address(path, name)))
+        print('#| {}'.format(hint))
+        print('')
+    if holes:
+        print('#| ---- {}'.format(scenarios))
+    for name, hint in holes:
+        print('== {}'.format(name))
+        print('#| {}'.format(hint))
+        print('')
+    target = FIX_FILE if os.path.exists(BODIES) else BODIES
+    if os.path.exists('design.json'):
+        command = TODOS_BUILD.format(build=BUILDER, file=target)
     else:
-        print(TODOS_NOTE.format(total=total, files=files, tool=FILLER,
-                                path=BODIES))
+        command = TODOS_FILL.format(file=target, tool=FILLER, bodies=BODIES)
+    print(TODOS_NOTE.format(total=len(found) + len(holes),
+                            files=len({p for p, _, _ in found}) + (1 if holes else 0),
+                            command=command))
     return 0
 
 
@@ -5438,7 +6666,7 @@ def main():
         return gen_programs.main([arg for arg in sys.argv[1:] if arg != '--programs'])
     parser = argparse.ArgumentParser(
         description='Write the components a .siml or .fsml document needs.')
-    parser.add_argument('--doc', required=True, help='the .siml or .fsml document')
+    parser.add_argument('--doc', help='the .siml or .fsml document; --todos alone needs none')
     parser.add_argument('--out', help='directory to write the sources into')
     parser.add_argument('--only', choices=['provider', 'consumer', 'both'], default='both')
     parser.add_argument('--include-root', default=None,
@@ -5468,20 +6696,26 @@ def main():
                              'exist')
     parser.add_argument('--todos', action='store_true',
                         help='list the TODO(you) markers still left in the '
-                             'application, with the file and line of each, and '
-                             'write no file')
+                             'application, each as the bodies.txt section that '
+                             'fills it, and write no file')
     parser.add_argument('--contract', action='store_true',
                         help='print the names the document generates and write no '
                              'file: what a caller needs from whoever wrote it')
+    parser.add_argument('--manifest',
+                        help='with --app: a JSON list of the sources the last '
+                             'generation wrote; one this design no longer writes is '
+                             'removed, and the list is rewritten')
     args = parser.parse_args()
+    if args.todos and not args.contract:
+        return report_todos(args.out or 'src', args.mode, args.scenarios)
+    if args.doc is None:
+        parser.error('the following arguments are required: --doc')
 
     iface = Interface(args.doc)
     if args.doc.lower().endswith('.fsml') and not args.app:
         iface.load_imports()
     if args.contract:
         return print_contract(iface, args.doc)
-    if args.todos:
-        return report_todos(args.out or 'src', args.mode)
     include_root = args.include_root
     if include_root is None:
         include_root = os.path.relpath(os.path.dirname(os.path.abspath(args.doc)),
@@ -5522,9 +6756,10 @@ def main():
         steps = steps_of(args.spec, iface)
         produced = app_files(iface, args.mode, include_root, machine, steps,
                              driver_of(args.spec, iface), timers_of(args.spec, iface),
-                             workers_of(args.spec, iface), own_headers(args.spec))
+                             workers_of(args.spec, iface), consumers_of(args.spec, iface))
         folders = set((PROVIDER_DIR[args.mode], CONSUMER_DIR[args.mode]))
         produced += own_sources(args.spec, folders)
+        drop_earlier(args.out, produced, args.manifest)
         retained = [(file_name,
                      write(os.path.join(args.out, file_name), text, args.force))
                     for file_name, text in produced]
@@ -5556,10 +6791,14 @@ def main():
         for path in ensure_config(args.out):
             print('wrote  {}'.format(os.path.relpath(path).replace('\\', '/')))
         update_scenarios(args.scenarios, args.mode, iface, steps,
-                         driver_of(args.spec, iface)['reconnect_seconds'])
+                         driver_of(args.spec, iface)['reconnect_seconds'],
+                         driver_of(args.spec, iface)['connect_seconds'],
+                         consumers_of(args.spec, iface)['reconnect_seconds'])
         first = not os.path.isfile(WORKSHEET)
         written = write_worksheet(retained, args.out, iface, args.doc,
-                                  machine, args.machine, args.scenarios, steps)
+                                  machine, args.machine, args.scenarios, steps,
+                                  connect=driver_of(args.spec, iface)['connect_seconds']
+                                  if args.mode == 'ipc' else 0)
         print_todos(retained, args.out, written is not None,
                     len(scenario_holes(args.scenarios)), args.scenarios, first,
                     written or ())

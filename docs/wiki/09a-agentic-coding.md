@@ -3,7 +3,8 @@
 
 > **Scope:** this page is for developers and decision-makers who want to know what an AI
 > coding agent can do with Areg, how it works, and what was measured. An agent building
-> an application starts at [`AGENTS.md`](./../../AGENTS.md), not here.
+> an application starts at [`AGENTS.md`](./../../AGENTS.md), not here. The latest dated
+> rounds, with every agent and model tested: [Measured Results](./09b-agentic-coding-results.md).
 
 ---
 
@@ -126,6 +127,8 @@ Ranges, setup and method for each row:
 [GPT-5.6 Terra](./../../examples/ai-benchmark/baseline-2026-10-05.md),
 [Sonnet 5.5 at low effort](./../../examples/ai-benchmark/baseline-2026-10-17.md),
 [GPT-5.6 Terra, six tasks](./../../examples/ai-benchmark/baseline-2026-10-18.md).
+Areg alone, three agents and two model families on four tasks (2026-11-27):
+[Measured Results](./09b-agentic-coding-results.md).
 
 ## 5. Try it, or reproduce it
 

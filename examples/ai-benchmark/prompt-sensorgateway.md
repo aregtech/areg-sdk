@@ -109,8 +109,8 @@ step 9: reset to starting, normal only after sensor 3 restored
 step 10: reset refused, normal
 ```
 
-Then exit. **Exit code 0 if every expectation held, non-zero otherwise**, printing
-which step failed. The monitor must survive the gateway being started after it.
+Then exit. **Exit code 0 if every expectation held, non-zero otherwise**.
+The monitor must survive the gateway being started after it.
 
 ### Proving it
 

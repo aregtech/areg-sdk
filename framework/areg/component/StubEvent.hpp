@@ -146,7 +146,9 @@ protected:
     virtual ~StubEventConsumer() = default;
 
     /**
-     * \brief   Returns a pointer to the event currently being processed.
+     * \brief   Returns a pointer to the event currently being processed; in a request handler,
+     *          areg::ProxyAddress(*current_event()->header()) is the request source, the
+     *          request consumer that sent it.
      **/
     [[nodiscard]]
     inline const Event* current_event() const;

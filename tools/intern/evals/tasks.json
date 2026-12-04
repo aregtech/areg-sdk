@@ -929,6 +929,38 @@
         "by": "compiler"
       },
       "teaches": "a provider rejects one call with the generated request_<name>_reject(), which the consumer receives in request_<name>_failed as RequestError, and cancels every open call with request_<name>_cancel(); errorRequest(msgId, cancel) of areg 1.x is gone"
+    },
+    {
+      "id": "r37-attribute-set-after-response",
+      "kind": "repair",
+      "prompt": "The consumer reports the measurement as refused, although the provider takes it and accepts the request. Find out why and fix it.",
+      "expect": [
+        "consumer: alarm at 45",
+        "consumer: measurement taken"
+      ],
+      "reference": "03-attributes-and-broadcast",
+      "defect": {
+        "file": "src/main.cpp",
+        "edits": [
+          {
+            "find": "        set_temperature(measured);              // subscribers are notified\n        if (measured > ALARM_LIMIT)",
+            "replace": "        if (measured > ALARM_LIMIT)"
+          },
+          {
+            "find": "        response_measure(true);\n",
+            "replace": "        response_measure(true);\n        set_temperature(measured);\n"
+          },
+          {
+            "find": "        GLOBAL_INFO(\"consumer: measurement %s\", taken ? \"taken\" : \"refused\");",
+            "replace": "        areg::DataState state{ areg::DataState::DataIsInvalid };\n        const bool seen{ taken && (temperature(state) == 45u) };\n        GLOBAL_INFO(\"consumer: measurement %s\", seen ? \"taken\" : \"refused\");"
+          }
+        ]
+      },
+      "detect": {
+        "by": "check_contract",
+        "rule": "P-20"
+      },
+      "teaches": "a handler sees only what arrived before its own message, so an attribute set after the response still holds its old value there"
     }
   ]
 }

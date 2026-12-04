@@ -416,6 +416,21 @@ TEST_F(StubBaseContractTest, disconnect_clears_only_the_matching_service_consume
     EXPECT_TRUE(mStub.exist(ATTRIBUTES[0], mSecond));
 }
 
+/**
+ * \brief   A consumer whose connection is lost loses its subscriptions exactly like one that disconnected,
+ *          and the other consumer keeps its own.
+ **/
+TEST_F(StubBaseContractTest, lost_consumer_clears_only_its_own_subscriptions)
+{
+    ASSERT_TRUE(mStub.add_notification_listener(ATTRIBUTES[0], mFirst));
+    ASSERT_TRUE(mStub.add_notification_listener(RESPONSES[0], mFirst));
+    ASSERT_TRUE(mStub.add_notification_listener(ATTRIBUTES[0], mSecond));
+    EXPECT_TRUE(mStub.consumer_connected(mFirst, ServiceConnectionState::ConnectionLost));
+    EXPECT_FALSE(mStub.exist(ATTRIBUTES[0], mFirst));
+    EXPECT_FALSE(mStub.exist(RESPONSES[0], mFirst));
+    EXPECT_TRUE(mStub.exist(ATTRIBUTES[0], mSecond));
+}
+
 TEST_F(StubBaseContractTest, busy_request_is_refused_without_replacing_the_pending_caller)
 {
     ASSERT_TRUE(mStub.begin_request(mFirst, 41));
@@ -475,6 +490,31 @@ TEST_F(StubBaseContractTest, unblock_sessions_are_unique_consumed_once_and_resto
     EXPECT_TRUE(listeners[0].proxy_matches(mFirst));
     EXPECT_EQ(41u, listeners[0].mSequenceNr);
     EXPECT_FALSE(mStub.prepare_response(first));
+}
+
+//!< A session is valid from unblock_current_request() until it is prepared or cancelled; a cleared consumer keeps it.
+TEST_F(StubBaseContractTest, session_is_valid_until_prepared_or_cancelled)
+{
+    EXPECT_EQ(StubBase::INVALID_SESSION_ID, mStub.unblock_current_request());
+    EXPECT_FALSE(mStub.is_valid_session(StubBase::INVALID_SESSION_ID));
+    EXPECT_FALSE(mStub.is_valid_session(999));
+
+    ASSERT_TRUE(mStub.begin_request(mFirst, 41));
+    const SessionID prepared = mStub.unblock_current_request();
+    ASSERT_NE(StubBase::INVALID_SESSION_ID, prepared);
+    EXPECT_TRUE(mStub.is_valid_session(prepared));
+    mStub.clear_all_listeners(mFirst);
+    EXPECT_TRUE(mStub.is_valid_session(prepared));
+    ASSERT_TRUE(mStub.prepare_response(prepared));
+    EXPECT_FALSE(mStub.is_valid_session(prepared));
+
+    ContractStub::StubListenerList listeners;
+    static_cast<void>(mStub.prepare_response_event(RESPONSES[0], CallType::Response, ResultType::RequestOK, 0, listeners));
+    ASSERT_TRUE(mStub.begin_request(mSecond, 42));
+    const SessionID cancelled = mStub.unblock_current_request();
+    EXPECT_TRUE(mStub.is_valid_session(cancelled));
+    mStub.cancel_all_requests();
+    EXPECT_FALSE(mStub.is_valid_session(cancelled));
 }
 
 /**

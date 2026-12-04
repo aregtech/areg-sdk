@@ -8,7 +8,9 @@ application from that framework's own documentation, and what does it cost?** ar
 against a framework the model already knows from training (gRPC): the same requirements, the same
 agent, the same model and the same effort.
 
-**Results:** [`baseline-2026-10-18.md`](baseline-2026-10-18.md) (GPT-5.6 Terra, six tasks),
+**Results:** [Agentic Coding: Measured Results](../../docs/wiki/09b-agentic-coding-results.md) (dated
+rounds, newest first: 2026-11-27, three agents on four tasks, 24 of 24 runs passed every hidden probe),
+[`baseline-2026-10-18.md`](baseline-2026-10-18.md) (GPT-5.6 Terra, six tasks),
 [`baseline-2026-10-17.md`](baseline-2026-10-17.md) (Claude Sonnet 5.5, low effort, three tasks),
 [`baseline-2026-10-05.md`](baseline-2026-10-05.md) (GPT-5.6 Terra, four tasks),
 [`baseline-2026-09-29.md`](baseline-2026-09-29.md) (Claude Sonnet 5.5, coffee machine),
@@ -78,7 +80,7 @@ different area, so a change is judged across several of them, never on one.
 | `prompt-washer.md` | a washing machine and a user | 2 | yes | **the hardest machine:** reused stages, an attempt limit that starts again, pause at a boundary, retry of the failed stage only |
 | `prompt-orderdesk.md` | a warehouse, an order desk and a customer | **3** | no | two services in one program, deferred answers, three orders in flight, undo on failure |
 | `prompt-chargepoint.md` | a charging station, a site manager and a driver | **3** | yes | **the widest:** named instances, a reused handshake, deferred answers, a meter thread, suspend and resume, a late watcher |
-| `prompt-camera.md` | a camera and a viewer | 2 | no | 64 KB frames at a fixed rate and in a burst, a stuck capture thread replaced, part of a client restarted at run time |
+| `prompt-camera.md` | a camera and a viewer | 2 | no | 1280x720 RGB frames (2.6 MiB) at a fixed rate and in a burst, a stuck capture thread replaced, part of a client restarted at run time |
 
 **Where to start:** `prompt-tempalarm.md`, then `prompt-coffeemachine.md`: the plain service path,
 then the same shape with a state machine. `prompt-atm.md` and `prompt-atm-fsm.md` are a pair: the
@@ -184,8 +186,8 @@ A third framework needs a value in both scripts, its staging and its cold-start 
 | `label` | the letter after the date in the run directory name | next free letter |
 | `--framework` | `areg` or `grpc` | `areg` |
 | `--agent`, `--model`, `--effort` | the CLI, its model, the reasoning effort | `claude`, `sonnet`, `medium` |
-| `--task` | the task prompt; `prompt-<key>.md` also sets the project name and the wrapper | `prompt-coffeemachine.md` |
-| `--wrapper`, `--project`, `--mode` | another wrapper; the project name; the areg shape `ipc`, `local` or `pubsub` | by name; `<key>`; `ipc` |
+| `--task` | the task prompt; `prompt-<key>.md` also sets the project name and the wrapper. Given several times, the tasks run in order, each with every other option | `prompt-coffeemachine.md` |
+| `--wrapper`, `--project`, `--mode` | another wrapper; the project name; where the areg components run, `ipc` or `local` | by name; `<key>`; `ipc` |
 | `--attempts` | the build-and-fix and run-and-fix bound, the same for both arms; `0` removes it | `15` |
 | `--repeat` | N runs of the same arm and their band | `1` |
 | `--debrief` | a pass after the report: what the run could not find. Costs requests; never compare with a normal run | off |
@@ -222,9 +224,9 @@ the project's own `scenarios.json`, assume no framework, and the agent never see
 | Probe | Passes when |
 |---|---|
 | `repeat` | the normal scenario passes 10 times out of 10 |
-| `start-order` | it passes with the lead started 3 s before the rest |
+| `start-order` | it passes with the lead started 3 s before the rest, judged by the lead's lines and every exit code |
 | `no-peer` | the lead alone exits non-zero within 30 s |
-| `peer-loss` | with another process killed at 25%, 50% and 75% of a run, the lead exits non-zero and never hangs |
+| `peer-loss` | with another process killed at 25%, 50% and 75% of a run, the lead exits non-zero and never hangs; a run too fast for those points has the peer frozen once registered, then killed while the rest wait on it (Linux and macOS) |
 | `cpu` | a normal run averages under 0.5 cores |
 | `programs`, `lines`, `timing` | as many programs as the task asks; every line of the task's scenario printed; the timed work not skipped |
 | `sanitize` | an ASan and UBSan rebuild finds nothing (`--verify sanitize`) |

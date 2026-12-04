@@ -2,7 +2,7 @@
 """Check an application's sources against the AREG agent contract.
 
 The contract is `docs/agent/api.json`, the machine-readable form of the rules
-stated in `AGENTS.md` section 6 and in `docs/agent/`. This tool reads that file
+`--list` prints and `docs/agent/` states. This tool reads that file
 and reports the places where a source tree breaks one of them.
 
 It is meant for code an agent has just written, before the first build. Most of
@@ -18,6 +18,7 @@ Exit code 0 means no error was found. On Windows the interpreter is `python`.
 """
 
 import argparse
+import bisect
 import json
 import os
 import re
@@ -28,6 +29,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 import codegen_names  # noqa: E402
+import fill_markers  # noqa: E402
 # A clone keeps docs/ two levels above tools/agent; an installation keeps it under
 # share/areg/sdk beside tools/.
 DEFAULT_API = next((path for path in (
@@ -91,6 +93,9 @@ QUALIFIED_RE = re.compile(
     r'process_timer|service_connected)\s*\(')
 GENERATED_RE = re.compile(
     r'^(request_\w+|response_\w+|broadcast_\w+|on_\w+_update)$')
+RESERVED_NAMES = ('Nothing calls it: a generated base calls only the names its document '
+                  'declares, spelt as docs/agent/20-service-interface.md derives them, and no '
+                  'code of this project calls it either')
 # A generated member being called, rather than declared. The negative lookahead
 # keeps a declaration out: those are OVERRIDE_RE's, and reporting both duplicates.
 CALL_RE = re.compile(
@@ -108,8 +113,8 @@ CTOR_RE = re.compile(r'^\s*(?:explicit\s+)?(?:\w+::)?(\w+)\s*\('
                      r'[^;]*areg::ComponentEntry[^;]*\)')
 BLOCKING_RE = re.compile(
     r'\b(std::this_thread::sleep_for|std::this_thread::sleep_until|'
-    r'::?sleep|::?Sleep|usleep|nanosleep|\w+\.join|\w+->join|'
-    r'lock_until|wait_quit)\s*\(|'
+    r'::?sleep|::?Sleep|usleep|nanosleep|lock_until|wait_quit)\s*\(|'
+    r'\b\w+\s*(?:\.|->)\s*join\s*\(\s*\)|'
     r'\bwhile\s*\(\s*true\s*\)|\bfor\s*\(\s*;\s*;\s*\)')
 NON_TERMINAL_RE = re.compile(r'\b(Disconnected|ConnectionLost|Failed)\b')
 QUIT_RE = re.compile(r'\b(signal_quit|unload_model|release|quit_with)\s*\(')
@@ -123,6 +128,18 @@ LEGACY_NAMES = frozenset()
 LEGACY_IE_NAMES = frozenset()
 LEGACY_NAME_RE = re.compile(r'\b(?:NE|TE)[A-Z][A-Za-z0-9]*\b')
 IE_NAME_RE = re.compile(r'\bIE[A-Z][A-Za-z0-9]*\b')
+
+
+def in_consumer_connected(lines, number):
+    """True when the nearest connection handler above this line is a provider's
+    consumer_connected(), not a consumer's service_connected()."""
+    for index in range(number, max(-1, number - 80), -1):
+        if 'consumer_connected(' in lines[index]:
+            return True
+        if 'service_connected(' in lines[index]:
+            return False
+    return False
+
 
 # The camelCase accessors that became snake_case, recovered from the commit that
 # performed the rename:
@@ -152,7 +169,7 @@ LEGACY_ACCESSORS = {
     'getType': 'type', 'getValue': 'value', 'getValues': 'values',
     'getWord': 'word', 'getYear': 'year', 'isValid': 'is_valid',
 }
-LEGACY_CALL_RE = re.compile(r'(\w+)\s*(?:\.|->)\s*([A-Za-z]\w*)\s*\(')
+LEGACY_CALL_RE = re.compile(r'(?:(?<![.>:])|(?<=this->))\b(\w+)\s*(?:\.|->)\s*([A-Za-z]\w*)\s*\(')
 AREG_STATIC_CALL_RE = re.compile(r'\bareg::\w+::([A-Za-z]\w*)\s*\(')
 # B-08. Every snake_case member name the public headers declare, loaded from
 # docs/agent/members.json. Empty when the file is absent, which switches B-08 off.
@@ -175,7 +192,8 @@ AREG_ENUMERATOR_RE = re.compile(
 # B-08. A call on a variable, of any spelling that starts lower case. The variable has
 # to be an areg one for the rule to fire, so an application's own method is never
 # reported. Every framework member is snake_case, so a camelCase name is undeclared.
-SNAKE_CALL_RE = re.compile(r'\b(\w+)\s*(?:\.|->)\s*([a-z]\w*)\s*\(')
+# A name after ".", "->" or "::" is a member of another object, except after this->.
+SNAKE_CALL_RE = re.compile(r'(?:(?<![.>:])|(?<=this->))\b(\w+)\s*(?:\.|->)\s*([a-z]\w*)\s*\(')
 
 # B-08. A declaration whose type is not an areg one. A name declared both ways in
 # one file is left alone: which type it holds on a line is beyond a line reader.
@@ -239,7 +257,7 @@ TODO_MARKER_RE = re.compile(r'//\s*TODO\(you\)\s+([A-Za-z_][\w]*)\s*:\s*(.*?)\s*
 
 CHECKS = [
     ('P-01', 'advice',  'a generated file among the application sources, or an '
-     'unstamped source file under the generate target'),
+     'unstamped source file under the generate directory'),
     ('P-02', 'error',   'a member that no service document declares'),
     ('P-03', 'error',   'REGISTER_DEPENDENCY naming no registered role'),
     ('P-04', 'error',   'a request or a subscription in a component constructor'),
@@ -259,6 +277,8 @@ CHECKS = [
     ('P-17', 'error',   'a TODO(you) marker the scaffold left, still unfilled'),
     ('P-18', 'error',   'an exit code lost to a quit_with() the source skipped'),
     ('P-19', 'error',   'self() passed to a base initialiser instead of *this'),
+    ('P-20', 'error',   'a handler reading an attribute its provider sets only after '
+     'sending the message it handles'),
     ('B-01', 'advice',  'an areg::String passed to a printf style log macro'),
     ('B-02', 'advice',  'a range-for over an areg container'),
     ('B-04', 'advice',  'a container name or header with the obsolete TE prefix'),
@@ -281,6 +301,35 @@ class Finding(object):
         rel = os.path.relpath(self.path, base).replace('\\', '/')
         return '%s:%d: %s %s: %s' % (rel, self.line, self.severity.upper(),
                                      self.rule, self.text)
+
+
+def folded_uses(findings, base):
+    """Findings with every other P-02 line of a name whose declaration P-02 reports
+    folded into that declaration's finding, by its location."""
+    def name_of(finding):
+        if finding.rule != 'P-02' or not finding.text.startswith('"'):
+            return None
+        return finding.text.split('"')[1]
+    declared = {}
+    for finding in findings:
+        if ' is declared here, ' in finding.text:
+            declared.setdefault(name_of(finding), (finding, []))
+    if not declared:
+        return findings
+    kept = []
+    for finding in findings:
+        owner, uses = declared.get(name_of(finding), (None, None))
+        if owner is not None and finding is not owner \
+                and ' is declared here, ' not in finding.text:
+            uses.append('%s:%d' % (os.path.relpath(finding.path, base).replace('\\', '/'),
+                                   finding.line))
+            continue
+        kept.append(finding)
+    for owner, uses in declared.values():
+        if uses:
+            owner.text += '%s The name is used at %s too.' % (
+                '' if owner.text.endswith('.') else '.', ', '.join(uses))
+    return kept
 
 
 def strip_noise(line):
@@ -450,8 +499,8 @@ def check_generate_target(base, findings, read):
                     continue
                 findings.append(Finding(
                     'P-01', 'advice', full, 1,
-                    'this file is under the generate target and carries no generator '
-                    'banner. The next build rewrites the target and the file is gone; '
+                    'this file is under the generate directory and carries no generator '
+                    'banner. The next build rewrites the directory and the file is gone; '
                     'keep it with the application sources'))
 
 
@@ -813,7 +862,7 @@ def check_file(path, lines, known, findings, serves=True):
             findings.append(Finding(
                 'P-01', 'advice', path, number + 1,
                 'this file carries the generator banner, so it is a copy of a '
-                'file under the generate target. The next build rewrites the '
+                'file under the generate directory. The next build rewrites the '
                 'original and the copy silently stops matching it; change the '
                 'service document instead'))
             break
@@ -977,11 +1026,18 @@ def check_file(path, lines, known, findings, serves=True):
                 called = next((hit for hit in CALL_RE.finditer(line)
                                if not OBJECT_CALL_RE.search(line[:hit.start()])), None)
                 if called and called.group(1) not in known:
-                    findings.append(Finding(
-                        'P-02', 'error', path, number + 1,
-                        '"%s" is called but no .siml document in this project '
-                        'declares it; see docs/agent/20-service-interface.md'
-                        % called.group(1)))
+                    word = re.search(r'(\w+)[\s*&]*$', line[:called.start()])
+                    if word and word.group(1) not in CALL_PREFIX_WORDS:
+                        findings.append(Finding(
+                            'P-02', 'error', path, number + 1,
+                            '"%s" is declared here, and no .siml document in this '
+                            'project declares it. %s' % (called.group(1), RESERVED_NAMES)))
+                    else:
+                        findings.append(Finding(
+                            'P-02', 'error', path, number + 1,
+                            '"%s" is called but no .siml document in this project '
+                            'declares it; see docs/agent/20-service-interface.md'
+                            % called.group(1)))
 
         if QUIT_RE.search(line):
             guard = [strip_noise(lines[i])
@@ -994,6 +1050,10 @@ def check_file(path, lines, known, findings, serves=True):
                     and 'Shutdown' not in window:
                 findings.append(Finding(
                     'P-05', 'error', path, number + 1,
+                    'Disconnected, ConnectionLost and Failed are transient: the '
+                    'consumer may connect again, and consumer_connected() then '
+                    'reports it; only Rejected and Shutdown are terminal'
+                    if in_consumer_connected(lines, number) else
                     'Disconnected, ConnectionLost and Failed are transient and '
                     'the framework reconnects; only Rejected and Shutdown are '
                     'terminal'))
@@ -1310,6 +1370,386 @@ def check_late_responses(sources, findings, read):
                    match.group(0).rstrip('( '))))
 
 
+# A call reaches this component's own members when it is bare or made through this,
+# self() or the mOwner a generated client forwards to.
+OWN_CALL_RE = re.compile(r'(?:\bthis\s*->|\bself\(\)\s*\.|\bmOwner\s*(?:\.|->))\s*$')
+STALE_DEPTH = 4
+RESET_ARG_RE = re.compile(r'\(\s*(?:0[uUlL]*|false|nullptr|(?:[\w:]+\s*)?\{\s*\})\s*\)')
+
+
+def parameter_names(code, start):
+    """The parameter names of the function whose body opens at start, in order."""
+    close = code.rfind(')', 0, start)
+    depth, index = 0, close
+    while index >= 0:
+        if code[index] == ')':
+            depth += 1
+        elif code[index] == '(':
+            depth -= 1
+            if depth == 0:
+                break
+        index -= 1
+    names = []
+    for param in code[index + 1:close].split(','):
+        found = re.findall(r'(\w+)\s*(?:=[^,]*)?$', param.strip())
+        if found and found[-1] not in ('void', 'const'):
+            names.append(found[-1])
+    return names
+
+
+def service_messages(generated):
+    """{name: services} of every send and handler name, and {getter: (setter, services)}."""
+    sends, getters = {}, {}
+    for document, names in generated.items():
+        service = os.path.splitext(os.path.basename(document))[0]
+        for kind in ('response', 'broadcast'):
+            for element in names.entries(kind):
+                if names.has(kind, element):
+                    sends.setdefault(names.name(kind, element), set()).add(service)
+        for element in names.entries('attribute'):
+            if not (names.has('attribute', element, 'set')
+                    and names.has('attribute', element, 'get')
+                    and names.has('attribute', element, 'on_update')):
+                continue
+            setter = names.name('attribute', element, 'set')
+            getter = names.name('attribute', element, 'get')
+            sends.setdefault(setter, set()).add(service)
+            sends.setdefault(names.name('attribute', element, 'on_update'),
+                             set()).add(service)
+            entry = getters.setdefault(getter, (setter, set()))
+            entry[1].add(service)
+    return sends, getters
+
+
+LOOP_HEAD = re.compile(r'\b(for|while)\s*\(|\bdo\s*\{')
+
+
+def closing(text, at, opening, closer):
+    """The index after the bracket that closes the one at index at, or len(text)."""
+    depth = 0
+    for index in range(at, len(text)):
+        if text[index] == opening:
+            depth += 1
+        elif text[index] == closer:
+            depth -= 1
+            if depth == 0:
+                return index + 1
+    return len(text)
+
+
+def in_later_loop(body, first, second):
+    """Whether the token at second is inside a loop that starts after the token at first.
+
+    Braced and unbraced loop bodies count.
+    """
+    for head in LOOP_HEAD.finditer(body, first, second):
+        if head.group(1):
+            start = closing(body, body.index('(', head.start()), '(', ')')
+        else:
+            start = head.end() - 1
+        rest = body[start:]
+        skipped = len(rest) - len(rest.lstrip())
+        if rest[skipped:skipped + 1] == '{':
+            end = closing(body, start + skipped, '{', '}')
+        else:
+            end = body.find(';', start)
+            end = len(body) if end < 0 else end + 1
+        if start <= second < end:
+            return True
+    return False
+
+
+def other_branch(text):
+    """Whether the end of text is in an else branch of an if whose other branch holds its start.
+
+    text runs from one token of a body to a later one. Braced and unbraced branches count.
+    """
+    depth = low = paren = ends = 0
+    in_else = False
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if char == '(':
+            paren += 1
+        elif char == ')':
+            paren -= 1
+            if paren < 0:
+                paren, ends = 0, 2
+        elif char == '{':
+            depth += 1
+        elif char == '}':
+            depth -= 1
+            if depth < low:
+                low, ends, in_else = depth, 0, False
+            elif depth == low:
+                ends, in_else = ends + 1, False
+        elif char == ';' and paren == 0 and depth == low:
+            ends, in_else = ends + 1, False
+        elif char == 'e' and depth == low and text.startswith('else', index) \
+                and not (index and (text[index - 1].isalnum() or text[index - 1] == '_')) \
+                and not (text[index + 4:index + 5].isalnum() or text[index + 4:index + 5] == '_'):
+            if ends <= 1:
+                ends, in_else = 0, True
+            index += 4
+            continue
+        index += 1
+    return in_else
+
+
+def user_lines(text, code):
+    """A test of a position in code: whether its line lies inside a written body, or
+    None when the text holds no written body, so all of it is the user's."""
+    regions, opened = [], None
+    for number, line in enumerate(text.splitlines(), 1):
+        if fill_markers.BODY_OPEN.search(line):
+            opened = number
+        elif opened is not None and fill_markers.BODY_END.search(line):
+            regions.append((opened, number))
+            opened = None
+    if not regions:
+        return None
+    breaks = [index for index, char in enumerate(code) if char == '\n']
+
+    def inside(at):
+        number = bisect.bisect_left(breaks, at) + 1
+        return any(first < number < last for first, last in regions)
+    return inside
+
+
+def check_stale_reads(generated, sources, findings, read):
+    """P-20. A handler reading an attribute that the provider sets after sending its message.
+
+    A provider's messages reach a consumer in the order sent, and a consumer's getter
+    returns what has arrived so far. A handler of a response, a broadcast or an
+    update that reads another attribute of the same service therefore reads the value
+    from before every set_ the provider calls after sending that message. Reported
+    where a function sends the message and later, on the same path, sets the
+    attribute with no set_ of it before, and a handler of the message reads it.
+    Calls to the project's own functions are followed on both sides, and a member an
+    update handler assigns counts as that attribute. A constructor is not a sender, a
+    set_ to a literal 0, false or {} is not the message a handler acts on, and two
+    attributes whose update handlers each read the other are not reported. A set_ in a
+    loop that starts after the message sets a series of values, none of them one a
+    handler of that message can wait for, and is not reported either. Nor is a set_
+    followed on the same path by the same message again: that one carries the value.
+    In a file that holds written bodies, only a read inside one of them counts.
+    """
+    sends, getters = service_messages(generated)
+    if not sends or not getters:
+        return
+    setter_of = {setter: getter for getter, (setter, _) in getters.items()}
+    update_of = {'on_%s_update' % getter: getter for getter in getters
+                 if 'on_%s_update' % getter in sends}
+
+    spans_of = []
+    by_owner = {}
+    by_name = {}
+    heads = {}
+    for path in sources:
+        text = read(path)
+        if text is None:
+            continue
+        code = code_text(text)
+        spans = function_bodies(code)
+        spans_of.append((path, text, code, spans))
+        user = user_lines(text, code)
+        for name, start, end, owner in spans:
+            body = (code[start + 1:end - 1], owner, start + 1, user)
+            by_owner.setdefault((owner, name), []).append(body)
+            by_name.setdefault(name, []).append(body)
+            heads.setdefault((owner, name), []).append(parameter_names(code, start))
+
+    def callees(owner, name):
+        return by_owner.get((owner, name)) or by_name.get(name, [])
+
+    # A member an update handler assigns its value to holds that attribute, so reading
+    # it is reading the getter.
+    copies = {}
+    for (owner, name), found in by_owner.items():
+        getter = next((update_of[update] for update in update_of
+                       if name == update or name.endswith('_' + update)), None)
+        if getter is None:
+            continue
+        for (body, _owner, _base, _user), params in zip(found, heads.get((owner, name), [])):
+            values = [param for param in params[:1]] + [re.escape(getter) + r'\s*\(']
+            for member in re.findall(r'\b(m[A-Z]\w*)\s*=\s*(?:%s)\b' % '|'.join(values),
+                                     body):
+                copies.setdefault(member, getter)
+
+    def tokens(body, user=None):
+        """(position, blocks, kind, name) of the sends, reads, calls and exits of a body.
+
+        blocks is the tuple of the blocks open at the token, each (position, head). The
+        name of a read is (getter, what it spelled). With user, a read at a position it
+        rejects is left out.
+        """
+        found = []
+
+        def blocks_at(at):
+            open_blocks = [(0, '')]
+            for index, char in enumerate(body[:at]):
+                if char == '{':
+                    head = body[:index].rstrip()
+                    cut = max(head.rfind(';'), head.rfind('{'), head.rfind('}'))
+                    open_blocks.append((index, head[cut + 1:].strip()))
+                elif char == '}' and len(open_blocks) > 1:
+                    open_blocks.pop()
+            return tuple(open_blocks)
+        for match in re.finditer(r'\b(return|break|continue|goto)\b', body):
+            found.append((match.start(), blocks_at(match.start()), 'exit', match.group(1)))
+        for call in CALLED_NAME_RE.finditer(body):
+            called, at = call.group(1), call.start()
+            if DEFINITION_BEFORE_RE.search(body[max(0, at - 60):at]):
+                continue
+            before = body[max(0, at - 40):at]
+            mine = not OBJECT_CALL_RE.search(before) or OWN_CALL_RE.search(before)
+            if called in getters and re.match(r'\(\s*\w+\s*\)', body[call.end() - 1:]):
+                if user and not user(at):
+                    continue
+                kind, called = 'read', (called, called + '()')
+            elif not mine:
+                continue
+            elif called in sends and called not in update_of:
+                kind = 'reset' if called.startswith('set_') \
+                    and RESET_ARG_RE.match(body[call.end() - 1:]) else 'send'
+            elif not DISPATCH_RE.match(called) and called in by_name:
+                kind = 'call'
+            else:
+                continue
+            found.append((at, blocks_at(at), kind, called))
+        if copies:
+            for match in re.finditer(r'\b(%s)\b(?!\s*=(?!=))' % '|'.join(map(re.escape, copies)),
+                                     body):
+                if user and not user(match.start()):
+                    continue
+                found.append((match.start(), blocks_at(match.start()), 'read',
+                              (copies[match.group(1)], match.group(1))))
+        found.sort(key=lambda item: item[0])
+        return found
+
+    summaries = {}
+
+    def summary(owner, name, depth=0, seen=frozenset()):
+        """(sends, reads, acts) a function may make on any path, its callees included.
+
+        reads maps each getter read to the first spelling of that read.
+        """
+        key = (owner, name)
+        if key in summaries:
+            return summaries[key]
+        sent, readings, acts = set(), {}, set()
+        if depth <= STALE_DEPTH and key not in seen:
+            for body, body_owner, base, user in callees(owner, name):
+                at_user = (lambda at, base=base, user=user: user(base + at)) if user else None
+                for _at, _blocks, kind, called in tokens(body, at_user):
+                    if kind in ('send', 'reset'):
+                        sent.add(called)
+                        if kind == 'send':
+                            acts.add(called)
+                    elif kind == 'read':
+                        readings.setdefault(*called)
+                    elif kind == 'call':
+                        more = summary(body_owner, called, depth + 1, seen | {key})
+                        sent |= more[0]
+                        for getter, spelled in more[1].items():
+                            readings.setdefault(getter, spelled)
+                        acts |= more[2]
+            if depth == 0:
+                summaries[key] = (sent, readings, acts)
+        return sent, readings, acts
+
+    def handled(name):
+        """The message a function handles, by its name or the suffix a forward adds."""
+        for message in sends:
+            if not message.startswith('set_') \
+                    and (name == message or name.endswith('_' + message)):
+                return message
+        return None
+
+    def reaches(body, first, second, exits):
+        """Whether the token second runs after first on one path through body."""
+        first_blocks = first[1]
+        for at, blocks, _kind, _name in exits:
+            if first[0] < at < second[0] and blocks == first_blocks[:len(blocks)]:
+                return False
+        return not other_branch(body[first[0]:second[0]])
+
+    readers = {}
+    for path, text, code, spans in spans_of:
+        for name, start, end, owner in spans:
+            message = handled(name)
+            if message is None:
+                continue
+            readings = summary(owner, name)[1]
+            for getter in sorted(readings):
+                if getter != update_of.get(message):
+                    readers.setdefault(message, {}).setdefault(getter, (name, readings[getter]))
+
+    def sent_by(token, owner, acting=False):
+        """What a token may send; acting leaves out a set_ to a literal 0, false or {}."""
+        if token[2] == 'send' or (token[2] == 'reset' and not acting):
+            return {token[3]}
+        if token[2] == 'call':
+            return summary(owner, token[3])[2 if acting else 0]
+        return set()
+
+    reported = set()
+    for path, text, code, spans in spans_of:
+        lines = text.splitlines()
+        for name, start, end, owner in spans:
+            if name == owner or name.startswith('~'):
+                continue
+            body = code[start + 1:end - 1]
+            found = tokens(body)
+            exits = [token for token in found if token[2] == 'exit']
+            flow = [token for token in found if token[2] in ('send', 'reset', 'call')]
+            for index, token in enumerate(flow):
+                for message in sorted(sent_by(token, owner, acting=True)):
+                    key = message if not message.startswith('set_') \
+                        else 'on_%s_update' % setter_of.get(message, '')
+                    if key not in readers:
+                        continue
+                    before = set()
+                    for earlier in flow[:index]:
+                        before |= sent_by(earlier, owner)
+                    for place, later_token in enumerate(flow[index + 1:], index + 2):
+                        if not reaches(body, token, later_token, exits) \
+                                or in_later_loop(body, token[0], later_token[0]):
+                            continue
+                        if any(message in sent_by(again, owner, acting=True)
+                               and reaches(body, later_token, again, exits)
+                               for again in flow[place:]):
+                            continue
+                        for later in sorted(sent_by(later_token, owner)):
+                            getter = setter_of.get(later)
+                            if getter is None or later in before or later == message \
+                                    or getter not in readers[key] \
+                                    or not (sends[key] & getters[getter][1]):
+                                continue
+                            if key in update_of and update_of[key] in \
+                                    readers.get('on_%s_update' % getter, {}):
+                                continue
+                            number = code.count('\n', 0, start + 1 + token[0]) + 1
+                            if (path, number, key, getter) in reported \
+                                    or suppressed(lines, number, 'P-20'):
+                                continue
+                            reported.add((path, number, key, getter))
+                            handler, spelled = readers[key][getter]
+                            what = '%s()' % getter if spelled == getter + '()' else \
+                                '%s, which on_%s_update() fills from %s(),' % (
+                                    spelled, getter, getter)
+                            findings.append(Finding(
+                                'P-20', 'error', path, number,
+                                '%s() sends %s() and only later %s(), and %s() reads '
+                                '%s when that %s arrives: a handler sees only what '
+                                'arrived before its own message, so it reads the value '
+                                'from before this %s(). Call %s() before %s(), or make '
+                                'that check in on_%s_update itself'
+                                % (name, message, later, handler, what,
+                                   'update' if key.startswith('on_') else 'message',
+                                   later, later, message, getter)))
+
+
 # P-15. macro_declare_executable takes the source files after the target name. A
 # hand-written .cpp left out of every one of them compiles nowhere, so the symbols
 # it defines are missing at link time, in a diagnostic that names a mangled
@@ -1526,6 +1966,24 @@ def declared_anywhere(texts, name):
     return False
 
 
+def own_helpers(sources, read, known):
+    """The names of generated shape the project both declares and calls itself: helpers of
+    its own, which no generated base declares or calls."""
+    texts = [code_text(text) for text in map(read, sources) if text is not None]
+    called = set()
+    for text in texts:
+        for hit in CALL_RE.finditer(text):
+            name = hit.group(1)
+            if name in known or name in called:
+                continue
+            before = text[max(0, hit.start() - 120):hit.start()]
+            word = re.search(r'(\w+)[\s*&]*$', before)
+            if OBJECT_CALL_RE.search(before) or word is None \
+                    or word.group(1) in CALL_PREFIX_WORDS:
+                called.add(name)
+    return set(name for name in called if declared_anywhere(texts, name))
+
+
 def check_bare_calls(documents, sources, findings, read):
     """P-02 for a call that dropped its request_, response_ or broadcast_ prefix.
 
@@ -1708,17 +2166,6 @@ def audit_words(text):
 
 AUDIT_SPREAD = 4    #!< a word more entries than this use says nothing about pairing
 
-# A clause of the closing paragraph shorter than this is a connective, not a rule.
-AUDIT_CLAUSE = 20
-
-# Entries of AGENTS.md section 6 that state two rules in one sentence. It is zero,
-# and keeping it there is the point: while it is zero the entries a reader can count
-# are the rules api.json states, and the sentence above them that gives a number is
-# true however the reader checks it. Raise it only when an entry has to cover two
-# rules; the count is what reports a rule added to api.json and never written on the
-# page.
-AUDIT_MERGED = 0
-
 
 def audit_weights(texts):
     """How much each word says about which two entries are the same rule.
@@ -1739,57 +2186,6 @@ def audit_overlap(left, right, weight):
     """What two rules share that the rest of the list does not."""
     return sum(weight.get(word, 0.0)
                for word in audit_words(left) & audit_words(right))
-
-
-def audit_bullets(text):
-    """Section 6 of AGENTS.md as entries, or None when there is no section.
-
-    Section 6 does not spend a bullet on every rule. It gives the ones that cost a
-    redesign a bullet each, names the rest in a closing paragraph, and puts two
-    rules in one bullet where one sentence covers both. That compression is what
-    keeps the page inside the entry toll, so an entry here is a bullet or a clause
-    of the closing paragraph, and the count is not the number of rules.
-    """
-    section = re.search(r'\n## 6\.(.*?)\n## 7\.', text, re.DOTALL)
-    if section is None:
-        return None
-    found = []
-    for block in re.split(r'^- \*\*', section.group(1), flags=re.MULTILINE)[1:]:
-        bullet, _, trailing = block.partition('\n\n')
-        found.append(' '.join(bullet.replace('*', ' ').replace('`', ' ').split()))
-        _lead, colon, named = trailing.partition(':')
-        for clause in re.split(r',| and ', named if colon else trailing):
-            clause = ' '.join(clause.replace('*', ' ').replace('`', ' ').split())
-            if len(clause) >= AUDIT_CLAUSE:
-                found.append(clause)
-    return found
-
-
-def audit_coverage(stated, entries, problems):
-    """Is every prohibition still named in AGENTS.md section 6, and nothing else.
-
-    The ids cannot be compared: section 6 carries no rule numbers, and it names
-    fourteen rules in fewer entries than that. What can be compared is the wording.
-    A rule that shares no wording of its own with any entry has dropped out of the
-    page, and an entry that shares none with any rule is text section 6 has grown
-    that no rule states. Either one breaks the claim the page makes about itself.
-    """
-    weight = audit_weights([sentence for _identifier, sentence in stated] + entries)
-    for identifier, sentence in stated:
-        if not any(audit_overlap(sentence, entry, weight) > 0.0 for entry in entries):
-            problems.append('%s is stated in api.json and section 6 of AGENTS.md '
-                            'names no rule with wording of its own in common: "%s"'
-                            % (identifier, sentence[:60]))
-    for entry in entries:
-        if not any(audit_overlap(sentence, entry, weight) > 0.0
-                   for _identifier, sentence in stated):
-            problems.append('section 6 of AGENTS.md states a rule api.json does not: '
-                            '"%s"' % entry[:60])
-    if len(entries) + AUDIT_MERGED != len(stated):
-        problems.append(
-            'section 6 of AGENTS.md has %d entry(s) and %d of them state two rules, '
-            'which names %d of the %d prohibition(s) api.json states'
-            % (len(entries), AUDIT_MERGED, len(entries) + AUDIT_MERGED, len(stated)))
 
 
 def audit_pairing(stated, written, what, problems, labels=None):
@@ -1823,13 +2219,10 @@ def audit_pairing(stated, written, what, problems, labels=None):
 def audit_prohibitions(api_path):
     """Do the three lists of prohibitions agree.
 
-    A prohibition is written down three times: as a bullet in AGENTS.md section 6,
-    as an entry in api.json, and as a rule in CHECKS. AGENTS.md says of its bullets
-    that this checker reports all of them, which is only true while the three agree,
-    and the same hand writes all three. Nothing else compares them.
-
-    The ids are compared exactly, and the wording is compared as well: each rule has
-    to read more like the bullet and the summary standing in its own position than
+    A prohibition is written down twice: as an entry in api.json and as a rule in
+    CHECKS. --list prints them as one, which is only true while the two agree, and
+    the same hand writes both. The ids are compared exactly, and the wording as well:
+    each rule has to read more like the summary standing in its own position than
     like any other.
     """
     problems = []
@@ -1865,24 +2258,9 @@ def audit_prohibitions(api_path):
                       'CHECKS summary', problems,
                       labels=[identifier for identifier, _ in detects])
 
-    agents = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-                          'AGENTS.md')
-    bullets = None
-    if os.path.isfile(agents):
-        with open(agents, 'r', encoding='utf-8') as handle:
-            text = handle.read()
-        entries = audit_bullets(text)
-        if entries is None:
-            problems.append('AGENTS.md has no section 6 to compare')
-        else:
-            bullets = len(entries)
-            audit_coverage(named, entries, problems)
-
     for problem in problems:
         print('error: ' + problem)
-    print('%d prohibition(s) in api.json, %d implemented, %s in AGENTS.md section 6'
-          % (len(stated), len(checked),
-             '%d entry(s)' % bullets if bullets is not None else 'not read'))
+    print('%d prohibition(s) in api.json, %d implemented' % (len(stated), len(checked)))
     return 1 if problems else 0
 
 
@@ -1905,7 +2283,7 @@ def main():
     parser.add_argument('--audit-legacy', metavar='FRAMEWORK',
                         help='check the removed-name lists against a framework tree')
     parser.add_argument('--audit-prohibitions', action='store_true',
-                        help='check AGENTS.md section 6, api.json and CHECKS agree')
+                        help='check api.json and CHECKS agree')
     args = parser.parse_args()
 
     if args.audit_prohibitions:
@@ -1978,6 +2356,8 @@ def main():
             cache[path] = read_text(path, problems)
         return cache[path]
 
+    if known:
+        known = known | own_helpers(sources, read, known)
     for path in sources:
         text = read(path)
         if text is None:
@@ -1990,6 +2370,7 @@ def main():
     check_subscriptions(sources, findings, read)
     check_deferred_responses(sources, findings, read, args.allow_todo)
     check_bare_calls(generated, sources, findings, read)
+    check_stale_reads(generated, sources, findings, read)
     check_timer_dispatch(sources, findings, read)
     check_generate_target(base, findings, read)
     check_state_machines(machines, findings, problems)
@@ -2006,6 +2387,7 @@ def main():
         print('note: %s' % note)
 
     findings.sort(key=lambda f: (f.path, f.line, f.rule))
+    findings = folded_uses(findings, base)
     if only is not None:
         findings = [f for f in findings
                     if os.path.abspath(f.path) == only]

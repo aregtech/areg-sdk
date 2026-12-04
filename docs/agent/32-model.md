@@ -9,8 +9,8 @@ the only thing that changes when you move a component between threads or process
 
 Complete `main.cpp` for a provider and a consumer in two threads of one process:
 
-> `gen_skeleton.py --app` writes this file already. Two processes get a `main.cpp`
-> each, in `src/provider/` and `src/consumer/`; one process keeps `src/main.cpp`.
+> `gen_skeleton.py --app` writes this file already. Each process gets a `main.cpp`
+> in its folder, `src/provider/`, `src/consumer/`; one process keeps `src/main.cpp`.
 
 
 ```cpp
@@ -128,7 +128,8 @@ Only the model changes; the component classes never do.
 The five calls are the `main()` at the top of this page: `setup()` starts logging,
 routing and timers; `load_model()` creates the threads and components;
 `wait_quit()` blocks until any component ends the application;
-`unload_model()` and `release()` undo the first two.
+`unload_model()` and `release()` undo the first two. One part stopped and restarted
+while the program runs stays loaded (`05-design.md` section 3), never `unload_model()`.
 
 `unload_model()` destroys the components, so `main()` cannot read a member of one to
 decide its exit code. Put the value in the application storage, which outlives both:

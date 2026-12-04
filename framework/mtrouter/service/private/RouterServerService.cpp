@@ -144,7 +144,10 @@ void RouterServerService::on_message_received(const areg::MessageEnvelope &msgRe
         break;
 
     case areg::FuncIdRange::SystemServiceDisconnect:
-        disconnect_source(static_cast<ITEM_ID>(source));
+        disconnect_source(static_cast<ITEM_ID>(source)
+                        , msgReceived.result() == static_cast<uint32_t>(areg::DisconnectReason::ClientConnectionLost)
+                            ? areg::DisconnectReason::ClientConnectionLost
+                            : areg::DisconnectReason::ClientConnectionClosed);
         break;
 
     case areg::FuncIdRange::SystemServiceQueryInstances:        // fall through
@@ -216,7 +219,7 @@ void RouterServerService::extract_service_addresses( const ITEM_ID & cookie, are
     mServiceRegistry.service_list(cookie, out_listStubs, out_lisProxies);
 }
 
-void RouterServerService::disconnect_source(const ITEM_ID & cookie)
+void RouterServerService::disconnect_source(const ITEM_ID & cookie, areg::DisconnectReason reason)
 {
     LOG_SCOPE( mtrouter_service_RouterServerService, disconnect_source );
 
@@ -232,14 +235,18 @@ void RouterServerService::disconnect_source(const ITEM_ID & cookie)
                 , listStubs.size()
                 , listProxies.size());
 
+    const bool lost{ reason == areg::DisconnectReason::ClientConnectionLost };
+    const areg::DisconnectReason consumerReason{ lost ? areg::DisconnectReason::ConsumerLost : areg::DisconnectReason::ConsumerDisconnected };
+    const areg::DisconnectReason providerReason{ lost ? areg::DisconnectReason::ProviderLost : areg::DisconnectReason::ProviderDisconnected };
+
     for (uint32_t i = 0; i < listProxies.size(); ++i)
     {
-        on_consumer_unregistered(listProxies[i], areg::DisconnectReason::ConsumerDisconnected, cookie);
+        on_consumer_unregistered(listProxies[i], consumerReason, cookie);
     }
 
     for (uint32_t i = 0; i < listStubs.size(); ++i)
     {
-        on_provider_unregistered(listStubs[i], areg::DisconnectReason::ProviderDisconnected, cookie);
+        on_provider_unregistered(listStubs[i], providerReason, cookie);
     }
 
     remove_held_stubs(cookie, nullptr);

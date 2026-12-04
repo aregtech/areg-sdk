@@ -103,8 +103,8 @@ step 7: Espresso finished, no frothing stage
 step 8: cancelled, whole credit returned, no ingredient drawn
 ```
 
-Then exit. **Exit code 0 if every expectation held, non-zero otherwise**, printing
-which step failed. The user program must survive the machine being started after it.
+Then exit. **Exit code 0 if every expectation held, non-zero otherwise**.
+The user program must survive the machine being started after it.
 
 ### Proving it
 

@@ -228,6 +228,12 @@ bool StubBase::prepare_response( SessionID sessionId )
     return true;
 }
 
+bool StubBase::is_valid_session( SessionID sessionId ) const noexcept
+{
+    Lock lock(mListenerLock);
+    return mMapSessions.contains(sessionId);
+}
+
 void StubBase::prepare_request( Listener & listener, const SequenceNumber & seqNr, uint32_t respIndex )
 {
     Lock lock(mListenerLock);

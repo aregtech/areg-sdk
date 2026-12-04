@@ -108,8 +108,8 @@ step 7: scanner fault after 1 page
 step 8: print finished, 1 page, recovered
 ```
 
-Then exit. **Exit code 0 if every expectation held, non-zero otherwise**, printing
-which step failed. The operator program must survive the device being started after
+Then exit. **Exit code 0 if every expectation held, non-zero otherwise**.
+The operator program must survive the device being started after
 it.
 
 ### Proving it

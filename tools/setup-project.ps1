@@ -7,7 +7,7 @@
 #  copied and renamed. The agent files (AGENTS.md, design.json, scenarios.json)
 #  are written by the Python tool only.
 #
-#  Usage:  setup-project.ps1 [--name NAME] [--root DIR] [--mode local|ipc|pubsub]
+#  Usage:  setup-project.ps1 [--name NAME] [--root DIR] [--mode local|ipc]
 #                            [--sdk-root DIR] [--tag TAG] [--force]
 #  Asks for a missing name, mode or directory when run on a console.
 #  Exit:   0 = created, 1 = bad argument or refused, 2 = a required tool is missing.
@@ -24,8 +24,6 @@ $Modes = @{
                  Tokens = @('hello_local={name}') }
     'ipc'   = @{ Recipe = '02-ipc-two-processes'
                  Tokens = @('hello_provider={name}_provider', 'hello_consumer={name}_consumer', 'hello_ipc={name}') }
-    'pubsub' = @{ Recipe = '03-attributes-and-broadcast'
-                  Tokens = @('gen_monitor=gen_{name}', '"monitor"="{name}"', 'macro_declare_executable(monitor =macro_declare_executable({name} ') }
 }
 
 function Stop-Setup([string]$Message, [int]$Code = 1) {
@@ -34,16 +32,16 @@ function Stop-Setup([string]$Message, [int]$Code = 1) {
 }
 
 function Show-Usage {
-    Write-Output 'usage: setup-project.ps1 [--name NAME] [--root DIR] [--mode local|ipc|pubsub]'
+    Write-Output 'usage: setup-project.ps1 [--name NAME] [--root DIR] [--mode local|ipc]'
     Write-Output '                         [--sdk-root DIR] [--tag TAG] [--force]'
     Write-Output ''
     Write-Output 'Create a ready-to-build Areg project.'
     Write-Output ''
     Write-Output '  --name NAME      project name; a C identifier'
     Write-Output '  --root DIR       directory to create; defaults to ./<name>'
-    Write-Output '  --mode MODE      local: one process, two threads. ipc: two processes.'
-    Write-Output '                   pubsub: local, whose interface also declares attributes'
-    Write-Output '                   and broadcasts'
+    Write-Output '  --mode MODE      local: one process. ipc: two or more processes connected'
+    Write-Output '                   through mtrouter; the scaffold writes a provider and a'
+    Write-Output '                   consumer program'
     Write-Output '  --sdk-root DIR   use this local SDK copy instead of fetching from GitHub'
     Write-Output '  --tag TAG        SDK git tag to fetch'
     Write-Output '  --force          scaffold into a directory that is not empty; files of the'
@@ -107,7 +105,7 @@ if (-not $Tag) { $Tag = $DefaultTag }
 
 if (-not [Console]::IsInputRedirected) {
     if (-not $Name) { $Name = Read-Answer 'Project name' 'areg_hello' }
-    if (-not $Mode) { $Mode = Read-Answer 'Mode (local, ipc, pubsub)' 'local' }
+    if (-not $Mode) { $Mode = Read-Answer 'Mode (local, ipc)' 'local' }
     if (-not $Root) { $Root = Read-Answer 'Project directory' "./$Name" }
 } else {
     if (-not $Name) { Stop-Setup '--name is required when there is no terminal to ask on' }
@@ -115,7 +113,7 @@ if (-not [Console]::IsInputRedirected) {
     if (-not $Root) { $Root = "./$Name" }
 }
 
-if (-not $Modes.ContainsKey($Mode) -or $Mode -cne $Mode.ToLower()) { Stop-Setup "unknown mode: $Mode (local, ipc or pubsub)" }
+if (-not $Modes.ContainsKey($Mode) -or $Mode -cne $Mode.ToLower()) { Stop-Setup "unknown mode: $Mode (local or ipc)" }
 if ($Name -cnotmatch '^[A-Za-z_][A-Za-z0-9_]*$') {
     Stop-Setup "project name `"$Name`" is not a C identifier; it becomes a CMake target"
 }

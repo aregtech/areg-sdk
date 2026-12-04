@@ -144,7 +144,7 @@ DEEP = {
                     {'where': 'project'}],
     'gen_skeleton.py': [{'where': 'project'}],
     'fill_markers.py': [{'where': 'project'}],
-    'setup_project.py': [{'where': 'empty'}],
+    'setup_project.py': [{'deny': ('--compile',), 'where': 'empty'}],
 }
 
 # Commands CI already executes as a step of its own, in the spelling the documents
@@ -185,11 +185,31 @@ def without_comment(text):
     return text
 
 
+CD_RE = re.compile(r'cd(?:\s+/d)?(?:\s+("?)([^"&;|]*)\1)?\s*(?:$|&&|;)')
+
+
+def leaves_root(command):
+    """Whether a command starting with cd leaves the repository root; None if it is no cd."""
+    hit = CD_RE.match(command)
+    if not hit:
+        return None
+    target = (hit.group(2) or '').strip()
+    for placeholder in SDK_ROOT_PLACEHOLDERS:
+        target = target.replace(placeholder, '.')
+    if not target:
+        return True
+    target = os.path.expanduser(target)
+    if not os.path.isabs(target):
+        target = os.path.join(ROOT, target)
+    return os.path.realpath(target) != os.path.realpath(ROOT)
+
+
 def blocks(path):
-    """Every fenced shell command of one document, as (line number, text).
+    """Every shell command of one document, as (line number, text, elsewhere).
 
     A command continued with a trailing backslash, or with a caret on Windows, is
     joined into one: half a command classified on its own reads as a tool nobody has.
+    elsewhere is true for a fenced command after a cd out of the repository root.
     """
     found = []
     with open(os.path.join(ROOT, path), encoding='utf-8', errors='replace') as handle:
@@ -197,18 +217,20 @@ def blocks(path):
     inside = False
     pending = ''
     began = 0
+    moved = False
     for number, line in enumerate(lines, 1):
         if not inside:
             if FENCE_RE.match(line) or (FENCE_END_RE.match(line) and
                                         shell_block(lines, number)):
                 inside = True
                 pending = ''
+                moved = False
             elif FENCE_ANY_RE.match(line):
                 inside = None
             continue
         if FENCE_END_RE.match(line):
             if pending:
-                found.append((began, pending))
+                found.append((began, pending, moved))
                 pending = ''
             inside = False
             continue
@@ -222,7 +244,11 @@ def blocks(path):
         if text.endswith('\\') or text.endswith('^') or text.endswith('`'):
             pending = (pending + ' ' + text[:-1].strip()).strip()
             continue
-        found.append((began, (pending + ' ' + text).strip() if pending else text))
+        command = (pending + ' ' + text).strip() if pending else text
+        moves = leaves_root(command)
+        if moves is not None:
+            moved = moves
+        found.append((began, command, moved))
         pending = ''
 
     inside = False
@@ -235,7 +261,7 @@ def blocks(path):
         for command in INLINE_RE.findall(line):
             command = without_comment(command.strip())
             if command:
-                found.append((number, command))
+                found.append((number, command, False))
     return sorted(found)
 
 
@@ -303,7 +329,7 @@ def repository_paths(command):
     wanted = []
     for token in re.split(r'[\s"\'=]+', command):
         token = token.strip('`,;()')
-        if not token or token.startswith('-'):
+        if not token or token.startswith('-') or '$' in token:
             continue
         token = token.replace('\\', '/')
         # '<areg-sdk>/tools/x.py' and './tools/x.py' both name tools/x.py.
@@ -721,7 +747,10 @@ def main():
     flagged = 0
     problems = []
     for document in documents:
-        for number, command in blocks(document):
+        for number, command, elsewhere in blocks(document):
+            if elsewhere:
+                counts['SKIP'] += 1
+                continue
             command = substitute(command, document)
             state, where, why = classify(command, args.deep)
             # A command this checker cannot run still names flags, and a flag the

@@ -447,6 +447,29 @@ namespace
         console.quit();
     }
 
+    void scenario_goodbye_claiming_loss()
+    {
+        PrivateConfig config(SERVICE);
+        ConsoleSession console(config);
+        LogPeer observer(config, areg::MessageSource::SourceObserver);
+        LogPeer source(config, areg::MessageSource::SourceClient);
+        const InstanceNotice joined = parse_notice(observer.wait_for(areg::FuncIdRange::SystemServiceNotifyInstances));
+        AREG_CHILD_CHECK(joined.state == areg::RemoteConnectionState::Connected);
+
+        areg::MessageEnvelope bye{ areg::create_disconnect_request(source.cookie, areg::COOKIE_LOGGER) };
+        bye.set_result(static_cast<uint32_t>(areg::DisconnectReason::ClientConnectionLost));
+        source.send(bye);
+        const InstanceNotice left = parse_notice(observer.wait_for(areg::FuncIdRange::SystemServiceNotifyInstances));
+        AREG_CHILD_CHECK(left.state == areg::RemoteConnectionState::Disconnected);
+        AREG_CHILD_CHECK(left.disconnected.size() == 1u && left.disconnected[0] == source.cookie);
+
+        LogPeer next(config, areg::MessageSource::SourceClient);
+        const InstanceNotice again = parse_notice(observer.wait_for(areg::FuncIdRange::SystemServiceNotifyInstances));
+        AREG_CHILD_CHECK(again.state == areg::RemoteConnectionState::Connected);
+        AREG_CHILD_CHECK(again.connected.size() == 1u && again.connected[0].ciCookie == next.cookie);
+        console.quit();
+    }
+
     void scenario_query_instances()
     {
         PrivateConfig config(SERVICE);
@@ -1351,6 +1374,15 @@ TEST(LogCollectorServiceTest, state_of_an_unknown_source_is_forwarded_and_not_re
 TEST(LogCollectorServiceTest, observer_is_told_when_sources_connect_and_leave)
 {
     AREG_EXPECT_IN_CHILD(scenario_instance_notices());
+}
+
+/**
+ * \brief   A source whose goodbye carries the mark of a lost connection leaves in order: the observer
+ *          is told it left, and the next source is announced alone.
+ **/
+TEST(LogCollectorServiceTest, goodbye_claiming_a_lost_connection_is_an_orderly_leave)
+{
+    AREG_EXPECT_IN_CHILD(scenario_goodbye_claiming_loss());
 }
 
 TEST(LogCollectorServiceTest, instance_list_goes_only_to_the_asking_observer)

@@ -1,38 +1,34 @@
 # Working with the AREG SDK
 
-AREG is a framework for service-oriented applications. Describe a service interface once
-in a `.siml` document; the generator writes the communication code and you implement only
-the service logic. The same code runs in one thread, many threads, many processes or
-many machines: what changes is where a component is registered, not what it does.
+AREG is a C++17 framework for service-oriented applications. Three kinds of document
+describe what areg runs: a service interface (`.siml`), the data types it carries
+(`.dtml`) and the state machines behind it (`.fsml`). The code generator turns them
+into C++, and you write only the logic. The same code runs in one thread, many threads,
+many processes or many machines: what changes is where a component is registered, not
+what it does.
 
-**Building an application?** Section 4. Changing an existing one:
-`docs/agent/00-cheatsheet.md` is what no tool writes.
+**This file is a router.** Find the task in section 2, open that one file, and do not
+search the repository. Paths start at the areg-sdk root, home of this file.
 
 ---
 
 ## 1. Scope
 
-This documentation set has one purpose: **building an application on top of areg**.
+These pages serve one job: **building software on top of areg** -- an executable, a
+service, a GUI application, or a static or shared library. It lives **outside** this
+repository, may use any coding style, and owes only the rules of section 6. Changing
+the framework itself starts at `CONTRIBUTING.md`. C++17 is the floor; the public
+headers and the generated code also compile as C++20 and C++23.
 
-Your application lives **outside** this repository and may use any coding style; it
-owes the contract in section 6 and nothing more. Changing the framework itself is a
-different job: start from `CONTRIBUTING.md`. C++17 is the floor; the public headers
-and the generated code also compile as C++20 and C++23.
-
-### What you think you know about areg is probably out of date
-
-areg was renamed throughout: the `NE*`, `TE*` and `IE*` prefixes are gone, types are
-PascalCase, methods `snake_case`, members `mCamelCase`, and everything public lives in
-namespace `areg`. **The names you remember from training data no longer exist.** Take
-every name from the page section 2 sends you to. `check_contract.py` knows the
-removed ones, prints their replacements, and reports any method the framework declares
-nowhere -- run it before the build, not the compiler.
+**The areg names you remember from training data no longer exist.** areg was renamed
+throughout: the `NE*`, `TE*` and `IE*` prefixes are gone, types are PascalCase, methods
+`snake_case`, members `mCamelCase`, and everything public lives in namespace `areg`.
+Take every name from the page section 2 routes to; `check_contract.py` prints the
+replacement of a removed one and reports a method the framework declares nowhere.
 
 ---
 
 ## 2. Task routing
-
-Find your task, open that one file, and do not search the repository.
 
 | I need to ... | Read |
 |---|---|
@@ -42,7 +38,7 @@ Find your task, open that one file, and do not search the repository.
 | Start a new project by hand | `docs/agent/10-new-project.md` |
 | Define an interface; what to override, what to call | `docs/agent/20-service-interface.md` (section 3: the names) |
 | Implement a provider, a consumer, or the model | no page: `gen_skeleton.py --app` wrote all three, compiling and running; write the bodies its worksheet asks for. `docs/agent/30-provider.md`, `docs/agent/31-consumer.md`, `docs/agent/32-model.md` only at a section `docs/agent/05-design.md` or `docs/agent/51-debug.md` cites; several services in one component: `docs/agent/24-component.md` |
-| Worker thread, or a plain one (which: `docs/agent/37-threads.md` section 2); watchdog, model built at run time | a provider's: `workers` of its service in design.json, `"start": false` if started on request; otherwise copy `docs/agent/recipes/07-worker-events/`; `docs/agent/38-workers.md`; `docs/agent/37-threads.md` |
+| Worker thread, or a plain one (which: `docs/agent/37-threads.md` section 2); watchdog, model built at run time | a provider's: `workers` of its service in design.json, `"start": false` if started on request, as its template note says, no page before the design; otherwise copy `docs/agent/recipes/07-worker-events/`; `docs/agent/38-workers.md`; `docs/agent/37-threads.md` |
 | Send a custom event between threads | `docs/agent/23-events.md` |
 | Do periodic or delayed work | `docs/agent/33-timers.md` |
 | Log from code; read a program's log | `docs/agent/34-logging.md` |
@@ -54,13 +50,13 @@ Find your task, open that one file, and do not search the repository.
 | What a component knows about itself; the application, threads, timers, time, files | `docs/agent/42-runtime-api.md` |
 | Integrate areg into an existing CMake project | `docs/wiki/02b-cmake-integrate.md` |
 | Work out why it does not work | `docs/agent/51-debug.md` |
-| Test the application, or a component on its own | copy `docs/agent/recipes/12-testing/`; `docs/agent/52-testing.md` |
-| A `scenarios.json` key `--app` did not write | `docs/agent/53-scenarios.md` |
+| Test the application, a library, or a component on its own | copy `docs/agent/recipes/12-testing/`; `docs/agent/52-testing.md` |
+| A scenario key the worksheet does not name | `docs/agent/53-scenarios.md` |
 | `mtrouter`, `logcollector`, `logobserver` by hand; collect logs | `docs/agent/50-running.md` |
 | A console program: read a command, print a result | `docs/agent/39-console.md` |
 | Read or query a `.sqlog` log database | `docs/agent/35-sqlog.md` |
 | Set the router address, ports, anything in `areg.init` | `docs/agent/36-config.md` |
-| See a complete working application | `docs/agent/recipes/02-ipc-two-processes/`, which is always present |
+| See a complete working application | `docs/agent/recipes/02-ipc-two-processes/` |
 
 `docs/wiki/` is written for people and is large: open a page there only when a row
 above names it. A path that does not resolve is a defect to report, not a reason to
@@ -71,114 +67,78 @@ search.
 ## 3. What must be installed
 
 CMake 3.20+, a Java 17+ runtime for `tools/codegen.jar` (the code generator), and a
-C++17 compiler -- GCC, Clang, MSVC or MinGW. Linux and other POSIX, macOS, Windows and
-Cygwin. **Python is not needed to build or run an areg application**, only for the
-section 5 scripts. `tools/check-env.sh` (`.bat`) checks all of it, needs no interpreter
+C++17 compiler -- GCC, Clang, MSVC or MinGW, on Linux and other POSIX, macOS, Windows
+or Cygwin. Python 3 is needed only for the tools of section 5, never to build or run
+an application. `tools/check-env.sh` (`.bat`) checks all of it without an interpreter
 and exits non-zero on a missing one.
 
 ---
 
 ## 4. Golden path
 
-**`docs/agent/01-runbook.md` is the golden path: follow it from its first line**, rather
-than composing a chain from the tools below. Scaffold, fill `design.json`, one command
-that writes the documents and the application and builds them, a worksheet for every
-body, and a scenario that proves it; return here only for section 6.
+**Follow `docs/agent/01-runbook.md` from its first line** rather than composing a
+chain from the tools below: scaffold, `design.json`, one command that writes the
+documents and the application and builds them, a worksheet for every body, and a
+scenario that proves it.
 
-**The generator validates before it generates.** A refused document writes nothing and
-exits 1, so the defect is in the document, never in the build. Every finding against a
-rule names it as `error[<number>/<RULE_NAME>]`, prefixed `file:line:col:` where the
-generator has the position and followed by a `fix:` line where it has the rule's fix.
-Read that, then
-`tools/explain_rule.py <number> --at <Element>/@<Attribute>`, which always prints both:
-the rule, its fix, and the values that attribute accepts. A spelling is `tools/schema_help.py <name>`. Never read
+A document the generator refuses writes nothing and exits 1, so the defect is in the
+document, never in the build. Its `fix:` line answers it, else
+`tools/explain_rule.py <number> --at <Element>/@<Attribute>` (the rule, its fix, the
+values accepted), a spelling `tools/schema_help.py <name>`; never read
 `tools/schema/*.xsd`.
 
-**On Windows**, every page here substitutes `python x.py` for `python3 x.py`,
+**On Windows**, every page here means `python x.py` for `python3 x.py`,
 `build\bin\n.exe` for `./build/bin/n.elf`, and `start "" prog` for `prog --service &`
 (no `--service`: on Windows it means the Service Control Manager and fails from a
-command line). Nothing else differs. `-j8` is written as `-j8` everywhere, never
+command line). Nothing else differs. A build command written by hand uses `-j8`, never
 `$(nproc)`, which macOS does not have.
 
 ---
 
 ## 5. Tools
 
-Run these instead of writing what they produce. All are Python 3 (`python` on
-Windows), live in `tools/agent/`, and have `--help`.
+All are Python 3 in `tools/agent/`, with `--help`; run them instead of writing what they
+produce. The runbook issues `setup_project.py`, `gen_docs.py`, `gen_skeleton.py` (the
+application and `worksheet.txt`), `fill_markers.py` (`bodies.txt` into the markers),
+`build_project.py` and `run_scenarios.py`, each where it is needed. Two you call
+yourself: `check_contract.py` (section 6), and `api_help.py`, what one framework name
+is and the header carrying it -- never grep a header for it.
 
-The runbook issues `setup_project.py`, `gen_docs.py`, `gen_skeleton.py` (the application
-and `worksheet.txt`), `fill_markers.py` (your `bodies.txt` into the markers),
-`build_project.py` and `run_scenarios.py`, each where it is needed.
-The two it does not issue, which you call yourself:
-
-| Tool | Does |
-|---|---|
-| `api_help.py` | What one framework name is: its declarations and the header carrying them. Never grep a header for a signature |
-| `check_contract.py` | Checks sources against `docs/agent/api.json`: the section 6 mistakes that compile cleanly and fail later |
-
-`tools/explain_rule.py`, `tools/schema_help.py`, `tools/check-env.sh` and
-`tools/codegenerate.sh` (`.bat`) sit in `tools/` itself. The first two answer the
-refusal in section 4 and **have no use before that moment**; one reached for early
-costs a turn.
-
-**Nothing else under `tools/` is yours**: the rest checks this repository's own
-corpus and tells you nothing about your application.
-
-`docs/agent/api.json` states the same contract machine-readably: the naming
-transforms, the connection states, and every section 6 rule with its detection hint.
+In `tools/` itself: `explain_rule.py` and `schema_help.py` (section 4: **no use before a
+refusal**, and one reached for early costs a turn), `check-env.sh` and
+`codegenerate.sh` (`.bat`). **Nothing else under `tools/` is yours**: it checks this
+repository's own corpus.
 
 ---
 
-## 6. Never
+## 6. Rules
 
-Each line closes a class of wrong code, not a style preference.
-`tools/agent/check_contract.py` reports all nineteen from the sources and documents you
-write, never from the generate target; run it before you build. The eight below cost a
-redesign, not an edit; know them first.
+**Never edit generated code: what `tools/codegen.jar` writes from a `.siml`, `.dtml` or
+`.fsml`** into the generate directory (`build/generate/`, or the one `AREG_GENERATE_DIR`
+names). Every build rewrites it: change the document it came from. The files the agent
+tools scaffold in `src/` are not generated code: they are yours.
 
-- **Never edit a generated file.** The generate target is rewritten on every build;
-  change the `.siml` instead.
-- **Never invent a method name on a generated base class.** A fixed rule derives them
-  from the document: `docs/agent/20-service-interface.md`.
-- **A consumer's `REGISTER_DEPENDENCY` string must equal the provider's component
-  role name, character for character.** A mismatch compiles cleanly and never connects.
-- **Never call a request in a constructor.** Any later handler may send one; sent before
-  connecting, it fails at once: `request_<name>_failed(ServiceUnavailable)`.
-- **Never treat a disconnect as fatal.** `Disconnected`, `ConnectionLost` and `Failed`
-  reconnect on their own; only `Rejected` and `Shutdown` are terminal.
-- **Never block inside a request, response, broadcast or update handler.** Blocking a
-  dispatcher thread stops every component in it. Use a timer or a worker thread.
-- **Never override a `broadcast_*` or `on_*_update` without subscribing.** The handler
-  runs only after `notify_on_...(true)`; without it the application waits for ever.
-- **Never use exceptions.** AREG does not throw and does not catch. Return `bool`,
-  `std::optional`, or an error code.
-
-The other eleven are one-line fixes: a `REGISTER_WORKER_THREAD` consumer name the
-component does not answer to, two components sharing a role name (in one process;
-a public one in the network), a header taken from a `private/`
-folder, a watchdog timeout on a thread whose watchdog never starts, a response sent
-after its handler returned, an operation on a nested `.fsml` `Final` state, a
-hand-written source file no `macro_declare_executable` names, a timer told apart
-in `process_timer` by a `name()` compared to a literal rather than by address, a
-`TODO(you)` marker the scaffold left unfilled, a component ending the
-application with `signal_quit()` instead of the `quit_with()` its `main()` reads,
-and a base initialiser handed `self()` where it takes `*this`.
+Every other rule is a mistake that compiles cleanly and fails later, and
+`tools/agent/check_contract.py` reports each at its file and line with its fix, from the
+sources and documents you write. `build_project.py` runs it before the build and as its
+last step; on a hand path run `check_contract.py . --strict` before you build.
+`check_contract.py --list` prints every rule, and without Python they are the
+`"prohibitions"` of `docs/agent/api.json`.
 
 ---
 
 ## 7. Definition of done
 
-A task is finished when the application builds and its behaviour is observed, not
-when the code looks correct.
+Done is behaviour observed, not code that looks correct:
 
-```bash
-python3 tools/agent/build_project.py --run   # documents, build, scenarios, contract
-```
+- It builds, and `check_contract.py . --strict` reports nothing, an unfilled
+  `TODO(you)` marker included. Silence a false positive with `// areg-check: ignore`,
+  or the same words in a `.fsml` state's `<Description>`.
+- Each requirement a run can show was shown by a check that compared it: a scenario
+  (`docs/agent/53-scenarios.md`) for programs, a test program that links it and
+  registers its components for a library, and for a GUI application its components,
+  tested without the window (`docs/agent/52-testing.md`). One that no run can show is
+  implemented and named as not shown.
 
-Its last step is `check_contract.py . --strict`, which reports the mistakes a build
-cannot catch and allows no unfilled marker. Silence a false positive with
-`// areg-check: ignore`, or the same words in a `.fsml` state's `<Description>`.
-
-A multi-process application starts `mtrouter` first, then the provider, then the
-consumer. A consumer that starts first is not an error: it waits.
+On the golden path, `build_project.py --run` passing is the first, and the second for
+each requirement a line it printed shows.

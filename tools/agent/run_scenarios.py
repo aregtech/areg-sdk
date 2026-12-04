@@ -14,6 +14,7 @@
 # Exit code 0 when every scenario passed, 1 otherwise, 2 on a bad file.
 # ===========================================================================
 import argparse
+import collections
 import contextlib
 import difflib
 import glob
@@ -42,8 +43,7 @@ SCHEMA = """Scenario file: {"scenarios": [ { ... }, ... ]}
   procs     Processes, started in the listed order. The last one leads: the
             scenario ends when it ends.
   timeout   Seconds before the scenario is failed and killed. Default 60.
-  router    true to start mtrouter first. Default false.
-  stop      Stop one process while the others keep running, so the peers can be
+@ROUTER@  stop      Stop one process while the others keep running, so the peers can be
             seen reacting to it. See below.
 
 Process: {"binary": "myapp", "args": [], "expect": ["regex"], "exit": 0}
@@ -51,21 +51,23 @@ Process: {"binary": "myapp", "args": [], "expect": ["regex"], "exit": 0}
   name     Label for this process, for reports and for "stop". Default: binary.
   args     Command line arguments.
   expect   Regular expressions that all have to match the lines the process wrote:
-           the messages of its log file under logs/ beside the executable, without
-           their time, thread and priority, and its standard output.
+           @WRITTEN@.
   reject   Regular expressions that must not match those lines.
   stdin    Lines written to the process's standard input once it has started;
            the stream is closed after the last one. Without this key the process
            still gets its own standard input, which nothing writes to or closes.
-  exit     Required exit code. Omit or null to accept any.
-  lead     true to make this the process the scenario waits for. Default: the
-           last one in the list.
+  exit     Required exit code. Omit or null to accept any. A process other than
+           the lead that has one is given until the timeout to end on its own
+           after the lead has ended. A process the runner had to stop fails its
+           "exit", whatever code the stop gave it.
+  lead     true to make this the process whose end ends the scenario. Default:
+           the last one in the list.
   delay    Seconds to wait before starting the next process. Default 0.5.
 
 Stop: {"proc": "provider", "after": "consumer: ready", "signal": "term"}
   proc     The process to stop, by its name.
-  after    A regular expression: the process is stopped once this matches the
-           lead's lines. A number instead waits that many seconds. Omitted, the
+  after    A regular expression: the process is stopped once this matches a
+           line of any process. A number instead waits that many seconds. Omitted, the
            process is stopped as soon as it is running.
   signal   "term" (default) or "kill". "kill" is an abrupt loss of the peer.
   A list of these runs them in order.
@@ -98,6 +100,8 @@ ROUTER_READY_SECONDS = 10.0
 STALE_TOLERANCE_SECONDS = 30.0
 OUTPUT_TAIL_LINES = 40
 PASS_TAIL_LINES = 150
+# A heading of the trail a generated consumer logs after fail(); its entries are indented under it.
+TRAIL_HEAD = re.compile(r'^  (?:how each step ended:|the last \d+ arrivals, oldest first:)$')
 # How many unmet expectations a failed verdict names.
 MISSES_NAMED = 4
 # The most CPU a scenario's processes may use together, in cores, averaged over the
@@ -424,6 +428,12 @@ def dialect(name, neutral):
     return getattr(DIALECT, name, neutral) if DIALECT is not None else neutral
 
 
+# The "router" key of the scenario file in --help, and what "expect" matches.
+HELP_ROUTER = '  router    true to start mtrouter first. Default false.\n'
+HELP_WRITTEN = ('the messages of its log file under logs/ beside the executable, without\n'
+                '           their time, thread and priority, and its standard output')
+
+
 # A router port served by a process that is not the project's own router.
 FOREIGN_ROUTER_HINT = dialect('FOREIGN_ROUTER',
                               'a router from another build is not supported and the '
@@ -556,6 +566,90 @@ TAIL_LIMIT = 4 * 1024 * 1024
 LOG_PREFIX = re.compile(r'^[^\n]*? >>> \] ')
 # Seconds a log file is read on after its process ended, for lines still being written.
 LOG_SETTLE_SECONDS = 0.5
+# Lines of one stream still waiting for their copy in the other stream.
+PAIR_WINDOW = 1000
+# The two streams of one process.
+STREAM_OUT, STREAM_LOG = 0, 1
+
+
+class LinePairs(object):
+    """Pairs a line a process prints with the same line in its log file."""
+
+    def __init__(self):
+        self._waiting = (collections.deque(), collections.deque())
+        self._counts = (collections.Counter(), collections.Counter())
+
+    def keep(self, line, stream):
+        """False when line is the copy of a line the other stream already gave."""
+        text = line.rstrip('\r\n')
+        other = 1 - stream
+        if text in self._counts[other]:
+            self._waiting[other].remove(text)
+            self._forget(other, text)
+            return False
+        waiting = self._waiting[stream]
+        waiting.append(text)
+        self._counts[stream][text] += 1
+        if len(waiting) > PAIR_WINDOW:
+            self._forget(stream, waiting.popleft())
+        return True
+
+    def _forget(self, stream, text):
+        counts = self._counts[stream]
+        counts[text] -= 1
+        if counts[text] <= 0:
+            del counts[text]
+
+
+# A line a generated failure path writes: fail(), a deadline, a stall.
+FAIL_LINE = re.compile(r'^FAIL\b')
+
+
+class Provenance(object):
+    """Which stream the kept lines of one process came from: lines kept from its log
+    file, FAIL lines it logged and never printed, FAIL lines it printed."""
+
+    def __init__(self):
+        self.logged = 0
+        self._log_fail = collections.Counter()
+        self.out_fail = 0
+
+    def note(self, text, stream, kept):
+        """Counts one line; kept is false for the copy of a line the other stream gave."""
+        failing = FAIL_LINE.match(text) is not None
+        if kept:
+            if stream == STREAM_LOG:
+                self.logged += 1
+                if failing:
+                    self._log_fail[text] += 1
+            elif failing:
+                self.out_fail += 1
+        elif failing and stream == STREAM_OUT and self._log_fail[text] > 0:
+            self._log_fail[text] -= 1
+            self.out_fail += 1
+
+    def counts(self):
+        """(lines kept from the log, FAIL lines from the log only, FAIL lines printed)."""
+        return self.logged, sum(n for n in self._log_fail.values() if n > 0), self.out_fail
+
+
+# The provenance of every process of this run, summed as each one ends.
+_PROVENANCE = [0, 0, 0]
+
+
+def provenance_line(counts):
+    """The line that says where the shown lines came from, or None when none was logged."""
+    logged, log_fail, out_fail = counts
+    if not logged:
+        return None
+    line = ('Each process\'s lines are what it printed and what it logged, merged as they '
+            'reached the runner, not in the order written')
+    if log_fail and not out_fail:
+        line += '; its FAIL lines came from its log file only, not its standard output'
+    elif log_fail:
+        line += ('; {} FAIL line(s) came from a log file only, {} from standard output'
+                 .format(log_fail, out_fail))
+    return line + '.'
 
 
 def log_file_of(log_dir, mark, since):
@@ -592,6 +686,8 @@ class OutputReader(object):
         self._size = 0
         self._dropped = 0
         self._lock = threading.Lock()
+        self._pairs = LinePairs()
+        self._provenance = Provenance()
         self._spool = open(path, 'w', encoding='utf-8', errors='replace')
         self._thread = threading.Thread(target=self._pump)
         self._thread.daemon = True
@@ -604,7 +700,7 @@ class OutputReader(object):
 
     def _pump(self):
         for line in iter(self._handle.stdout.readline, ''):
-            self._take(line)
+            self._take(line, STREAM_OUT)
         try:
             self._handle.stdout.close()
         except (OSError, ValueError):
@@ -637,7 +733,7 @@ class OutputReader(object):
                     pending += chunk
                     if pending.endswith('\n'):
                         if mark not in pending:
-                            self._take(LOG_PREFIX.sub('', pending, count=1))
+                            self._take(LOG_PREFIX.sub('', pending, count=1), STREAM_LOG)
                         pending = ''
                     continue
                 if self._handle.poll() is not None:
@@ -646,11 +742,15 @@ class OutputReader(object):
                         break
                 time.sleep(0.05)
         if pending and mark not in pending:
-            self._take(LOG_PREFIX.sub('', pending, count=1) + '\n')
+            self._take(LOG_PREFIX.sub('', pending, count=1) + '\n', STREAM_LOG)
 
-    def _take(self, line):
-        """Spools one line and keeps it in the tail."""
+    def _take(self, line, stream):
+        """Spools one line and keeps it in the tail, once when both streams carry it."""
         with self._lock:
+            kept = self._pairs.keep(line, stream)
+            self._provenance.note(line.rstrip('\r\n'), stream, kept)
+            if not kept:
+                return
             if not self._spool.closed:
                 self._spool.write(line)
             self._lines.append(line)
@@ -662,6 +762,11 @@ class OutputReader(object):
     def text(self):
         with self._lock:
             return ''.join(self._lines)
+
+    def provenance(self):
+        """Provenance.counts() of this process."""
+        with self._lock:
+            return self._provenance.counts()
 
     def dropped(self):
         """Lines written past the tail limit; they are in the spool file only."""
@@ -685,9 +790,9 @@ class OutputReader(object):
 class LaggingReader(OutputReader):
     """An OutputReader that hands every line over late. The self-test uses it."""
 
-    def _take(self, line):
+    def _take(self, line, stream):
         time.sleep(0.2)
-        OutputReader._take(self, line)
+        OutputReader._take(self, line, stream)
 
 
 def resolve_stops(scenario, handles, index_of):
@@ -709,14 +814,15 @@ def resolve_stops(scenario, handles, index_of):
     return pending
 
 
-def fire_stops(pending, started, text):
-    """Stop every process whose trigger has come true. Returns what is left."""
+def fire_stops(pending, started, texts):
+    """Stop every process whose trigger has come true in any of texts. Returns what is left."""
     left = []
     for entry in pending:
         after = entry['after']
         ready = (after is None
                  or (isinstance(after, (int, float)) and time.time() - started >= after)
-                 or (isinstance(after, str) and re.search(after, text, re.MULTILINE)))
+                 or (isinstance(after, str)
+                     and any(re.search(after, text, re.MULTILINE) for text in texts)))
         if ready:
             entry['handle'].stopped_by_scenario = True
             entry['fired_at'] = time.time() - started
@@ -742,7 +848,7 @@ def open_expectations(handles):
             'call'.format(', '.join(slots), 'it' if len(slots) == 1 else 'them'))
 
 
-def stops_missed(pending, lead=None, code=None, output=''):
+def stops_missed(pending, lead=None, code=None, output='', seen=''):
     """Why the scenario proves nothing, when a stop it declared never fired.
 
     A stop is the experiment the scenario exists to run. Cleanup terminates every
@@ -762,7 +868,7 @@ def stops_missed(pending, lead=None, code=None, output=''):
     if isinstance(after, (int, float)):
         why = 'the run ended before {}s'.format(after)
     else:
-        why = 'nothing matched {!r}'.format(after)
+        why = 'nothing matched {!r} in the lines of any process{}'.format(after, seen)
     if code:
         last = [line.strip() for line in output.splitlines() if line.strip()]
         return ('the stop on {} never fired: {}, and {} exited {} before it with nothing '
@@ -770,6 +876,13 @@ def stops_missed(pending, lead=None, code=None, output=''):
                 'failure first; it is the same one the normal run reports. A hold '
                 'step does not help a lead that fails'
                 .format(entry['proc'], why, lead, code, last[-1] if last else ''))
+    skipped = re.match(r'\^step (\w+)\$$', after) if isinstance(after, str) else None
+    if skipped and re.search(r'^step \w+$', output, re.MULTILINE):
+        return ('the stop on {} never fired: {}; {} printed its other steps and never began '
+                'step {}, so a wait does not help: {}'.format(
+                    entry['proc'], why, lead, skipped.group(1),
+                    dialect('STEP_SKIPPED',
+                            'every path the lead takes must reach that step')))
     # The lead outrunning the match is the common cause and the remedy is a step,
     # not a sleep: a run that reaches for pkill or a shell sleep here has lost the
     # scenario file as the one place the experiment is written down.
@@ -780,6 +893,25 @@ def stops_missed(pending, lead=None, code=None, output=''):
                 dialect('HOLD_THE_LEAD',
                         'hold the lead there, so it is still running when the line '
                         'the stop matches has been printed')))
+
+
+def elsewhere(entry, lead_index, handles, readers):
+    """The lead's line nearest to a stop's trigger that no process printed."""
+    after = entry['after']
+    if not isinstance(after, str):
+        return ''
+    texts = dict((index, reader.text()) for index, reader in readers.items())
+    return printed_by(after, lead_index, handles, texts)
+
+
+def stop_unmatched(entry, lead_index, handles, readers):
+    """Why a stop had not fired when the scenario timed out."""
+    after = entry['after']
+    if not isinstance(after, str):
+        return 'the stop on {} never fired'.format(entry['proc'])
+    return ('the stop on {} never fired: nothing matched {!r} in the lines of any '
+            'process{}'.format(entry['proc'], after,
+                               elsewhere(entry, lead_index, handles, readers)))
 
 
 # A stop that fires less than this before the lead exits came too late to be the cause.
@@ -901,6 +1033,7 @@ def run_scenario(scenario, build_dirs, verbose, quiet, observed=None, reader_cla
     at_lead_end = {}
     spool = kept_spool(keep, name) if keep else tempfile.mkdtemp(prefix='scenario-')
     actions = []
+    own_exit = set()
     started = None
     try:
         for index, spec in enumerate(procs):
@@ -935,13 +1068,20 @@ def run_scenario(scenario, build_dirs, verbose, quiet, observed=None, reader_cla
                 verdict, actions = actions, []
             else:
                 pending = list(actions)
+                # A process that declares an exit code ends on its own, after the lead too.
+                own_exit = set(index for index, (spec, _) in enumerate(handles)
+                               if index != lead_index and spec.get('exit') is not None)
                 reader = readers[lead_index]
+
+                def texts():
+                    return [other.text() for other in readers.values()]
+
                 started = time.time()
                 deadline = started + timeout
                 lead_done = False
                 while True:
                     if not lead_done:
-                        pending = fire_stops(pending, started, reader.text())
+                        pending = fire_stops(pending, started, texts())
                     for index, (_, handle) in enumerate(handles):
                         if index not in ended and handle.poll() is not None:
                             ended[index] = time.time() - launched[index]
@@ -954,31 +1094,39 @@ def run_scenario(scenario, build_dirs, verbose, quiet, observed=None, reader_cla
                         at_lead_end = dict((index, other.text())
                                            for index, other in readers.items())
                         waiting = pending
-                        pending = fire_stops(pending, started, reader.text())
+                        pending = fire_stops(pending, started, texts())
                         for entry in waiting:
                             if entry not in pending:
                                 entry['late'] = True
-                    # With wait_all and every stop fired, the processes still running
-                    # after the lead are given until the deadline to end on their own.
-                    # Running is read from ended, so no exit goes unrecorded.
-                    if lead_done and not (wait_all and not pending and any(
-                            index not in ended for index in range(len(handles)))):
+                    # With every stop fired, the processes still running after the lead
+                    # are given until the deadline to end on their own: all of them with
+                    # wait_all, else those that declare an exit code. Running is read
+                    # from ended, so no exit goes unrecorded.
+                    if lead_done and (pending or not any(
+                            index not in ended and (wait_all or index in own_exit)
+                            for index in range(len(handles)))):
                         break
                     if time.time() >= deadline:
                         if not lead_done:
                             lead.kill()
                             verdict = 'timed out after {:.0f}s'.format(timeout)
+                            if pending:
+                                verdict += '; ' + stop_unmatched(
+                                    pending[0], lead_index, handles, readers)
                         break
                     time.sleep(0.05)
                 if verdict is None and pending:
                     verdict = stops_missed(pending, proc_name(handles[lead_index][0]),
-                                           lead.returncode, reader.text())
+                                           lead.returncode, reader.text(),
+                                           elsewhere(pending[0], lead_index, handles,
+                                                     readers))
     finally:
         # Every process that is still running is stopped, then reaped. Its output
         # was drained by its own reader from the moment it started, so nothing here
         # waits on a pipe.
         for index, (_, handle) in enumerate(handles):
             if handle.poll() is None:
+                handle.stopped_by_runner = True
                 handle.terminate()
             try:
                 handle.wait(timeout=5)
@@ -989,6 +1137,8 @@ def run_scenario(scenario, build_dirs, verbose, quiet, observed=None, reader_cla
             if reader is not None:
                 reader.join(5)
                 outputs[index] = reader.text()
+                for slot, count in enumerate(reader.provenance()):
+                    _PROVENANCE[slot] += count
                 if reader.dropped():
                     sys.stderr.write(
                         '      {} printed more than the {} MB kept in memory; '
@@ -1018,7 +1168,8 @@ def run_scenario(scenario, build_dirs, verbose, quiet, observed=None, reader_cla
                                for entry in actions]
 
     def failed(detail):
-        report_output(handles, outputs, quiet, full=verbose)
+        report_output(handles, outputs, quiet, full=verbose,
+                      scenario=None if verbose else name)
         report_status(handles, outputs, ended, lead_index, quiet)
         if not quiet:
             logs = [reader.path() for _, reader in sorted(readers.items())]
@@ -1038,9 +1189,23 @@ def run_scenario(scenario, build_dirs, verbose, quiet, observed=None, reader_cla
     # line of that process.
     for index, (spec, handle) in enumerate(handles):
         wanted = spec.get('exit')
-        if wanted is None or handle.returncode == wanted:
+        if wanted is None:
             continue
         label = proc_name(spec)
+        # The code of a process the runner stopped is the runner's, never its own.
+        if index in own_exit and getattr(handle, 'stopped_by_runner', False):
+            return failed('{} was still running when the scenario ended {:.0f}s in, so the '
+                          'runner stopped it: it never exited on its own, expected {}. A '
+                          'process with "exit" is waited for until the timeout, after the '
+                          'lead has ended; its own code has to end it{}'
+                          .format(label, timeout, wanted,
+                                  ', after the loss' if actions else ''))
+        if getattr(handle, 'stopped_by_runner', False):
+            return failed('{} was still running when the scenario ended, so the runner '
+                          'stopped it: it never exited on its own, expected {}'
+                          .format(label, wanted))
+        if handle.returncode == wanted:
+            continue
         late = []
         if index == lead_index and lead_index in ended:
             exited = launched[lead_index] + ended[lead_index]
@@ -1083,7 +1248,7 @@ def run_scenario(scenario, build_dirs, verbose, quiet, observed=None, reader_cla
             sys.stdout.write('      {:<20} {}\n'.format(label, line.strip()[:100]))
         # The lead's own lines are the steps it took and what each check saw.
         report_output([handles[lead_index]], {0: outputs.get(lead_index)}, quiet,
-                      tail=PASS_TAIL_LINES)
+                      tail=PASS_TAIL_LINES, scenario=name, trail=False)
         if actions:
             report_survivors(handles, at_lead_end, ended, lead_index)
     if not keep:
@@ -1091,11 +1256,18 @@ def run_scenario(scenario, build_dirs, verbose, quiet, observed=None, reader_cla
     return True, name, 'ok'
 
 
-def report_output(handles, outputs, quiet, full=False, tail=OUTPUT_TAIL_LINES):
+# The output already printed in this run: (process, its lines sorted) -> (scenario, its lines).
+_PRINTED_FAILURES = {}
+
+
+def report_output(handles, outputs, quiet, full=False, tail=OUTPUT_TAIL_LINES,
+                  scenario=None, trail=True):
     """Print what every process said, so a failure needs no second run.
 
     Every process is printed, not only the one an expectation failed on: the output
-    that explains a failure is usually the peer's. full prints it untruncated.
+    that explains a failure is usually the peer's. full prints it untruncated. With
+    scenario, output holding the lines an earlier scenario printed is named, not repeated.
+    Without trail, the trail a generated consumer logs after fail() is left out.
     """
     if quiet:
         return
@@ -1103,12 +1275,170 @@ def report_output(handles, outputs, quiet, full=False, tail=OUTPUT_TAIL_LINES):
         output = (outputs.get(index) or '').rstrip()
         if not output:
             continue
-        lines = output.splitlines()
+        lines = output.splitlines() if trail else without_trail(output.splitlines())
+        block = {'name': proc_name(spec), 'lines': lines, 'tail': None if full else tail,
+                 'same': None}
         head = '--- {} ---'.format(proc_name(spec))
         if not full and len(lines) > tail:
             head += ' (last {} of {} lines)'.format(tail, len(lines))
             lines = lines[-tail:]
-        sys.stdout.write(head + '\n' + '\n'.join(lines) + '\n')
+        block['head'] = head
+        if scenario is not None:
+            key = (proc_name(spec), '\n'.join(sorted(lines)))
+            if key in _PRINTED_FAILURES:
+                earlier, order = _PRINTED_FAILURES[key]
+                block['same'] = (earlier, order == lines)
+            else:
+                _PRINTED_FAILURES[key] = (scenario, lines)
+        if _DEFERRED is not None:
+            _DEFERRED.append(block)
+            sys.stdout.write(DEFERRED_MARK.format(len(_DEFERRED) - 1))
+            continue
+        sys.stdout.write(render_block(block))
+
+
+# Under --budget, the output blocks report_output() leaves for the end of the run, and
+# the line that holds the place of each in the text a scenario printed.
+_DEFERRED = None
+DEFERRED_MARK = '\x00block {}\x00\n'
+DEFERRED_LINE = re.compile('\x00block (\\d+)\x00\n')
+# The lines above a shortened process output that are kept: a failure and its cause.
+FAILURE_LINE = re.compile(r'FAIL|Nothing arrived for it')
+# The tails a failing run tries, longest first, until it fits its budget.
+SHORTER_TAILS = (20, 10, 5)
+# The verdict line of one scenario, and the line that sums up a run.
+VERDICT_FORMAT = '{:5} {:24} {}\n'
+VERDICT_LINE = re.compile(r'^(PASS|FAIL)  \S')
+SUMMARY_LINE = re.compile(r'^\d+ passed, \d+ failed$')
+PASSES_SHORTENED = ('A passing scenario shows only its verdict while another fails; its '
+                    'lines are printed when every one passes.\n')
+
+
+def render_block(block, shorter=None, shown=None):
+    """The text of one process's output block.
+
+    shorter caps its lines, keeping above them every line that names a failure. shown
+    is the scenarios printed whole, which a block holding the same lines as an earlier
+    one names instead of repeating; None is every scenario.
+    """
+    same = block['same']
+    if same is not None and (shown is None or same[0] in shown):
+        return '{} the same lines as in "{}"{}\n'.format(
+            block['head'], same[0], '' if same[1] else ', in another order')
+    lines, tail = block['lines'], block['tail']
+    if shorter is not None:
+        tail = shorter if tail is None else min(tail, shorter)
+    if tail is None or len(lines) <= tail:
+        return '--- {} ---\n{}\n'.format(block['name'], '\n'.join(lines))
+    if shorter is None:
+        return '{}\n{}\n'.format(block['head'], '\n'.join(lines[-tail:]))
+    above = [line for line in lines[:-tail] if FAILURE_LINE.search(line)]
+    head = '--- {} --- (last {} of {} lines{})'.format(
+        block['name'], tail, len(lines),
+        ', and {} above naming a failure'.format(len(above)) if above else '')
+    return '{}\n{}\n'.format(head, '\n'.join(above + (['...'] if above else []) + lines[-tail:]))
+
+
+def budget_self_test():
+    """What is wrong with --budget, or ''.
+
+    Eight scenarios of three processes, 44 lines each, the lead of two failing with its
+    FAIL line 12 lines from the end: held and printed when all pass, they read as
+    printed at once; with two failing, the run fits its budget and keeps every FAIL line.
+    """
+    global _DEFERRED
+    body = ['p{} line {:02d} of a long run'.format(n, n) for n in range(44)]
+    failing = body[:31] + ['FAIL [step_x]: the value was 3'] + body[31:43]
+    names = ['s{}'.format(n) for n in range(8)]
+
+    def scenarios(fails, deferred):
+        global _DEFERRED
+        _PRINTED_FAILURES.clear()
+        _DEFERRED = [] if deferred else None
+        results, texts = [], []
+        for name in names:
+            said = io.StringIO()
+            with contextlib.redirect_stdout(said):
+                bad = name in fails
+                outputs = {0: '\n'.join(failing if bad else body), 1: '\n'.join(body),
+                           2: '\n'.join('short {}'.format(n) for n in range(5))}
+                handles = [({'name': proc}, None) for proc in ('lead', 'peer', 'short')]
+                if bad:
+                    report_output(handles, outputs, False, scenario=name)
+                else:
+                    report_output(handles[:1], outputs, False, tail=PASS_TAIL_LINES,
+                                  scenario=name, trail=False)
+                sys.stdout.write(VERDICT_FORMAT.format('FAIL' if bad else 'PASS', name,
+                                                       'x' if bad else 'ok'))
+            results.append({'name': name, 'passed': name not in fails,
+                            'detail': 'x' if name in fails else 'ok'})
+            texts.append(said.getvalue())
+        return results, texts
+
+    try:
+        for fails in ((), ('s3', 's6')):
+            _, plain = scenarios(fails, False)
+            results, texts = scenarios(fails, True)
+            if not fails and budgeted(results, texts, 10) != ''.join(plain):
+                return 'a passing run held to the end does not read as one printed at once'
+            if fails and budgeted(results, texts, 10 ** 6) != ''.join(
+                    text if not result['passed'] else
+                    VERDICT_FORMAT.format('PASS', result['name'], 'ok')
+                    for result, text in zip(results, plain)) + PASSES_SHORTENED:
+                return 'a failing run within its budget does not print its failures whole'
+        text = budgeted(results, texts, 1300)
+        if len(text) > 1300:
+            return 'a failing run prints {} characters, more than 1300'.format(len(text))
+        if 'FAIL [step_x]' not in text or 'above naming a failure' not in text or \
+                'p0 line 00' in text or 'PASS  s0' not in text or \
+                'the same lines as in "s3"' not in text:
+            return 'a shortened failing run loses a failure, keeps a passing body, or ' \
+                   'repeats one: {!r}'.format(text[:400])
+        return ''
+    finally:
+        _DEFERRED = None
+        _PRINTED_FAILURES.clear()
+
+
+def budgeted(results, texts, budget):
+    """The text of a run held under --budget, printed once its verdict is known.
+
+    Every scenario passed: each is printed whole, as without --budget. One failed: a
+    passing scenario prints its verdict line only, a failing one whole, and the
+    output of its processes is shortened until the text fits budget characters.
+    """
+    def expand(text, shorter, shown):
+        return DEFERRED_LINE.sub(
+            lambda found: render_block(_DEFERRED[int(found.group(1))], shorter, shown), text)
+
+    if all(result['passed'] for result in results):
+        return ''.join(expand(text, None, None) for text in texts)
+    shown = set(result['name'] for result in results if not result['passed'])
+    whole = ''
+    for shorter in (None,) + SHORTER_TAILS:
+        parts = [expand(text, shorter, shown) if not result['passed'] else
+                 VERDICT_FORMAT.format('PASS', result['name'], result['detail'])
+                 for result, text in zip(results, texts)]
+        if len(shown) < len(results):
+            parts.append(PASSES_SHORTENED)
+        whole = ''.join(parts)
+        if len(whole) <= budget:
+            break
+    return whole
+
+
+def without_trail(lines):
+    """The lines without the headings TRAIL_HEAD matches and the entries indented under them."""
+    kept, inside = [], False
+    for line in lines:
+        if TRAIL_HEAD.match(line):
+            inside = True
+            continue
+        if inside and line.startswith('    '):
+            continue
+        inside = False
+        kept.append(line)
+    return kept
 
 
 def report_survivors(handles, outputs, ended, lead_index):
@@ -1261,11 +1591,38 @@ echo consumer: two
 exit 1
 """
 
+# A process that is not the lead and reports the loss after the lead has ended.
+SELF_TEST_LATE = """#!/usr/bin/env bash
+sleep 4
+echo "watcher: lost the provider"
+exit 1
+"""
+
+SELF_TEST_LATE_BATCH = """@echo off
+ping -n 5 127.0.0.1 >nul
+echo watcher: lost the provider
+exit 1
+"""
+
 SELF_TEST_NOISY_BATCH = """@echo off
 echo provider: serving
 set LINE=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 for /l %%i in (1,1,2100) do echo %LINE%
 echo provider: drained
+"""
+
+# A process that prints lines and writes them to a log file of its own as well.
+SELF_TEST_PRINT_AND_LOG = """#!/bin/sh
+log="$(dirname "$0")/logs/selftestprint.log"
+mkdir -p "$(dirname "$log")"
+echo "selftestprint with ID [ $$ ]" > "$log"
+echo "printer: ready"
+echo "0 >>> ] printer: ready" >> "$log"
+echo "0 >>> ] printer: logged only" >> "$log"
+echo "printer: printed twice"
+echo "printer: printed twice"
+echo "0 >>> ] printer: printed twice" >> "$log"
+sleep 1
 """
 
 # What a self-test fixture is named and what it holds. The name carries the
@@ -1277,12 +1634,14 @@ if platform.system() == 'Windows':
     SELF_TEST_BODIES  = (SELF_TEST_PROVIDER_BATCH, SELF_TEST_CONSUMER_BATCH)
     SELF_TEST_NOISY_BODY = SELF_TEST_NOISY_BATCH
     SELF_TEST_QUITTER_BODY = SELF_TEST_QUITTER_BATCH
+    SELF_TEST_LATE_BODY = SELF_TEST_LATE_BATCH
 else:
     SELF_TEST_SUFFIX  = SUFFIX
     SELF_TEST_NEWLINE = '\n'
     SELF_TEST_BODIES  = (SELF_TEST_PROVIDER, SELF_TEST_CONSUMER)
     SELF_TEST_NOISY_BODY = SELF_TEST_NOISY
     SELF_TEST_QUITTER_BODY = SELF_TEST_QUITTER
+    SELF_TEST_LATE_BODY = SELF_TEST_LATE
 
 
 def self_test():
@@ -1352,6 +1711,16 @@ def self_test():
                          'provider: serving' not in caught.getvalue():
             print('self-test FAILED: a peer the stop left running is not reported with '
                   'its last line: {}'.format(detail if not passed else caught.getvalue()))
+            return 1
+
+        # A trigger printed by a process other than the lead fires the stop too.
+        by_peer = dict(watched, name='stop-on-a-peer-line',
+                       stop={'proc': 'watcher', 'after': 'provider: serving',
+                             'signal': 'kill'})
+        passed, _, detail = run_scenario(by_peer, [root], False, True)
+        if not passed:
+            print('self-test FAILED: a stop whose trigger a peer printed did not fire: {}'
+                  .format(detail))
             return 1
 
         # An exit-code failure also names the expectations still open.
@@ -1536,6 +1905,121 @@ def self_test():
         finally:
             ROUTER_PORT = saved_port
 
+        # After a stop, a process with "exit" that ends after the lead is waited for.
+        late = 'selftestlate' + SELF_TEST_SUFFIX
+        path = os.path.join(root, late)
+        with open(path, 'w', encoding='utf-8', newline=SELF_TEST_NEWLINE) as handle:
+            handle.write(SELF_TEST_LATE_BODY)
+        os.chmod(path, 0o755)
+        trailing = dict(fired, name='stop-and-a-late-exit', procs=[
+            fired['procs'][0], {'binary': late, 'name': 'watcher', 'exit': 1,
+                                'expect': ['watcher: lost the provider']},
+            fired['procs'][1]])
+        passed, _, detail = run_scenario(trailing, [root], False, True)
+        if not passed:
+            print('self-test FAILED: a process with "exit" that ended after the lead was '
+                  'stopped instead of waited for: {}'.format(detail))
+            return 1
+
+        # One that never ends on its own is named, not judged by the runner's stop.
+        stuck = dict(fired, name='stop-and-no-exit', timeout=5, procs=[
+            fired['procs'][0], {'binary': provider, 'name': 'watcher', 'exit': 1},
+            fired['procs'][1]])
+        passed, _, detail = run_scenario(stuck, [root], False, True)
+        if passed or 'never exited on its own' not in detail:
+            print('self-test FAILED: a process with "exit" the runner had to stop was '
+                  'judged by that stop: {}'.format(detail))
+            return 1
+
+        # Without a stop, a process with "exit" that ends after the lead is waited for.
+        waited = dict(fired, name='no-stop-and-a-late-exit', procs=[
+            {'binary': late, 'name': 'watcher', 'exit': 1,
+             'expect': ['watcher: lost the provider']}, fired['procs'][1]])
+        del waited['stop']
+        passed, _, detail = run_scenario(waited, [root], False, True)
+        if not passed:
+            print('self-test FAILED: without a stop, a process with "exit" that ended '
+                  'after the lead was stopped instead of waited for: {}'.format(detail))
+            return 1
+
+        # Without a stop, one that never ends on its own is named, not judged by the
+        # code the runner's stop gave it.
+        unwaited = dict(fired, name='no-stop-and-no-exit', timeout=5, procs=[
+            {'binary': provider, 'name': 'watcher', 'exit': 1}, fired['procs'][1]])
+        del unwaited['stop']
+        passed, _, detail = run_scenario(unwaited, [root], False, True)
+        if passed or 'never exited on its own' not in detail:
+            print('self-test FAILED: a process with "exit" still running when the lead '
+                  'ended was judged by the runner\'s stop: {}'.format(detail))
+            return 1
+
+        # A timeout with a stop still pending says no process printed its trigger.
+        unmatched = {'name': 'stop-never-printed', 'timeout': 5,
+                     'stop': dict(fired['stop'], after='NEVER_PRINTED'),
+                     'procs': [fired['procs'][0], fired['procs'][1],
+                               {'binary': provider, 'name': 'server', 'lead': True}]}
+        passed, _, detail = run_scenario(unmatched, [root], False, True)
+        if passed or 'any process' not in detail or 'timed out' not in detail:
+            print('self-test FAILED: a timeout with a stop pending did not say that no '
+                  'process printed its trigger: {}'.format(detail))
+            return 1
+
+        # A line both printed and logged is kept once; a repeat on one stream stays.
+        pairs = LinePairs()
+        fed = (('a\n', STREAM_OUT), ('b\n', STREAM_LOG), ('a\n', STREAM_LOG),
+               ('a\n', STREAM_OUT), ('a\r\n', STREAM_OUT), ('a\n', STREAM_LOG))
+        kept = [line for line, stream in fed if pairs.keep(line, stream)]
+        if kept != ['a\n', 'b\n', 'a\n', 'a\r\n']:
+            print('self-test FAILED: a line both printed and logged is not kept once: {}'
+                  .format(kept))
+            return 1
+        # FAIL lines: one logged only, one logged then printed, one printed then logged.
+        pairs, origin = LinePairs(), Provenance()
+        for line, stream in (('step x\n', STREAM_LOG), ('FAIL: gone\n', STREAM_LOG),
+                             ('FAIL [step_a]: bad\n', STREAM_LOG),
+                             ('FAIL [step_a]: bad\n', STREAM_OUT),
+                             ('FAIL: late\n', STREAM_OUT), ('FAIL: late\n', STREAM_LOG)):
+            origin.note(line.rstrip('\n'), stream, pairs.keep(line, stream))
+        said = provenance_line(origin.counts())
+        if origin.counts() != (3, 1, 2) or '1 FAIL line(s) came from a log file only, 2 ' \
+                'from standard output' not in (said or '') or \
+                provenance_line((0, 0, 0)) is not None or 'log file only, not its ' \
+                'standard output' not in provenance_line((2, 1, 0)):
+            print('self-test FAILED: where a FAIL line came from is miscounted: {} {}'
+                  .format(origin.counts(), said))
+            return 1
+        shown = io.StringIO()
+        with contextlib.redirect_stdout(shown):
+            for scenario_name, text in (('first', 'a\nb\n'), ('second', 'b\na\n')):
+                report_output([({'name': 'p'}, None)], {0: text}, False,
+                              scenario=scenario_name, trail=False)
+        _PRINTED_FAILURES.clear()
+        if 'the same lines as in "first", in another order' not in shown.getvalue():
+            print('self-test FAILED: the lines an earlier scenario printed, in another '
+                  'order, are repeated: {}'.format(shown.getvalue()))
+            return 1
+        wrong = budget_self_test()
+        if wrong:
+            print('self-test FAILED: --budget: {}'.format(wrong))
+            return 1
+        if platform.system() != 'Windows':
+            printer = os.path.join(root, 'selftestprint' + SELF_TEST_SUFFIX)
+            with open(printer, 'w', encoding='utf-8', newline='\n') as handle:
+                handle.write(SELF_TEST_PRINT_AND_LOG)
+            os.chmod(printer, 0o755)
+            observed = {}
+            both = {'name': 'print-and-log', 'timeout': 10,
+                    'procs': [{'binary': printer, 'name': 'printer', 'lead': True,
+                               'exit': 0, 'expect': ['printer: logged only']}]}
+            passed, _, detail = run_scenario(both, [root], False, True, observed=observed)
+            text = (observed.get('outputs') or {}).get('printer', '')
+            counts = [text.splitlines().count('printer: ' + word)
+                      for word in ('ready', 'logged only', 'printed twice')]
+            if not passed or counts != [1, 1, 2]:
+                print('self-test FAILED: a process that prints and logs a line shows it '
+                      'other than once: {} {}'.format(counts, detail))
+                return 1
+
         quiet = busy_verdict(0.3, 10.0, {'a': 'step one\n'}) or \
             busy_verdict(0.25, 0.3, {'a': 'step one\n'})
         busy = busy_verdict(8.0, 10.0, {'a': 'x\nstep two\nstep two\n', 'b': 'y\n'})
@@ -1544,14 +2028,18 @@ def self_test():
                   .format(quiet, busy))
             return 1
 
-        print('self-test ok: 15 case(s): end of input, an unfired stop, a fired stop, '
-              'a peer left running by a stop, '
+        print('self-test ok: 25 case(s): end of input, an unfired stop, a fired stop, '
+              'a peer left running by a stop, a stop on a peer\'s line, '
               'an exit failure naming an open expectation, a stop on the last line of an '
               'exited lead, a stop too late for the lead, '
               'output pressure, a scenario that asserts nothing, a lead that stopped '
               'on its own failure, a stop missed by a failed lead, lines expected of '
               'the wrong process, the nearest '
-              'line to a miss, a router this run did not start, a busy scenario')
+              'line to a miss, a router this run did not start, a late exit after a '
+              'stop and without one, an exit never reached after a stop and without one, a stop no process '
+              'triggered, a line both printed and logged, where a FAIL line came from, '
+              'output repeated in another order, '
+              'a failing run held to its budget, a busy scenario')
         return 0
     finally:
         shutil.rmtree(root, ignore_errors=True)
@@ -1598,7 +2086,8 @@ def newer_than_binaries(scenarios, build_dirs, root):
 def main():
     parser = argparse.ArgumentParser(
         description='Run application scenarios.',
-        epilog=SCHEMA,
+        epilog=SCHEMA.replace('@ROUTER@', dialect('HELP_ROUTER', HELP_ROUTER))
+                     .replace('@WRITTEN@', dialect('HELP_WRITTEN', HELP_WRITTEN)),
         formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--file', default='scenarios.json', help='the scenario file')
     parser.add_argument('--build', action='append', default=None,
@@ -1612,6 +2101,9 @@ def main():
                         help='print every line each process wrote')
     parser.add_argument('--quiet', action='store_true',
                         help='print only the verdict, no output and no evidence')
+    parser.add_argument('--budget', type=int, default=None,
+                        help='the most characters a failing run prints: a passing scenario '
+                             'shows its verdict only, the output of a failing one is shortened')
     parser.add_argument('--stale-ok', action='store_true',
                         help='run even when a binary is older than the sources')
     parser.add_argument('--self-test', action='store_true',
@@ -1685,23 +2177,34 @@ def main():
                              'look unfixed. --stale-ok runs it anyway.\n')
             return 2
 
-    results = []
+    global _DEFERRED
+    held = args.budget is not None and not (args.json or args.quiet)
+    if held:
+        _DEFERRED = []
+    results, texts = [], []
     for scenario in scenarios:
-        if not args.json:
-            for note in lint_scenario(scenario):
-                print('note  {:24} {}'.format(scenario.get('name', 'unnamed'), note))
-        observed, before, started = {}, child_cpu(), time.time()
-        passed, name, detail = run_scenario(scenario, build_dirs,
-                                            args.verbose, args.quiet or args.json,
-                                            observed, keep=args.keep)
-        busy = busy_verdict(None if before is None else child_cpu() - before,
-                            time.time() - started, observed.get('outputs')) \
-            if passed else None
-        if busy:
-            passed, detail = False, busy
-        results.append({'name': name, 'passed': passed, 'detail': detail})
-        if not args.json:
-            print('{:5} {:24} {}'.format('PASS' if passed else 'FAIL', name, detail))
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said) if held else contextlib.nullcontext():
+            if not args.json:
+                for note in lint_scenario(scenario):
+                    print('note  {:24} {}'.format(scenario.get('name', 'unnamed'), note))
+            observed, before, started = {}, child_cpu(), time.time()
+            passed, name, detail = run_scenario(scenario, build_dirs,
+                                                args.verbose, args.quiet or args.json,
+                                                observed, keep=args.keep)
+            busy = busy_verdict(None if before is None else child_cpu() - before,
+                                time.time() - started, observed.get('outputs')) \
+                if passed else None
+            if busy:
+                passed, detail = False, busy
+            results.append({'name': name, 'passed': passed, 'detail': detail})
+            if not args.json:
+                sys.stdout.write(VERDICT_FORMAT.format('PASS' if passed else 'FAIL', name,
+                                                       detail))
+        texts.append(said.getvalue())
+    if held:
+        sys.stdout.write(budgeted(results, texts, args.budget))
+        _DEFERRED = None
 
     failed = [r for r in results if not r['passed']]
     # A passing suite is what a report is written from, so the markers still open are
@@ -1716,6 +2219,14 @@ def main():
                           'results': results}, indent=2))
     else:
         print('{} passed, {} failed'.format(len(results) - len(failed), len(failed)))
+        origin = provenance_line(_PROVENANCE)
+        if origin:
+            print(origin)
+        # A failure that later scenarios printed past is repeated, so the last lines name it.
+        for result in failed:
+            if result is not results[-1]:
+                print('      {:24} failed above: {}'.format(
+                    result['name'], str(result['detail']).split('\n')[0]))
         if not failed and not still_open:
             root = os.path.dirname(os.path.abspath(args.file)) or '.'
             changed = newer_than_binaries(scenarios, build_dirs, root)

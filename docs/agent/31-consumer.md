@@ -8,10 +8,6 @@ A consumer is your class inheriting `areg::Component` and the generated
 requests and handles what comes back.
 
 Complete, working consumer for the `HelloService` document in `20-service-interface.md`:
-> `gen_skeleton.py --app` writes this class already, split the way the project is
-> laid out: the declaration in `<Class>.hpp` and the bodies in `<Class>.cpp`, both in
-> the process's own folder. The one block below is for reading, not for copying.
-
 
 ```cpp
 #include "areg/base/areg_global.h"
@@ -85,7 +81,9 @@ the model. With several dependencies, index them in the order they are declared.
 ## 2. `service_connected` is where work starts
 
 Never call a request in the constructor. Later, any handler may send one; sent before
-the service connects, or open when it leaves, it fails: `ServiceUnavailable`.
+the service connects, or open when it leaves, it fails: `ServiceUnavailable`. While it
+stays connected nothing times a request out: a wait that must end is a timer
+(`33-timers.md`).
 
 The pattern above is the correct one, and its three parts all matter:
 
@@ -108,15 +106,15 @@ is true for `Connected` and for nothing else.
 | `Connected` | The provider is reachable | Call requests, subscribe |
 | `Pending` | Waiting for the provider | Nothing. Wait. |
 | `Unknown` | State not established yet | Nothing. Wait. |
-| `Disconnected` | The provider went away | **Nothing. The framework reconnects.** |
-| `ConnectionLost` | The link dropped | **Nothing. The framework reconnects.** |
+| `Disconnected` | The provider left in order | **Nothing. The framework reconnects.** |
+| `ConnectionLost` | The provider's process died or the connection broke | **Nothing. The framework reconnects.** |
 | `Failed` | The connection attempt failed | Nothing. The framework retries. |
 | `Rejected` | Version or interface mismatch | Terminal. Report and quit. |
 | `Shutdown` | The system is shutting down | Terminal. Clean up and quit. |
 
 **Quitting on `Disconnected` or `ConnectionLost` is the most common consumer defect.**
-Those states are transient. A consumer that quits on them turns a one second provider
-restart into a dead application.
+A consumer that quits on them turns a one second provider restart into a dead
+application.
 
 Starting a consumer before its provider is normal and supported. It waits.
 
@@ -139,6 +137,7 @@ your scenario needs: the consumer then reports `FAIL:` and exits non-zero.
 |---|---|
 | `request_<name>(params)` | **Call** it to ask the provider to do something |
 | `void response_<name>(params)` | **Override** to receive the answer |
+| `void notify_on_response_<name>(bool)` | **Call** to receive every answer without asking |
 | `void request_<name>_failed(areg::ResultType reason)` | **Override** to handle a request that could not run |
 | `void broadcast_<name>(params)` | **Override** to receive a broadcast |
 | `void invalid_response(<Name>::ResponseIDs)`, `invalid_broadcast(...)` | **Override** for invalid data, which `response_`/`broadcast_` never receive |
@@ -166,12 +165,13 @@ if (areg::is_service_connected(status))
 }
 ```
 
-An attribute handler is called at once on subscribing with the value the proxy holds,
-not valid on a first subscription; then with the provider's current value; then on
-every change. A request sent right after subscribing reaches the provider after that
-current value is sent, so the first value that arrives after the request is the state
-before it: a request's result is read from its response or a broadcast. Outside the
-handler, a consumer reads the value as `x(state)`: its getter always takes the state.
+Subscribing works only while connected. An attribute handler is called at once with the
+value the proxy holds: `DataIsOK` when another consumer of that proxy is subscribed,
+otherwise `DataIsInvalid`, then the provider's value; then on every change. A broadcast
+or response arrives only when sent after the subscription. A request sent right after
+subscribing reaches the provider after that value is sent, so the first value arriving
+after the request is the state before it: a request's result is read from its response
+or a broadcast. Outside the handler, the getter is `x(state)`: it always takes the state.
 Always check the `areg::DataState` argument: the value is meaningful only when
 it is `areg::DataState::DataIsOK`. The other states are `DataIsInvalid`,
 `DataIsUnavailable`, `DataUnexpectedError` and `DataIsUndefined`.

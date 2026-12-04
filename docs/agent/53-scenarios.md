@@ -1,7 +1,7 @@
 # Testing an application with scenarios
 
 `tools/agent/run_scenarios.py` starts a list of processes in order, waits for the
-leading one, stops every process still running, and exits 0 only when each ended as
+leading one and every one with an `exit`, stops the rest, and exits 0 only when each ended as
 the scenario says and every expected line appeared: a provider that runs until stopped
 needs no `stop` and no `exit`. A line is a message a process logged (`34-logging.md`), read
 from its log file as it is written, without its time, thread and priority; what a process writes
@@ -32,6 +32,7 @@ The file is `scenarios.json` unless `--file` says otherwise:
 | `router` | `true` starts `mtrouter` first. Default `false` |
 | `timeout` | seconds before the scenario is failed and killed. Default 60 |
 | `stop` | stops one process while the others run, so a peer can be seen reacting |
+| `delay` | seconds before the next process starts. Default 0.5 |
 
 ```bash
 python3 <areg-sdk>/tools/agent/run_scenarios.py               # exit 0 means it works
@@ -49,7 +50,7 @@ prints what the process wrote. Never start the processes by hand with `&`, `slee
 ## The peer going away
 
 `stop` ends one process while the rest run on. `after` is a regular expression matched
-against the leading process's lines as they appear, a number of seconds, or absent for
+against every process's lines as they appear, a number of seconds, or absent for
 "as soon as it is running"; `"signal": "kill"` is an abrupt loss, `"term"` the default:
 
 ```json
@@ -61,14 +62,19 @@ against the leading process's lines as they appear, a number of seconds, or abse
       "expect": ["service lost, waiting"], "reject": ["crash"] } ] }
 ```
 
-`gen_skeleton.py --app` writes this scenario for a design whose consumer has steps and a
-reconnect deadline; its trigger, when it cannot pick one, is a worksheet section.
+`gen_skeleton.py --app` writes it for a consumer with steps and a reconnect deadline (a
+trigger it cannot pick is a worksheet section), `start-order`, the consumer 3 s ahead, and
+`consumer-lost` for a `"consumers"` block. Your own scenario is `== scenario <name>`
+and its JSON object in the `build_project.py` input: added, or replaced by name.
 
 **A scripted consumer on local IPC finishes in well under a second**, so a `stop` whose
 `after` matches a line partway through the script is read only once the lead has
 exited, and nothing is stopped. The runner fails the scenario for it. The remedy is a
-step, never a sleep: a `{"name": "settle", "wait": 3000}` step in `design.json`, right
-after the step `after` matches.
+step, never a sleep. A consumer whose worksheet lists `Step::PeerLostHold` has one:
+started with `"args": ["--hold"]` it waits in that step, which
+`"after": "^step peer_lost_hold$"` matches, as the generated `peer-lost` does.
+Elsewhere, a `{"name": "settle", "wait": 1000}` step in `design.json`, right after the
+step `after` matches.
 
 A long-running consumer survives it -- `Disconnected` and `ConnectionLost` reconnect
 on their own -- so expect its reconnect line and no exit; one that runs a fixed script

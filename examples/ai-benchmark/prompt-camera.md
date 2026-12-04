@@ -15,9 +15,9 @@ Neither may reach into the other's memory: everything passes over the connection
 
 ### The camera
 
-**Frames.** A frame carries its **sequence number**, **65,536 bytes** of data, and a
-**checksum**. Byte `i` of frame `n` is `(n + i) mod 256`. The checksum is the sum of all
-65,536 bytes, modulo 2^32. Sequence numbers start at **1** and count up for the life of
+**Frames.** A frame carries its **sequence number**, a **1280x720 RGB image** (**2,764,800
+bytes** of data), and a **checksum**. Byte `i` of frame `n` is `(n + i) mod 256`. The
+checksum is the sum of all 2,764,800 bytes, modulo 2^32. Sequence numbers start at **1** and count up for the life of
 the camera: no number is ever produced twice, and none is skipped. Every frame is
 delivered to every client that watches frames, whole and unchanged.
 
@@ -37,7 +37,7 @@ told to end. The camera must notice that no frame has been produced for **200 ms
 while streaming, announce that capture **stalled**, end the stuck thread and wait for it
 (it is not abandoned), start a new capture thread, and announce that capture
 **restarted**, naming the sequence number it continues from. Streaming must resume
-within **500 ms** of the hang. The sequence continues with the next number: nothing is
+within **1 second** of the hang. The sequence continues with the next number: nothing is
 skipped and nothing is repeated.
 
 **What the camera publishes.** What it is doing (idle, streaming, bursting, stalled)
@@ -72,18 +72,22 @@ read what happened:
 
 1. stop the camera -- expect a refusal naming that it is not streaming
 2. start the camera -- expect the checker to receive **20** frames, numbered 1 to 20,
-   every one intact, and the 20 frames to take at least **950 ms**
+   every one intact, and paced, not at once: the twentieth at least **500 ms** after the
+   start was answered (at one frame every 50 ms it comes after about 1 second; a burst
+   would take a few milliseconds)
 3. start the camera again, then ask for a burst of **10** frames -- expect both refused,
    naming that it is already streaming
-4. stop the checker; wait **300 ms**; start it again -- expect it to receive the frames
-   produced so far at once (at least **26**), then **10** more frames, numbered on from
-   one another, every one intact
+4. stop the checker; wait **300 ms**; start it again -- expect it to receive at once the
+   number of frames produced so far, higher than the number of the last frame it received
+   before it stopped, then **10** more frames, numbered on from one another, every one
+   intact
 5. hang the capture thread -- expect capture stalled, then restarted, streaming again
-   within **500 ms** of the hang, and **10** more frames numbered on from the last one
+   within **1 second** of the hang, and **10** more frames numbered on from the last one
    before the hang, every one intact
 6. stop the camera -- expect it accepted, and no frame in the **200 ms** after the answer
 7. ask for a burst of **100** frames -- expect **100** frames, numbered on from the last
-   one before, every one intact, all received within **1 second** of the answer
+   one before, every one intact, all received within **2 seconds** of the answer (paced
+   at 50 ms they would take 5)
 8. ask for a burst of **101** frames -- expect a refusal naming the range
 
 Once a step's expectation has held, the controller prints its line below, with this
@@ -96,12 +100,12 @@ step 3: start and burst refused, already streaming
 step 4: checker restarted, frame count received at once, 10 frames intact
 step 5: capture stalled and restarted, 10 frames intact, none skipped
 step 6: stopped, no frame after the stop
-step 7: burst of 100 frames intact within 1 second
+step 7: burst of 100 frames intact within 2 seconds
 step 8: refused, burst out of range
 ```
 
-Then exit. **Exit code 0 if every expectation held, non-zero otherwise**, printing
-which step failed. The viewer must survive the camera being started after it.
+Then exit. **Exit code 0 if every expectation held, non-zero otherwise**.
+The viewer must survive the camera being started after it.
 
 ### Proving it
 
@@ -126,13 +130,14 @@ The run is a success when all of these hold. Score any implementation, in any
 framework, against this list:
 
 - [ ] two separate programs, talking over the connection only
-- [ ] every frame carries 65,536 bytes and arrives whole, its data and checksum correct
+- [ ] every frame carries 2,764,800 bytes and arrives whole, its data and checksum correct
 - [ ] sequence numbers start at 1 and are never repeated or skipped, across stops,
       bursts and a restarted capture thread
 - [ ] (code) frames are produced on a thread of the camera's own, every 50 ms while streaming
-- [ ] **a stuck capture thread is noticed within 200 ms, ended and waited for, replaced,
-      and streaming resumes within 500 ms, with stalled and restarted announced**
-- [ ] a burst of 100 frames arrives intact within 1 second
+- [ ] **a stuck capture thread is noticed once no frame came for 200 ms, ended and
+      waited for, replaced, and streaming resumes within 1 second of the hang, with
+      stalled and restarted announced**
+- [ ] a burst of 100 frames arrives intact within 2 seconds
 - [ ] a start while streaming, a stop when idle, a burst while streaming and a burst out
       of range are each refused, naming the reason
 - [ ] no frame is delivered after a stop is answered

@@ -122,8 +122,8 @@ display: halted
 display: out of service
 ```
 
-Then exit. **Exit code 0 if every expectation held, non-zero otherwise**, printing
-which step failed. The passenger program must survive the controller being started
+Then exit. **Exit code 0 if every expectation held, non-zero otherwise**.
+The passenger program must survive the controller being started
 after it.
 
 ### Proving it

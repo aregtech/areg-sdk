@@ -362,6 +362,200 @@ TEST(RouterApplicationTest, disconnect_request_releases_only_its_sender)
     );
 }
 
+namespace
+{
+    //!< A provider of the service on that peer, with that role number and stub number 0x2222.
+    areg::StubAddress provider_on(const ConnectedPeer& peer, uint32_t service, uint32_t role)
+    {
+        areg::StubAddress result(service, areg::Version(1u, 2u, 3u), areg::ServiceType::Public, role, 0x1111u, 0x2222u);
+        result.set_cookie(peer.reply.target);
+        result.set_source(peer.reply.target);
+        return result;
+    }
+
+    //!< A consumer of the service on that peer, of the provider with that role number.
+    areg::ProxyAddress consumer_on(const ConnectedPeer& peer, uint32_t service, uint32_t role)
+    {
+        areg::ProxyAddress result(service, areg::Version(1u, 2u, 3u), areg::ServiceType::Public, role, 0x3333u, 0x4444u);
+        result.set_cookie(peer.reply.target);
+        result.set_source(peer.reply.target);
+        return result;
+    }
+
+    //!< Registers the service and role on the provider peer and its consumer on the other, and reads both connect notices.
+    void connect_service(ConnectedPeer& provider, ConnectedPeer& consumer, uint32_t service, uint32_t role = 0x1234u)
+    {
+        send_to_router(provider, areg::router_register_service(provider_on(provider, service, role), provider.reply.target, areg::COOKIE_ROUTER));
+        send_to_router(consumer, areg::router_register_consumer(consumer_on(consumer, service, role), consumer.reply.target, areg::COOKIE_ROUTER));
+        expect_registration(provider, areg::CallType::RegisterConsumer, areg::DisconnectReason::UndefinedReason);
+        expect_registration(consumer, areg::CallType::RegisterProvider, areg::DisconnectReason::UndefinedReason);
+    }
+
+    //!< Sends the disconnect request of the peer, with the reason it claims in the result.
+    void say_goodbye(ConnectedPeer& peer, areg::DisconnectReason claimed)
+    {
+        areg::MessageEnvelope bye{ areg::create_disconnect_request(peer.reply.target, areg::COOKIE_ROUTER) };
+        AREG_CHILD_CHECK(bye.header() != nullptr);
+        bye.set_result(static_cast<uint32_t>(claimed));
+        send_to_router(peer, std::move(bye));
+    }
+
+    //!< Checks that only the survivor is left in the router's instance list.
+    void check_only_survivor(const ConnectedPeer& survivor)
+    {
+        const auto instances = application().communication_controller().instances();
+        areg::ConnectedInstance left;
+        AREG_CHILD_CHECK(instances.size() == 1u && instances.find(survivor.reply.target, left));
+    }
+
+    //!< The consumer's connection ends without a goodbye; its provider is told the consumer is lost.
+    void check_dropped_consumer(uint32_t pairs)
+    {
+        PrivateConfig config(false, pairs);
+        ConsoleSession console(config);
+        ConnectedPeer provider(config.port);
+        ConnectedPeer consumer(config.port);
+        connect_service(provider, consumer, 0x4321u);
+
+        consumer.socket.close();
+
+        expect_registration(provider, areg::CallType::UnregisterConsumer, areg::DisconnectReason::ConsumerLost);
+        check_only_survivor(provider);
+        console.quit();
+    }
+
+    //!< The provider's connection ends without a goodbye; its consumer is told the provider is lost.
+    void check_dropped_provider(uint32_t pairs)
+    {
+        PrivateConfig config(false, pairs);
+        ConsoleSession console(config);
+        ConnectedPeer provider(config.port);
+        ConnectedPeer consumer(config.port);
+        connect_service(provider, consumer, 0x4321u);
+
+        provider.socket.close();
+
+        expect_registration(consumer, areg::CallType::UnregisterProvider, areg::DisconnectReason::ProviderLost);
+        check_only_survivor(consumer);
+        console.quit();
+    }
+
+    //!< The peer says goodbye; the other side is told it disconnected, whatever the goodbye claims.
+    void check_goodbye(uint32_t pairs, bool providerLeaves, areg::DisconnectReason claimed)
+    {
+        PrivateConfig config(false, pairs);
+        ConsoleSession console(config);
+        ConnectedPeer provider(config.port);
+        ConnectedPeer consumer(config.port);
+        connect_service(provider, consumer, 0x4321u);
+
+        if (providerLeaves)
+        {
+            say_goodbye(provider, claimed);
+            expect_registration(consumer, areg::CallType::UnregisterProvider, areg::DisconnectReason::ProviderDisconnected);
+            check_only_survivor(consumer);
+        }
+        else
+        {
+            say_goodbye(consumer, claimed);
+            expect_registration(provider, areg::CallType::UnregisterConsumer, areg::DisconnectReason::ConsumerDisconnected);
+            check_only_survivor(provider);
+        }
+
+        console.quit();
+    }
+}
+
+/**
+ * \brief   Reproduces the defect: a consumer whose connection broke was reported to its provider
+ *          as disconnected in order, so the provider could not tell a crash from a finish.
+ **/
+TEST(RouterApplicationTest, a_dropped_consumer_is_reported_lost_to_its_provider)
+{
+    AREG_EXPECT_IN_CHILD(check_dropped_consumer(0u););
+}
+
+/**
+ * \brief   Reproduces the defect: in pool mode too, a dropped consumer was reported as disconnected in order.
+ **/
+TEST(RouterApplicationTest, a_dropped_consumer_is_reported_lost_to_its_provider_in_pool_mode)
+{
+    AREG_EXPECT_IN_CHILD(check_dropped_consumer(2u););
+}
+
+/**
+ * \brief   Reproduces the defect: a provider whose connection broke was reported to its consumer
+ *          as disconnected in order.
+ **/
+TEST(RouterApplicationTest, a_dropped_provider_is_reported_lost_to_its_consumer)
+{
+    AREG_EXPECT_IN_CHILD(check_dropped_provider(0u););
+}
+
+/**
+ * \brief   Reproduces the defect: in pool mode too, a dropped provider was reported as disconnected in order.
+ **/
+TEST(RouterApplicationTest, a_dropped_provider_is_reported_lost_to_its_consumer_in_pool_mode)
+{
+    AREG_EXPECT_IN_CHILD(check_dropped_provider(2u););
+}
+
+/**
+ * \brief   Reproduces the defect: a dropped peer that provides one service and consumes another was
+ *          reported disconnected in order on both; the other peer is told both are lost, consumer first.
+ **/
+TEST(RouterApplicationTest, a_dropped_peer_reports_its_consumer_and_its_provider_lost)
+{
+    AREG_EXPECT_IN_CHILD(
+        PrivateConfig config;
+        ConsoleSession console(config);
+        ConnectedPeer dropped(config.port);
+        ConnectedPeer survivor(config.port);
+        connect_service(dropped, survivor, 0x4321u);
+        connect_service(survivor, dropped, 0x4322u, 0x1235u);
+
+        dropped.socket.close();
+
+        expect_registration(survivor, areg::CallType::UnregisterConsumer, areg::DisconnectReason::ConsumerLost);
+        expect_registration(survivor, areg::CallType::UnregisterProvider, areg::DisconnectReason::ProviderLost);
+        check_only_survivor(survivor);
+        console.quit();
+    );
+}
+
+/**
+ * \brief   A consumer that says goodbye is reported to its provider as disconnected, not lost.
+ **/
+TEST(RouterApplicationTest, a_consumer_that_says_goodbye_is_reported_disconnected)
+{
+    AREG_EXPECT_IN_CHILD(check_goodbye(0u, false, areg::DisconnectReason::UndefinedReason););
+}
+
+/**
+ * \brief   A provider that says goodbye in pool mode is reported to its consumer as disconnected, not lost.
+ **/
+TEST(RouterApplicationTest, a_provider_that_says_goodbye_in_pool_mode_is_reported_disconnected)
+{
+    AREG_EXPECT_IN_CHILD(check_goodbye(2u, true, areg::DisconnectReason::UndefinedReason););
+}
+
+/**
+ * \brief   A provider's goodbye whose result claims a lost connection is still an orderly disconnect:
+ *          a client cannot make the router report its own goodbye as a loss.
+ **/
+TEST(RouterApplicationTest, a_goodbye_that_claims_a_lost_connection_is_reported_disconnected)
+{
+    AREG_EXPECT_IN_CHILD(check_goodbye(0u, true, areg::DisconnectReason::ClientConnectionLost););
+}
+
+/**
+ * \brief   A consumer's goodbye that claims to be lost is reported to its provider as disconnected.
+ **/
+TEST(RouterApplicationTest, a_goodbye_that_claims_a_lost_consumer_is_reported_disconnected)
+{
+    AREG_EXPECT_IN_CHILD(check_goodbye(0u, false, areg::DisconnectReason::ConsumerLost););
+}
+
 /**
  * \brief   System messages the router only accepts are not forwarded, nor is a message that is not
  *          executable, and neither is a connection response without a target; a connection response with a target reaches the target.

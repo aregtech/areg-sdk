@@ -35,7 +35,7 @@ import os
 import re
 import sys
 
-HEADER = re.compile(r'^==\s+([A-Za-z_][\w]*(?:\.[\w]+)?(?::[A-Za-z_][\w]*)?)\s*$')
+HEADER = re.compile(r'^==\s+([A-Za-z_]\w*(?:\.\w+)?(?::[A-Za-z_][\w-]*)?|[A-Za-z_][\w-]*)\s*$')
 MARKER = re.compile(r'//\s*TODO\(you\)\s+([A-Za-z_][\w]*)\s*:\s*(.*?)\s*$')
 
 # A filled body keeps its name. These two lines stand where the marker stood, so the
@@ -93,6 +93,17 @@ def note(line):
     return line.startswith(NOTE)
 
 
+def unquoted(text):
+    """The pattern a line holds: a JSON string literal, a trailing comma allowed, is decoded."""
+    if len(text) < 2 or not text.startswith('"'):
+        return text
+    try:
+        value = json.loads(text[:-1] if text.endswith(',') else text)
+    except ValueError:
+        return text
+    return value if isinstance(value, str) else text
+
+
 def read_lines(path):
     """The lines of a bodies file, or a refusal that says how to write it."""
     try:
@@ -106,16 +117,34 @@ def read_lines(path):
         fail('cannot read {}: {}'.format(path, problem))
 
 
+def section_name(found):
+    """The marker a HEADER match names: a "-" in the name is "_", as in a scenario's slots."""
+    head, colon, name = found.group(1).rpartition(':')
+    if not colon and '.' in name:
+        return name
+    return head + colon + re.sub(r'-+', '_', name)
+
+
 def blocks_of(lines):
     """The lines as [[name, lines]], the header line included; the first name is None."""
     blocks = [[None, []]]
     for line in lines:
         found = None if note(line) else HEADER.match(line)
         if found:
-            blocks.append([found.group(1), [line]])
+            blocks.append([section_name(found), [line]])
         else:
             blocks[-1][1].append(line)
     return blocks
+
+
+def same_marker(one, other):
+    """True when two section names differ only in that one names its file and the other
+    does not."""
+    if not one or not other or one == other:
+        return False
+    first, _, bare = one.rpartition(':')
+    second, _, also = other.rpartition(':')
+    return bare == also and not (first and second)
 
 
 def fold(lines, fixes):
@@ -128,6 +157,13 @@ def fold(lines, fixes):
             continue
         body = trim(list(text))
         hits = [block for block in blocks[1:] if block[0] == name]
+        alike = [block for block in blocks[1:] if same_marker(block[0], name)]
+        if not hits and len(alike) == 1:
+            hits = alike
+            if ':' not in name:
+                body[0] = hits[0][1][0]
+            hits[0][0] = section_name(HEADER.match(body[0]))
+            name = hits[0][0]
         if hits:
             hits[0][1] = body + hits[0][1][len(trim(list(hits[0][1]))):]
             blocks = [block for block in blocks if not any(block is h for h in hits[1:])]
@@ -151,7 +187,7 @@ def read_bodies(path, lines=None):
             continue
         found = HEADER.match(line)
         if found:
-            current = (found.group(1), [], number)
+            current = (section_name(found), [], number)
             sections.append(current)
         elif current is None:
             if line.strip():
@@ -365,36 +401,91 @@ def held_expectations(path, place):
     return scenario['procs'][place[1]].get('expect', [])
 
 
-def resolve(name, markers, where):
+def repair_line(name, where):
+    """How the section line a refusal names is renamed or removed, for the file it is in."""
+    if os.path.basename(where) == FIX_FILE:
+        return (' {} is kept until every section applies: its "== {}" line is renamed or '
+                'removed by a "== {}" search/replace block, sent with --edit --run.'
+                .format(FIX_FILE, name, FIX_FILE))
+    return (' Its "== {}" line is renamed or removed by a "== {}" search/replace block, sent '
+            'with the sections of {}.'.format(name, os.path.basename(where), FIX_FILE))
+
+
+def inside(mark, body):
+    """True when a marker place lies between the anchors of a written body place."""
+    return mark[0] == body[0] and body[1] < mark[1] < body[1] + body[3]
+
+
+def resolve(name, markers, where, expectations=()):
     """The one marker or written body this section names, or a refusal that says how
-    to say it."""
+    to say it. expectations are the scenario sections a near name may have meant."""
     wanted, _, bare = name.rpartition(':')
     places = markers.get(bare or name)
     if not places and '.' in name and ':' not in name:
         fail('{} names "{}", a file: it holds only "== <section>" lines, each followed by '
-             'its code. The "== <file>" and SEARCH/REPLACE form goes after --edit, not '
-             '--write'.format(where, name))
+             'its code. A "== <file>" line names a file of the project and a "<<<<<<< '
+             'SEARCH" block follows it'.format(where, name))
     if not places:
-        near = difflib.get_close_matches(bare or name, sorted(markers), 3, 0.6)
+        near = difflib.get_close_matches(bare or name,
+                                         sorted(set(markers) | set(expectations)), 3, 0.6)
         fail('{} names "{}", which is neither an open marker of this project nor a '
              'body it has written -- it is spelt differently, or the source it '
-             'belonged to was regenerated.{}'
+             'belonged to was regenerated.{}{}'
              .format(where, name,
                      ' Did you mean: {}?'.format(', '.join(near)) if near else
-                     ' gen_skeleton.py --todos lists every marker left.'))
+                     ' gen_skeleton.py --todos lists every marker left.',
+                     repair_line(name, where)))
     if wanted:
         places = [p for p in places
                   if os.path.basename(p[0]) == wanted or
                   p[0].replace(os.sep, '/').endswith('/' + wanted)]
         if not places:
-            fail('{} names "{}", and no {} carries a marker "{}"'
-                 .format(where, name, wanted, bare))
+            carried = sorted(other for other, held in markers.items()
+                             if any(os.path.basename(p[0]) == wanted or
+                                    p[0].replace(os.sep, '/').endswith('/' + wanted)
+                                    for p in held))
+            fail('{} names "{}", and no {} carries a marker "{}".{}{}'
+                 .format(where, name, wanted, bare,
+                         ' {} carries: {}.'.format(wanted, ', '.join(carried)) if carried
+                         else ' No file of that name carries a marker.',
+                         repair_line(name, where)))
     if len(places) > 1:
+        paths = [p[0] for p in places]
+        twice = sorted(set(path for path in paths if paths.count(path) > 1))
+        if twice:
+            fail('{} names "{}", which {} carries {} times, at lines {}: a marker or a body '
+                 'of one name is in a file once. Delete each copy but one in that file, '
+                 'then send the section again'
+                 .format(where, name, os.path.relpath(twice[0]).replace(os.sep, '/'),
+                         paths.count(twice[0]),
+                         ', '.join(str(p[1] + 1) for p in places if p[0] == twice[0])))
+        shown = [os.path.basename(p[0]) for p in places]
+        if len(set(shown)) < len(shown):
+            fail('{} names "{}", which {} files of one name carry: {}. {}'
+                 .format(where, name, len(places),
+                         ', '.join(os.path.relpath(p[0]).replace(os.sep, '/')
+                                   for p in places), unbuilt_note(places)))
         fail('{} names "{}", which {} files carry: {}. Name one as '
-             '"<file>:{}"'.format(where, name, len(places),
-                                  ', '.join(os.path.basename(p[0]) for p in places),
+             '"<file>:{}"'.format(where, name, len(places), ', '.join(shown),
                                   bare or name))
     return places[0]
+
+
+def unbuilt_note(places):
+    """Which directories of same-named sources src/CMakeLists.txt does not build."""
+    try:
+        with open(os.path.join('src', 'CMakeLists.txt'), encoding='utf-8') as handle:
+            cmake = handle.read()
+    except OSError:
+        cmake = ''
+    folders = sorted(set(os.path.relpath(os.path.dirname(p[0])).replace(os.sep, '/')
+                         for p in places))
+    stale = [f for f in folders
+             if cmake and not re.search(r'[\s(]{}/'.format(re.escape(f.split('/')[-1])), cmake)]
+    if stale:
+        return ('src/CMakeLists.txt builds none of {}: it is left from an application '
+                'generated before, and deleting it leaves one'.format(', '.join(stale)))
+    return 'Only one of these directories belongs to the application'
 
 
 def owner_calls_after(lines, index, extra):
@@ -435,6 +526,60 @@ def without_trailing_call(body, after):
     if not any(text.split('//')[0].strip() or '//' in text for text in kept):
         kept = ['// mOwner.{}() follows this body'.format(methods[0])]
     return methods[0], trim(kept)
+
+
+def generated_after(lines, index, extra):
+    """The code lines the generated code runs after the marker at `index`, up to the end
+    of the marker's block, whitespace folded; other bodies and preprocessor lines left out."""
+    pad = len(indent_of(lines[index]))
+    tail = []
+    inside = False
+    for line in lines[index + 1 + extra:]:
+        if BODY_OPEN.search(line) or BODY_END.search(line):
+            inside = bool(BODY_OPEN.search(line))
+            continue
+        code = line.split('//')[0].strip()
+        if inside or not code or DIRECTIVE.match(code):
+            continue
+        if len(indent_of(line)) < pad:
+            break
+        tail.append(' '.join(code.split()))
+    return tail
+
+
+# A line declaring a local object: a type, a name, then its initialiser or ";".
+DECLARATION = re.compile(r'^(?:const\s+)?(?!(?:return|delete|throw|goto|case|else|new)\b)'
+                         r'[A-Za-z_][\w:]*(?:<[^;]*>)?[\s*&]+[A-Za-z_]\w*\s*[({=;]')
+
+# A string literal. A copied mark() that only relabels a trail entry still repeats it.
+LITERAL = re.compile(r'"(?:[^"\\]|\\.)*"')
+
+
+def unlabelled(text):
+    """The line with the text of a mark() call blanked; any other line as it is."""
+    return LITERAL.sub('""', text) if text.startswith('mark(') else text
+
+
+def repeated_tail(body, tail):
+    """How the body repeats the first generated lines after its marker: (body without
+    them, count) when it ends with one or more of them, a mark() label aside; (None,
+    count) when it holds two or more of them elsewhere, or the first one elsewhere when
+    it declares a local; (body, 0) when it does not repeat them."""
+    code = [(number, ' '.join(text.split('//')[0].split())) for number, text in enumerate(body)]
+    code = [(number, text) for number, text in code if text]
+    texts = [text for _, text in code]
+    plain = [unlabelled(text) for text in texts]
+    shape = [unlabelled(text) for text in tail]
+    for count in range(min(len(tail), len(texts)), 0, -1):
+        if plain[len(plain) - count:] == shape[:count]:
+            kept = trim(body[:code[len(code) - count][0]])
+            return (kept if kept else ['//']), count
+    for count in range(len(tail), 1, -1):
+        if any(texts[at:at + count] == tail[:count] for at in range(len(texts) - count + 1)):
+            return None, count
+    if tail and DECLARATION.match(tail[0]) and tail[0] in texts:
+        return None, 1
+    return body, 0
 
 
 def indent_of(line):
@@ -499,7 +644,9 @@ def main():
     # applied once can be applied again after the body it wrote has been run.
     addressable = dict((name, list(places)) for name, places in markers.items())
     for name, places in written.items():
-        addressable.setdefault(name, []).extend(places)
+        held = addressable.setdefault(name, [])
+        held[:] = [mark for mark in held if not any(inside(mark, body) for body in places)]
+        held.extend(places)
     expectations, open_expect = expectations_of(args.scenarios)
     clash = sorted(set(addressable) & set(expectations))
     if clash:
@@ -515,16 +662,24 @@ def main():
     planned = []
     claimed = {}
     sources = {}
+    texts = {}
     doubled = []
+    copied = []
+    trailed = []
     forwarded = []
+    quoted = []
+    trimmed = {}
     expected = {}
     replaced = []
     changed = []
     dropped = 0
     for name, body in sections:
         if name in expectations:
-            expected[expectations[name]] = [text.strip() for text in body
-                                            if text.strip()]
+            lines = [text.strip() for text in body if text.strip()]
+            expected[expectations[name]] = [unquoted(text) for text in lines]
+            if expected[expectations[name]] != lines:
+                trimmed[name] = expected[expectations[name]]
+                quoted.append(name)
             if expected[expectations[name]] == ['[]'] and expectations[name][1] is not None:
                 expected[expectations[name]] = []
             if expectations[name][1] is None and len(expected[expectations[name]]) != 1:
@@ -538,7 +693,8 @@ def main():
                     changed.append(name)
             continue
         path, index, line, extra = resolve(name, addressable,
-                                           fix if name in fixed else args.bodies)
+                                           fix if name in fixed else args.bodies,
+                                           expectations)
         if (path, index) in claimed:
             fail('{} fills the same marker twice, as "{}" and as "{}"'
                  .format(args.bodies, claimed[(path, index)], name))
@@ -552,10 +708,23 @@ def main():
         if shorter is not None:
             forwarded.append('"{}" ends with mOwner.{}()'.format(name, shorter[0]))
             body = shorter[1]
+            trimmed[name] = body
         twice = sorted(set(OWNER_CALL.findall('\n'.join(text.split('//')[0]
                                                         for text in body))) & set(after))
         if twice:
             doubled.append('"{}" calls mOwner.{}()'.format(name, twice[0]))
+        if path not in texts:
+            with open(path, encoding='utf-8') as handle:
+                texts[path] = handle.read().splitlines()
+        tail = generated_after(texts[path], index, extra)
+        kept, count = repeated_tail(body, tail)
+        if kept is None:
+            copied.append('"{}" holds {} line(s) the generated code runs after it, from "{}"'
+                          .format(name, count, tail[0]))
+        elif count:
+            trailed.append('"{}" ends with {} line(s) from "{}"'.format(name, count, tail[0]))
+            body = kept
+            trimmed[name] = body
         again = any(where[:2] == (path, index)
                     for where in written.get(name.rpartition(':')[2], ()))
         if again:
@@ -570,6 +739,10 @@ def main():
              'every arrival would reach the owner twice. Leave the call out: the body '
              'holds only what the arrival means to the owner. Nothing was written'
              .format(args.bodies, '; '.join(doubled)))
+    if copied:
+        fail('{}: {}. The generated code runs those lines right after the body, so they '
+             'would run twice. Leave them out: the body holds only what is particular to '
+             'it, or one // line. Nothing was written'.format(args.bodies, '; '.join(copied)))
     stacked = stacked_lines(sections, all_expectations(args.scenarios, expected))
     if stacked:
         fail('{}: section "{}" logs {} lines of scenarios.json\'s expectations one after '
@@ -577,10 +750,21 @@ def main():
              'only when the check that compared it prints it: give each its own step '
              '(design.json "steps") or its own check, and print it after that check. '
              'Nothing was written'.format(args.bodies, stacked[0][0], stacked[0][1]))
+    if trailed:
+        print('  {} body(ies) end with the lines the generated code runs right after the '
+              'body; they are left out of each, in the source and in the bodies file, so '
+              'they run once: {}'
+              .format(len(trailed), '; '.join(trailed)))
     if forwarded:
         print('  {} body(ies) end with the mOwner call the generated code makes right '
-              'after the body; that last line is left out of each, so every arrival '
+              'after the body; that last line is left out of each, in the source and in '
+              'the bodies file, so every arrival '
               'reaches the owner once: {}'.format(len(forwarded), '; '.join(forwarded)))
+
+    if quoted:
+        print('  {} held JSON strings; a line of an expect_ section is the pattern itself, '
+              'so each is unquoted, in scenarios.json and in the bodies file'
+              .format(', '.join(quoted)))
 
     if expected and not args.dry_run:
         write_expectations(args.scenarios, expected)
@@ -627,6 +811,17 @@ def main():
         for number, name, count in landed:
             print('  {:<28} line {:<5} {} line(s)'.format(name, number, count))
 
+    # A body shortened above is kept shortened in the bodies file too, so the file and
+    # the source hold the same body.
+    if trimmed:
+        patch = [line for name, body in trimmed.items() for line in ['== ' + name] + body + ['']]
+        if folded is not None:
+            folded = (fold(folded[0], patch)[0], folded[1], folded[2])
+        elif not args.dry_run:
+            lines = fold(read_lines(args.bodies), patch)[0]
+            with open(args.bodies, 'w', encoding='utf-8') as handle:
+                handle.write('\n'.join(lines).rstrip('\n') + '\n')
+
     if folded is not None:
         if not args.dry_run:
             with open(args.bodies, 'w', encoding='utf-8') as handle:
@@ -646,8 +841,10 @@ def main():
                   'line [] makes it expect nothing'.format(', '.join(unread)))
 
     filled = set(claimed)
-    left = [(name, path) for name, places in sorted(markers.items())
-            for path, index, _, _ in places if (path, index) not in filled]
+    left = [(name, mark[0]) for name, places in sorted(markers.items()) for mark in places
+            if (mark[0], mark[1]) not in filled and not any(
+                inside(mark, body) and (body[0], body[1]) in filled
+                for body in written.get(name, []))]
     left += [(name, args.scenarios) for name in sorted(open_expect)
              if expectations[name] not in expected]
     print('{} of {} marker(s) filled{}{}'

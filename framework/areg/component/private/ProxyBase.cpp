@@ -1073,6 +1073,12 @@ void ProxyBase::_notify_listeners( areg::CallType listenKind, uint32_t listenInd
                 ++i;
             }
         }
+
+        // An attribute with no subscriber keeps its value but not a valid state.
+        if ((listeners.count == 0u) && (kind == areg::CallType::Attribute))
+        {
+            mProxyData.set_data_state(kind, index, areg::DataState::DataIsUnavailable);
+        }
     }
 
     // A client removed by an earlier callback is cleared in the snapshot and skipped.

@@ -17,7 +17,7 @@ names are kept as written.
 |---|---|---|
 | `Request foo(a)` | **must override** `void request_foo(a) final` | **calls** `request_foo(a)` |
 | ... it failed | - | **may override** `void request_foo_failed(areg::ResultType) final` |
-| `Response foo(b)` | **calls** `response_foo(b)` | **may override** `void response_foo(b) final` |
+| `Response foo(b)` | **calls** `response_foo(b)` | **may override** `void response_foo(b) final`; **subscribe** without asking `notify_on_response_foo(true)` |
 | `Broadcast bar(c)` | **calls** `broadcast_bar(c)` | **overrides** `void broadcast_bar(c) final`; **subscribe** `notify_on_broadcast_bar(true)` |
 | `Attribute Baz` (`T`) | `set_baz(v)`, `is_baz_valid()`, `invalidate_baz()` | read `baz(state)`; **override** `void on_baz_update(T Baz, areg::DataState state) final`; **subscribe** `notify_on_baz_update(true)` |
 
@@ -26,25 +26,19 @@ an enumeration, a structure and the service name keep the name the document give
 reachable as `<Name>::Thing`. The authoritative table, with the transform each kind of
 name goes through, is `20-service-interface.md` section 3.
 
-## A consumer that drives a scenario
+## A program that drives a scenario
 
-List it as `"steps"` of its interface in `design.json`: each step sends a request,
+A consumer that runs a sequence and then exits with its result, a test of the other
+programs or a batch client, lists it as `"steps"` of its interface in `design.json`:
+each step sends a request,
 awaits a response, broadcast or attribute, or waits some milliseconds. The generator
 writes the sequence, and the worksheet has one `step_<name>` check per awaiting step,
 which may call `fail("why")`, `stay()` or `go_to(Step::Name)`, so a scenario that
-branches fits it too. `gen_docs.py --example`
+branches fits it too. `fail("why")` logs `FAIL [step_<name>]: why` and ends the
+program with exit code 1, the line a scenario quotes for it. `gen_docs.py --example`
 shows three steps. An argument is written as the value reads and the generator spells
 it in C++: it quotes a `String` and qualifies a field of an enumeration, so
 `"mode": "Eco"` is enough. `"raw:<c++>"` passes C++ through.
-
-A value the parameter cannot take is refused before the build, rather than silently
-ignored by the provider while the step awaits an update nothing sends: a name that
-enumeration has no field of, or, where the legal values are a set, one outside the
-`"values"` the parameter lists.
-
-What such a consumer gives up after is `"driver"` of the same interface:
-`connect_seconds` and `reconnect_seconds`, 0 for never; leave `stall_ticks` out and
-it is derived. The generator declares them, so no marker asks for one.
 
 ## Timer and log
 

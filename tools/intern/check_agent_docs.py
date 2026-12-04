@@ -136,14 +136,14 @@ def is_ours(ref, here):
 CONSISTENT = [
     ('transient connection states name Failed',
      ['ConnectionLost', 'Failed'],
-     ['AGENTS.md', 'docs/agent/00-cheatsheet.md', 'docs/agent/31-consumer.md',
+     ['docs/agent/00-cheatsheet.md', 'docs/agent/31-consumer.md',
       'docs/agent/51-debug.md']),
     ('terminal connection states name both',
      ['Rejected', 'Shutdown'],
-     ['AGENTS.md', 'docs/agent/00-cheatsheet.md', 'docs/agent/31-consumer.md']),
+     ['docs/agent/00-cheatsheet.md', 'docs/agent/31-consumer.md']),
     ('the role name rule is stated exactly',
      ['character for character'],
-     ['AGENTS.md', 'docs/agent/32-model.md']),
+     ['docs/agent/32-model.md', 'docs/agent/51-debug.md']),
 ]
 
 

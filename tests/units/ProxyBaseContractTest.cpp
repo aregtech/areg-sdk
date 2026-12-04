@@ -1100,6 +1100,58 @@ TEST(ProxyBaseContractTest, repeated_subscription_sends_the_current_state_only_w
 }
 
 /**
+ * \brief   An attribute update that arrives after the last subscriber left keeps the attribute
+ *          invalid, so the next subscription is first told invalid, not an old value.
+ **/
+TEST(ProxyBaseContractTest, attribute_update_without_subscriber_leaves_the_next_subscription_invalid)
+{
+    EventTestDispatcher owner(String("ProxyContractLateUpdateThread"));
+    ASSERT_TRUE(owner.start_ready());
+    EventTestRun run(owner);
+    ContractListener listener;
+    std::shared_ptr<ProxyBase> proxy;
+    ASSERT_TRUE(owner.invoke([&listener, &proxy, &owner]()
+        {
+            proxy = ProxyBase::acquire_proxy(String("ProxyContractProvider"), INTERFACE, listener, ContractProxy::create, owner);
+            ContractProxy & contract{ *static_cast<ContractProxy*>(proxy.get()) };
+            const StubAddress server(INTERFACE, String("ProxyContractProvider"), owner.name());
+            const Channel channel(static_cast<uint32_t>(owner.address()), server.source(), COOKIE_LOCAL);
+            contract.service_connection_updated(server, channel, ServiceConnectionState::Connected);
+            contract.set_notification(CallType::Attribute, 0u, &listener, false);
+        }));
+    ASSERT_NE(nullptr, proxy);
+    ASSERT_TRUE(owner.barrier());
+    ASSERT_EQ(1u, listener.mNotifications.size());
+
+    DataState subscribed{ DataState::DataIsUndefined };
+    DataState late{ DataState::DataIsUndefined };
+    ASSERT_TRUE(owner.invoke([&listener, &proxy, &subscribed, &late]()
+        {
+            ContractProxy & contract{ *static_cast<ContractProxy*>(proxy.get()) };
+            contract.set_state(CallType::Attribute, 0u, DataState::DataIsOK);
+            contract.notify_listeners(CallType::Attribute, 0u, ResultType::DataOK, SEQUENCE_NUMBER_NOTIFY);
+            subscribed = contract.attribute_state();
+            contract.clear_notification(CallType::Attribute, 0u, &listener);
+            contract.set_state(CallType::Attribute, 0u, DataState::DataIsOK);
+            contract.notify_listeners(CallType::Attribute, 0u, ResultType::DataOK, SEQUENCE_NUMBER_NOTIFY);
+            late = contract.attribute_state();
+            contract.set_notification(CallType::Attribute, 0u, &listener, false);
+        }));
+    ASSERT_TRUE(owner.barrier());
+    EXPECT_EQ(DataState::DataIsOK, subscribed);
+    EXPECT_EQ(DataState::DataIsUnavailable, late);
+    ASSERT_EQ(3u, listener.mNotifications.size());
+    EXPECT_EQ(ResultType::DataOK, std::get<1>(listener.mNotifications[1]));
+    EXPECT_EQ(ResultType::DataInvalid, std::get<1>(listener.mNotifications[2]));
+
+    ASSERT_TRUE(owner.invoke([&listener, &proxy]()
+        {
+            proxy->free_proxy(listener);
+            proxy.reset();
+        }));
+}
+
+/**
  * \brief   A repeated subscription of a response sends the response only when its data is valid;
  *          a request has no subscription to set or clear.
  **/

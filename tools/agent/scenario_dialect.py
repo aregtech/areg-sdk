@@ -20,8 +20,12 @@ FILL_HOLE = ('Fill it in fix.txt with one line the lead prints while '
 # A lead that finishes before the stop can match.
 HOLD_THE_LEAD = ('hold it there with a {"name": "...", "wait": <ms>} step in '
                  'design.json, right after the step whose output the stop matches')
-HOLD_THE_LEAD_LATE = ('add a {"name": "...", "wait": 300} step in design.json '
+HOLD_THE_LEAD_LATE = ('add a {"name": "...", "wait": 1000} step in design.json '
                       'right after the step whose output the stop matches')
+
+# A stop on a step the lead never began.
+STEP_SKIPPED = ('a go_to jumped past it, or the steps ended before it. A go_to from a step '
+                'before it lands on it or before it; a branch of your own goes after it')
 
 # A router port served by a process that is not the project's own router.
 FOREIGN_ROUTER = ('a router from another areg build is not supported and the mismatch '

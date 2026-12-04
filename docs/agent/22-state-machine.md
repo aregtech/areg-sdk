@@ -92,10 +92,11 @@ Everything this page describes has a field: `"submachines"` and a state's
 `"do"`. A guard is `[left, "lt", right]`, or `{"all": [...]}`, `{"any": [...]}`,
 `{"not": ...}` nested as deep as it needs; each operand is a bare declared name, or
 `param:`/`attr:`/`const:`/`lit:`/`raw:` when it has to be spelled out, as is a `"set"`
-value: `"raw:mAttrTries + 1"` counts.
+value. In `raw:` an attribute is `mAttrX`, a constant or trigger parameter its own name:
+`"raw:mAttrTries + 1"` counts. An action's `"args"` take the same forms, and the
+text of a String is written bare and quoted for you: `"lit:wrong PIN"`.
 
-This page is what a machine *means*. The rest of it still applies, and a document you
-were handed is read with the same rules.
+A document you were handed is read with this page's rules.
 
 **State names are unique across the whole document, not per level.** Every level is
 flattened into one C++ enumeration, so a substate of one composite collides with a
@@ -113,7 +114,7 @@ of them are optional:
 | `"types"` | any `"type"`; spelled as in `21-data-types.md` |
 | `"attributes"` | a `"set"` key, and an attribute operand of a guard |
 | `"events"` | `"on"` of an event, `{"send": ...}`, `"final_event"` |
-| `"timers"` | `"on"` of a timer, `"start X"` (fires `"repeat"` times, default 1; 0 if its state stays and leaves on it) / `"stop X"` |
+| `"timers"` | `"on"` of a timer, `"start X"` (fires `"repeat"` times, default 1; 0 if its state stays and leaves on it; ignored while X runs: `"stop X", "start X"` restarts it) / `"stop X"` |
 | `"triggers"`, `"actions"`, `"conditions"` | `"on"` of a trigger, `{"call": ...}`, a guard's `{"call": ...}` |
 | `"constants"` | a constant operand of a guard |
 | `"states"` | every `"to"` |
@@ -174,7 +175,9 @@ A document using a marker states `FormatVersion="1.2.0"`; one that does not stay
 
 **A restored state re-runs its `entry`.** That is what decides where the resume
 actions go: anything that must not happen twice belongs on the transition into the
-marker, not on the entry of the stage being resumed.
+marker, not on the entry of the stage being resumed. A timer the entry starts and the
+exit stops restarts whole; to keep the time left, an interface `"timers"` entry's
+`start_<name>(ms)` takes it.
 
 **A phase a consumer watches is published from each state's `entry` by one action
 that takes it**: `{"call": "publish_phase", "args": {"phase": "lit:<Enum>::<Value>"}}`,
@@ -199,8 +202,7 @@ Without `OnFinal` a finished level simply stops and nothing follows.
 **Keep the nested `Final` empty.** The self-event runs only after the step that reached
 the `Final` has settled, so an operation on the nested `Final` runs while the machine is
 still inside the composite. Put the work on the transition out. The wrong placement is rule `108`, reported by `check_contract.py`
-and by the generator; `explain_rule.py 108` gives the whole rule. Working project, both
-kinds in one document: `recipes/06-state-machine/`.
+and by the generator; `explain_rule.py 108` gives the whole rule.
 
 ### Events the machine sends itself; entering a nested state
 
@@ -223,19 +225,22 @@ the project already holds, named by `"path"` from the project root and not repea
            {"name": "RETRYING", "submachine": "Inner", "final_event": "RetryDone"}]
 ```
 
-- **Each hosting state runs its own instance**, started at its initial state on entry
-  and stopped on exit. Its attributes keep their value between visits: to count per
-  visit, the `entry` of its initial state sends an event, and a transition of that
-  state on it, with no `to`, sets the count to `lit:0`. A host transition cannot.
+- **Each hosting state runs its own instance**, started at its initial state on entry,
+  after the state's own `entry`, and stopped on exit. Its attributes keep their value
+  between visits: to count per visit, the `entry` of its initial state sends an event,
+  and a transition of that state on it, with no `to`, sets the count to `lit:0`. A host
+  transition cannot.
 - **Its triggers are called on the host**: `mFsm.<trigger>(...)` reaches the active
-  instance, `mFsm.<trigger>_<state>(...)` one state's, as the worksheet spells them. A
-  host declaring the same trigger keeps only the second form.
+  instance, `mFsm.<trigger>_<state>(...)` one state's; with no such state active it
+  returns `false`. A refusal with a reason per state is a host trigger the body raises
+  then: a transition of each other state, with no `to`, whose action answers. A host
+  declaring the same trigger keeps only the second form: the generator's "forwarder
+  name collision" warning says so and is harmless.
 - **Reaching its `Final` raises the host's `final_event`**, which carries no outcome:
   when the host must know how it ended, a hosted action records it and a host
   condition reads it.
-- **The provider implements the hosted actions and conditions once**, beside the
-  host's; one body serves every instance. What differs between places belongs to the
-  host's transitions.
+- **The provider implements the hosted actions and conditions once**: one body serves
+  every instance. What differs between places belongs to the host's transitions.
 
 A hosted major version past the pinned `"version"` does not compile.
 
@@ -286,18 +291,16 @@ entry with `{"call": "is_ready"}`.
 ## Knowing when it finished
 
 ```cpp
-#include "areg/appbase/Application.hpp"
-
 class GateProvider : ..., private GateFSM::FinalObserver
 {
     void on_fsm_final(GateFSM & /*machine*/, const char * const /*finalState*/) final
-    {   areg::Application::signal_quit(); }
+    {   quit_with(0); }
 };
 ```
 
-Register it with `mFsm.set_final_observer(this)`. Where the project defines
-`quit_with()`, which every scaffolded one does, that is the call here instead:
-`signal_quit()` past it is reported as P-18.
+Register it with `mFsm.set_final_observer(this)`. Every scaffolded project defines
+`quit_with()`, and `signal_quit()` past it is reported as P-18. A project without it
+calls `areg::Application::signal_quit()` (`areg/appbase/Application.hpp`).
 
 ## CMake
 
@@ -317,7 +320,6 @@ taking the same arguments. `build_project.py --spec` writes both.
 - Never edit `*FSM.*`, `*ActionHandler.*` or `*Defs.*`. Change the `.fsml`.
 - Never target a `Kind="Start"`, nor a `Kind="History"` from inside its own level.
 - Never leave a trigger that carries a request without a transition in a state the
-  machine can be in. The stimulus is dropped, no action answers the caller, and the
-  consumer waits until its deadline for a response that was never sent. A state that
-  should turn the request down still needs its own transition, calling that request's
-  own refusal action.
+  machine can be in, unless the request body answers when the trigger returns `false`.
+  Otherwise the stimulus is dropped, no action answers the caller, and the consumer
+  waits until its deadline for a response that was never sent.

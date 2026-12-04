@@ -78,7 +78,7 @@ if ( gAnswered.fetch_add( 1 ) + 1 == _expected )
 
 **Never sleep to wait for an answer.** A sleep long enough to be reliable makes the
 suite slow, and a sleep short enough to be fast makes it flaky. The count is the
-signal. `AGENTS.md` section 6 forbids blocking in a handler, and a test handler is a
+signal. `check_contract.py` reports blocking in a handler (P-06), and a test handler is a
 handler.
 
 **Give the test a timeout from outside**, so a component that never answers fails
@@ -110,7 +110,7 @@ whenever a rule, a calculation or a state decision can be lifted out of a handle
 `run_scenarios.py` starts the processes, matches the expected lines and checks the
 exit codes. It is documented in `53-scenarios.md`; a `scenarios.json` beside the project
 is what an agent runs to prove the application works. Use it for anything that needs
-`mtrouter`, two processes, or a real log database.
+`mtrouter`, several processes, or a real log database.
 
 ## 5. Wiring the project's own CI
 

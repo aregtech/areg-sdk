@@ -45,8 +45,10 @@ pair. `quit_with()` and `_exitCode` come from the generated `main.cpp`.
   a stream nothing is ever written to, or one already at its end. A loop that quits
   when `getline` returns false shuts the service down within milliseconds, and every
   peer waits for a provider that has already gone, with no error to read.
-- **The `atexit` handler ends the process with its exit code** once `main()` returns,
-  while the reading thread may still be blocked in `getline`.
+- **The `atexit` handler ends the process with its exit code** once `main()` returns.
+  The reading thread is still blocked in `getline` and holds standard input; on Linux
+  a normal exit waits for it and never ends, and so does `std::fflush(nullptr)`. The
+  handler flushes `stdout` and nothing else.
 
 ---
 
@@ -56,27 +58,23 @@ One line, one call. Each `<<` is a write of its own, so `std::cout << "bay " << 
 two threads mixes their lines and a test matches neither. `std::printf("bay %u ready\n", n);` is one
 call.
 
-`std::printf` needs no include in a generated file: `areg/base/String.hpp` brings
+`std::printf` needs no include in a component file the tools wrote: `areg/base/String.hpp` brings
 `<cstdio>`. Output to a pipe is buffered; `std::fflush(stdout)` after a line a test waits for.
+A `GLOBAL_INFO` line goes to the program's log file (`34-logging.md`), not to the console:
+what a person reads there is printed. A failure is logged with `GLOBAL_ERR` when the program
+logs; when it does not, it is printed, one line like any result.
 
 ---
 
 ## 3. Testing it
 
-A scenario (`53-scenarios.md`) writes the command with `stdin`, on the lead of a
-scenario of its own; on any other process the command is read at once and that process
-quits before its peers are served. The scenario is a block of the bodies call, and a
-regeneration keeps it:
+A scenario writes the command with `stdin`, on the lead of a scenario of its own; on
+any other process the command is read at once and that process quits before its peers
+are served. The scenario is a block of the bodies call, and a regeneration keeps it:
 
 ```text
-== scenarios.json
-<<<<<<< SEARCH
-  "scenarios": [
-=======
-  "scenarios": [
-    { "name": "quit", "router": true, "timeout": 30,
-      "procs": [ { "binary": "myprovider", "lead": true, "stdin": ["quit"], "exit": 0 } ] },
->>>>>>> REPLACE
+== scenario quit
+{"router": true, "timeout": 30, "procs": [{"binary": "myprovider", "lead": true, "stdin": ["quit"], "exit": 0}]}
 ```
 
 `expect` matches what a process prints as well as what it logs. A process with no

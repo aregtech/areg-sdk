@@ -119,8 +119,8 @@ step 10: rinse 1 filled at attempt 1, wash not run again, quick done
 step 11: retry refused, no fault
 ```
 
-Then exit. **Exit code 0 if every expectation held, non-zero otherwise**, printing
-which step failed. The simulated user must survive the controller being started after
+Then exit. **Exit code 0 if every expectation held, non-zero otherwise**.
+The simulated user must survive the controller being started after
 it.
 
 ### Proving it

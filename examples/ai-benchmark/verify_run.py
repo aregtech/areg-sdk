@@ -19,9 +19,12 @@ import copy
 import json
 import os
 import re
+import shutil
+import signal
 import statistics
 import subprocess
 import sys
+import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -46,6 +49,12 @@ LOSS_LATENCY = 0.25
 LOSS_TEARDOWN = 3.0
 # Lines of the lead's own output a failed loss point keeps as its evidence.
 LOSS_TAIL_LINES = 8
+# Seconds the frozen-peer point gives the peer to register before it is frozen.
+FROZEN_SETTLE = 3.0
+# Seconds from the start of the rest to the kill of the frozen peer.
+FROZEN_KILL = 1.5
+# Seconds run_scenarios waits between two processes it starts.
+RUN_DELAY = 0.5
 CPU_LIMIT = run_scenarios.CPU_LIMIT
 # The least time, in seconds, a normal run of a task with stated timing can take: half
 # of what its own waits add up to, so only a run that skips the timed work falls below.
@@ -85,8 +94,8 @@ REQUIREMENTS = {
 # How a task names its programs, and how an agent reports its checklist.
 PROGRAMS_RE = re.compile(r'\b(two|three|four|five)\s+separate\s+programs\b', re.IGNORECASE)
 PROGRAM_COUNT = {'two': 2, 'three': 3, 'four': 4, 'five': 5}
-CLAIM_RE = re.compile(r'acceptance items passing\s*\|([^|\n]*)', re.IGNORECASE)
-COUNT_RE = re.compile(r'(\d+)\s+of\s+(?:the\s+)?(\d+)')
+CLAIM_RE = re.compile(r'\|\s*\**acceptance\b[^|\n]*\|([^|\n]*)', re.IGNORECASE)
+COUNT_RE = re.compile(r'(\d+)(?:\s+of\s+(?:the\s+)?|\s*/\s*)(\d+)')
 # The lines a task says its programs print: a fenced block with the info string "lines".
 LINES_RE = re.compile(r'^```lines[ \t]*\n(.*?)^```', re.MULTILINE | re.DOTALL)
 PLACEHOLDER_RE = re.compile(r'<[^<>]+>')
@@ -178,6 +187,11 @@ SECTION_RE = re.compile(r'^== (\S+)[ \t]*$', re.MULTILINE)
 STRING_RE = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
 COMMENT_RE = re.compile(r'//[^\n]*|/\*.*?\*/', re.DOTALL)
 CODE_NUMBER_RE = re.compile(r'(?<![\w.])(\d+(?:\.\d+)?)[uUlLfF]*(?![\w.])')
+# A number written as an operand of a comparison, on either side of it.
+OPERAND_RE = re.compile(r'(?<![<>=!-])(?:==|!=|<=|>=|<|>)(?![<>=])'
+                        r'\s*\(?\s*(\d+(?:\.\d+)?)[uUlLfF]*(?![\w.])'
+                        r'|(?<![\w.])(\d+(?:\.\d+)?)[uUlLfF]*\s*\)?\s*'
+                        r'(?<![<>=!-])(?:==|!=|<=|>=|<|>)(?![<>=])')
 TEXT_NUMBER_RE = re.compile(r'(?:([A-Za-z_]+)\s+)?(?<![\w.])(\d+(?:\.\d+)?)(?![\w.])')
 SECONDS_RE = re.compile(r'\s*seconds?\b', re.IGNORECASE)
 STEP_PREFIX_RE = re.compile(r'\bstep\s+\d+\s*:', re.IGNORECASE)
@@ -187,6 +201,8 @@ COMPARED_STRING_RE = re.compile(
     r'(?:==|!=)\s*(?:[\w:]+\s*[({]\s*)?"((?:[^"\\\n]|\\.)*)"'
     r'|"((?:[^"\\\n]|\\.)*)"\s*[)}]?\s*(?:==|!=)'
     r'|\b(?:find\w*|compare|starts_with|ends_with|contains)\s*\(\s*"((?:[^"\\\n]|\\.)*)"')
+# A function the bodies define that returns bool: a string passed to it is compared.
+BOOL_HELPER_RE = re.compile(r'\bbool\s+(\w+)\s*\(')
 
 
 def body_sections(text):
@@ -234,8 +250,25 @@ def stated_values(body, wanted):
     return stated
 
 
-def compared_values(bodies, untils):
-    """Every number these bodies' code or compared strings hold, and every step value."""
+def helper_strings(body, helpers):
+    """The strings passed, in any position, to a call of one of these functions."""
+    if not helpers:
+        return []
+    masked = STRING_RE.sub(lambda found: '"' + 'x' * len(found.group(1)) + '"', body)
+    texts = []
+    for found in re.finditer(r'\b(?:{})\s*\('.format('|'.join(map(re.escape, helpers))),
+                             masked):
+        depth, end = 1, found.end()
+        while end < len(masked) and depth:
+            depth += {'(': 1, ')': -1}.get(masked[end], 0)
+            end += 1
+        texts += STRING_RE.findall(body[found.end():end])
+    return texts
+
+
+def compared_values(bodies, untils, helpers=()):
+    """Every number these bodies' code or compared strings hold, and every step value;
+    helpers are the bool functions the bodies define, whose string arguments are compared."""
     found = []
     for body in bodies:
         body = COMMENT_RE.sub('', body)
@@ -244,8 +277,19 @@ def compared_values(bodies, untils):
         for groups in COMPARED_STRING_RE.findall(body):
             found += [number(value) for text in groups
                       for _, value in TEXT_NUMBER_RE.findall(text)]
+        found += [number(value) for text in helper_strings(body, helpers)
+                  for _, value in TEXT_NUMBER_RE.findall(text)]
     return found + [number(value) for text in untils
                     for value in re.findall(r'\d+(?:\.\d+)?', text)]
+
+
+def operand_values(bodies):
+    """Every number these bodies compare as an operand."""
+    found = []
+    for body in bodies:
+        code = STRING_RE.sub('""', COMMENT_RE.sub('', body))
+        found += [number(left or right) for left, right in OPERAND_RE.findall(code)]
+    return found
 
 
 def read_text(path):
@@ -266,19 +310,36 @@ def read_json(path):
         return {}
 
 
-def judge_checked(wanted, bodies_text, design):
-    """Each fixed value a printed task line states is sent or compared by the steps it ends."""
+def driver_files(design, root='src'):
+    """The file names of the program whose consumer runs the steps, or an empty set."""
+    wanted = set('{}Consumer.cpp'.format(spec.get('name', ''))
+                 for spec in design.get('interfaces') or [] if spec.get('steps'))
+    for _, _, names in os.walk(root):
+        if wanted & set(names):
+            return set(names)
+    return set()
+
+
+def judge_checked(wanted, bodies_text, design, files=()):
+    """Each fixed value a printed task line states is sent or compared by the steps it ends.
+
+    files are the names of the files of the program that runs the steps: a number its
+    sections compare as an operand counts as well.
+    """
     if not wanted:
         return result('checked', None, 'the task names no printed lines')
     if bodies_text is None:
         return result('checked', None, 'no bodies.txt: the step bodies cannot be read')
     sections = body_sections(bodies_text)
+    helpers = sorted(set(BOOL_HELPER_RE.findall(COMMENT_RE.sub('', bodies_text))))
     order = step_order(design)
     position = {'step_' + name: index for index, (name, _) in enumerate(order)}
     short = {name: name.rpartition(':')[2] for name in sections}
     printing = sorted((name for name in sections if stated_values(sections[name], wanted)),
                       key=lambda name: position.get(short[name], -1))
     shared = [body for name, body in sections.items() if short[name] == 'consumer_state']
+    program = operand_values([body for name, body in sections.items()
+                              if ':' in name and name.partition(':')[0] in files])
     unchecked = []
     begin = 0
     for name in printing:
@@ -290,9 +351,15 @@ def judge_checked(wanted, bodies_text, design):
             untils = [value for _, values in span for value in values]
         else:
             bodies, untils = list(sections.values()), []
-        have = compared_values(bodies, untils)
+        have = (compared_values(bodies, untils, helpers)
+                + (program if short[name] in position else []))
         missing = []
+        stated = set()
         for word, value, *millis in stated_values(sections[name], wanted):
+            # One value stated twice in a line, as "20 frames, 1 to 20", is one comparison.
+            if value in stated:
+                continue
+            stated.add(value)
             near = [value] + millis + ([str(int(value) - 1), str(int(value) + 1)]
                                        if value.isdigit() and int(value) >= 10 else [])
             match = next((one for one in near if one in have), None)
@@ -325,7 +392,8 @@ def judge_timing(least, lead_time):
 def claim_counts(cell):
     """("n of m" shown by output, "c of k" of the (code) items or None) of one report
     cell, or None when it holds no count."""
-    counts = list(COUNT_RE.finditer(cell))
+    counts = [found for found in COUNT_RE.finditer(cell)
+              if not cell[found.end():].lstrip().lower().startswith('scenario')]
     if not counts:
         return None
     code = next((found for found in counts[1:]
@@ -353,28 +421,117 @@ def claimed(run_dir):
     return claims[-1] if claims else (None, None)
 
 
-def run(scenario, build_dirs):
-    """Runs one scenario. Returns (passed, detail, observed, wall, cpu)."""
+# The folder under which a failed probe run keeps its process logs, set by main().
+PROBE_LOGS = [None]
+
+
+def kept_note(kept):
+    """Where the logs of a failed probe run were kept, or nothing."""
+    folder = os.path.join(PROBE_LOGS[0], kept) if PROBE_LOGS[0] else None
+    return '; logs: ' + folder if folder and os.path.isdir(folder) else ''
+
+
+def run(scenario, build_dirs, kept=None):
+    """Runs one scenario. Returns (passed, detail, observed, wall, cpu).
+
+    With kept, a failed run's process logs stay in PROBE_LOGS/<kept>, the first
+    failure of that name only.
+    """
     observed = {}
+    spool = os.path.join(PROBE_LOGS[0], '.current') if kept and PROBE_LOGS[0] else None
     before = run_scenarios.child_cpu()
     started = time.time()
     passed, _, detail = run_scenarios.run_scenario(scenario, build_dirs, False, True,
-                                                   observed)
+                                                   observed, keep=spool)
     wall = time.time() - started
     cpu = None if before is None else run_scenarios.child_cpu() - before
+    if spool:
+        target = os.path.join(PROBE_LOGS[0], kept)
+        logs = os.path.join(spool, re.sub(r'[^\w.-]', '_', scenario.get('name', 'unnamed')))
+        if not passed and not os.path.exists(target) and os.path.isdir(logs):
+            shutil.move(logs, target)
+        shutil.rmtree(spool, ignore_errors=True)
     return passed, detail, observed, wall, cpu
 
 
 def normal_scenario(document):
-    """The first scenario with two or more processes, no stop, and a lead that exits 0."""
+    """The scenario with two or more processes, no stop, and a lead that exits 0.
+
+    The generated "smoke" is taken when it is one, else the first such scenario: a
+    start-order scenario of the agent's, listed first, is not the normal run.
+    """
+    found = []
     for scenario in document.get('scenarios') or []:
         procs = scenario.get('procs') or []
         if len(procs) < 2 or scenario.get('stop'):
             continue
         lead = next((p for p in procs if p.get('lead')), procs[-1])
         if lead.get('exit') == 0 and not lead.get('stdin'):
-            return scenario
+            found.append(scenario)
+    return next((s for s in found if s.get('name') == 'smoke'), found[0] if found else None)
+
+
+def driver_binaries(design):
+    """The executable suffixes of the programs that drive the scenario, from design.json.
+
+    A "programs" block names them by its driving components; without one the
+    generated application drives it from its consumer.
+    """
+    programs = design.get('programs') if isinstance(design, dict) else None
+    if not programs:
+        return ['consumer']
+    return [program.get('name') for program in programs if isinstance(program, dict)
+            and any(isinstance(c, dict) and c.get('drives')
+                    for c in program.get('components') or [])]
+
+
+def driven_lead(scenario, design):
+    """The scenario with its lead on the process of the driving program.
+
+    The probes run that process alone, start it first and take its peers away; a lead
+    the agent moved to a server would make them test the server instead. Unchanged when
+    no process, or more than one, is of a driving program.
+    """
+    names = [n for n in driver_binaries(design) if n]
+    procs = scenario.get('procs') or []
+    hits = [i for i, p in enumerate(procs)
+            if any(p.get('binary', '') == n or p.get('binary', '').endswith('_' + n)
+                   for n in names)]
+    current = next((i for i, p in enumerate(procs) if p.get('lead')), len(procs) - 1)
+    if len(hits) != 1 or hits[0] == current:
+        return scenario
+    moved = copy.deepcopy(scenario)
+    for index, spec in enumerate(moved['procs']):
+        spec.pop('lead', None)
+        if index == hits[0]:
+            spec['lead'] = True
+    return moved
+
+
+# The binary the run's own loss scenario takes away, set by main(); None: the first other.
+LOST_BINARY = [None]
+
+
+def lost_binary(document):
+    """The binary the first scenario with a "stop" stops: the loss the run proves."""
+    for scenario in document.get('scenarios') or []:
+        stops = scenario.get('stop')
+        stops = stops if isinstance(stops, list) else [stops] if stops else []
+        for stop in stops:
+            name = stop.get('proc') if isinstance(stop, dict) else None
+            for spec in scenario.get('procs') or []:
+                if name in (spec.get('name'), spec.get('binary')):
+                    return spec.get('binary')
     return None
+
+
+def loss_peer(procs, lead):
+    """The process the loss probes take away: the one the run's loss scenario stops, when
+    the normal scenario has it once and it is not the lead, else the first other process.
+    """
+    lost = [p for p in procs if p is not lead and LOST_BINARY[0]
+            and p.get('binary') == LOST_BINARY[0]]
+    return lost[0] if len(lost) == 1 else next(p for p in procs if p is not lead)
 
 
 def processes(scenario, keep_checks=True):
@@ -427,13 +584,15 @@ def probe_repeat(scenario, build_dirs, count):
     """The normal scenario, count times.
 
     Returns (result, lead times, CPU loads, the outputs of the first passing run, or
-    of the first run when none passed).
+    of the first run when none passed, the lead's end on the clock of a stop).
     """
-    passes, leads, loads, first, outputs = 0, [], [], None, None
+    passes, leads, loads, first, outputs, ends = 0, [], [], None, None, []
+    procs = scenario['procs']
+    name = run_scenarios.proc_name(next((p for p in procs if p.get('lead')), procs[-1]))
     for index in range(count):
         progress('repeat: run {} of {}{}'.format(
             index + 1, count, ', {:.0f}s each'.format(leads[-1]) if leads else ''))
-        passed, detail, observed, wall, cpu = run(scenario, build_dirs)
+        passed, detail, observed, wall, cpu = run(scenario, build_dirs, 'repeat')
         if outputs is None or (passed and not passes):
             outputs = observed.get('outputs') or {}
         if not passed:
@@ -442,25 +601,40 @@ def probe_repeat(scenario, build_dirs, count):
         passes += 1
         if observed.get('elapsed') is not None:
             leads.append(observed['elapsed'])
+        if (observed.get('ended_at') or {}).get(name) is not None:
+            ends.append(observed['ended_at'][name])
         if cpu is not None and wall > 0:
             loads.append(cpu / wall)
     evidence = '{} of {} passed'.format(passes, count)
     if first:
-        evidence += '; first failure: ' + first
-    return result('repeat', passes == count, evidence), leads, loads, outputs or {}
+        evidence += '; first failure: ' + first + kept_note('repeat')
+    return result('repeat', passes == count, evidence), leads, loads, outputs or {}, ends
 
 
-def probe_start_order(scenario, build_dirs):
-    """The normal scenario with the lead started first and the rest after a delay."""
-    progress('start-order: the rest start {:.0f}s after the lead'.format(START_DELAY))
+def start_order_procs(scenario):
+    """The processes of the start-order probe: the lead first, the rest START_DELAY later,
+    judged by the lead's lines and every exit code."""
     procs, lead = processes(scenario)
     lead['delay'] = START_DELAY
-    order = [lead] + [p for p in procs if p is not lead]
+    for spec in procs:
+        if spec is not lead:
+            spec.pop('expect', None)
+            spec.pop('reject', None)
+    return [lead] + [p for p in procs if p is not lead]
+
+
+def probe_start_order(scenario, build_dirs, normal_passed):
+    """The normal scenario with the lead started first and the rest after a delay."""
+    if not normal_passed:
+        return result('start-order', None, 'not evaluated: no passing normal run to start '
+                      'out of order')
+    progress('start-order: the rest start {:.0f}s after the lead'.format(START_DELAY))
+    order = start_order_procs(scenario)
     timeout = float(scenario.get('timeout', 60)) + START_DELAY
     passed, detail, _, _, _ = run(variant(scenario, 'start-order', order, timeout),
-                                  build_dirs)
-    return result('start-order', passed, 'the rest started {:.0f}s after the lead: {}'
-                  .format(START_DELAY, detail))
+                                  build_dirs, 'start-order')
+    return result('start-order', passed, 'the rest started {:.0f}s after the lead: {}{}'
+                  .format(START_DELAY, detail, '' if passed else kept_note('start-order')))
 
 
 def judge_no_peer(name, observed):
@@ -506,13 +680,16 @@ def judge_loss_point(label, at, name, observed):
             label, observed.get('verdict') or 'no exit code')
     fired = [action.get('fired_at') for action in observed.get('actions') or []]
     killed = fired[0] if fired and fired[0] is not None else at
-    if code == 0 and elapsed < killed + LOSS_LATENCY:
+    ended_at = observed.get('ended_at') or {name: elapsed}
+    # The end of the lead on the clock of the stop, which starts once every process has.
+    finished = ended_at.get(name)
+    finished = elapsed if finished is None else finished
+    if code == 0 and finished < killed + LOSS_LATENCY:
         # The loss never reached the process before it finished its work, so this
         # point proves nothing.
         return False, False, '{} finished at {:.2f}s, before the loss at {:.2f}s ' \
-            'reached it'.format(label, elapsed, killed)
+            'reached it'.format(label, finished, killed)
     stopped = set(observed.get('stopped') or [])
-    ended_at = observed.get('ended_at') or {name: elapsed}
     survivors = sorted((who for who in ended_at if who not in stopped),
                        key=lambda who: (ended_at[who] is None, ended_at[who] or 0))
     allowed = WAIT_LIMIT + LOSS_TEARDOWN
@@ -542,6 +719,91 @@ def judge_loss_point(label, at, name, observed):
     return True, bad, '{} {}'.format(label, ', '.join(said))
 
 
+def judge_frozen_loss(observed, kill_at, offsets):
+    """The frozen-peer point. Returns (the loss was reached, it failed, the evidence).
+
+    offsets gives each process's start, in seconds after the first; kill_at is on the
+    same clock. A process that exits 0 before the kill finished without the peer and
+    proves nothing; one still running at the kill exits non-zero, and none hangs.
+    """
+    label = 'frozen peer killed at {:.1f}s'.format(kill_at)
+    if timed_out(observed):
+        return True, True, '{}: hung'.format(label)
+    exits = observed.get('exits') or {}
+    ended_at = observed.get('ended_at') or {}
+    if not exits:
+        return True, True, '{}: did not run: {}'.format(
+            label, observed.get('verdict') or 'no exit code')
+    said, bad, reached = [], False, False
+    for who in sorted(exits):
+        code, when = exits.get(who), ended_at.get(who)
+        if code is None or when is None:
+            reached = bad = True
+            said.append('{} never exited'.format(who))
+            continue
+        when += offsets.get(who, 0.0)
+        if code == 0 and when < kill_at + LOSS_LATENCY:
+            said.append('{} finished at {:.2f}s, before the loss'.format(who, when))
+            continue
+        reached = True
+        if code == 0:
+            bad = True
+            said.append('{} exit 0 {:.2f}s after the loss'.format(who, when - kill_at))
+        else:
+            said.append('{} exit {} {:.2f}s after the loss'.format(who, code, when - kill_at))
+    return reached, bad, '{}: {}'.format(label, ', '.join(said))
+
+
+def probe_frozen_loss(scenario, build_dirs):
+    """The peer started alone, frozen once it has registered, the rest started against
+    it, and the peer killed while they wait on it: a loss in the middle of the scenario
+    however fast a normal run is. Returns (reached, failed, evidence)."""
+    if not hasattr(signal, 'SIGSTOP'):
+        return False, False, 'frozen peer: no SIGSTOP on this system'
+    procs, lead = processes(scenario, keep_checks=False)
+    peer = loss_peer(procs, lead)
+    rest = [p for p in procs if p is not peer]
+    binary = run_scenarios.find_binary(peer['binary'], build_dirs)
+    if binary is None:
+        return True, True, 'frozen peer: binary not found: {}'.format(peer['binary'])
+    router, handle, killer = None, None, None
+    try:
+        port = run_scenarios.router_port(build_dirs)
+        if scenario.get('router') and not run_scenarios.is_listening(port):
+            found = run_scenarios.find_service(
+                'mtrouter', list(build_dirs) + [run_scenarios.INSTALLED_SERVICES])
+            if found is None:
+                return True, True, 'frozen peer: mtrouter not found'
+            router, why = run_scenarios.start_service(found, port)
+            if router is None:
+                return True, True, 'frozen peer: ' + why
+        handle = subprocess.Popen([binary] + list(peer.get('args', [])),
+                                  stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.STDOUT)
+        time.sleep(FROZEN_SETTLE)
+        if handle.poll() is not None:
+            return True, True, 'frozen peer: {} exited {} on its own before the loss'.format(
+                peer['name'], handle.returncode)
+        os.kill(handle.pid, signal.SIGSTOP)
+        kill_at = FROZEN_KILL + RUN_DELAY * (len(rest) - 1)
+        killer = threading.Timer(kill_at, handle.kill)
+        killer.start()
+        timeout = kill_at + (WAIT_LIMIT + LOSS_TEARDOWN) * len(rest) + LOSS_TEARDOWN
+        observed = {}
+        run_scenarios.run_scenario(variant(scenario, 'peer-loss-frozen', rest, timeout),
+                                   build_dirs, False, True, observed, wait_all=True)
+        offsets = dict((spec['name'], RUN_DELAY * index) for index, spec in enumerate(rest))
+    finally:
+        if killer is not None:
+            killer.cancel()
+        for owned in (handle, router):
+            if owned is not None and owned.poll() is None:
+                owned.kill()
+            if owned is not None:
+                owned.wait()
+    return judge_frozen_loss(observed, kill_at, offsets)
+
+
 def probe_peer_loss(scenario, build_dirs, lead_time):
     """The normal scenario with the first other process killed at several points.
 
@@ -553,7 +815,7 @@ def probe_peer_loss(scenario, build_dirs, lead_time):
     for fraction in LOSS_POINTS:
         progress('peer-loss: the peer is killed at {:.0%} of a normal run'.format(fraction))
         procs, lead = processes(scenario, keep_checks=False)
-        peer = next(p for p in procs if p is not lead)
+        peer = loss_peer(procs, lead)
         at = round(fraction * lead_time, 2)
         stop = {'proc': peer['name'], 'after': at, 'signal': 'kill'}
         timeout = at + (WAIT_LIMIT + LOSS_TEARDOWN) * (len(procs) - 1) + LOSS_TEARDOWN
@@ -573,8 +835,13 @@ def probe_peer_loss(scenario, build_dirs, lead_time):
         points.insert(0, 'a normal run takes {:.2f}s, so a point within {:.2f}s of its '
                          'end is not reached'.format(lead_time, LOSS_LATENCY))
     if reached == 0:
-        return result('peer-loss', None, 'not evaluated: no run reached the loss; '
-                                         + '; '.join(points))
+        progress('peer-loss: the peer is frozen once registered, then killed')
+        hit, bad, text = probe_frozen_loss(scenario, build_dirs)
+        points.append(text)
+        if not hit:
+            return result('peer-loss', None, 'not evaluated: no run reached the loss; '
+                                             + '; '.join(points))
+        return result('peer-loss', not bad, '; '.join(points))
     return result('peer-loss', failures == 0, '; '.join(points))
 
 
@@ -629,7 +896,7 @@ def probe_sanitize(run_dir, work, scenario, document):
     outputs = list((observed.get('outputs') or {}).items())
     if observed.get('elapsed'):
         procs, lead = processes(scenario, keep_checks=False)
-        peer = next(p for p in procs if p is not lead)
+        peer = loss_peer(procs, lead)
         at = round(0.5 * observed['elapsed'], 1)
         stop = {'proc': peer['name'], 'after': at, 'signal': 'kill'}
         _, _, lost, _, _ = run(variant(scenario, 'peer-loss', procs,
@@ -755,10 +1022,38 @@ SELF_TEST_CHECKED = (
      '== step_all\nif (count != 3) fail("x"); '
      'else std::cout << "step 5: order 4 accepted; order 6 refused" << std::endl;\n',
      [{'name': 'all'}], False),
+    ('a value compared by a bool helper of the bodies', ['step 5: order 6 refused, 1 available'],
+     '== consumer_state\nstatic bool has(const areg::String & t, const char * p) '
+     '{ return t.is_valid_position(t.find_first(p)); }\n'
+     '== step_all\nif (order != 6 || !has(reason, "1 available")) { fail("x"); return; }\n'
+     'std::printf("step 5: order 6 refused, 1 available\\n");\n', [{'name': 'all'}], True),
+    ('a string passed to a function that is not a bool helper', ['step 5: order 6 refused, 1 available'],
+     '== step_all\nif (order != 6) { fail("x"); return; }\nnote(reason, "1 available");\n'
+     'std::printf("step 5: order 6 refused, 1 available\\n");\n', [{'name': 'all'}], False),
     ('printed by a helper, compared in a handler', CHECK_LINE,
      '== consumer_state\nvoid show() { std::cout << "step 1: bolt 10, nut 5, gear 3"; }\n'
      '== Client.cpp:update_stock\nif (bolt == 10 && nut == 5 && gear == 3) mOwner.show();\n',
      [], True),
+    ('a step printing a value a client of its own program compared', CHECK_LINE,
+     '== step_last\nif (bolt != 10 || gear != 3) { fail("x"); return; }\n'
+     'std::printf("step 1: bolt 10, nut 5, gear 3\\n");\n'
+     '== BuyerStockClient.cpp:update_nut\nif (nut != 5) { mOwner.fail("x"); return; }\n',
+     [{'name': 'last'}], True, {'BuyerStockClient.cpp', 'BuyerStockClient.hpp'}),
+    ('a step printing a value only another program compared', CHECK_LINE,
+     '== step_last\nif (bolt != 10 || gear != 3) { fail("x"); return; }\n'
+     'std::printf("step 1: bolt 10, nut 5, gear 3\\n");\n'
+     '== DeskStockClient.cpp:update_nut\nif (nut != 5) { fail("x"); return; }\n',
+     [{'name': 'last'}], False, {'BuyerStockClient.cpp', 'BuyerStockClient.hpp'}),
+    ('a step printing a first value its client only counts on from', ['step 2: 20 frames intact, 1 to 20'],
+     '== step_first\nif (count != 20) { stay(); return; }\n'
+     'std::printf("step 2: 20 frames intact, 1 to 20\\n");\n'
+     '== ViewClient.cpp:broadcast_frame\nbool ok = last == 0 || sequence == last + 1;\n',
+     [{'name': 'first'}], False, {'ViewClient.cpp'}),
+    ('a number of another name in a string its client compared', ['step 5: attempts 1 and 2 failed'],
+     '== step_fault\nif (mFailed != 3) { fail("x"); return; }\n'
+     'std::printf("step 5: attempts 1 and 2 failed\\n");\n'
+     '== BayClient.cpp:broadcast_phase\nif (bay == "bay 1") mSeen = true;\nif (n > 2) fail("x");\n',
+     [{'name': 'fault'}], False, {'BayClient.cpp'}),
     ('a name compared as a string', ['step 2: normal done: rinse 1'],
      '== step_done\nif (stage != "rinse 1") fail("x"); '
      'else std::cout << "step 2: normal done: rinse 1";\n', [{'name': 'done'}], True),
@@ -773,6 +1068,10 @@ SELF_TEST_CHECKED = (
     ('a string in a fail message is no check', CHECK_LINE,
      '== step_start\nif (bolt != 10) fail("nut 5 gear 3");\n'
      'std::cout << "step 1: bolt 10, nut 5, gear 3";\n', [{'name': 'start'}], False),
+    ('one value stated twice, compared once', ['step 2: 20 frames intact, 1 to 20'],
+     '== step_first\nif (sequence != count + 1 || first != 1) { fail("x"); return; }\n'
+     'if (++count < 20) { stay(); return; }\nGLOBAL_INFO("step 2: 20 frames intact, 1 to 20");\n',
+     [{'name': 'first'}], True),
     ('no bodies.txt', CHECK_LINE, None, [], None),
 )
 
@@ -784,6 +1083,20 @@ SELF_TEST_TIMING = (
     ('at the least time', 0.45, 0.45, True),
 )
 
+# (case, observed, expected (reached, failed)) of the frozen-peer point
+SELF_TEST_FROZEN = (
+    ('the survivor gives up', {'exits': {'c': 1}, 'ended_at': {'c': 21.6}}, (True, False)),
+    ('the survivor claims success', {'exits': {'c': 0}, 'ended_at': {'c': 1.9}}, (True, True)),
+    ('a survivor never exits', {'exits': {'c': 1, 'd': None}, 'ended_at': {'c': 2.0, 'd': None}},
+     (True, True)),
+    ('the run hung', {'verdict': 'timed out after 30s', 'exits': {'c': None}}, (True, True)),
+    ('nothing ran', {'verdict': 'binary not found: c'}, (True, True)),
+    ('the lead finished before the loss, the other gives up',
+     {'exits': {'m': 1, 'd': 0}, 'ended_at': {'m': 21.5, 'd': 0.05}}, (True, False)),
+    ('every process finished before the loss', {'exits': {'d': 0}, 'ended_at': {'d': 0.05}},
+     (False, False)),
+)
+
 # (case, report cell, expected claim_counts)
 SELF_TEST_CLAIMS = (
     ('the old row', ' 14 of 18. Not observed: x |', ('14 of 18', None)),
@@ -793,6 +1106,12 @@ SELF_TEST_CLAIMS = (
      ('12 of 13', '5 of 5')),
     ('"of the" between the numbers', ' 14 of the 14 unmarked items. 3 of the 3 (code) items ',
      ('14 of 14', '3 of 3')),
+    ('slash counts', ' **14/14** unmarked items shown by output; **2/2** code items: (1) in '
+     'src/provider/A.hpp ', ('14 of 14', '2 of 2')),
+    ('slash counts with a letter', ' **n=14/15 (unmarked, shown by output)**; not shown: x. '
+     '**c=4/4 (code)**: in `src/a.fsml` ', ('14 of 15', '4 of 4')),
+    ('a count of scenarios', ' All 11 unmarked items are shown (7/7 scenarios exit as required) ',
+     None),
     ('no count', ' none |', None),
 )
 
@@ -800,6 +1119,73 @@ SELF_TEST_RAN = (
     ('audit: nothing ran', {'exits': {}, 'verdict': 'binary not found: x'}, False),
     ('no exit code', {'exits': {'p': None}}, False),
     ('a process exited', {'exits': {'p': 0}}, True),
+)
+
+
+# Which scenario is the normal run, and which of its processes leads the probes.
+SELF_TEST_TWO_CLIENTS = {'programs': [
+    {'name': 'controller', 'components': [{'provides': 'S', 'roles': ['s']}]},
+    {'name': 'passenger', 'components': [{'name': 'p', 'drives': 'S', 'role': 's'}]},
+    {'name': 'display', 'components': [{'name': 'd', 'watches': 'S', 'role': 's'}]}]}
+SELF_TEST_NORMAL = (
+    ('audit: a start-order scenario listed before smoke',
+     {'scenarios': [{'name': 'passenger-first', 'procs': [
+         {'binary': 'e_passenger', 'name': 'passenger', 'exit': 0},
+         {'binary': 'e_controller', 'name': 'controller', 'lead': True, 'exit': 0}]},
+        {'name': 'smoke', 'procs': [
+            {'binary': 'e_controller', 'name': 'controller'},
+            {'binary': 'e_passenger', 'name': 'passenger', 'exit': 0}]}]},
+     SELF_TEST_TWO_CLIENTS, ('smoke', 'passenger')),
+    ('audit: the lead moved to the server',
+     {'scenarios': [{'name': 'smoke', 'procs': [
+         {'binary': 'e_controller', 'name': 'controller', 'lead': True, 'exit': 0},
+         {'binary': 'e_display', 'name': 'display'},
+         {'binary': 'e_passenger', 'name': 'passenger', 'exit': 0}]}]},
+     SELF_TEST_TWO_CLIENTS, ('smoke', 'passenger')),
+    ('no smoke: the first normal scenario, its lead',
+     {'scenarios': [{'name': 'run', 'procs': [
+         {'binary': 'x_provider', 'name': 'provider'},
+         {'binary': 'x_consumer', 'name': 'consumer', 'exit': 0}]}]},
+     {}, ('run', 'consumer')),
+    ('two driving processes: the lead is kept',
+     {'scenarios': [{'name': 'smoke', 'procs': [
+         {'binary': 'x_provider', 'name': 'provider'},
+         {'binary': 'x_consumer', 'name': 'a'},
+         {'binary': 'x_consumer', 'name': 'b', 'exit': 0}]}]},
+     {}, ('smoke', 'b')),
+)
+
+
+# Which process the loss probes take away.
+SELF_TEST_SMOKE = {'name': 'smoke', 'procs': [
+    {'binary': 'e_passenger', 'lead': True, 'exit': 0}, {'binary': 'e_display', 'exit': 0},
+    {'binary': 'e_controller', 'exit': 0}]}
+SELF_TEST_LOST = (
+    ('audit: the server listed after another client',
+     {'scenarios': [SELF_TEST_SMOKE, {'name': 'peer-lost', 'stop': {'proc': 'controller'},
+                                      'procs': [{'binary': 'e_controller', 'name': 'controller'},
+                                                {'binary': 'e_passenger', 'lead': True}]}]},
+     'e_controller'),
+    ('no loss scenario: the first other process',
+     {'scenarios': [SELF_TEST_SMOKE]}, 'e_display'),
+)
+
+# The start-order processes: (binary, delay, expect, reject, exit) of each, in start order.
+SELF_TEST_START_ORDER = (
+    ('the lead first, judged by its lines; the rest by their exit codes',
+     {'name': 'smoke', 'procs': [
+         {'binary': 'e_controller', 'exit': 0, 'expect': ['ready']},
+         {'binary': 'e_display', 'delay': 0.5, 'exit': 0, 'expect': ['doors open'],
+          'reject': ['FAIL']},
+         {'binary': 'e_passenger', 'lead': True, 'delay': 1.0, 'exit': 0,
+          'expect': ['arrived'], 'reject': ['FAIL']}]},
+     [('e_passenger', 3.0, ['arrived'], ['FAIL'], 0), ('e_controller', None, None, None, 0),
+      ('e_display', 0.5, None, None, 0)]),
+    ('no lead marked: the last process leads; a process without exit keeps none',
+     {'name': 'smoke', 'procs': [
+         {'binary': 'x_provider', 'expect': ['up']},
+         {'binary': 'x_consumer', 'exit': 0, 'expect': ['done']}]},
+     [('x_consumer', 3.0, ['done'], None, 0), ('x_provider', None, None, None, None)]),
 )
 
 
@@ -823,14 +1209,20 @@ def self_test():
     blocks = task_lines('text\n```lines\nstep 1: a\n\nstep 2: b\n```\n```\nx\n```\n')
     if blocks != ['step 1: a', 'step 2: b']:
         failures.append('lines, the task block: {} read'.format(blocks))
-    for name, wanted, bodies, steps, expected in SELF_TEST_CHECKED:
-        got = judge_checked(wanted, bodies, {'interfaces': [{'steps': steps}]})['passed']
+    for name, wanted, bodies, steps, expected, *files in SELF_TEST_CHECKED:
+        got = judge_checked(wanted, bodies, {'interfaces': [{'steps': steps}]},
+                            files[0] if files else ())['passed']
         if got is not expected:
             failures.append('checked, {}: {} expected, got {}'.format(name, expected, got))
     for name, least, lead_time, expected in SELF_TEST_TIMING:
         got = judge_timing(least, lead_time)['passed']
         if got is not expected:
             failures.append('timing, {}: {} expected, got {}'.format(name, expected, got))
+    for name, observed, expected in SELF_TEST_FROZEN:
+        got = judge_frozen_loss(observed, 1.5, {'d': 0.5})[:2]
+        if got != expected:
+            failures.append('peer-loss frozen, {}: {} expected, got {}'
+                            .format(name, expected, got))
     for name, cell, expected in SELF_TEST_CLAIMS:
         if claim_counts(cell) != expected:
             failures.append('claimed, {}: {} expected, got {}'.format(
@@ -839,9 +1231,30 @@ def self_test():
         if ran(observed) is not expected:
             failures.append('sanitize, {}: {} expected, got {}'
                             .format(name, expected, ran(observed)))
-    cases = (len(SELF_TEST_NO_PEER) + len(SELF_TEST_LOSS) + len(SELF_TEST_LINES) + 1
+    for name, document, design, expected in SELF_TEST_NORMAL:
+        chosen = normal_scenario(document)
+        procs = [] if chosen is None else driven_lead(chosen, design)['procs']
+        got = None if chosen is None else (chosen['name'], run_scenarios.proc_name(next(
+            (p for p in procs if p.get('lead')), procs[-1])))
+        if got != expected:
+            failures.append('normal scenario, {}: {} expected, got {}'
+                            .format(name, expected, got))
+    for name, document, wanted in SELF_TEST_LOST:
+        LOST_BINARY[0] = lost_binary(document)
+        procs = document['scenarios'][0]['procs']
+        lead = next((p for p in procs if p.get('lead')), procs[-1])
+        got = loss_peer(procs, lead).get('binary')
+        if got != wanted:
+            failures.append('loss peer, {}: {} expected, got {}'.format(name, wanted, got))
+    LOST_BINARY[0] = None
+    for name, scenario, expected in SELF_TEST_START_ORDER:
+        got = [(p['binary'], p.get('delay'), p.get('expect'), p.get('reject'), p.get('exit'))
+               for p in start_order_procs(scenario)]
+        if got != expected:
+            failures.append('start-order, {}: {} expected, got {}'.format(name, expected, got))
+    cases = (len(SELF_TEST_START_ORDER) + len(SELF_TEST_LOST) + len(SELF_TEST_NO_PEER) + len(SELF_TEST_LOSS) + len(SELF_TEST_LINES) + 1
              + len(SELF_TEST_CHECKED) + len(SELF_TEST_TIMING) + len(SELF_TEST_RAN)
-             + len(SELF_TEST_CLAIMS))
+             + len(SELF_TEST_CLAIMS) + len(SELF_TEST_FROZEN) + len(SELF_TEST_NORMAL))
     for line in failures:
         print('   FAIL  ' + line)
     print('verify_run --self-test: {} case(s), {} failure(s)'.format(cases, len(failures)))
@@ -866,6 +1279,8 @@ def main():
         parser.error('a run directory is required')
 
     run_dir = os.path.abspath(args.run)
+    PROBE_LOGS[0] = os.path.join(run_dir, 'probe-logs')
+    shutil.rmtree(PROBE_LOGS[0], ignore_errors=True)
     work = os.path.join(run_dir, 'work')
     try:
         with open(os.path.join(work, 'scenarios.json'), encoding='utf-8') as handle:
@@ -881,9 +1296,16 @@ def main():
         return 2
     build_dirs = binary_dirs(os.path.join(work, 'build'), document)
     os.chdir(work)
+    scenario = driven_lead(scenario, read_json('design.json'))
+    LOST_BINARY[0] = lost_binary(document)
+    lead_name = run_scenarios.proc_name(
+        next((p for p in scenario['procs'] if p.get('lead')), scenario['procs'][-1]))
 
     print('== hidden probes: {}'.format(run_dir))
-    print('   normal scenario  {}'.format(scenario.get('name', 'unnamed')))
+    print('   normal scenario  {}, lead {}, loss of {}'.format(
+        scenario.get('name', 'unnamed'), lead_name,
+        loss_peer(scenario['procs'], next((p for p in scenario['procs'] if p.get('lead')),
+                                          scenario['procs'][-1])).get('binary')))
     results = []
 
     def report(item):
@@ -896,17 +1318,18 @@ def main():
         sys.stdout.flush()
         results.append(item)
 
-    repeat, leads, loads, outputs = probe_repeat(scenario, build_dirs, args.repeat)
+    repeat, leads, loads, outputs, ends = probe_repeat(scenario, build_dirs, args.repeat)
     report(repeat)
-    report(probe_start_order(scenario, build_dirs))
+    report(probe_start_order(scenario, build_dirs, bool(leads)))
     report(probe_no_peer(scenario, build_dirs))
     report(probe_peer_loss(scenario, build_dirs,
-                           statistics.median(leads) if leads else None))
+                           statistics.median(ends) if ends else None))
     report(probe_cpu(loads))
     report(probe_programs(scenario, run_dir))
     report(judge_lines(task_lines(task_text(run_dir)), outputs))
-    report(judge_checked(task_lines(task_text(run_dir)), read_text('bodies.txt'),
-                         read_json('design.json')))
+    design = read_json('design.json')
+    report(judge_checked(task_lines(task_text(run_dir)), read_text('bodies.txt'), design,
+                         driver_files(design)))
     report(judge_timing(min_seconds(run_dir),
                         statistics.median(leads) if leads else None))
     if args.sanitize:

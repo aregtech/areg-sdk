@@ -61,7 +61,7 @@ OPERATOR = re.compile(r'^(.*?)\boperator\s*(\(\)|\[\]|[^\w\s(]+|[A-Za-z_][\w:\s\
 
 # "constexpr CharPos START_POS { areg::FIRST_INDEX };" and "const int SIZE = 8;".
 # A constant carries no parameter list, so DECLARATION never matches one.
-CONSTANT = re.compile(r'^\s*(?:inline\s+|static\s+)*'
+CONSTANT = re.compile(r'^\s*(?:AREG_API_CONST\s+)?(?:inline\s+|static\s+)*'
                       r'(?:constexpr|const|constinit)\s+'
                       r'[A-Za-z_][\w:<>,\s\*&]*?'
                       r'\b([A-Za-z_]\w*)\s*(?:\{[^;]*\}|=[^;]*)?\s*;\s*$')
@@ -72,8 +72,39 @@ BOILERPLATE = re.compile(r'=\s*delete|AREG_NOCOPY|\bself\s*\(')
 # The owner of a brace that opens a function body: nothing inside one is a declaration.
 BODY = '{body}'
 
+# "public:", "protected:" or "private:" opening an access section of a class.
+ACCESS = re.compile(r'^\s*(public|protected|private)\s*:(?!:)')
+
+
+class Access:
+    """The access section each open class body of a header is in, by the depth it opened at."""
+
+    def __init__(self):
+        self._open = []          #!< (depth, access) of every class body still open
+
+    def opened(self, depth, head):
+        """A class or struct body opened at depth; head is the line that named it."""
+        self._open.append((depth, 'public' if head.lstrip().startswith('struct') else 'private'))
+
+    def closed(self, depth):
+        while self._open and self._open[-1][0] >= depth:
+            self._open.pop()
+
+    def line(self, text):
+        """Takes an access label of the innermost class body."""
+        found = ACCESS.match(text)
+        if found and self._open:
+            self._open[-1] = (self._open[-1][0], found.group(1))
+
+    def hidden(self):
+        """True inside a private section of the innermost class body."""
+        return bool(self._open) and self._open[-1][1] == 'private'
+
 # "using Base::Base;" and "using Base::operator =;" inside a class.
 USING = re.compile(r'^\s*using\s+(?:[\w:]*::)?(\w+)::(operator\s*=|\w+)\s*;')
+
+# A type alias on one line: "using Name = type;" or "typedef type Name;".
+ALIAS = re.compile(r'^\s*(?:using\s+([A-Za-z_]\w*)\s*=\s*[^;]+|typedef\s+[^;()]+?\b([A-Za-z_]\w*))\s*;')
 
 NOT_A_NAME = frozenset("""
 if for while switch return catch sizeof alignof decltype static_assert throw
@@ -172,14 +203,14 @@ NAMESPACE_HEAD = re.compile(r'^\s*namespace\s+([A-Za-z_][\w:]*)\s*(?:\{|$)')
 SCOPE = {}
 
 
-def namespaces_by_line(lines):
-    """The enclosing namespace at the start of each line, "areg" when there is none."""
+def namespaces_by_line(lines, outside='areg'):
+    """The enclosing namespace at the start of each line, outside when there is none."""
     found = []
     stack = []
     depth = 0
     pending = None
     for line in lines:
-        found.append('::'.join(name for _depth, name in stack) or 'areg')
+        found.append('::'.join(name for _depth, name in stack) or outside)
         head = NAMESPACE_HEAD.match(line)
         if head:
             pending = head.group(1)
@@ -220,8 +251,10 @@ class Header(object):
         self.enums = {}          #!< enumeration name -> [enumerator]
         self.enum_briefs = {}    #!< (enumeration name, enumerator) -> its trailing //!< comment
         self.constants = {}      #!< constant name -> (owner, signature, doc)
+        self.private = {}        #!< name declared only in a private section -> its class
         self.bases = {}          #!< class name -> [public base class name]
         self.usings = {}         #!< class name -> {'constructors', 'operator='} it takes from a base
+        self.aliases = {}        #!< type alias name -> (owner, declaration, doc, namespace)
         self.scope = {}          #!< class, enumeration or free name -> its namespace
         self.seen = set()
         self._parse()
@@ -231,12 +264,15 @@ class Header(object):
             raw = handle.read()
         text = clean(raw)
         self._spaces = namespaces_by_line(text.splitlines())
+        spaces = namespaces_by_line(text.splitlines(), '')
         self._parse_enums(raw)
         self._parse_constants(text, raw.splitlines())
         raw_lines = raw.splitlines()
         depth = 0
         owners = []              #!< (depth the class body opened at, name)
         pending = None
+        heading = ''
+        access = Access()
         buffer = ''
         start = 0
         lines = text.splitlines()
@@ -244,9 +280,11 @@ class Header(object):
             in_body = pending == BODY or any(entry[1] == BODY for entry in owners)
             head = CLASS_HEAD.match(line)
             if head and not in_body and '(' not in line.split(head.group(1))[0]:
-                pending = head.group(1)
+                pending, heading = head.group(1), line
                 self.scope.setdefault(pending, self._spaces[number])
                 self._bases(pending, line, lines[number + 1:number + 4])
+            if not in_body:
+                access.line(line)
             used = USING.match(line) if not in_body else None
             if used:
                 cls = next((entry[1] for entry in reversed(owners) if entry[1] and entry[1] != BODY), None)
@@ -254,6 +292,13 @@ class Header(object):
                          else 'operator=' if used.group(2).startswith('operator') else None)
                 if cls and taken:
                     self.usings.setdefault(cls, set()).add(taken)
+            alias = ALIAS.match(line) if not in_body and not access.hidden() else None
+            if alias:
+                cls = next((entry[1] for entry in reversed(owners)
+                            if entry[1] and entry[1] != BODY), None)
+                self.aliases.setdefault(alias.group(1) or alias.group(2),
+                                        (cls, ' '.join(line.split()),
+                                         doc_before(raw_lines, number), spaces[number]))
             if not in_body and (buffer or ('(' in line and ';' not in line.split('(')[0])):
                 if not buffer:
                     start = number
@@ -271,16 +316,19 @@ class Header(object):
                         statement += ' {'
                     if '{' in statement and not statement.endswith(';'):
                         pending = BODY
-                    self._declaration(statement, owners, raw_lines, start)
+                    self._declaration(statement, owners, raw_lines, start, access.hidden())
             opened = line.count('{')
             closed = line.count('}')
             for _ in range(opened):
                 depth += 1
                 owners.append((depth, pending))
+                if pending and pending != BODY:
+                    access.opened(depth, heading)
                 pending = None
             for _ in range(closed):
                 while owners and owners[-1][0] >= depth:
                     owners.pop()
+                access.closed(depth)
                 depth = max(0, depth - 1)
 
     def _bases(self, name, line, following):
@@ -308,7 +356,7 @@ class Header(object):
                 continue
             self.bases.setdefault(name, []).append(words[-1].split('::')[-1])
 
-    def _declaration(self, statement, owners, raw_lines, start):
+    def _declaration(self, statement, owners, raw_lines, start, hidden=False):
         statement = ' '.join(statement.split())
         if not statement.endswith((';', '{', '}')) and '{' not in statement:
             return
@@ -343,6 +391,9 @@ class Header(object):
         if BOILERPLATE.search(statement) or name.startswith('_'):
             return
         owner = next((entry[1] for entry in reversed(owners) if entry[1] and entry[1] != BODY), None)
+        if hidden:
+            self.private.setdefault(name, owner)
+            return
         doc = doc_before(raw_lines, start)
         signature = template_head(raw_lines, start) + statement + ';'
         if (name, owner, signature) in self.seen:
@@ -364,10 +415,13 @@ class Header(object):
         depth = 0
         owners = []
         pending = None
+        heading = ''
+        access = Access()
         for number, line in enumerate(text.splitlines()):
             head = CLASS_HEAD.match(line)
             if head and '(' not in line.split(head.group(1))[0]:
-                pending = head.group(1)
+                pending, heading = head.group(1), line
+            access.line(line)
             # A function declaration carries "(" in its head; a constant carries it
             # only inside an initialiser, as in "{ std::numeric_limits<T>::max() }".
             if '(' not in re.split(r'[{=]', line, maxsplit=1)[0]:
@@ -376,19 +430,25 @@ class Header(object):
                     name = found.group(1)
                     if name not in NOT_A_NAME and not name.startswith('_'):
                         owner = next((e[1] for e in reversed(owners) if e[1]), None)
-                        if not owner:
-                            self.scope.setdefault(name, self._spaces[number])
-                        self.constants.setdefault(
-                            name, (owner, ' '.join(line.split()), ''))
+                        if access.hidden():
+                            self.private.setdefault(name, owner)
+                        else:
+                            if not owner:
+                                self.scope.setdefault(name, self._spaces[number])
+                            self.constants.setdefault(
+                                name, (owner, ' '.join(line.split()), ''))
             opened = line.count('{')
             closed = line.count('}')
             for _ in range(opened):
                 depth += 1
                 owners.append((depth, pending))
+                if pending:
+                    access.opened(depth, heading)
                 pending = None
             for _ in range(closed):
                 while owners and owners[-1][0] >= depth:
                     owners.pop()
+                access.closed(depth)
                 depth = max(0, depth - 1)
 
     def _parse_enums(self, text):
@@ -496,6 +556,25 @@ def answer_constant(headers, name):
         print('{} -- a constant'.format(name))
         print('')
         print('{}  ({})'.format(where, header.relative))
+        print('  {}'.format(signature))
+        found = True
+    return found
+
+
+def answer_alias(headers, name):
+    """Every type alias of one name, with the header that declares it."""
+    found = False
+    for header in headers:
+        if name not in header.aliases:
+            continue
+        owner, signature, doc, space = header.aliases[name]
+        print('{} -- a type alias'.format(name))
+        if doc:
+            print('  {}'.format(short_brief(doc)))
+        print('')
+        print('{}  ({})'.format(qualified(owner) if owner else 'namespace ' + space
+                                if space else 'the global namespace',
+                                header.relative))
         print('  {}'.format(signature))
         found = True
     return found
@@ -720,9 +799,29 @@ def answer_enumerator(headers, name, owner=None):
 
 # The functions gen_skeleton.py defines beside main(), which no header declares.
 SCAFFOLD_NAMES = {
-    'quit_with': 'void quit_with(int code);   // ends this program with that exit code',
+    'quit_with': 'void quit_with(int code);   // ends this program with that code; a later call does nothing',
     'is_quitting': 'bool is_quitting();         // true once quit_with() has run',
 }
+
+# The members gen_skeleton.py writes into a generated class, which no header declares.
+GENERATED_HELPERS = {
+    'hold': ['a worker: bool hold(uint32_t ms = areg::WAIT_INFINITE);   // waits until '
+             'stop_<worker>() or ms pass; true when the worker stops',
+             'a consumer with steps: void hold(uint32_t ms);   // starts the wait of the current step'],
+    'rearm': ['a worker: void rearm();   // lets hold() wait again; start_<worker>() calls it'],
+    'stay': ['a consumer with steps: void stay();   // keeps the current step for the next arrival'],
+    'go_to': ['a consumer with steps: void go_to(Step step);   // the next step; '
+              'Step::Done ends the run with exit 0'],
+    'complete': ['a consumer with steps: void complete();   // ends the current step and begins the next'],
+    'fail': ['a consumer: void fail(const char * why);   // an error log line names why; '
+             'exit code 1'],
+    'progressed': ['a consumer with steps: void progressed();   // restarts the stall watchdog'],
+    'arm_deadline': ['a consumer: void arm_deadline(uint32_t seconds);   // 0 stops it'],
+    'mark': ['a consumer with steps: void mark(const char * done);   // what became of the arrival'],
+    'dropped': ['a consumer with steps: void dropped();   // the arrival is one no step checks'],
+}
+# The prefixes of the generated members of a worker: start_<worker>, stop_<worker>, send_<event>.
+GENERATED_PREFIXES = ('start_', 'stop_', 'send_')
 
 # The spellings agents write from memory, and what areg calls each one. These are the
 # names 40-base-api.md lists as the ones most often borrowed from std::string and
@@ -809,11 +908,73 @@ def search(headers, word):
         for constant in header.constants:
             if needle in constant.lower():
                 constants.add(constant)
+    answered = members if len(members) <= SEARCH_ANSWERED else set()
     for label, names in (('class', classes), ('enum', enums), ('enum value', values),
-                         ('constant', constants), ('member', members)):
+                         ('constant', constants), ('member', members - answered)):
         if names:
             print('{}: {}'.format(label, ', '.join(sorted(names))))
+    for index, member in enumerate(sorted(answered)):
+        if index or classes or enums or values or constants:
+            print('')
+        answer_member(headers, member, False)
     return bool(members or classes or enums or values or constants)
+
+
+# The most member names a search prints with their declarations.
+SEARCH_ANSWERED = 3
+
+
+# The most declarations a search of the documentation prints whole.
+DESCRIBED_SHOWN = 6
+
+
+def search_described(headers, word):
+    """Every member whose documentation holds the word, for a word no name holds.
+
+    Each is printed with its signature and the first sentence of its documentation;
+    past DESCRIBED_SHOWN only the names follow.
+    """
+    needle = word.strip().lower()
+    if len(needle) < 3:
+        return False
+    found = []
+    for header in headers:
+        for member, owner, signature, doc in header.members:
+            if doc and needle in doc.lower():
+                found.append(('{}::{}'.format(where_of(owner, member, header).replace(
+                    'namespace ', ''), member), signature, doc, header.relative))
+    if not found:
+        return False
+    print('no name holds "{}"; the documentation of these does:'.format(word))
+    for name, signature, doc, path in found[:DESCRIBED_SHOWN]:
+        sentence = re.split(r'(?<=\.)\s', ' '.join(doc.split()), maxsplit=1)[0]
+        print('')
+        print('{}  ({})'.format(name, path))
+        print('  ' + ' '.join(signature.split()))
+        print('      ' + sentence)
+    rest = sorted(set(name for name, _, _, _ in found[DESCRIBED_SHOWN:]))
+    if rest:
+        print('')
+        print('and: ' + ', '.join(rest))
+    return True
+
+
+# The words other frameworks use for what areg names a consumer and a provider.
+VOCABULARY = (('client', 'consumer'), ('subscriber', 'consumer'),
+              ('server', 'provider'), ('publisher', 'provider'))
+
+
+def areg_words(word):
+    """The word with each other framework's term spelt as areg spells it, and why."""
+    spelt, swapped = word, []
+    for theirs, ours in VOCABULARY:
+        if re.search(theirs, spelt, re.IGNORECASE):
+            spelt = re.sub(theirs, ours, spelt, flags=re.IGNORECASE)
+            swapped.append('calls a {} a {}'.format(theirs, ours))
+    if re.search('disconnect', spelt, re.IGNORECASE):
+        spelt = re.sub('disconnect', 'connect', spelt, flags=re.IGNORECASE)
+        swapped.append('reports a connection and its loss in one *_connected callback')
+    return spelt, swapped
 
 
 def generated_shapes():
@@ -910,7 +1071,8 @@ def main():
                         help='read the name as a scoped enumeration')
     parser.add_argument('--full', action='store_true',
                         help='add the documentation block each declaration carries')
-    parser.add_argument('--search', help='find a name holding this word')
+    parser.add_argument('--search', help='find a name holding this word; up to {} member names '
+                        'come with their declarations'.format(SEARCH_ANSWERED))
     args = parser.parse_args()
 
     if not args.names and not args.search:
@@ -920,8 +1082,17 @@ def main():
     missing = 0
     if args.search:
         if not search(headers, args.search):
-            print('nothing holds "{}"'.format(args.search))
-            missing += 1
+            spelt, swapped = areg_words(args.search)
+            if swapped:
+                print('nothing holds "{}"; areg {}, so "{}":'.format(
+                    args.search, ' and '.join(swapped), spelt))
+                if (not search(headers, spelt) and not search_described(headers, spelt)
+                        and not search_described(headers, args.search)):
+                    print('nothing holds "{}" either'.format(spelt))
+                    missing += 1
+            elif not search_described(headers, args.search):
+                print('nothing holds "{}"'.format(args.search))
+                missing += 1
     for index, name in enumerate(args.names):
         if index:
             print('')
@@ -945,15 +1116,31 @@ def main():
                         or answer_enum(headers, name)
                         or answer_enumerator(headers, name)
                         or answer_constant(headers, name)
+                        or answer_alias(headers, name)
                         or answer_macro(headers, name))
         if not answered:
             if answer_generated(name):
+                continue
+            hidden = next(((header, header.private[name]) for header in headers
+                           if name in header.private), None)
+            if hidden:
+                print('"{}" is a private member of {} ({}): no application can call or name it.'
+                      .format(name, where_of(hidden[1], name, hidden[0]), hidden[0].relative))
                 continue
             if name in SCAFFOLD_NAMES:
                 print('"{}" is not in the areg headers: gen_skeleton.py writes it into '
                       'the main.cpp of every program it generates.'.format(name))
                 print('')
                 print('  {}'.format(SCAFFOLD_NAMES[name]))
+                continue
+            if name in GENERATED_HELPERS or name.startswith(GENERATED_PREFIXES):
+                print('"{}" is not in the areg headers: gen_skeleton.py writes it into '
+                      'a generated class; worksheet.txt lists its declaration.'.format(name))
+                for line in GENERATED_HELPERS.get(name, ['a provider with a worker: '
+                                                         'start_<worker>(), stop_<worker>(); '
+                                                         'a worker and its provider: '
+                                                         'send_<event>(...)']):
+                    print('  ' + line)
                 continue
             if catalogued(name):
                 print('"{}" is a member of the framework -- docs/agent/members.json '

@@ -223,6 +223,19 @@
       }
     },
     {
+      "declared_as": "Response foo (answered later)",
+      "provider": {
+        "member": [
+          "unblock_current_request",
+          "prepare_response",
+          "is_valid_session"
+        ],
+        "usage": "call",
+        "note": "areg::StubBase members of every provider. Inside request_foo, unblock_current_request() releases the call and returns its areg::SessionID. prepare_response(session) before response_foo targets that caller and spends the session; false when it is cancelled or unknown. is_valid_session(session) tells whether it is still open without spending it. areg::StubBase::INVALID_SESSION_ID is no session: what unblock_current_request() returns outside a request handler, and a value for a slot that holds none."
+      },
+      "consumer": null
+    },
+    {
       "declared_as": "Response foo (subscription)",
       "provider": null,
       "consumer": {
@@ -560,7 +573,7 @@
     {
       "id": "P-01",
       "rule": "Never edit a generated file.",
-      "detect": "the generator banner in a file among the application sources, or a source file without it under the generate target"
+      "detect": "the generator banner in a file among the application sources, or a source file without it under the generate directory"
     },
     {
       "id": "P-02",
@@ -651,6 +664,11 @@
       "id": "P-19",
       "rule": "A base initialiser takes *this, never self(). Calling self() while a base is still being initialised is undefined behaviour that a sanitizer reports, because the object is not of its own type yet. A member initialiser runs after every base, and self() is correct there.",
       "detect": "self() passed to an initialiser of a class this project derives from"
+    },
+    {
+      "id": "P-20",
+      "rule": "A provider's messages reach a consumer in the order sent, and a handler sees only what arrived before its own message. An attribute the provider sets after sending the response, broadcast or update a handler acts on still holds its old value in that handler: set it before sending, or read it in its own on_<name>_update.",
+      "detect": "a handler reading an attribute that a project function sets only after sending the message the handler takes"
     }
   ],
   "base_api_notes": [

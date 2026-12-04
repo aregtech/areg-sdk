@@ -98,8 +98,8 @@ step 5: order 4 accepted, amount 80; order 5 accepted, amount 6; order 6 refused
 step 6: bolt 4, nut 5, gear 1, 3 accepted orders
 ```
 
-Then exit. **Exit code 0 if every expectation held, non-zero otherwise**, printing
-which step failed. The customer must survive the other programs being started after it.
+Then exit. **Exit code 0 if every expectation held, non-zero otherwise**.
+The customer must survive the other programs being started after it.
 
 ### Proving it
 
