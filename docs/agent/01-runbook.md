@@ -19,10 +19,12 @@ that already holds a project: then **stop and report it**, and write nothing.
 
 ## 2. Scaffold first
 
-Run it in one request with section 3's calls; none waits for it:
+Run it in one request with section 3's calls; none waits for it. **Give it a command
+timeout of 10 minutes (600000 ms): `--compile` compiles the framework.** Timed out, go
+on: section 5 finishes the build; moved to the background, wait for it.
 
 ```
-python3 <areg-sdk>/tools/agent/setup_project.py --name <project> --root . --mode <mode> --sdk-root <areg-sdk> --features <list>
+python3 <areg-sdk>/tools/agent/setup_project.py --name <project> --root . --mode <mode> --sdk-root <areg-sdk> --features <list> --compile
 ```
 
 `<list>` is comma-separated, or `""` for none. A feature is a part of the design beyond
@@ -33,7 +35,7 @@ exits), `sources` (files of your own: a class no feature writes). `design.json` 
 block for each listed feature only; `gen_docs.py --rules <name>` prints the rules of one
 left out.
 
-The scaffold builds and runs. In `ipc` mode it writes:
+In `ipc` mode the scaffold writes:
 
 | File | What it is |
 |---|---|
@@ -87,7 +89,7 @@ awaits, so a step awaits the message sent last.
 **What is sent just before `quit_with()` may never leave the process.** A provider whose
 last message must reach its consumers quits in `consumer_left` once `mConsumers` is
 empty, each consumer ending on that message; an interface's `"consumers"` block with a
-value not 0 generates both.
+value not 0 generates `consumer_left` and `mConsumers`; the quit is your body.
 
 ## 4. The documents
 
@@ -138,9 +140,8 @@ Never open a `.xsd`: each is 20-50 KB, re-sent with every later request.
 
 ## 5. Documents, application and build -- one command
 
-**Give this call a command timeout of 10 minutes (600000 ms): its first run compiles the
-framework.** Timed out, run it again; moved to the background, wait for it and never
-start a second build. Neither is a failed build.
+**Give this call the same timeout.** Timed out, run it again; moved to the background,
+wait for it and never start a second build.
 
 ```
 python3 <areg-sdk>/tools/agent/build_project.py --spec design.json --write design.json <<'AREG_EOF'

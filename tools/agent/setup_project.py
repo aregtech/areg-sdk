@@ -13,7 +13,7 @@
 # Run with no arguments on a terminal to be asked for them.
 #
 # Exit code 0 on success, 1 on a bad argument or a refusal to overwrite,
-# 2 when a required tool is missing.
+# 2 when a required tool is missing or the --compile build fails.
 # ===========================================================================
 import argparse
 import json
@@ -722,6 +722,10 @@ def main():
                         help='write no harness startup file; the default')
     parser.add_argument('--quiet', action='store_true',
                         help='do not list the harness files written')
+    parser.add_argument('--compile', action='store_true',
+                        help='also configure and compile the scaffold in build/, the '
+                             'framework included, so the first build_project.py call '
+                             'compiles only the application. Takes minutes')
     args = parser.parse_args()
     features = None if args.features is None else gen_docs.features_of(args.features)
 
@@ -833,12 +837,47 @@ def main():
             '' if features is None else ' with ' + (', '.join(features) or 'no optional block')))
         print('  fill it, then')
     print('  python3 {}/build_project.py --spec design.json'.format(tools))
-    print('    that first call compiles the framework too: give it a command timeout')
-    print('    of 10 minutes (600000 ms). Every later call takes seconds.')
+    if args.compile:
+        print('    builds the application: this call compiles the framework, below.')
+    else:
+        print('    that first call compiles the framework too: give it a command timeout')
+        print('    of 10 minutes (600000 ms). Every later call takes seconds.')
     print('  python3 {}/build_project.py --spec design.json --run'.format(tools))
     print('    once the bodies are filled: builds and runs every scenario in one call.')
     print_scenarios(root, mode)
+    if args.compile and not compile_scaffold(root):
+        return 2
     return 0
+
+
+# What a --compile build that failed means: no design is applied yet.
+COMPILE_FAILED = ('the scaffold is written, but its own sources did not build, so the '
+                  'cause is the compiler, CMake or the SDK, not a design: none is applied '
+                  'yet. Report it with the lines above.')
+
+
+def compile_scaffold(root, build='build'):
+    """Configures and compiles the scaffold, the framework included; True when it built."""
+    import build_project
+
+    def advise(_lines):
+        return COMPILE_FAILED
+
+    print('')
+    if not build_project.run('configure', ['cmake', '-B', build], root, kept=1,
+                             build=build, heal=build_project.stale_healer(root, build),
+                             advise=advise):
+        return False
+    config, several = build_project.build_config(root, build)
+    if not build_project.run('build',
+                             ['cmake', '--build', build, '-j',
+                              str(build_project.DEFAULT_JOBS)]
+                             + (['--config', config] if several else []),
+                             root, kept=1, advise=advise):
+        return False
+    print('')
+    print('the framework is compiled: build_project.py compiles only the application.')
+    return True
 
 
 def print_scenarios(root, mode):

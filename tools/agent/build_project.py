@@ -1189,7 +1189,8 @@ def run(step, command, cwd, kept=2, failed_kept=40, notes=None, build=None, heal
     if result.returncode != 0:
         said = '\n'.join(lines)
         if heal and STALE_CACHE.search(said) and heal(said):
-            return run(step, command, cwd, kept, failed_kept, notes, build, heal, explain)
+            return run(step, command, cwd, kept, failed_kept, notes, build, heal, explain,
+                       advise)
 
         def failure(tail):
             """The text of the failure, with at most `tail` log lines naming an error."""

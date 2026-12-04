@@ -144,7 +144,7 @@ DEEP = {
                     {'where': 'project'}],
     'gen_skeleton.py': [{'where': 'project'}],
     'fill_markers.py': [{'where': 'project'}],
-    'setup_project.py': [{'where': 'empty'}],
+    'setup_project.py': [{'deny': ('--compile',), 'where': 'empty'}],
 }
 
 # Commands CI already executes as a step of its own, in the spelling the documents
