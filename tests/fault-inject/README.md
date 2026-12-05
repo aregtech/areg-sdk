@@ -58,7 +58,7 @@ namespace areg_fault
                           , Fcntl, SocketGetOption, SocketSetOption, SocketAccept, HostName, EpollCreate, EpollWait, EventCreate
                           , MutexInit, MutexAttrInit, MutexAttrSetType, CondInit, CondAttrInit, CondAttrSetClock, ThreadAttrInit
                           , TimerFdCreate, TimerFdSet, SignalAction
-                          , SocketInit, SocketName, SemaphoreCreate, WaitableTimerCreate, FileSeek, ServiceManagerOpen, ServiceOpen, ConsoleMode, Count };
+                          , SocketInit, SocketName, SemaphoreCreate, WaitableTimerCreate, FileSeek, ServiceManagerOpen, ServiceOpen, ConsoleMode, PipePeek, ConsoleRead, Count };
 
     bool     arm( FaultPoint point, int error, uint32_t skip = 0u, uint32_t count = 1u );
     uint32_t failed( FaultPoint point );
@@ -112,6 +112,7 @@ namespace areg_fault
 | `SemaphoreCreate`, `WaitableTimerCreate`, `FileSeek` | not replaced | not replaced | `CreateSemaphoreW`, `CreateWaitableTimerExW`, `SetFilePointer` | `GetLastError()` |
 | `ServiceManagerOpen`, `ServiceOpen` | not replaced | not replaced | `OpenSCManagerW`, `OpenServiceW` | `GetLastError()` |
 | `ConsoleMode` | not replaced | not replaced | `SetConsoleMode` | `GetLastError()` |
+| `PipePeek`, `ConsoleRead` | not replaced | not replaced | `PeekNamedPipe`, `ReadConsoleInputW` | `GetLastError()` |
 
 Use the error the system really reports in that situation, for example `EMFILE` or
 `ERROR_TOO_MANY_OPEN_FILES` for an exhausted descriptor table. The tests keep one constant per

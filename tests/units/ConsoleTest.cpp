@@ -39,6 +39,7 @@
 #include <vector>
 
 #if defined(_WIN32)
+    #include "aregextend/console/private/ConsoleTerminal.hpp"
     #include <io.h>
     #include <fcntl.h>
     #include <share.h>
@@ -1891,6 +1892,179 @@ TEST(ConsolePseudoConsoleTest, escape_without_the_rest_of_a_sequence_is_dropped)
             reader.join();
             AREG_CHILD_CHECK(result == "x");
         }
+    );
+}
+
+//////////////////////////////////////////////////////////////////////////
+// Standard inputs that are neither a console nor an anonymous pipe.
+//////////////////////////////////////////////////////////////////////////
+
+namespace
+{
+    //!< Writes the text into the handle.
+    void _write_handle(HANDLE handle, const std::string& text)
+    {
+        DWORD written{ 0u };
+        AREG_CHILD_CHECK((::WriteFile(handle, text.data(), static_cast<DWORD>(text.size()), &written, nullptr) != FALSE) && (written == text.size()));
+    }
+
+    //!< Returns the line a thread reads from the console, or fails if the read does not end.
+    areg::String _read_line_on_thread(Console& console)
+    {
+        std::promise<areg::String> finished;
+        std::future<areg::String> result{ finished.get_future() };
+        std::thread reader([&console, &finished]() { finished.set_value(console.wait_for_input(nullptr)); });
+        AREG_CHILD_CHECK(result.wait_for(std::chrono::seconds(30)) == std::future_status::ready);
+        reader.join();
+        return result.get();
+    }
+}
+
+// A file as the standard input is read line by line up to its end, and no further than the line each read returns.
+TEST(ConsoleRedirectedTest, file_input_is_read_line_by_line_up_to_its_end)
+{
+    AREG_EXPECT_IN_CHILD(
+        wchar_t folder[MAX_PATH]{};
+        wchar_t name[MAX_PATH]{};
+        AREG_CHILD_CHECK(::GetTempPathW(MAX_PATH, folder) != 0u);
+        AREG_CHILD_CHECK(::GetTempFileNameW(folder, L"acn", 0u, name) != 0u);
+        const HANDLE file{ ::CreateFileW(name, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE
+                                       , nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr) };
+        AREG_CHILD_CHECK(file != INVALID_HANDLE_VALUE);
+        _write_handle(file, "one\r\ntwo\nthree");
+        AREG_CHILD_CHECK(::SetFilePointer(file, 0, nullptr, FILE_BEGIN) == 0u);
+        AREG_CHILD_CHECK(::SetStdHandle(STD_INPUT_HANDLE, file) != FALSE);
+
+        RedirectedStream out(true);
+        Console& console = Console::instance();
+        AREG_CHILD_CHECK(console.enable_console_input(true));
+        AREG_CHILD_CHECK(console.wait_for_input(nullptr) == "one");
+        AREG_CHILD_CHECK(::SetFilePointer(file, 0, nullptr, FILE_CURRENT) == 5u);
+        AREG_CHILD_CHECK(console.wait_for_input(nullptr) == "two");
+        AREG_CHILD_CHECK(console.wait_for_input(nullptr) == "three");
+        AREG_CHILD_CHECK(console.wait_for_input(nullptr).is_empty());
+        console.uninitialize();
+        ::CloseHandle(file);
+        out.read_all();
+    );
+}
+
+// The null device as the standard input is at its end: a read returns an empty line at once.
+// A pipe set as the standard input afterwards is read.
+TEST(ConsoleRedirectedTest, null_device_input_reads_nothing)
+{
+    AREG_EXPECT_IN_CHILD(
+        const HANDLE null{ ::CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0u, nullptr) };
+        AREG_CHILD_CHECK(null != INVALID_HANDLE_VALUE);
+        AREG_CHILD_CHECK(::SetStdHandle(STD_INPUT_HANDLE, null) != FALSE);
+        RedirectedStream out(true);
+        Console& console = Console::instance();
+        AREG_CHILD_CHECK(console.enable_console_input(true));
+        AREG_CHILD_CHECK(_read_line_on_thread(console).is_empty());
+
+        RedirectedStream in(false);
+        in.write("line\n");
+        AREG_CHILD_CHECK(_read_line_on_thread(console) == "line");
+        console.uninitialize();
+        ::CloseHandle(null);
+        out.read_all();
+    );
+}
+
+// Reproduces the defect: a pipe in message mode as the standard input was taken for an ended input, and no line was read.
+TEST(ConsoleRedirectedTest, message_pipe_input_is_read_line_by_line)
+{
+    AREG_EXPECT_IN_CHILD(
+        const std::wstring name{ L"\\\\.\\pipe\\areg-console-test-" + std::to_wstring(::GetCurrentProcessId()) };
+        const HANDLE server{ ::CreateNamedPipeW(name.c_str(), PIPE_ACCESS_OUTBOUND, PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT
+                                              , 1u, 4096u, 4096u, 0u, nullptr) };
+        AREG_CHILD_CHECK(server != INVALID_HANDLE_VALUE);
+        const HANDLE client{ ::CreateFileW(name.c_str(), GENERIC_READ | FILE_WRITE_ATTRIBUTES, 0u, nullptr, OPEN_EXISTING, 0u, nullptr) };
+        AREG_CHILD_CHECK(client != INVALID_HANDLE_VALUE);
+        DWORD mode{ PIPE_READMODE_MESSAGE };
+        AREG_CHILD_CHECK(::SetNamedPipeHandleState(client, &mode, nullptr, nullptr) != FALSE);
+        AREG_CHILD_CHECK((::ConnectNamedPipe(server, nullptr) != FALSE) || (::GetLastError() == ERROR_PIPE_CONNECTED));
+        AREG_CHILD_CHECK(::SetStdHandle(STD_INPUT_HANDLE, client) != FALSE);
+
+        RedirectedStream out(true);
+        Console& console = Console::instance();
+        AREG_CHILD_CHECK(console.enable_console_input(true));
+        _write_handle(server, "one\ntwo\n");
+        AREG_CHILD_CHECK(_read_line_on_thread(console) == "one");
+        AREG_CHILD_CHECK(_read_line_on_thread(console) == "two");
+        _write_handle(server, "three\n");
+        AREG_CHILD_CHECK(_read_line_on_thread(console) == "three");
+        console.uninitialize();
+        ::CloseHandle(client);
+        ::CloseHandle(server);
+        out.read_all();
+    );
+}
+
+// The console reads the current standard input: after it is replaced, a line from the new input is read, while a
+// wait left on the previous input ends when that input is closed.
+TEST(ConsoleRedirectedTest, replaced_standard_input_is_read)
+{
+    AREG_EXPECT_IN_CHILD(
+        HANDLE firstRead{ nullptr };
+        HANDLE firstWrite{ nullptr };
+        HANDLE secondRead{ nullptr };
+        HANDLE secondWrite{ nullptr };
+        AREG_CHILD_CHECK(::CreatePipe(&firstRead, &firstWrite, nullptr, 0u) != FALSE);
+        AREG_CHILD_CHECK(::CreatePipe(&secondRead, &secondWrite, nullptr, 0u) != FALSE);
+        AREG_CHILD_CHECK(::SetStdHandle(STD_INPUT_HANDLE, firstRead) != FALSE);
+        RedirectedStream out(true);
+        Console& console = Console::instance();
+        AREG_CHILD_CHECK(console.enable_console_input(true));
+
+        std::promise<areg::String> firstFinished;
+        std::future<areg::String> firstResult{ firstFinished.get_future() };
+        std::thread firstReader([&]() { firstFinished.set_value(console.wait_for_input(nullptr)); });
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        AREG_CHILD_CHECK(console.enable_console_input(false));
+        AREG_CHILD_CHECK(firstResult.wait_for(std::chrono::seconds(30)) == std::future_status::ready);
+        firstReader.join();
+        AREG_CHILD_CHECK(firstResult.get().is_empty());
+
+        AREG_CHILD_CHECK(::SetStdHandle(STD_INPUT_HANDLE, secondRead) != FALSE);
+        AREG_CHILD_CHECK(console.enable_console_input(true));
+        std::promise<areg::String> secondFinished;
+        std::future<areg::String> secondResult{ secondFinished.get_future() };
+        std::thread secondReader([&]() { secondFinished.set_value(console.wait_for_input(nullptr)); });
+        ::CloseHandle(firstWrite);
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        _write_handle(secondWrite, "second\n");
+        AREG_CHILD_CHECK(secondResult.wait_for(std::chrono::seconds(30)) == std::future_status::ready);
+        secondReader.join();
+        AREG_CHILD_CHECK(secondResult.get() == "second");
+
+        console.uninitialize();
+        ::CloseHandle(secondWrite);
+        ::CloseHandle(secondRead);
+        ::CloseHandle(firstRead);
+        out.read_all();
+    );
+}
+
+// Fits the code, not a contract: the console reads with a time limit only while the input is read key by key, so a
+// timed read of a pipe never happens through the console. It returns Timeout at once and takes no byte.
+// Keep it; it does not check the correctness of the console.
+TEST(ConsoleTerminalLayerTest, timed_read_of_a_pipe_returns_at_once_and_takes_nothing)
+{
+    AREG_EXPECT_IN_CHILD(
+        HANDLE readEnd{ nullptr };
+        HANDLE writeEnd{ nullptr };
+        AREG_CHILD_CHECK(::CreatePipe(&readEnd, &writeEnd, nullptr, 0u) != FALSE);
+        AREG_CHILD_CHECK(::SetStdHandle(STD_INPUT_HANDLE, readEnd) != FALSE);
+        _write_handle(writeEnd, "x");
+        int wake[2]{ -1, -1 };
+        static_cast<void>(areg::ext::terminal::open(wake));
+        char ch{ 0 };
+        AREG_CHILD_CHECK(areg::ext::terminal::read_byte(-1, 0, ch) == areg::ext::terminal::KeyRead::Timeout);
+        AREG_CHILD_CHECK((areg::ext::terminal::read_byte(-1, -1, ch) == areg::ext::terminal::KeyRead::Byte) && (ch == 'x'));
+        areg::ext::terminal::close(wake);
+        ::CloseHandle(writeEnd);
+        ::CloseHandle(readEnd);
     );
 }
 

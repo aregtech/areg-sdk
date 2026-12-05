@@ -97,6 +97,8 @@ namespace areg_fault
         , ServiceManagerOpen  //!< Windows OpenSCManagerW(). Not replaced elsewhere. Error: Win32 error.
         , ServiceOpen       //!< Windows OpenServiceW(). Not replaced elsewhere. Error: Win32 error.
         , ConsoleMode       //!< Windows SetConsoleMode(). Not replaced elsewhere. Error: Win32 error.
+        , PipePeek          //!< Windows PeekNamedPipe(). Not replaced elsewhere. Error: Win32 error.
+        , ConsoleRead       //!< Windows ReadConsoleInputW(). Not replaced elsewhere. Error: Win32 error.
         , Count             //!< The number of points.
     };
 }

@@ -144,7 +144,7 @@ namespace {
             else
             {
                 char none{ 0 };
-                ready = (::ReadFile(input, &none, 0u, &count, nullptr) != FALSE);
+                ready = (::ReadFile(input, &none, 0u, &count, nullptr) != FALSE) || (::GetLastError() == ERROR_MORE_DATA);
             }
 
             _watchEnded.store(ready ? nullptr : input, std::memory_order_release);

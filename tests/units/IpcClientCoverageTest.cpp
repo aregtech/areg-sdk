@@ -1070,6 +1070,21 @@ TEST_F(IpcSocketCoverageTest, service_setup_rejects_mismatches_disabled_remote_a
     EXPECT_FALSE(service.is_data_rate_enabled());
 }
 
+// A connection-started event that arrives when the connection is not started reports no channel and changes no state.
+TEST_F(IpcSocketCoverageTest, connection_started_event_of_a_stopped_connection_reports_no_channel)
+{
+    ConfigurationScope saved;
+    ChannelRecorder observer;
+    EventTestDispatcher dispatcher("IpcLateStartedEvent");
+    LoopbackService service(observer, dispatcher);
+    ASSERT_TRUE(service.is_disconnect_state());
+    static_cast<areg::ServiceEventConsumer &>(service).on_connection_started();
+    observer.expect_channels({}, {});
+    EXPECT_TRUE(service.is_disconnect_state());
+    EXPECT_FALSE(service.is_connected_state());
+    EXPECT_EQ(service.connection_cookie(), areg::COOKIE_UNKNOWN);
+}
+
 TEST_F(IpcSocketCoverageTest, unsupported_transport_never_starts_remote_communication)
 {
     ConfigurationScope saved;

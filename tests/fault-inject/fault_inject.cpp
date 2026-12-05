@@ -1079,6 +1079,8 @@ namespace
     using OpenSCManagerWFunc    = SC_HANDLE (WINAPI *)( LPCWSTR, LPCWSTR, DWORD );
     using OpenServiceWFunc      = SC_HANDLE (WINAPI *)( SC_HANDLE, LPCWSTR, DWORD );
     using SetConsoleModeFunc    = BOOL (WINAPI *)( HANDLE, DWORD );
+    using PeekNamedPipeFunc     = BOOL (WINAPI *)( HANDLE, LPVOID, DWORD, LPDWORD, LPDWORD, LPDWORD );
+    using ReadConsoleInputWFunc = BOOL (WINAPI *)( HANDLE, PINPUT_RECORD, DWORD, LPDWORD );
     using LeaveSectionFunc      = void (WINAPI *)( LPCRITICAL_SECTION );
 
     using SocketFunc            = SOCKET (WSAAPI *)( int, int, int );
@@ -1115,6 +1117,8 @@ namespace
     OpenSCManagerWFunc      gOpenSCManagerW     { nullptr };
     OpenServiceWFunc        gOpenServiceW       { nullptr };
     SetConsoleModeFunc      gSetConsoleMode     { nullptr };
+    PeekNamedPipeFunc       gPeekNamedPipe      { nullptr };
+    ReadConsoleInputWFunc   gReadConsoleInputW  { nullptr };
     LeaveSectionFunc        gLeaveSection       { nullptr };
 
     //!< The calls of LeaveCriticalSection() by a thread that does not own the section.
@@ -1235,6 +1239,22 @@ namespace
     BOOL WINAPI _fault_SetConsoleMode( HANDLE console, DWORD mode )
     {
         return _fails( areg_fault::FaultPoint::ConsoleMode ) ? FALSE : gSetConsoleMode( console, mode );
+    }
+
+    BOOL WINAPI _fault_PeekNamedPipe( HANDLE pipe, LPVOID buffer, DWORD size, LPDWORD read, LPDWORD available, LPDWORD left )
+    {
+        return _fails( areg_fault::FaultPoint::PipePeek ) ? FALSE : gPeekNamedPipe( pipe, buffer, size, read, available, left );
+    }
+
+    BOOL WINAPI _fault_ReadConsoleInputW( HANDLE console, PINPUT_RECORD records, DWORD size, LPDWORD read )
+    {
+        if ( _fails( areg_fault::FaultPoint::ConsoleRead ) == false )
+            return gReadConsoleInputW( console, records, size, read );
+
+        if ( read != nullptr )
+            *read = 0u;
+
+        return FALSE;
     }
 
     void WINAPI _fault_LeaveCriticalSection( LPCRITICAL_SECTION section )
@@ -1384,6 +1404,8 @@ namespace
         , AREG_FAULT_HOOK( "advapi32.dll", OpenSCManagerW           , gOpenSCManagerW )
         , AREG_FAULT_HOOK( "advapi32.dll", OpenServiceW             , gOpenServiceW )
         , AREG_FAULT_HOOK( "kernel32.dll", SetConsoleMode           , gSetConsoleMode )
+        , AREG_FAULT_HOOK( "kernel32.dll", PeekNamedPipe            , gPeekNamedPipe )
+        , AREG_FAULT_HOOK( "kernel32.dll", ReadConsoleInputW        , gReadConsoleInputW )
         , AREG_FAULT_HOOK( "kernel32.dll", LeaveCriticalSection     , gLeaveSection )
         , AREG_FAULT_HOOK( "ws2_32.dll"  , socket                   , gSocket )
         , AREG_FAULT_HOOK( "ws2_32.dll"  , connect                  , gConnect )
@@ -1479,6 +1501,8 @@ namespace
         case areg_fault::FaultPoint::ServiceManagerOpen:
         case areg_fault::FaultPoint::ServiceOpen:
         case areg_fault::FaultPoint::ConsoleMode:
+        case areg_fault::FaultPoint::PipePeek:
+        case areg_fault::FaultPoint::ConsoleRead:
         case areg_fault::FaultPoint::Allocation:
             return true;
 
