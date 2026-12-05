@@ -63,7 +63,8 @@ foreach(_observer_case
         path-getters-fill-buffer
         config-address-fills-buffer
         observer-base-class
-        command-line-waits-for-late-scopes)
+        command-line-waits-for-late-scopes
+        command-line-waits-for-the-saved-configuration)
     add_test(NAME ${AREG_LOG_OBSERVER_PROJECT}.${_observer_case}
              COMMAND ${AREG_LOG_OBSERVER_PROJECT} ${_observer_case} $<TARGET_FILE_DIR:${AREG_LOG_OBSERVER_PROJECT}> $<TARGET_FILE:logcollector>)
     set_tests_properties(${AREG_LOG_OBSERVER_PROJECT}.${_observer_case} PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE)

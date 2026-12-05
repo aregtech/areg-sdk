@@ -231,7 +231,9 @@ typedef void (*FuncMessagingFailed)();
 
 /**
  * \brief   The callback of the event triggered when receive the list of connected instances that make logs.
- *  instances   The pointer to the list of the connected instances.
+ *          The answer to the request of the instances lists every connected instance, so the count 0
+ *          means that no instance that makes logs is connected.
+ *  instances   The pointer to the list of the connected instances, null if the count is 0.
  *  count       The number of entries in the list.
  **/
 typedef void (*FuncInstancesConnect)(const LogInstance* /*instances*/, uint32_t /*count*/);
@@ -296,6 +298,13 @@ typedef void (*FuncLogSourceState)(ITEM_ID /*cookie*/, unsigned char /*state*/, 
 typedef void (*FuncLogConfigRestored)(ITEM_ID /*cookie*/);
 
 /**
+ * \brief   The callback triggered when a log source saved its scope priorities in its configuration
+ *          file, as asked by a request to save the configuration.
+ *  cookie      The cookie ID of the log source.
+ **/
+typedef void (*FuncLogConfigSaved)(ITEM_ID /*cookie*/);
+
+/**
  * \brief   The state of the queue of the log messages that wait to be saved in the logging
  *          database. The counters start at zero each time the database is opened.
  **/
@@ -348,6 +357,8 @@ struct ObserverEvents
     FuncLogSourceState      evtLogSourceState;
     /* The callback to trigger when a log source reloaded its configuration file. */
     FuncLogConfigRestored   evtLogConfigRestored;
+    /* The callback to trigger when a log source saved its configuration file. */
+    FuncLogConfigSaved      evtLogConfigSaved;
 };
 
 /**
@@ -473,7 +484,8 @@ LOGGER_API unsigned short log_observer_config_logger_port();
 
 /**
  * \brief   Call to request the list of connected instances.
- *          The callback of FuncLogInstances type is triggered when receive the list of connected instances.
+ *          The callback of FuncInstancesConnect type is triggered when receive the list of connected instances,
+ *          also with the count 0 when no instance is connected.
  * \return  Returns true if processed with success. Otherwise, returns false.
  **/
 LOGGER_API bool log_observer_request_instances();
@@ -506,6 +518,8 @@ LOGGER_API bool log_observer_request_change_scope_prio(ITEM_ID target, const Sco
  * \param   target  The cookie ID of the target instance to save the configuration.
  *                  If the target is ID_IGNORE (or 0), the request is sent to all connected instances.
  *                  Otherwise, should be indicated the valid cookie ID of the connected log instance.
+ *          Each target that saved its configuration triggers the callback of FuncLogConfigSaved type.
+ *          A target that fails to save it does not answer.
  * \return  Returns true if processed with success. Otherwise, returns false.
  **/
 LOGGER_API bool log_observer_request_save_config(ITEM_ID target);

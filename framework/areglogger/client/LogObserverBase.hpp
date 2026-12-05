@@ -552,6 +552,8 @@ protected:
 
     /**
      * \brief   Callback triggered when receiving the list of connected instances that make logs.
+     *          The answer to the request of the instances lists every connected instance, so an
+     *          empty list means that no instance that makes logs is connected.
      *
      * \param   instances       The list of the connected instances.
      **/
@@ -616,6 +618,15 @@ protected:
      * \param   cookie      The cookie ID of the log source that restored its configuration.
      **/
     virtual void on_log_configuration_restored(ITEM_ID cookie) = 0;
+
+    /**
+     * \brief   Callback triggered when a log source saved its scope priorities in its configuration
+     *          file, as asked by a request to save the configuration. A source that fails to save
+     *          it does not answer.
+     *
+     * \param   cookie      The cookie ID of the log source that saved its configuration.
+     **/
+    virtual void on_log_configuration_saved(ITEM_ID cookie) = 0;
 
 //////////////////////////////////////////////////////////////////////////
 // Hidden methods

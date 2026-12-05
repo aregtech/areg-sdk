@@ -1359,6 +1359,19 @@ bool LogSqliteDatabase::begin()
     return mDatabase.begin();
 }
 
+LogSqliteDatabase::WriteBegin LogSqliteDatabase::begin_write()
+{
+    Lock lock(mLock);
+    if (mDatabase.mDbObject == nullptr)
+        return WriteBegin::Failed;
+
+    const int result{ ::sqlite3_exec(static_cast<sqlite3 *>(mDatabase.mDbObject), "BEGIN IMMEDIATE;", nullptr, nullptr, nullptr) };
+    if (result == SQLITE_OK)
+        return WriteBegin::Opened;
+
+    return ((result & 0xFF) == SQLITE_BUSY ? WriteBegin::Busy : WriteBegin::Failed);
+}
+
 bool LogSqliteDatabase::commit(bool doCommit)
 {
     Lock lock(mLock);

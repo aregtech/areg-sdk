@@ -189,6 +189,30 @@ void ObserverMessageProcessor::notify_log_configuration_restored(const areg::Mes
     }
 }
 
+void ObserverMessageProcessor::notify_log_configuration_saved(const areg::MessageEnvelope& msgReceived)
+{
+    FuncLogConfigSaved callback{ nullptr };
+    ITEM_ID cookie{ msgReceived.source() };
+
+    do
+    {
+        Lock lock(mLoggerClient.mLock);
+        callback = mLoggerClient.mCallbacks != nullptr ? mLoggerClient.mCallbacks->evtLogConfigSaved : nullptr;
+    } while (false);
+
+    if (cookie != areg::COOKIE_UNKNOWN)
+    {
+        if (LogObserverBase::_theLogObserver != nullptr)
+        {
+            LogObserverBase::_theLogObserver->on_log_configuration_saved(cookie);
+        }
+        else if (callback != nullptr)
+        {
+            callback(cookie);
+        }
+    }
+}
+
 void ObserverMessageProcessor::notify_log_update_scopes(const areg::MessageEnvelope& msgReceived)
 {
     FuncLogUpdateScopes callback{ nullptr };
@@ -349,9 +373,6 @@ void ObserverMessageProcessor::_clients_connected(const areg::MessageEnvelope& m
     FuncInstancesConnect callback{ nullptr };
     LogInstance* listInstances{ nullptr };
     int32_t size{ static_cast<int32_t>(listConnected.size()) };
-    if (size == 0)
-        return;
-
     const bool toObject{ LogObserverBase::_theLogObserver != nullptr };
     const DateTime now(DateTime::now());
     std::vector<String> texts;
@@ -362,7 +383,7 @@ void ObserverMessageProcessor::_clients_connected(const areg::MessageEnvelope& m
         if (toObject == false)
         {
             callback = mLoggerClient.mCallbacks != nullptr ? mLoggerClient.mCallbacks->evtInstConnected : nullptr;
-            listInstances = callback != nullptr ? new (std::nothrow) LogInstance[static_cast<size_t>(size)] : nullptr;
+            listInstances = (callback != nullptr) && (size != 0) ? new (std::nothrow) LogInstance[static_cast<size_t>(size)] : nullptr;
         }
 
         for (int i = 0; i < size; ++i)
@@ -407,7 +428,7 @@ void ObserverMessageProcessor::_clients_connected(const areg::MessageEnvelope& m
     {
         LogObserverBase::_theLogObserver->on_log_instances_connect(listConnected.data());
     }
-    else if (listInstances != nullptr)
+    else if ((listInstances != nullptr) || ((callback != nullptr) && (size == 0)))
     {
         callback(listInstances, static_cast<uint32_t>(size));
     }

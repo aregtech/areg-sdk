@@ -69,6 +69,7 @@ namespace {
             dstCallbacks.evtLogMessageEx        = srcCallbacks->evtLogMessageEx;
             dstCallbacks.evtLogSourceState      = srcCallbacks->evtLogSourceState;
             dstCallbacks.evtLogConfigRestored   = srcCallbacks->evtLogConfigRestored;
+            dstCallbacks.evtLogConfigSaved      = srcCallbacks->evtLogConfigSaved;
         }
         else
         {
@@ -86,6 +87,7 @@ namespace {
             dstCallbacks.evtLogMessageEx        = nullptr;
             dstCallbacks.evtLogSourceState      = nullptr;
             dstCallbacks.evtLogConfigRestored   = nullptr;
+            dstCallbacks.evtLogConfigSaved      = nullptr;
         }
     }
 

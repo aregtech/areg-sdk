@@ -283,6 +283,13 @@ private:
      **/
     static void callback_log_message_ex(const uint8_t * logBuffer, uint32_t size);
 
+    /**
+     * \brief   Called when a log source saved its configuration file.
+     *
+     * \param   cookie      The cookie ID of the log source.
+     **/
+    static void callback_log_config_saved(ITEM_ID cookie);
+
 //////////////////////////////////////////////////////////////////////////
 // Hidden methods.
 //////////////////////////////////////////////////////////////////////////
@@ -322,6 +329,12 @@ private:
      *          instances with their scopes. Returns false if the data did not arrive within the timeout.
      **/
     static bool _wait_collector_data();
+
+    /**
+     * \brief   Waits until the instances sent every answer that the requests of the executed option
+     *          ask for. Returns false and prints the instances that did not answer within the timeout.
+     **/
+    static bool _wait_answers();
 
     /**
      * \brief   Outputs the title to the console.

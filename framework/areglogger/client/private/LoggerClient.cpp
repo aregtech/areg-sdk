@@ -756,6 +756,10 @@ void LoggerClient::process_received_message(MessageEnvelope& msgReceived, Socket
             mMessageProcessor.notify_log_configuration_restored(msgReceived);
             break;
 
+        case areg::FuncIdRange::ServiceLogConfigurationSaved:
+            mMessageProcessor.notify_log_configuration_saved(msgReceived);
+            break;
+
         case areg::FuncIdRange::ServiceLogMessage:
             if (mIsPaused.load(std::memory_order_relaxed) == false)
             {
@@ -769,7 +773,6 @@ void LoggerClient::process_received_message(MessageEnvelope& msgReceived, Socket
         case areg::FuncIdRange::SystemServiceDisconnect:          // fall through
         case areg::FuncIdRange::SystemServiceConnect:             // fall through
         case areg::FuncIdRange::ResponseServiceProviderConnection:// fall through
-        case areg::FuncIdRange::ServiceLogConfigurationSaved:     // fall through
         case areg::FuncIdRange::EmptyFunctionId:                  // fall through
         case areg::FuncIdRange::ServiceLogUpdateScopes:           // fall through
         case areg::FuncIdRange::ServiceLogQueryScopes:            // fall through

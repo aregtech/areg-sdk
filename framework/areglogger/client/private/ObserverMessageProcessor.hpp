@@ -109,6 +109,13 @@ public:
     void notify_log_configuration_restored(const areg::MessageEnvelope& msgReceived);
 
     /**
+     * \brief   Called when a log source reports that it saved its configuration file.
+     *
+     * \param   msgReceived     The message to process.
+     **/
+    void notify_log_configuration_saved(const areg::MessageEnvelope& msgReceived);
+
+    /**
      * \brief   Handles a log message notification. Every log message, received from a remote
      *          source or made locally, passes through this method: it is the only place that
      *          queues a log for the database and hands it to the observer.

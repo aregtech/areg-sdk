@@ -19,6 +19,7 @@
 
 #include "areg/base/areg_global.h"
 #include "areg/appbase/Application.hpp"
+#include "areg/base/File.hpp"
 #include "areg/base/MessageEnvelope.hpp"
 #include "areg/base/Process.hpp"
 #include "areg/base/SocketDefs.hpp"
@@ -564,6 +565,7 @@ namespace
         std::vector<std::string>    rawTexts;           //!< Message texts received by the raw callback.
         std::vector<StateEvent>     states;             //!< Source state events.
         std::vector<ITEM_ID>        restored;           //!< Sources whose configuration was restored.
+        std::vector<ITEM_ID>        saved;              //!< Sources whose configuration was saved.
         std::set<ITEM_ID>           knownSources;       //!< Sources the test has taken.
         bool                        serviceDisconnectedCalled{ false }; //!< Base class: the service disconnect callback.
     };
@@ -721,6 +723,13 @@ namespace
         _seen.changed.notify_all();
     }
 
+    void on_saved(ITEM_ID cookie)
+    {
+        std::lock_guard<std::mutex> guard(_seen.lock);
+        _seen.saved.push_back(cookie);
+        _seen.changed.notify_all();
+    }
+
     ObserverEvents make_events(bool rawMessages)
     {
         ObserverEvents events{ };
@@ -738,6 +747,7 @@ namespace
         events.evtLogMessageEx      = rawMessages ? &on_message_ex : nullptr;
         events.evtLogSourceState    = &on_source_state;
         events.evtLogConfigRestored = &on_restored;
+        events.evtLogConfigSaved    = &on_saved;
         return events;
     }
 
@@ -1257,6 +1267,10 @@ namespace
         CHECK(log_observer_request_restore_config(ID_IGNORE) == false);
         CHECK(log_observer_request_save_config(areg::COOKIE_LOGGER));
         CHECK(log_observer_request_save_config(session.cookie));
+        CHECK(wait_for([&session]() -> bool
+            {
+                return std::find(_seen.saved.begin(), _seen.saved.end(), session.cookie) != _seen.saved.end();
+            }));
         CHECK(log_observer_request_restore_config(session.cookie));
         CHECK(wait_for([&session]() -> bool
             {
@@ -1697,10 +1711,18 @@ namespace
         {
             on_restored(cookie);
         }
+
+        void on_log_configuration_saved(ITEM_ID cookie) override
+        {
+            on_saved(cookie);
+        }
     };
 
     //!< The longest time the source does not answer, longer than the observer waited for answers before it quit.
     constexpr uint32_t  SOURCE_HOLD_MS  { 25'000u };
+
+    //!< The time the source holds its configuration, longer than the observer waited after the options before it quit.
+    constexpr uint32_t  SAVE_HOLD_MS    { 10'000u };
 
     //!< Returns the path of the logobserver executable, built beside the logcollector one.
     std::string observer_path()
@@ -1765,6 +1787,51 @@ namespace
         }
 
         CHECK(scopes > 0);
+        CHECK(source.send("exit"));
+        CHECK(source.finish());
+        return collector.finish();
+    }
+
+    //!< In the command line, logobserver quits only after the source confirmed that it saved its configuration.
+    bool case_command_line_waits_for_the_saved_configuration()
+    {
+        Child collector{ "-q" };
+        Child source;
+        REQUIRE(start_collector(collector));
+        REQUIRE(start_observer(false, _env.dbPath.c_str()));
+        REQUIRE(start_source(source));
+        const ITEM_ID cookie{ next_source() };
+        REQUIRE(cookie != ID_IGNORE);
+        ScopeInfo scope{ };
+        REQUIRE(wait_scope(_seen.registered, cookie, 0u, scope));
+        stop_observer();
+
+        // The save of the source waits for the lock of its configuration file, which the test holds.
+        const std::string saved{ _env.dir + "/" + areg::Process::instance().app_name().as_string() + ".init" };
+        areg::File lockFile((saved + ".lock").c_str(), static_cast<uint32_t>(areg::File::OpenMode::ShareWrite) | static_cast<uint32_t>(areg::File::OpenMode::OpenAlways));
+        REQUIRE(lockFile.open());
+        REQUIRE(lockFile.lock_file(true));
+
+        const std::string program{ observer_path() };
+        const std::string output{ _env.dir + "/observer-output.txt" };
+        REQUIRE(program.empty() == false);
+        Child observer;
+        REQUIRE(observer.start({ program, "--load=" + _env.observerCfg, "--config" }, output));
+
+        const bool quitBeforeSave{ observer.wait_exit(SAVE_HOLD_MS) };
+        lockFile.unlock_file();
+        lockFile.close();
+        CHECK(observer.finish());
+        if (quitBeforeSave)
+        {
+            std::printf("the observer quit before the source saved its configuration\n");
+        }
+
+        CHECK(quitBeforeSave == false);
+
+        std::ifstream file(output);
+        const std::string printed{ std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() };
+        CHECK(printed.find("No answer") == std::string::npos);
         CHECK(source.send("exit"));
         CHECK(source.finish());
         return collector.finish();
@@ -2012,6 +2079,8 @@ int main(int argc, char * argv[])
         result = case_observer_base_class();
     else if (name == "command-line-waits-for-late-scopes")
         result = case_command_line_waits_for_late_scopes();
+    else if (name == "command-line-waits-for-the-saved-configuration")
+        result = case_command_line_waits_for_the_saved_configuration();
     else
         std::printf("FAIL: unknown case '%s'\n", name.c_str());
 

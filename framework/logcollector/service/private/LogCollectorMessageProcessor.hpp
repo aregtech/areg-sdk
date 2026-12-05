@@ -154,8 +154,8 @@ public:
 
     /**
      * \brief   Called when the connected instance of log source saves current configuration. It
-     *          notifies the log observer that the configuration is saved, so that the Log Collector
-     *          may request the other connected instances to start update procedure.
+     *          notifies the log observers that the configuration is saved, and the Log Collector
+     *          requests the next waiting log source to save its configuration.
      *
      * \param   msgReceived     The message to process.
      **/

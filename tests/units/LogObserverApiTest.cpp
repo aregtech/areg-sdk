@@ -60,6 +60,7 @@ namespace
     struct Seen
     {
         std::vector<LogInstance>    connected;      //!< Every connected instance.
+        uint32_t                    connectCalls{ 0u }; //!< Calls of the connected instances callback.
         std::vector<ITEM_ID>        disconnected;   //!< Every disconnected cookie.
         std::vector<ScopeInfo>      scopes;         //!< Every registered scope.
         uint32_t                    scopeCalls{ 0u };   //!< Calls of the scope callback.
@@ -72,6 +73,7 @@ namespace
         uint32_t                    rawLogs{ 0u };      //!< Calls of the raw log message callback.
         std::vector<ITEM_ID>        states;             //!< The cookie and the state of every source state change.
         std::vector<ITEM_ID>        restored;           //!< Every cookie of a restored configuration.
+        std::vector<ITEM_ID>        saved;              //!< Every cookie of a saved configuration.
         uint32_t                    updateCalls{ 0u };  //!< Calls of the scope update callback.
         std::vector<std::string>    updated;            //!< Every updated scope.
         uint32_t                    failed{ 0u };       //!< Calls of the messaging failed callback.
@@ -81,7 +83,12 @@ namespace
 
     void on_connected(const LogInstance * instances, uint32_t count)
     {
-        _seen.connected.insert(_seen.connected.end(), instances, instances + count);
+        ++_seen.connectCalls;
+        AREG_CHILD_CHECK((count == 0u) || (instances != nullptr));
+        if (count != 0u)
+        {
+            _seen.connected.insert(_seen.connected.end(), instances, instances + count);
+        }
     }
 
     void on_disconnected(const ITEM_ID * instances, uint32_t count)
@@ -135,6 +142,11 @@ namespace
         _seen.restored.push_back(cookie);
     }
 
+    void on_saved(ITEM_ID cookie)
+    {
+        _seen.saved.push_back(cookie);
+    }
+
     void on_updated(ITEM_ID /*cookie*/, const ScopeInfo * scopes, uint32_t count)
     {
         ++_seen.updateCalls;
@@ -167,6 +179,7 @@ namespace
         events.evtLogMessage        = &on_log;
         events.evtLogSourceState    = &on_source_state;
         events.evtLogConfigRestored = &on_restored;
+        events.evtLogConfigSaved    = &on_saved;
         events.evtLogUpdatedScopes  = &on_updated;
         return events;
     }
@@ -787,13 +800,14 @@ TEST(LogObserverApiTest, without_callbacks_the_sources_are_still_tracked)
         processor.notify_log_update_scopes(scopes_message(1u, { "scope_one" }));
         processor.notify_log_source_state(source_state_message(FIRST, static_cast<uint8_t>(areg::LogSourceState::Paused), SECOND));
         processor.notify_log_configuration_restored(empty_message(FIRST));
+        processor.notify_log_configuration_saved(empty_message(FIRST));
         processor.notify_log_message(log_message(FIRST, "unseen"));
         processor.notify_connected_clients(disconnected_message({ SECOND }));
 
         ObserverEvents events{ make_all_events() };
         client.set_callbacks(&events);
         AREG_CHILD_CHECK(_seen.connected.empty() && _seen.scopes.empty() && _seen.texts.empty());
-        AREG_CHILD_CHECK(_seen.states.empty() && _seen.restored.empty() && (_seen.updateCalls == 0u));
+        AREG_CHILD_CHECK(_seen.states.empty() && _seen.restored.empty() && _seen.saved.empty() && (_seen.updateCalls == 0u));
 
         processor.notify_connected_clients(disconnected_message({ FIRST, SECOND }));
         AREG_CHILD_CHECK(_seen.disconnected == std::vector<ITEM_ID>({ FIRST }));
@@ -843,6 +857,50 @@ TEST(LogObserverApiTest, restored_configuration_is_reported_with_the_source_cook
         events.evtLogConfigRestored = nullptr;
         processor.notify_log_configuration_restored(empty_message(FIRST));
         AREG_CHILD_CHECK(_seen.restored == std::vector<ITEM_ID>({ THIRD }));
+    );
+}
+
+/**
+ * A saved configuration is reported with the cookie of the source, and never for an unknown cookie.
+ **/
+TEST(LogObserverApiTest, saved_configuration_is_reported_with_the_source_cookie)
+{
+    AREG_EXPECT_IN_CHILD(
+        ObserverEvents events{ make_all_events() };
+        areg::logger::LoggerClient::instance().set_callbacks(&events);
+        areg::logger::ObserverMessageProcessor processor(areg::logger::LoggerClient::instance());
+
+        processor.notify_log_configuration_saved(empty_message(areg::COOKIE_UNKNOWN));
+        AREG_CHILD_CHECK(_seen.saved.empty());
+
+        processor.notify_log_configuration_saved(empty_message(SECOND));
+        AREG_CHILD_CHECK(_seen.saved == std::vector<ITEM_ID>({ SECOND }));
+        AREG_CHILD_CHECK(_seen.restored.empty());
+
+        events.evtLogConfigSaved = nullptr;
+        processor.notify_log_configuration_saved(empty_message(FIRST));
+        AREG_CHILD_CHECK(_seen.saved == std::vector<ITEM_ID>({ SECOND }));
+    );
+}
+
+/**
+ * A list of connected instances without entries reaches the callback with the count 0, so the
+ * observer learns that no instance is connected.
+ **/
+TEST(LogObserverApiTest, empty_list_of_connected_instances_is_reported_with_the_count_0)
+{
+    AREG_EXPECT_IN_CHILD(
+        ObserverEvents events{ make_all_events() };
+        areg::logger::LoggerClient::instance().set_callbacks(&events);
+        areg::logger::ObserverMessageProcessor processor(areg::logger::LoggerClient::instance());
+
+        processor.notify_connected_clients(connected_message({ }));
+        AREG_CHILD_CHECK(_seen.connectCalls == 1u);
+        AREG_CHILD_CHECK(_seen.connected.empty());
+
+        processor.notify_connected_clients(connected_message({ make_instance(FIRST) }));
+        AREG_CHILD_CHECK(_seen.connectCalls == 2u);
+        AREG_CHILD_CHECK(_seen.connected.size() == 1u);
     );
 }
 
