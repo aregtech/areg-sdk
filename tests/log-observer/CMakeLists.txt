@@ -23,7 +23,7 @@ else()
 endif()
 
 target_compile_options(${AREG_LOG_OBSERVER_PROJECT} PRIVATE "${AREG_OPT_DISABLE_WARN_TOOLS}")
-add_dependencies(${AREG_LOG_OBSERVER_PROJECT} logcollector)
+add_dependencies(${AREG_LOG_OBSERVER_PROJECT} logcollector logobserver)
 
 # Links areglogger and nothing else, so a dependency the library does not carry fails the link.
 set(AREG_LOGGER_LINK_PROJECT "areg-logger-link-test")
@@ -62,7 +62,8 @@ foreach(_observer_case
         invalid-requests
         path-getters-fill-buffer
         config-address-fills-buffer
-        observer-base-class)
+        observer-base-class
+        command-line-waits-for-late-scopes)
     add_test(NAME ${AREG_LOG_OBSERVER_PROJECT}.${_observer_case}
              COMMAND ${AREG_LOG_OBSERVER_PROJECT} ${_observer_case} $<TARGET_FILE_DIR:${AREG_LOG_OBSERVER_PROJECT}> $<TARGET_FILE:logcollector>)
     set_tests_properties(${AREG_LOG_OBSERVER_PROJECT}.${_observer_case} PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE)

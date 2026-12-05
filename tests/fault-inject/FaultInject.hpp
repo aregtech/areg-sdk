@@ -100,6 +100,7 @@ namespace areg_fault
         , ConsoleMode       //!< Windows SetConsoleMode(). Not replaced elsewhere. Error: Win32 error.
         , PipePeek          //!< Windows PeekNamedPipe(). Not replaced elsewhere. Error: Win32 error.
         , ConsoleRead       //!< Windows ReadConsoleInputW(). Not replaced elsewhere. Error: Win32 error.
+        , MicroSleep        //!< macOS usleep(). Not replaced elsewhere. Error: errno value.
         , Count             //!< The number of points.
     };
 }

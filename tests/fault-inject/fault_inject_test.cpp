@@ -33,6 +33,7 @@
 #include "areg/base/SocketMultiplexer.hpp"
 #include "areg/base/SocketServer.hpp"
 #include "areg/base/SocketDefs.hpp"
+#include "areg/base/SyncPrimitives.hpp"
 #include "areg/base/Thread.hpp"
 #include "areg/logging/LoggingDefs.hpp"
 #include "areg/ipc/RemoteServiceDefs.hpp"
@@ -56,6 +57,7 @@
 
 #include <chrono>
 #include <deque>
+#include <future>
 #include <errno.h>
 #include <thread>
 
@@ -266,6 +268,73 @@ TEST( FaultInjectTest, file_open_fails_and_leaves_the_file_closed_when_the_syste
         AREG_CHILD_CHECK( file.open( "fault_inject_file.txt", mode ) );
         file.close( );
         static_cast<void>(areg::File::delete_file( "fault_inject_file.txt" ));
+    );
+}
+
+namespace
+{
+    //!< The timeout of the timed lock, far longer than a waiter needs to take a free mutex.
+    constexpr uint32_t  TIMED_LOCK_MS   { 20'000u };
+    //!< The longest wait for the waiter to sleep in its lock, or to take the free mutex.
+    constexpr uint32_t  WAITER_STEP_MS  { 2'000u };
+
+    //!< A thread waits for the mutex with a timed lock. This thread frees the mutex and takes it
+    //!< back if the waiter has not taken it. Returns the result of the timed lock.
+    bool timed_lock_of_a_mutex_freed_during_the_wait( )
+    {
+        areg::Mutex mutex( false );
+        AREG_CHILD_CHECK( mutex.lock( ) );
+
+        const bool sleeps{ areg_fault::hold( areg_fault::FaultPoint::MicroSleep ) };
+        std::promise<bool> taken;
+        std::future<bool> result{ taken.get_future( ) };
+        std::thread waiter( [&mutex, &taken]( )
+            {
+                const bool locked{ mutex.lock( TIMED_LOCK_MS ) };
+                taken.set_value( locked );
+                if ( locked )
+                {
+                    mutex.unlock( );
+                }
+            } );
+
+        if ( sleeps )
+        {
+            static_cast<void>(areg_fault::wait_held( areg_fault::FaultPoint::MicroSleep, 1u, WAITER_STEP_MS ));
+        }
+
+        mutex.unlock( );
+        const bool retaken{ result.wait_for( std::chrono::milliseconds( WAITER_STEP_MS ) ) != std::future_status::ready };
+        if ( retaken )
+        {
+            AREG_CHILD_CHECK( mutex.lock( ) );
+        }
+
+        if ( sleeps )
+        {
+            areg_fault::release( areg_fault::FaultPoint::MicroSleep );
+        }
+
+        const bool locked{ result.get( ) };
+        waiter.join( );
+        if ( retaken )
+        {
+            mutex.unlock( );
+        }
+
+        return locked;
+    }
+}
+
+/**
+ * \brief   A timed lock takes a mutex that its owner frees during the wait. Where the lock polls,
+ *          the waiter is held in its sleep while the mutex is free.
+ **/
+TEST( FaultInjectTest, timed_lock_takes_a_mutex_freed_during_the_wait )
+{
+    AREG_EXPECT_IN_CHILD(
+        areg_fault::FaultScope faults;
+        AREG_CHILD_CHECK( timed_lock_of_a_mutex_freed_during_the_wait( ) );
     );
 }
 

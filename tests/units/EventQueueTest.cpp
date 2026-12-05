@@ -1742,3 +1742,90 @@ TEST(EventQueueTest, close_waits_for_a_slot_taken_before_it_until_the_bound_with
     // The slot is given back, so releasing the lanes does not wait again.
     cursor.fetch_sub(1u);
 }
+
+namespace
+{
+    //!< The members of an EventQueue that lead to its ring, in the order they are declared.
+    struct QueueHead
+    {
+        uint32_t            capacity;
+        size_t              mask;
+        bool                dropOnFull;
+        uint32_t            waitMs;
+        std::atomic<void*>  ring;
+    };
+
+    //!< The layout of one cell of the ring.
+    struct alignas(AREG_MPSC_CELL_ALIGN) RingCell
+    {
+        std::atomic<size_t> sequence;
+        Event               event;
+#if defined(AREG_LATENCY_TRACE) && (AREG_LATENCY_TRACE)
+        uint64_t            ltNs;
+#endif  // defined(AREG_LATENCY_TRACE) && (AREG_LATENCY_TRACE)
+    };
+
+    //!< Returns the ring of a queue, or nullptr if the queue does not have the given capacity.
+    RingCell* queue_ring(EventQueue& queue, uint32_t capacity)
+    {
+        const QueueHead& head{ *reinterpret_cast<const QueueHead*>(&queue) };
+        if ((head.capacity != capacity) || (head.mask != static_cast<size_t>(capacity - 1u)))
+            return nullptr;
+
+        return static_cast<RingCell*>(head.ring.load());
+    }
+}
+
+/**
+ * \brief   A close returns only after a producer that took a ring slot before it has filled the
+ *          slot, however long the producer takes.
+ **/
+TEST(EventQueueTest, close_returns_only_after_a_slot_taken_before_it_is_filled)
+{
+    constexpr uint32_t CAPACITY{ 32u };
+    constexpr uint32_t PUSHED{ 3u };
+    //!< The longest time the slot stays empty, several times the bound a close had on its wait.
+    constexpr std::chrono::milliseconds HOLD{ 3 * CLOSE_BOUND_MS };
+
+    ReadyQueue queue(CAPACITY, true);
+    for (uint32_t i = 0u; i < PUSHED; ++i)
+    {
+        Event evt = makeEvent(i);
+        ASSERT_TRUE(queue.push_event(evt));
+    }
+
+    for (uint32_t i = 0u; i < PUSHED; ++i)
+    {
+        ASSERT_EQ(queue.pop_event().event_id(), i);
+    }
+
+    RingCell* const ring{ queue_ring(queue, CAPACITY) };
+    ASSERT_NE(ring, nullptr);
+    for (uint32_t i = 0u; i < PUSHED; ++i)
+    {
+        ASSERT_EQ(ring[i].sequence.load(), static_cast<size_t>(i + CAPACITY));
+    }
+
+    ASSERT_EQ(ring[PUSHED].sequence.load(), static_cast<size_t>(PUSHED));
+
+    std::atomic<size_t>& cursor{ enqueue_cursor(queue) };
+    ASSERT_EQ(cursor.load(), static_cast<size_t>(PUSHED));
+
+    // A producer takes the next slot and has not filled it yet.
+    cursor.fetch_add(1u);
+
+    std::atomic<bool> filled{ false };
+    auto closer = std::async(std::launch::async, [&queue, &filled]()
+        {
+            queue.close_lanes();
+            return filled.load(std::memory_order_acquire);
+        });
+
+    // The producer fills the slot when the close returns, or after the hold.
+    static_cast<void>(closer.wait_for(HOLD));
+    filled.store(true, std::memory_order_release);
+    ring[PUSHED].sequence.store(static_cast<size_t>(PUSHED + 1u), std::memory_order_release);
+
+    EXPECT_TRUE(closer.get()) << "the close returned while a slot taken before it was still empty";
+    EXPECT_TRUE(queue.is_closed());
+}

@@ -954,7 +954,8 @@ namespace
             || ( point == areg_fault::FaultPoint::SocketCreate )
             || ( point == areg_fault::FaultPoint::FileOpen )
             || ( point == areg_fault::FaultPoint::DirOpen )
-            || ( point == areg_fault::FaultPoint::ProcessSpawn );
+            || ( point == areg_fault::FaultPoint::ProcessSpawn )
+            || ( point == areg_fault::FaultPoint::MicroSleep );
     }
 
     void _install( ) noexcept
@@ -1019,6 +1020,18 @@ namespace
         return _should_fail( areg_fault::FaultPoint::ProcessSpawn, error ) ? error : ::posix_spawnp( pid, file, actions, attrs, argv, envp );
     }
 
+    int _fault_usleep( useconds_t microseconds )
+    {
+        int error{ 0 };
+        if ( _should_fail( areg_fault::FaultPoint::MicroSleep, error ) )
+        {
+            errno = error;
+            return -1;
+        }
+
+        return ::usleep( microseconds );
+    }
+
     //!< One entry of the dyld interposing table: the replacement and the replaced function.
     struct Interpose
     {
@@ -1036,6 +1049,7 @@ AREG_FAULT_INTERPOSE( _fault_socket         , socket );
 AREG_FAULT_INTERPOSE( _fault_open           , open );
 AREG_FAULT_INTERPOSE( _fault_opendir        , opendir );
 AREG_FAULT_INTERPOSE( _fault_posix_spawnp   , posix_spawnp );
+AREG_FAULT_INTERPOSE( _fault_usleep         , usleep );
 
 //////////////////////////////////////////////////////////////////////////
 // Windows: replacements written into the import address tables.
