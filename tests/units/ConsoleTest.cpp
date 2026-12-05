@@ -2057,7 +2057,8 @@ TEST(ConsoleTerminalLayerTest, timed_read_of_a_pipe_returns_at_once_and_takes_no
         AREG_CHILD_CHECK(::CreatePipe(&readEnd, &writeEnd, nullptr, 0u) != FALSE);
         AREG_CHILD_CHECK(::SetStdHandle(STD_INPUT_HANDLE, readEnd) != FALSE);
         _write_handle(writeEnd, "x");
-        int wake[2]{ -1, -1 };
+        int wake[2];
+        wake[0] = wake[1] = -1;
         static_cast<void>(areg::ext::terminal::open(wake));
         char ch{ 0 };
         AREG_CHILD_CHECK(areg::ext::terminal::read_byte(-1, 0, ch) == areg::ext::terminal::KeyRead::Timeout);
