@@ -12,21 +12,44 @@
 #include "pubclient/src/ServiceClient.hpp"
 #include "areg/logging/areg_log.h"
 #include "areg/appbase/Application.hpp"
+#include "areg/base/Containers.hpp"
+#include "areg/component/ComponentThread.hpp"
 #include "aregextend/console/Console.hpp"
 
 #include <algorithm>
 
 DEF_LOG_SCOPE(examples_23_clientdatarate_ServiceClient, startup_component);
+DEF_LOG_SCOPE(examples_23_clientdatarate_ServiceClient, shutdown_component);
 DEF_LOG_SCOPE(examples_23_clientdatarate_ServiceClient, service_connected);
 DEF_LOG_SCOPE(examples_23_clientdatarate_ServiceClient, broadcast_service_stopping);
 
 #define DO_STATS    0
 
+//////////////////////////////////////////////////////////////////////////
+// ServiceClient::CommandConsumer class implementation
+//////////////////////////////////////////////////////////////////////////
+
+void ServiceClient::CommandConsumer::process_event(const ClientCommand & data)
+{
+    mClient._on_command(data);
+}
+
+//////////////////////////////////////////////////////////////////////////
+// ServiceClient class implementation
+//////////////////////////////////////////////////////////////////////////
+
 ServiceClient::ServiceClient(const areg::ComponentEntry & entry, areg::ComponentThread & owner)
     : areg::Component       ( entry, owner )
     , LargeDataConsumerBase ( entry.mDependencyServices[0].mRoleName, static_cast<areg::Component &>(*this) )
     , areg::TimerConsumer   ( )
+    , areg::ThreadConsumer  ( )
     , mTimer                    ( static_cast<areg::TimerConsumer&>(self()), TIMER_NAME, areg::INVALID_TIMEOUT, areg::Timer::IGNORE_TIMER_QUEUE, areg::EventPriority::HighPrio )
+    , mInputThread              ( static_cast<areg::ThreadConsumer&>(self()), THREAD_INPUT )
+    , mCommandConsumer          ( self() )
+    , mRecorder                 ( )
+    , mInputStop                ( false )
+    , mWindowBegin              ( std::chrono::steady_clock::now() )
+    , mReceivedBytes            ( 0u )
     , mReceivedBlocks           ( 0u )
     , mLastReceivedBlocks       ( 0u )
     , mCompleteFrames           ( 0u )
@@ -57,20 +80,247 @@ void ServiceClient::startup_component(areg::ComponentThread& /* comThread */)
 #endif // DEBUG
 #endif // DO_STATS
     console.output_txt(COORD_SEP2,       MSG_SEPARATOR);
-
-    console.set_cursor_cur_position(COORD_CURSOR);
+    _print_recording();
     console.refresh_screen();
 
     mFrameStats.clear();
     mMissStats.clear();
+
+    mInputStop.store(false, std::memory_order_relaxed);
+    console.enable_console_input(true);
+    mInputThread.start(areg::WAIT_INFINITE);
+
+    const areg::String & command{ startup_command() };
+    if (command.is_empty() == false)
+    {
+        EventClientCommand::send_event(_parse_command(command), static_cast<ClientCommandConsumerBase &>(mCommandConsumer), master_thread());
+    }
+}
+
+void ServiceClient::shutdown_component(areg::ComponentThread & comThread)
+{
+    LOG_SCOPE( examples_23_clientdatarate_ServiceClient, shutdown_component );
+
+    mTimer.stop_timer();
+    if (mRecorder.is_recording())
+    {
+        mRecorder.stop(_take_tick());
+        LOG_INFO("Saved the receive rates into [ %s ]", mRecorder.rate_path().as_string());
+    }
+
+    mInputStop.store(true, std::memory_order_relaxed);
+    areg::ext::Console::instance().enable_console_input(false);
+    mInputThread.shutdown(areg::WAIT_INFINITE);
+
+    areg::Component::shutdown_component(comThread);
+}
+
+void ServiceClient::on_run()
+{
+    _run_input_thread();
+}
+
+void ServiceClient::_run_input_thread()
+{
+    areg::ext::Console & console = areg::ext::Console::instance();
+    const areg::ext::Console::Coord prompt
+    {
+          COORD_INPUT.posX + static_cast<int32_t>(MSG_INPUT.size())
+        , COORD_INPUT.posY
+    };
+
+    while (mInputStop.load(std::memory_order_relaxed) == false)
+    {
+        console.output_txt(COORD_INPUT, MSG_INPUT);
+        console.set_cursor_cur_position(prompt);
+        console.refresh_screen();
+
+        // An empty string means the input was closed or interrupted.
+        const areg::String line = console.wait_for_input(nullptr);
+        if (line.is_empty() || mInputStop.load(std::memory_order_relaxed))
+            break;
+
+        console.lock_console();
+        console.clear_line(COORD_INPUT);
+        console.output_txt(COORD_INPUT, MSG_INPUT);
+        console.set_cursor_cur_position(prompt);
+        console.refresh_screen();
+        console.unlock_console();
+
+        const ClientCommand data{ _parse_command(line) };
+        EventClientCommand::send_event(data, static_cast<ClientCommandConsumerBase &>(mCommandConsumer), master_thread());
+        if (data.has(ClientCommand::CmdQuit))
+            break;
+    }
+}
+
+ClientCommand ServiceClient::_parse_command(const areg::String & line)
+{
+    ClientCommand result;
+    areg::String text{ line };
+    text.make_lower();
+
+    const areg::Tokenizer tokens(text, " ", false);
+    const areg::StringArray & list{ tokens.list() };
+    for (uint32_t i = 0u; i < list.size(); ++i)
+    {
+        areg::String entry{ list[i] };
+        entry.trim_all();
+        if (entry.is_empty())
+            continue;
+        else if ((entry == "-f") || (entry == "--file"))
+            result.flags |= ClientCommand::CmdFile;
+        else if ((entry == "-e") || (entry == "--end"))
+            result.flags |= ClientCommand::CmdEnd;
+        else if ((entry == "-q") || (entry == "--quit"))
+            result.flags |= ClientCommand::CmdQuit;
+        else if ((entry == "-h") || (entry == "--help"))
+            result.flags |= ClientCommand::CmdHelp;
+        else
+            result.flags |= ClientCommand::CmdError;
+    }
+
+    return result;
+}
+
+void ServiceClient::_on_command(const ClientCommand & data)
+{
+    if (data.has(ClientCommand::CmdError))
+    {
+        _print_message(areg::String(" Invalid command, type '-h' or '--help' for the commands."));
+        return;
+    }
+
+    if (data.has(ClientCommand::CmdHelp))
+    {
+        _print_help();
+    }
+
+    if (data.has(ClientCommand::CmdFile))
+    {
+        areg::String text;
+        if (mRecorder.is_recording())
+        {
+            text.format(" Already recording into %s", mRecorder.rate_path().as_string());
+        }
+        else if (mRecorder.start())
+        {
+            // The counters of the running window do not belong to the recording.
+            static_cast<void>(_take_tick());
+            text.format(" Recording into %s", mRecorder.rate_path().as_string());
+        }
+        else
+        {
+            text = " Could not create the files in the current directory.";
+        }
+
+        _print_message(text);
+    }
+
+    if (data.has(ClientCommand::CmdEnd))
+    {
+        areg::String text;
+        if (mRecorder.is_recording())
+        {
+            mRecorder.stop(_take_tick());
+            text.format(" Saved %s", mRecorder.rate_path().as_string());
+        }
+        else
+        {
+            text = " Not recording, type '-f' to start.";
+        }
+
+        _print_message(text);
+    }
+
+    _print_recording();
+
+    if (data.has(ClientCommand::CmdQuit))
+    {
+        areg::Application::signal_quit();
+    }
+}
+
+RateRecorder::Tick ServiceClient::_take_tick()
+{
+    RateRecorder::Tick tick;
+    tick.end        = std::chrono::steady_clock::now();
+    tick.windowNs   = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(tick.end - mWindowBegin).count());
+    mWindowBegin    = tick.end;
+
+    const uint32_t total{ mReceivedBlocks };
+    tick.blocks         = total - mLastReceivedBlocks;
+    mLastReceivedBlocks = total;
+    tick.bytes          = mReceivedBytes;
+    mReceivedBytes      = 0u;
+
+    uint32_t netMsgs{ 0u };
+    areg::Application::query_data_received(tick.netBytes, netMsgs);
+    tick.netMsgs = netMsgs;
+    return tick;
+}
+
+void ServiceClient::_print_recording() const
+{
+    areg::ext::Console & console = areg::ext::Console::instance();
+    console.save_cursor_position();
+    console.clear_line(COORD_RECORD);
+    if (mRecorder.is_recording())
+    {
+        console.output_msg(COORD_RECORD, MSG_RECORD_ON.data(), mRecorder.test_id(), mRecorder.is_test_active() ? "running" : "waiting for data");
+    }
+    else
+    {
+        console.output_txt(COORD_RECORD, MSG_RECORD_OFF);
+    }
+
+    console.restore_cursor_position();
+    console.refresh_screen();
+}
+
+void ServiceClient::_print_message(const areg::String & text) const
+{
+    areg::ext::Console & console = areg::ext::Console::instance();
+    console.save_cursor_position();
+    _clear_info();
+    console.output_str(COORD_INFO, text);
+    console.restore_cursor_position();
+    console.refresh_screen();
+}
+
+void ServiceClient::_print_help() const
+{
+    areg::ext::Console & console = areg::ext::Console::instance();
+    console.save_cursor_position();
+    _clear_info();
+
+    int32_t row{ COORD_INFO.posY };
+    console.output_txt({ 0, row++ }, " Commands, also accepted on the command line:");
+    console.output_txt({ 0, row++ }, " -f  or --file ...: Start recording the receive rates into CSV files in the current directory.");
+    console.output_txt({ 0, row++ }, " -e  or --end ....: End recording and write the files.");
+    console.output_txt({ 0, row++ }, " -q  or --quit ...: Quit the application. A running recording is written first.");
+    console.output_txt({ 0, row   }, " -h  or --help ...: Print this help.");
+
+    console.restore_cursor_position();
+    console.refresh_screen();
+}
+
+void ServiceClient::_clear_info() const
+{
+    areg::ext::Console & console = areg::ext::Console::instance();
+    for (int32_t i = 0; i < INFO_LINES; ++i)
+    {
+        console.clear_line({ COORD_INFO.posX, COORD_INFO.posY + i });
+    }
 }
 
 DEBUG_DEF_LOG_SCOPE(examples_23_clientdatarate_ServiceClient, broadcast_image_block_acquired);
-void ServiceClient::broadcast_image_block_acquired([[maybe_unused]] const areg::SharedBuffer& imageBlock)
+void ServiceClient::broadcast_image_block_acquired(const areg::SharedBuffer& imageBlock)
 {
     // Always count every delivered block, independent of DO_STATS. A non-zero per-second rate
     // here proves the wire envelope is correctly addressed and the broadcast callback fires.
     ++mReceivedBlocks;
+    mReceivedBytes += imageBlock.size_used();
 
 #if DO_STATS
     DEBUG_LOG_SCOPE(examples_23_clientdatarate_ServiceClient, broadcast_image_block_acquired);
@@ -170,6 +420,21 @@ DEF_LOG_SCOPE(examples_23_clientdatarate_ServiceClient, on_image_gen_setting_upd
 void ServiceClient::on_image_gen_setting_update(const LargeData::ImageGenerator& ImageGenSetting, areg::DataState state)
 {
     LOG_SCOPE(examples_23_clientdatarate_ServiceClient, on_image_gen_setting_update);
+
+    // New settings end the running test; the window so far belongs to the old settings.
+    const RateRecorder::Tick tick{ _take_tick() };
+    mRecorder.end_test(tick);
+    if (state == areg::DataState::DataIsOK)
+    {
+        mRecorder.set_settings({ ImageGenSetting.width, ImageGenSetting.height, ImageGenSetting.linesBlock, ImageGenSetting.pixelTime, ImageGenSetting.channels });
+    }
+    else
+    {
+        mRecorder.set_settings(RateRecorder::Settings{});
+    }
+
+    _print_recording();
+
     if (state != areg::DataState::DataIsOK)
     {
         mFrameStats.clear();
@@ -226,6 +491,7 @@ bool ServiceClient::service_connected( areg::ServiceConnectionState status, areg
         mLastIncompleteFrames   = 0u;
         mFrameStats.clear();
         mMissStats.clear();
+        static_cast<void>(_take_tick());
         mTimer.start_timer(LargeData::TIMER_TIMEOUT, areg::Timer::CONTINUOUSLY);
     }
     else
@@ -242,10 +508,10 @@ void ServiceClient::process_timer(areg::Timer& /* timer */)
 {
     DEBUG_LOG_SCOPE(examples_23_clientdatarate_ServiceClient, process_timer);
 
-    // Snapshot the always-on received-block counter and derive the per-second rate.
+    const RateRecorder::Tick tick{ _take_tick() };
     const uint32_t totalRecv = mReceivedBlocks;
-    const uint32_t deltaRecv = totalRecv - mLastReceivedBlocks;
-    mLastReceivedBlocks = totalRecv;
+    const uint32_t deltaRecv = static_cast<uint32_t>(tick.blocks);
+    mRecorder.add_tick(tick);
 
 #if DO_STATS
     const uint32_t snapOk   = mCompleteFrames;
@@ -264,15 +530,11 @@ void ServiceClient::process_timer(areg::Timer& /* timer */)
     }
 #endif  // DO_STATS
 
-    uint64_t sizeRecv{ 0u };
-    uint32_t msgRecv{ 0u };
-
-    areg::Application::query_data_received(sizeRecv, msgRecv);
     areg::ext::Console& console = areg::ext::Console::instance();
-    areg::DataLiteral dataRate = areg::conv_data_size( sizeRecv );
+    areg::DataLiteral dataRate = areg::conv_data_size( tick.netBytes );
 
     console.save_cursor_position();
-    console.output_msg(COORD_DATA_RATE,   MSG_NET_RATE_SENT.data(), dataRate.first, dataRate.second.data(), msgRecv);
+    console.output_msg(COORD_DATA_RATE,   MSG_NET_RATE_SENT.data(), dataRate.first, dataRate.second.data(), static_cast<uint32_t>(tick.netMsgs));
     console.output_msg(COORD_RECV_COUNT,  MSG_RECV_COUNT.data(), totalRecv, deltaRecv);
 #if DO_STATS
     console.output_msg(COORD_DATA_STAT,   MSG_STATS_RATE.data(),   snapOk, snapMiss);
@@ -282,4 +544,9 @@ void ServiceClient::process_timer(areg::Timer& /* timer */)
 #endif  // DO_STATS
     console.restore_cursor_position();
     console.refresh_screen();
+
+    if (mRecorder.is_recording())
+    {
+        _print_recording();
+    }
 }

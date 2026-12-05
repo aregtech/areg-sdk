@@ -32,6 +32,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
+#include <future>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -47,6 +48,7 @@
     #include <poll.h>
     #include <signal.h>
     #include <sys/ioctl.h>
+    #include <sys/resource.h>
     #include <sys/wait.h>
     #include <termios.h>
     #include <unistd.h>
@@ -100,6 +102,18 @@ namespace
 #else
             AREG_CHILD_CHECK(::write(mOwn, text.data(), text.size()) == static_cast<ssize_t>(text.size()));
 #endif
+        }
+
+        //!< Reads what the redirected input still holds with one plain read, without the console.
+        std::string read_input()
+        {
+            char buffer[64]{};
+#if defined(_WIN32)
+            const int count{ ::_read(mTarget, buffer, static_cast<unsigned int>(sizeof(buffer))) };
+#else
+            const int count{ static_cast<int>(::read(mTarget, buffer, sizeof(buffer))) };
+#endif
+            return std::string(buffer, count > 0 ? static_cast<std::size_t>(count) : 0u);
         }
 
         //!< Closes the end of the test: the input reaches its end.
@@ -521,7 +535,229 @@ TEST(ConsoleRedirectedTest, closed_input_ends_the_wait)
     );
 }
 
+// Reproduces the defect: on Windows a thread waiting for a line from a pipe stayed blocked after the input was disabled.
+TEST(ConsoleRedirectedTest, disabled_input_interrupts_the_waiting_read)
+{
+    AREG_EXPECT_IN_CHILD(
+        RedirectedStream in(false);
+        RedirectedStream out(true);
+        Console& console = Console::instance();
+        AREG_CHILD_CHECK(console.enable_console_input(true));
+        std::promise<void> lineSeen;
+        std::promise<areg::String> finished;
+        std::future<areg::String> result{ finished.get_future() };
+        std::thread reader([&]() {
+            finished.set_value(console.wait_for_input([&lineSeen](const areg::String&) { lineSeen.set_value(); return false; }));
+        });
+        in.write("first\n");
+        lineSeen.get_future().wait();
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        AREG_CHILD_CHECK(console.enable_console_input(false));
+        AREG_CHILD_CHECK(result.wait_for(std::chrono::seconds(30)) == std::future_status::ready);
+        reader.join();
+        AREG_CHILD_CHECK(result.get().is_empty());
+        console.uninitialize();
+        out.read_all();
+    );
+}
+
+// Reproduces the defect: on Windows a read from a pipe started after the input was disabled waited for the next line.
+TEST(ConsoleRedirectedTest, disabled_released_and_closed_input_reads_nothing)
+{
+    AREG_EXPECT_IN_CHILD(
+        RedirectedStream in(false);
+        RedirectedStream out(true);
+        Console& console = Console::instance();
+        AREG_CHILD_CHECK(console.enable_console_input(true));
+        in.write("abc\nx y\r\nkept\n");
+        int number{ 0 };
+        AREG_CHILD_CHECK(console.read_inputs("%d", &number) == false);
+        AREG_CHILD_CHECK(console.wait_for_input([](const areg::String& line) { return line == "x y"; }) == "x y");
+        AREG_CHILD_CHECK(console.enable_console_input(false));
+        char buffer[16]{};
+        AREG_CHILD_CHECK(Console::read_console_data(buffer, sizeof(buffer)) == false);
+        AREG_CHILD_CHECK(Console::read_console_data(buffer, sizeof(buffer)) == false);
+        AREG_CHILD_CHECK(console.enable_console_input(true));
+        AREG_CHILD_CHECK(console.read_string() == "kept");
+        in.close();
+        AREG_CHILD_CHECK(console.read_string().is_empty());
+        console.uninitialize();
+        AREG_CHILD_CHECK(console.wait_for_input(nullptr).is_empty());
+        AREG_CHILD_CHECK(console.enable_console_input(true) == false);
+        AREG_CHILD_CHECK(console.enable_console_input(false));
+        AREG_CHILD_CHECK(Console::read_console_data(buffer, sizeof(buffer)) == false);
+        console.output_below("after");
+        AREG_CHILD_CHECK(out.read_all().find("after") == std::string::npos);
+    );
+}
+
+// An input disabled before the read ends that read without taking the waiting line; once enabled, the next read gets it.
+TEST(ConsoleRedirectedTest, input_disabled_before_the_read_ends_it_and_keeps_the_line)
+{
+    AREG_EXPECT_IN_CHILD(
+        RedirectedStream in(false);
+        RedirectedStream out(true);
+        Console& console = Console::instance();
+        AREG_CHILD_CHECK(console.enable_console_input(true));
+        in.write("line\n");
+        AREG_CHILD_CHECK(console.enable_console_input(false));
+        char buffer[16]{};
+        AREG_CHILD_CHECK(Console::read_console_data(buffer, sizeof(buffer)) == false);
+        AREG_CHILD_CHECK(console.enable_console_input(true));
+        AREG_CHILD_CHECK(Console::read_console_data(buffer, sizeof(buffer)) && (std::string(buffer) == "line"));
+        console.uninitialize();
+        out.read_all();
+    );
+}
+
+// Reproduces the defect: a read started after the input was disabled waited until the input was enabled again.
+TEST(ConsoleRedirectedTest, read_started_after_the_input_was_disabled_returns_at_once)
+{
+    AREG_EXPECT_IN_CHILD(
+        RedirectedStream in(false);
+        RedirectedStream out(true);
+        Console& console = Console::instance();
+        AREG_CHILD_CHECK(console.enable_console_input(false));
+        std::promise<areg::String> finished;
+        std::future<areg::String> result{ finished.get_future() };
+        std::thread reader([&]() { finished.set_value(console.wait_for_input(nullptr)); });
+        AREG_CHILD_CHECK(result.wait_for(std::chrono::seconds(30)) == std::future_status::ready);
+        reader.join();
+        AREG_CHILD_CHECK(result.get().is_empty());
+        console.uninitialize();
+        out.read_all();
+    );
+}
+
+// The input can be read without enabling it first.
+TEST(ConsoleRedirectedTest, input_is_read_without_enabling_it_first)
+{
+    AREG_EXPECT_IN_CHILD(
+        RedirectedStream in(false);
+        RedirectedStream out(true);
+        Console& console = Console::instance();
+        in.write("line\n");
+        std::promise<areg::String> finished;
+        std::future<areg::String> result{ finished.get_future() };
+        std::thread reader([&]() { finished.set_value(console.wait_for_input(nullptr)); });
+        AREG_CHILD_CHECK(result.wait_for(std::chrono::seconds(30)) == std::future_status::ready);
+        reader.join();
+        AREG_CHILD_CHECK(result.get() == "line");
+        console.uninitialize();
+        out.read_all();
+    );
+}
+
+// A line read from a pipe takes nothing after it: the rest stays in the standard input.
+TEST(ConsoleRedirectedTest, line_read_from_a_pipe_leaves_the_rest_in_the_input)
+{
+    AREG_EXPECT_IN_CHILD(
+        RedirectedStream in(false);
+        RedirectedStream out(true);
+        Console& console = Console::instance();
+        AREG_CHILD_CHECK(console.enable_console_input(true));
+        in.write("one\ntwo\n");
+        AREG_CHILD_CHECK(console.wait_for_input(nullptr) == "one");
+        console.uninitialize();
+        AREG_CHILD_CHECK(in.read_input() == "two\n");
+        out.read_all();
+    );
+}
+
+// Input written after a disabled read and the release of the console reaches a plain read whole.
+TEST(ConsoleRedirectedTest, input_after_an_interrupted_read_stays_in_the_input)
+{
+    AREG_EXPECT_IN_CHILD(
+        RedirectedStream in(false);
+        RedirectedStream out(true);
+        Console& console = Console::instance();
+        AREG_CHILD_CHECK(console.enable_console_input(true));
+        std::promise<areg::String> finished;
+        std::future<areg::String> result{ finished.get_future() };
+        std::thread reader([&]() { finished.set_value(console.wait_for_input(nullptr)); });
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        AREG_CHILD_CHECK(console.enable_console_input(false));
+        AREG_CHILD_CHECK(result.wait_for(std::chrono::seconds(30)) == std::future_status::ready);
+        reader.join();
+        AREG_CHILD_CHECK(result.get().is_empty());
+        console.uninitialize();
+        in.write("late\n");
+        AREG_CHILD_CHECK(in.read_input() == "late\n");
+        out.read_all();
+    );
+}
+
 #if !defined(_WIN32)
+
+namespace
+{
+    //!< Takes every free descriptor under a limit of at most 64, so the next pipe() gets none.
+    class NoFreeDescriptor
+    {
+    public:
+        NoFreeDescriptor()
+        {
+            AREG_CHILD_CHECK(::getrlimit(RLIMIT_NOFILE, &mLimit) == 0);
+            struct rlimit lower{ mLimit };
+            lower.rlim_cur = (mLimit.rlim_cur < LIMIT) ? mLimit.rlim_cur : LIMIT;
+            AREG_CHILD_CHECK(::setrlimit(RLIMIT_NOFILE, &lower) == 0);
+            for (int fd{ ::dup(STDIN_FILENO) }; fd >= 0; fd = ::dup(STDIN_FILENO))
+                mTaken.push_back(fd);
+
+            // Cygwin reports success and gives no descriptor when none is free.
+            int probe[2]{ -1, -1 };
+            AREG_CHILD_CHECK((::pipe(probe) != 0) || (probe[0] < 0));
+        }
+
+        ~NoFreeDescriptor()
+        {
+            release();
+        }
+
+        //!< Closes the taken descriptors and restores the limit.
+        void release()
+        {
+            for (const int fd : mTaken)
+                ::close(fd);
+            mTaken.clear();
+            static_cast<void>(::setrlimit(RLIMIT_NOFILE, &mLimit));
+        }
+
+    private:
+        static constexpr rlim_t LIMIT{ 64u };
+        struct rlimit       mLimit{ };
+        std::vector<int>    mTaken;
+    };
+}
+
+// Reproduces the defect: a console set up without a free descriptor for its wake pipe kept a waiting read blocked
+// after the input was disabled.
+TEST(ConsoleRedirectedTest, disabled_input_interrupts_the_waiting_read_without_a_wake_pipe)
+{
+    AREG_EXPECT_IN_CHILD(
+        RedirectedStream in(false);
+        RedirectedStream out(true);
+        NoFreeDescriptor taken;
+        Console& console = Console::instance();
+        taken.release();
+        AREG_CHILD_CHECK(console.enable_console_input(true));
+        std::promise<void> lineSeen;
+        std::promise<areg::String> finished;
+        std::future<areg::String> result{ finished.get_future() };
+        std::thread reader([&]() {
+            finished.set_value(console.wait_for_input([&lineSeen](const areg::String&) { lineSeen.set_value(); return false; }));
+        });
+        in.write("first\n");
+        lineSeen.get_future().wait();
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        AREG_CHILD_CHECK(console.enable_console_input(false));
+        AREG_CHILD_CHECK(result.wait_for(std::chrono::seconds(30)) == std::future_status::ready);
+        reader.join();
+        AREG_CHILD_CHECK(result.get().is_empty());
+        console.uninitialize();
+        out.read_all();
+    );
+}
 
 TEST(ConsoleRedirectedTest, cursor_and_clear_calls_write_nothing)
 {
@@ -553,34 +789,6 @@ TEST(ConsoleRedirectedTest, cursor_and_clear_calls_write_nothing)
         AREG_CHILD_CHECK(text.find("print\nmsg-5") != std::string::npos);
         AREG_CHILD_CHECK(text.find("Completed\n") != std::string::npos);
         AREG_CHILD_CHECK(text.find("after") == std::string::npos);
-    );
-}
-
-TEST(ConsoleRedirectedTest, disabled_released_and_closed_input_reads_nothing)
-{
-    AREG_EXPECT_IN_CHILD(
-        RedirectedStream in(false);
-        RedirectedStream out(true);
-        Console& console = Console::instance();
-        AREG_CHILD_CHECK(console.enable_console_input(true));
-        in.write("abc\nx y\r\nlost\n");
-        int number{ 0 };
-        AREG_CHILD_CHECK(console.read_inputs("%d", &number) == false);
-        AREG_CHILD_CHECK(console.wait_for_input([](const areg::String& line) { return line == "x y"; }) == "x y");
-        AREG_CHILD_CHECK(console.enable_console_input(false));
-        char buffer[16]{};
-        AREG_CHILD_CHECK(Console::read_console_data(buffer, sizeof(buffer)) == false);
-        AREG_CHILD_CHECK(Console::read_console_data(buffer, sizeof(buffer)) == false);
-        AREG_CHILD_CHECK(console.enable_console_input(true));
-        in.close();
-        AREG_CHILD_CHECK(console.read_string().is_empty());
-        console.uninitialize();
-        AREG_CHILD_CHECK(console.wait_for_input(nullptr).is_empty());
-        AREG_CHILD_CHECK(console.enable_console_input(true) == false);
-        AREG_CHILD_CHECK(console.enable_console_input(false));
-        AREG_CHILD_CHECK(Console::read_console_data(buffer, sizeof(buffer)) == false);
-        console.output_below("after");
-        AREG_CHILD_CHECK(out.read_all().find("after") == std::string::npos);
     );
 }
 

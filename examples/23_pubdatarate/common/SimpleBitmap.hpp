@@ -224,6 +224,13 @@ public:
      */
     inline uint32_t block(LargeData::ImageBlock & result, uint32_t rowIndex, uint32_t lines) const;
 
+    /**
+     * \brief   Returns the size in bytes of the pixels of one line. The size is aligned to 32-bit value.
+     *
+     * \param   width   The width of a row in pixels.
+     */
+    static inline uint32_t raw_size(uint32_t width);
+
 //////////////////////////////////////////////////////////////////////////
 // Hidden member variables.
 //////////////////////////////////////////////////////////////////////////
@@ -274,13 +281,6 @@ private:
      * \param   height  The height of the bitmap image in pixels.
      */
     inline uint32_t data_size(uint32_t width, uint32_t height) const;
-
-    /**
-     * \brief   Return the size of pixels for a single line. The size is aligned to 32-bit value.
-     * 
-     * \param   width   The width of a row.
-     */
-    inline uint32_t raw_size(uint32_t width) const;
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -513,7 +513,7 @@ inline uint8_t* SimpleBitmap::data() const
     return (mBitmap != nullptr ? reinterpret_cast<uint8_t *>(&mBitmap->bmpBits[0]) : nullptr);
 }
 
-inline uint32_t SimpleBitmap::raw_size(uint32_t width) const
+inline uint32_t SimpleBitmap::raw_size(uint32_t width)
 {
     // return ((((width * 24) + 31) & ~31) >> 3);
     return ((((width * BIT_COUNT) + 31) / 32) * 4);

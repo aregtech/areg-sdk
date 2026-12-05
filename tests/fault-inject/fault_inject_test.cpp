@@ -54,8 +54,10 @@
     #include <system_error>
 #endif  // AREG_LOGGING
 
+#include <chrono>
 #include <deque>
 #include <errno.h>
+#include <thread>
 
 #if defined(__linux__)
     #include "fault-inject/FaultSweep.hpp"
@@ -1062,6 +1064,50 @@ TEST( FaultInjectTest, console_reads_lines_without_an_interrupt_pipe )
         char buffer[16]{ };
         AREG_CHILD_CHECK( areg::ext::Console::read_console_data( buffer, sizeof( buffer ) ) && (::strcmp( buffer, "second" ) == 0) );
         AREG_CHILD_CHECK( console.enable_console_input( false ) );
+        console.uninitialize( );
+    );
+}
+
+// Reproduces the defect: without the interrupt pipe, a thread waiting for a line stayed blocked after the input was disabled.
+TEST( FaultInjectTest, console_without_an_interrupt_pipe_releases_the_waiting_read )
+{
+    AREG_EXPECT_IN_CHILD(
+        int fds[2]{ };
+        AREG_CHILD_CHECK( ::pipe( fds ) == 0 );
+        AREG_CHILD_CHECK( ::dup2( fds[0], 0 ) == 0 );
+        ::close( fds[0] );
+        areg_fault::FaultScope faults;
+        AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::PipeCreate, EMFILE ) );
+        areg::ext::Console & console{ areg::ext::Console::instance( ) };
+        AREG_CHILD_CHECK( areg_fault::failed( areg_fault::FaultPoint::PipeCreate ) == 1u && NOT_REPLACED );
+        AREG_CHILD_CHECK( console.enable_console_input( true ) );
+        std::promise<areg::String> finished;
+        std::future<areg::String> result{ finished.get_future( ) };
+        std::thread reader( [&]( ) { finished.set_value( console.wait_for_input( nullptr ) ); } );
+        std::this_thread::sleep_for( std::chrono::milliseconds( 100 ) );
+        AREG_CHILD_CHECK( console.enable_console_input( false ) );
+        AREG_CHILD_CHECK( result.wait_for( std::chrono::seconds( 30 ) ) == std::future_status::ready );
+        reader.join( );
+        AREG_CHILD_CHECK( result.get( ).is_empty( ) );
+        ::close( fds[1] );
+        console.uninitialize( );
+    );
+}
+
+// Without the interrupt pipe, an input disabled before the read ends that read at once, and the next read gets the line.
+TEST( FaultInjectTest, console_without_an_interrupt_pipe_keeps_an_interrupt_for_the_next_read )
+{
+    AREG_EXPECT_IN_CHILD(
+        _input_from( "line\n" );
+        areg_fault::FaultScope faults;
+        AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::PipeCreate, EMFILE ) );
+        areg::ext::Console & console{ areg::ext::Console::instance( ) };
+        AREG_CHILD_CHECK( areg_fault::failed( areg_fault::FaultPoint::PipeCreate ) == 1u && NOT_REPLACED );
+        AREG_CHILD_CHECK( console.enable_console_input( false ) );
+        char buffer[16]{ };
+        AREG_CHILD_CHECK( areg::ext::Console::read_console_data( buffer, sizeof( buffer ) ) == false );
+        AREG_CHILD_CHECK( console.enable_console_input( true ) );
+        AREG_CHILD_CHECK( areg::ext::Console::read_console_data( buffer, sizeof( buffer ) ) && (::strcmp( buffer, "line" ) == 0) );
         console.uninitialize( );
     );
 }

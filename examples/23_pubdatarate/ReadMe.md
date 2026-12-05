@@ -85,6 +85,7 @@ away for the benchmark. **What you measure here is what your production system g
   - [Provider Command Reference](#provider-command-reference)
   - [Benchmark Recipes](#benchmark-recipes)
 - [Taking Measurements](#taking-measurements)
+  - [Recording the Rates to a File](#recording-the-rates-to-a-file)
 - [Interpreting Results](#interpreting-results)
 - [Use Cases](#use-cases)
 
@@ -109,7 +110,7 @@ away for the benchmark. **What you measure here is what your production system g
 |---|---|---|
 | **[23_generated](./services/LargeData.siml)** | Generated code | Object RPC stubs auto-generated from `LargeData.siml` – provides the full IPC infrastructure |
 | **[23_pubservice](./pubservice/)** | Provider | Generates bitmap frames, streams them to consumers, displays real-time send rates |
-| **[23_pubclient](./pubclient/)** | Consumer | Receives bitmap frames, dispatches RPC calls, displays real-time receive rates |
+| **[23_pubclient](./pubclient/)** | Consumer | Receives bitmap frames, dispatches RPC calls, displays real-time receive rates, records them into CSV files on request |
 
 ---
 
@@ -196,6 +197,10 @@ for the provider to connect and begin broadcasting.
 
 Multiple consumers can connect simultaneously. Each receives the full broadcast
 stream independently.
+
+To keep the measured rates in a file, start the consumer with **`-f`** (for example
+`.\23_pubclient.exe -f`), or type `-f` in its console. See
+[Recording the Rates to a File](#recording-the-rates-to-a-file).
 
 ---
 
@@ -390,8 +395,9 @@ Tune the message rate by changing number of channels and pixel time:
 
 ## Taking Measurements
 
-This example has **no option to write its numbers to a file**. The rates are live values,
-redrawn once per second in the three consoles. A measurement is read off the consoles.
+The rates are live values, redrawn once per second in the three consoles. The steps below
+read them off the consoles. To keep them, let the consumer write them into CSV files:
+see [Recording the Rates to a File](#recording-the-rates-to-a-file).
 
 **1. Build** in `Release` with `AREG_LOGGING=OFF` (see [Building the Project](#building-the-project)),
 then `cd` into the `bin/` directory of the build.
@@ -433,6 +439,117 @@ from it:
 ./23_pubclient.elf > client.log
 # after the run:
 tr -d '\033' < client.log | sed 's/\[[0-9;]*[A-Za-z]//g' | grep -a "Network receive rate"
+```
+
+### Recording the Rates to a File
+
+`23_pubclient` can write what it **actually receives** into CSV files, one row per second,
+together with the provider's settings and the rate those settings should produce. The
+consumer is the right place to measure: it counts what was delivered, not what was queued
+for sending.
+
+**Start recording** in one of two ways:
+
+```bash
+./23_pubclient.elf -f          # from the start, on the command line (scripts, Windows, Linux, macOS)
+```
+
+or type `-f` in the consumer's console while it runs.
+
+**Consumer commands.** Typed in the `23_pubclient` console, or given on its command line:
+
+| Command | Long form | Description |
+|---------|-----------|-------------|
+| `-f` | `--file` | Start recording into new files in the current directory |
+| `-e` | `--end` | End recording and write the files |
+| `-q` | `--quit` | Quit; a running recording is written first |
+| `-h` | `--help` | Print the commands |
+
+> [!NOTE]
+> The commands are also read from a redirected input, one per line, so a script can pipe
+> them in. Or give `-f` on the command line: the recording is then written when the consumer
+> quits, which it does when the provider quits.
+
+**The files.** Each recording creates two files with the same name prefix and start time:
+
+| File | Content |
+|------|---------|
+| `datarate_<YYYYmmdd_HHMMSS>.csv` | One row per second |
+| `datarate_<YYYYmmdd_HHMMSS>_summary.csv` | One row per test |
+
+**What a test is.** A test is a stretch of time with data and unchanged settings. It starts
+with the first second that receives data and ends when the provider's settings change, when
+no data arrives for 3 seconds (`-p` in the provider; longer for a stream slower than one
+block per second), or when the recording ends. Each
+change of `-w`, `-h`, `-l`, `-t` or `-c` therefore starts a new test. The rows are kept in
+memory and written when a test ends, so the files are written on every pause, every change
+of settings and on quit; a long test is also written every 600 seconds.
+
+**Rate file columns** (`datarate_<time>.csv`):
+
+| Column | Meaning |
+|--------|---------|
+| `time_s` | Seconds since the recording started, at the end of the row's interval |
+| `test` | The number of the test |
+| `flag` | Empty for a full second; `start`, `end`, `zero` or `edge`, see below |
+| `window_ms` | The measured length of the interval; rates are divided by it, not by 1 second |
+| `msg_s`, `bytes_s` | Image blocks and their bytes delivered to the consumer, per second |
+| `net_msg_s`, `net_bytes_s` | Messages and bytes received from the network, per second, headers included |
+| `exp_msg_s`, `exp_bytes_s` | The rates the settings produce; empty when the pixel time is 0 (full speed) |
+| `msg_pct`, `bytes_pct` | The measured rate in percent of the expected rate |
+| `block_bytes` | The size of one image block message |
+| `width` … `channels` | The provider's settings: `-w`, `-h`, `-l`, `-t`, `-c` |
+
+| `flag` | Meaning | In the summary |
+|--------|---------|----------------|
+| *(empty)* | A full second with data | yes |
+| `start` | The first second of a test; the stream started within it | no |
+| `end` | The last second with data; the stream stopped within it | no |
+| `zero` | A second without data | yes, as 0, if data follows (a stall); no at the end of a test |
+| `edge` | The part of a second measured when the test ended | no |
+
+**Data rate or message rate.** Within one test both rates move together, because every
+message carries one block of the same size. Which of them is the result depends on the block
+size (`block_bytes`): large blocks (`-w=1024 -h=1024 -l=1024`, about 3 MB) measure the
+**data rate**, small blocks (`-w=128 -h=128 -l=1`, 428 bytes) measure the **message rate**. The difference between
+`net_bytes_s` and `bytes_s` is the cost of the message headers, which grows as blocks get
+smaller.
+
+**Summary file columns** (`datarate_<time>_summary.csv`):
+
+| Column | Meaning |
+|--------|---------|
+| `test`, `start_s`, `end_s` | The test and its time span |
+| `seconds` | The number of seconds the summary is computed from |
+| `width` … `exp_bytes_s` | The settings, the block size and the expected rates |
+| `msg_s_mean`, `_min`, `_max`, `_stddev` | Image blocks per second |
+| `bytes_s_mean`, `_min`, `_max`, `_stddev` | Bytes per second |
+| `msg_cv_pct`, `bytes_cv_pct` | Coefficient of variation: standard deviation in percent of the mean |
+| `worst_pct` | The slowest second in percent of the mean |
+| `msg_pct`, `bytes_pct` | The mean in percent of the expected rate |
+| `stall_s` | Seconds without data inside the test |
+| `stability` | The verdict, see below |
+
+| `stability` | Condition |
+|-------------|-----------|
+| `stable` | Coefficient of variation up to 5 % |
+| `variable` | Coefficient of variation above 5 % and up to 15 % |
+| `unstable` | Coefficient of variation above 15 % |
+| `stalled` | At least one second without data inside the test |
+| `short` | Fewer than 3 seconds to judge |
+
+A test that keeps its rate but stays below 100 % of the expected rate is **stable but
+limited**: the settings ask for more than the system delivers. Compare `msg_pct` and
+`bytes_pct` with `stability` to tell the two apart.
+
+**Drawing a graph.** The rate file opens in a spreadsheet as it is. With Python:
+
+```python
+import pandas as pd, matplotlib.pyplot as plt
+df = pd.read_csv("datarate_20261204_213156.csv")
+ax = df.plot(x="time_s", y="msg_s", label="messages / s")
+df.plot(x="time_s", y="bytes_s", secondary_y=True, ax=ax, label="bytes / s")
+plt.show()
 ```
 
 ---

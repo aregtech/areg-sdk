@@ -431,7 +431,6 @@ Console::Console() noexcept
     , mOnResize     ( )
     , mScreenSize   { 0, 0 }
     , mSavedPos     { 0, 0 }
-    , mEnable       (true, false)
     , mResizeIdle   (false, false)
     , mLock         (false)
 {
@@ -450,8 +449,6 @@ Console::~Console() noexcept
 String Console::wait_for_input(Console::CallBack callback) const
 {
     String result;
-
-    mEnable.lock(areg::WAIT_INFINITE);
 
     while (is_ready())
     {
@@ -508,13 +505,13 @@ bool Console::enable_console_input(bool enable) noexcept
     if (enable)
     {
         mInterrupted.store(false, std::memory_order_relaxed);
-        return is_ready() && mEnable.set_signaled();
+        terminal::clear_interrupt(mInterruptPipe);
+        return is_ready();
     }
 
-    const bool result = (is_ready() == false) || mEnable.reset();
     mInterrupted.store(true, std::memory_order_relaxed);
     terminal::interrupt(mInterruptPipe);
-    return result;
+    return true;
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -925,6 +922,11 @@ bool Console::_wait_input_string(char* buffer, uint32_t size)
 
     buffer[0] = '\0';
     Console& console = Console::instance();
+    if (console.mInterrupted.load(std::memory_order_relaxed))
+    {
+        return false;
+    }
+
     LineEditor line(buffer, size);
     KeyRead status{ KeyRead::Byte };
 
