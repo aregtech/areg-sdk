@@ -25,6 +25,9 @@
 
 #include "areg/base/private/posix/SyncObjectPosix.hpp"
 #include <pthread.h>
+#ifdef __APPLE__
+    #include <atomic>
+#endif  // __APPLE__
 namespace areg::os {
 
 //////////////////////////////////////////////////////////////////////////
@@ -108,6 +111,13 @@ private:
      **/
     inline void _init_posix_mutex( bool isRecursive );
 
+#ifdef __APPLE__
+    /**
+     * \brief   Counts a release and wakes every thread that waits in a timed lock.
+     **/
+    void _wake_timed_waiters() const noexcept;
+#endif  // __APPLE__
+
 //////////////////////////////////////////////////////////////////////////
 // MutexPosix class implementation
 //////////////////////////////////////////////////////////////////////////
@@ -128,6 +138,16 @@ protected:
      * \brief   Mutex Attribute validity flag.
      **/
     mutable bool                mMutexAttrValid;
+#ifdef __APPLE__
+    /**
+     * \brief   The number of threads that wait in a timed lock.
+     **/
+    mutable std::atomic<uint32_t>   mTimedWaiters{ 0u };
+    /**
+     * \brief   The number of releases seen by a timed waiter, the word it sleeps on.
+     **/
+    mutable std::atomic<uint32_t>   mReleases{ 0u };
+#endif  // __APPLE__
 
 //////////////////////////////////////////////////////////////////////////
 // Forbidden calls.
@@ -209,6 +229,13 @@ inline bool MutexPosix::try_lock() const noexcept
 inline void MutexPosix::unlock() const noexcept
 {
     pthread_mutex_unlock(&mPosixMutex);
+#ifdef __APPLE__
+    std::atomic_thread_fence(std::memory_order_seq_cst);
+    if (mTimedWaiters.load(std::memory_order_relaxed) != 0u)
+    {
+        _wake_timed_waiters();
+    }
+#endif  // __APPLE__
 }
 
 //////////////////////////////////////////////////////////////////////////

@@ -19,11 +19,13 @@
 #include "areg/base/ResourceMap.hpp"
 #include "areg/base/RingStack.hpp"
 #include "areg/base/SharedBuffer.hpp"
+#include "areg/base/SharedPrimitive.hpp"
 #include "areg/base/SortedLinkedList.hpp"
 #include "areg/base/Stack.hpp"
 #include "areg/base/Version.hpp"
 
 #include <array>
+#include <utility>
 
 //////////////////////////////////////////////////////////////////////////
 // Maps
@@ -300,4 +302,39 @@ TEST(BaseContainersCoverageTest, resource_list_map_finds_a_list_only_for_a_regis
     EXPECT_EQ(view.resource(1)->size(), 1u);
     EXPECT_EQ(view.find_resource(2), nullptr);
     EXPECT_EQ(view.resource(2), nullptr);
+}
+
+//////////////////////////////////////////////////////////////////////////
+// Shared primitive
+//////////////////////////////////////////////////////////////////////////
+
+namespace
+{
+    //!< The number of values closed by the test primitive.
+    int _closed{ 0 };
+
+    void _close_value(int /*value*/) noexcept
+    {
+        ++_closed;
+    }
+
+    using SharedValue = areg::SharedPrimitive<int, -1, &_close_value>;
+}
+
+// Assigning a shared primitive to itself, by copy or by move, keeps the value open and counted once.
+TEST(BaseContainersCoverageTest, shared_primitive_self_assignment_keeps_the_value)
+{
+    _closed = 0;
+    {
+        SharedValue value(5);
+        SharedValue& self{ value };
+        value = self;
+        EXPECT_EQ(value.use_count(), 1);
+        value = std::move(self);
+        EXPECT_EQ(value.use_count(), 1);
+        EXPECT_EQ(value.value(), 5);
+        EXPECT_EQ(_closed, 0);
+    }
+
+    EXPECT_EQ(_closed, 1);
 }

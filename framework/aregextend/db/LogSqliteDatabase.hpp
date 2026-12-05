@@ -49,6 +49,16 @@ class LogSqliteDatabase final : public LogDatabaseEngine
 // Internal types
 //////////////////////////////////////////////////////////////////////////
 public:
+    /**
+     * \brief   The result of opening a write transaction with begin_write().
+     **/
+    enum class WriteBegin : uint8_t
+    {
+          Opened    //!< The transaction is open and holds the write lock of the file.
+        , Busy      //!< Another connection kept the write lock for the whole busy timeout.
+        , Failed    //!< The transaction is not open for another reason.
+    };
+
     //!< The structure of a filter by scopes and priorities
     struct ScopeFilter
     {
@@ -250,6 +260,17 @@ public:
      *          rollback call.
      **/
     bool begin() final;
+
+    /**
+     * \brief   Opens a transaction that takes the write lock of the file at once, so the writes
+     *          inside it do not wait for another connection. Requires a matching commit or rollback
+     *          call when it returns WriteBegin::Opened.
+     *
+     * \return  Returns WriteBegin::Opened when the transaction is open, WriteBegin::Busy when
+     *          another connection held the write lock for the whole busy timeout, and
+     *          WriteBegin::Failed in any other case.
+     **/
+    WriteBegin begin_write();
 
     /**
      * \brief   Commits or rolls back the SqliteDatabase changes and returns true if succeeded.

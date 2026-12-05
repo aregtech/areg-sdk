@@ -41,43 +41,43 @@ std::atexit([]() { std::fflush(stdout); std::_Exit(areg::Application::stored_ele
 The command and its spellings are the application's choice; one program per section
 pair. `quit_with()` and `_exitCode` come from the generated `main.cpp`.
 
-- **End of input is not a quit request.** A process started without a terminal is handed
-  a stream nothing is ever written to, or one already at its end. A loop that quits
-  when `getline` returns false shuts the service down within milliseconds, and every
-  peer waits for a provider that has already gone, with no error to read.
+- **End of input is not a quit request.** A process started without a terminal gets a
+  stream nothing is written to, or one already at its end. A loop that quits when
+  `getline` returns false ends the service within milliseconds; peers wait silently for a
+  provider that is gone.
 - **The `atexit` handler ends the process with its exit code** once `main()` returns.
   The reading thread is still blocked in `getline` and holds standard input; on Linux
-  a normal exit waits for it and never ends, and so does `std::fflush(nullptr)`. The
-  handler flushes `stdout` and nothing else.
+  a normal exit and `std::fflush(nullptr)` wait for it forever. The handler flushes
+  only `stdout`.
 
 ---
 
 ## 2. Printing a result
 
 One line, one call. Each `<<` is a write of its own, so `std::cout << "bay " << n` from
-two threads mixes their lines and a test matches neither. `std::printf("bay %u ready\n", n);` is one
-call.
+two threads mixes their lines and a test matches neither; `std::printf("bay %u ready\n", n);`
+is one.
 
 `std::printf` needs no include in a component file the tools wrote: `areg/base/String.hpp` brings
 `<cstdio>`. Output to a pipe is buffered; `std::fflush(stdout)` after a line a test waits for.
-A `GLOBAL_INFO` line goes to the program's log file (`34-logging.md`), not to the console:
-what a person reads there is printed. A failure is logged with `GLOBAL_ERR` when the program
-logs; when it does not, it is printed, one line like any result.
+A `GLOBAL_INFO` line goes to the log file (`34-logging.md`), not to the console: what a
+person reads is printed. A failure is logged with `GLOBAL_ERR` when the program
+logs, otherwise printed as one line.
 
 ---
 
 ## 3. Testing it
 
-A scenario writes the command with `stdin`, on the lead of a scenario of its own; on
-any other process the command is read at once and that process quits before its peers
-are served. The scenario is a block of the bodies call, and a regeneration keeps it:
+A scenario writes the command with `stdin`, on the lead of a scenario of its own; any
+other process reads it at once and quits before its peers are served. The scenario is
+a block of the bodies call; a regeneration keeps it:
 
 ```text
 == scenario quit
 {"router": true, "timeout": 30, "procs": [{"binary": "myprovider", "lead": true, "stdin": ["quit"], "exit": 0}]}
 ```
 
-`expect` matches what a process prints as well as what it logs. A process with no
+`expect` matches what a process prints and what it logs. A process with no
 `stdin` key gets its own standard input, which nothing writes to or closes.
 
 ---
@@ -85,5 +85,7 @@ are served. The scenario is a block of the bodies call, and a regeneration keeps
 ## 4. A richer console: aregextend
 
 `areg::ext::Console` (`aregextend/console/Console.hpp`, linked into every application)
-prints at a 0-based position and reads input with a prompt (`wait_for_input`), thread
-safe. Without a terminal a print is a plain line; end of input returns an empty string.
+prints at a 0-based position and reads a line with `wait_for_input(nullptr)`, thread safe;
+without a terminal a print is a plain line. A reading thread stops on an empty string: end
+of input, or `enable_console_input(false)`, which ends the waiting and every later read on
+every platform; then join it. Call `uninitialize()` before exit.

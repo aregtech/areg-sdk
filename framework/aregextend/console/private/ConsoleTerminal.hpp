@@ -70,8 +70,14 @@ namespace areg::ext::terminal {
 
     /**
      * \brief   Wakes the thread waiting in read_byte(). The line it reads is dropped.
+     *          Called while no thread waits, the next read_byte() returns Interrupted.
      **/
     void interrupt(const int (&pipe)[2]) noexcept;
+
+    /**
+     * \brief   Drops an interrupt that no read_byte() returned yet.
+     **/
+    void clear_interrupt(const int (&pipe)[2]) noexcept;
 
 } // namespace areg::ext::terminal
 

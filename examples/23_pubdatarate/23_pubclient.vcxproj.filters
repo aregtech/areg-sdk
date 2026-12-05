@@ -18,11 +18,17 @@
     <ClCompile Include="pubclient\src\main.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="pubclient\src\RateRecorder.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="pubclient\src\ServiceClient.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="pubclient\src\RateRecorder.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="pubclient\src\ServiceClient.hpp">
       <Filter>Header Files</Filter>
     </ClInclude>

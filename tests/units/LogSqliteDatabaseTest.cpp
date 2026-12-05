@@ -33,10 +33,12 @@
 #endif  // defined(USE_SQLITE_PACKAGE) && (USE_SQLITE_PACKAGE != 0)
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <future>
 #include <memory>
 #include <string>
 #include <thread>
@@ -2732,6 +2734,97 @@ TEST(LogSqliteDatabaseTest, test_writerCommitsOldTransactionAfterBatch)
     EXPECT_EQ(count, "1");
     writer.stop();
     db.disconnect();
+}
+
+/**
+ * \brief   A row queued while another connection holds the write lock of the file is saved once the
+ *          lock is released, with the identifier it got when it was queued.
+ **/
+TEST(LogSqliteDatabaseTest, test_writerSavesRowsQueuedWhileAnotherConnectionWrites)
+{
+    constexpr uint32_t ROWS{ 2u };
+    //!< The longest time the other connection keeps the lock, several times what the writer waits per row.
+    constexpr std::chrono::seconds HOLD{ 6 };
+
+    const std::string path{ _db_path("w14busy.sqlog") };
+    LogDb db;
+    ASSERT_TRUE(db.connect(areg::String(path.c_str()), areg::DatabaseRole::Recorder));
+    LogWriter writer(db);
+    ASSERT_TRUE(writer.start(0u));
+
+    sqlite3* other{ nullptr };
+    ASSERT_EQ(sqlite3_open_v2(path.c_str(), &other, SQLITE_OPEN_READWRITE, nullptr), SQLITE_OK);
+    ASSERT_EQ(sqlite3_exec(other, "BEGIN IMMEDIATE;", nullptr, nullptr, nullptr), SQLITE_OK);
+
+    std::vector<uint32_t> queued;
+    for (uint32_t i = 0; i < ROWS; ++i)
+    {
+        queued.push_back(writer.queue_log(_envelope(i)));
+        EXPECT_NE(queued.back(), 0u);
+    }
+
+    std::promise<void> passed;
+    std::future<void> passedRows{ passed.get_future() };
+    ASSERT_TRUE(writer.queue_task([&passed](LogDb& /*database*/) { passed.set_value(); }));
+
+    // The lock is released when the writer has passed the rows, or after the hold.
+    static_cast<void>(passedRows.wait_for(HOLD));
+    EXPECT_EQ(sqlite3_exec(other, "COMMIT;", nullptr, nullptr, nullptr), SQLITE_OK);
+    sqlite3_close_v2(other);
+
+    writer.stop();
+    db.disconnect();
+
+    for (const uint32_t id : queued)
+    {
+        const std::string sql{ "SELECT COUNT(*) FROM logs WHERE id = " + std::to_string(id) + ";" };
+        EXPECT_EQ(_query_text(path, sql.c_str()), "1") << "row " << id << " was queued while the file was locked and is missing";
+    }
+}
+
+/**
+ * \brief   A stop returns while another connection keeps the file locked. After the writer waited
+ *          STOP_LOCKED_MS, every queued row is counted as dropped and the queued task is not run.
+ **/
+TEST(LogSqliteDatabaseTest, test_writerStopCountsRowsAsDroppedWhileTheFileStaysLocked)
+{
+    constexpr uint32_t ROWS{ 3u };
+
+    const std::string path{ _db_path("w15locked.sqlog") };
+    LogDb db;
+    ASSERT_TRUE(db.connect(areg::String(path.c_str()), areg::DatabaseRole::Recorder));
+    LogWriter writer(db);
+    ASSERT_TRUE(writer.start(0u));
+
+    sqlite3* other{ nullptr };
+    ASSERT_EQ(sqlite3_open_v2(path.c_str(), &other, SQLITE_OPEN_READWRITE, nullptr), SQLITE_OK);
+    ASSERT_EQ(sqlite3_exec(other, "BEGIN IMMEDIATE;", nullptr, nullptr, nullptr), SQLITE_OK);
+
+    std::vector<uint32_t> queued;
+    for (uint32_t i = 0; i < ROWS; ++i)
+    {
+        queued.push_back(writer.queue_log(_envelope(i)));
+        EXPECT_NE(queued.back(), 0u);
+    }
+
+    std::atomic<bool> ran{ false };
+    ASSERT_TRUE(writer.queue_task([&ran](LogDb& /*database*/) { ran.store(true); }));
+
+    const uint64_t droppedBefore{ writer.queue_state().dropped };
+    writer.stop();
+
+    EXPECT_FALSE(ran.load()) << "the task ran while the file was locked";
+    EXPECT_EQ(writer.queue_state().dropped, droppedBefore + ROWS);
+
+    EXPECT_EQ(sqlite3_exec(other, "COMMIT;", nullptr, nullptr, nullptr), SQLITE_OK);
+    sqlite3_close_v2(other);
+    db.disconnect();
+
+    for (const uint32_t id : queued)
+    {
+        const std::string sql{ "SELECT COUNT(*) FROM logs WHERE id = " + std::to_string(id) + ";" };
+        EXPECT_EQ(_query_text(path, sql.c_str()), "0") << "row " << id << " was counted as dropped and is in the file";
+    }
 }
 
 /**

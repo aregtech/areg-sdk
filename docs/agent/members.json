@@ -2087,6 +2087,7 @@
    "backlog_of",
    "batch_handles_by_cookies",
    "begin",
+   "begin_write",
    "bind_double",
    "bind_float",
    "bind_int32",
@@ -2418,6 +2419,11 @@
     "Starting",
     "Stopped",
     "Stopping"
+   ],
+   "WriteBegin": [
+    "Busy",
+    "Failed",
+    "Opened"
    ]
   }
  }

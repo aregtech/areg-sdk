@@ -152,6 +152,11 @@ namespace
 
 extern "C"
 {
+    AREG_FAULT_API void areg_fault_install( void )
+    {
+        _install( );
+    }
+
     AREG_FAULT_API bool areg_fault_arm( uint32_t point, int error, uint32_t skip, uint32_t count )
     {
         if ( (point >= POINT_COUNT) || (_is_supported( static_cast<areg_fault::FaultPoint>(point) ) == false) )
@@ -949,7 +954,8 @@ namespace
             || ( point == areg_fault::FaultPoint::SocketCreate )
             || ( point == areg_fault::FaultPoint::FileOpen )
             || ( point == areg_fault::FaultPoint::DirOpen )
-            || ( point == areg_fault::FaultPoint::ProcessSpawn );
+            || ( point == areg_fault::FaultPoint::ProcessSpawn )
+            || ( point == areg_fault::FaultPoint::MicroSleep );
     }
 
     void _install( ) noexcept
@@ -1014,6 +1020,18 @@ namespace
         return _should_fail( areg_fault::FaultPoint::ProcessSpawn, error ) ? error : ::posix_spawnp( pid, file, actions, attrs, argv, envp );
     }
 
+    int _fault_usleep( useconds_t microseconds )
+    {
+        int error{ 0 };
+        if ( _should_fail( areg_fault::FaultPoint::MicroSleep, error ) )
+        {
+            errno = error;
+            return -1;
+        }
+
+        return ::usleep( microseconds );
+    }
+
     //!< One entry of the dyld interposing table: the replacement and the replaced function.
     struct Interpose
     {
@@ -1031,6 +1049,7 @@ AREG_FAULT_INTERPOSE( _fault_socket         , socket );
 AREG_FAULT_INTERPOSE( _fault_open           , open );
 AREG_FAULT_INTERPOSE( _fault_opendir        , opendir );
 AREG_FAULT_INTERPOSE( _fault_posix_spawnp   , posix_spawnp );
+AREG_FAULT_INTERPOSE( _fault_usleep         , usleep );
 
 //////////////////////////////////////////////////////////////////////////
 // Windows: replacements written into the import address tables.
@@ -1079,6 +1098,8 @@ namespace
     using OpenSCManagerWFunc    = SC_HANDLE (WINAPI *)( LPCWSTR, LPCWSTR, DWORD );
     using OpenServiceWFunc      = SC_HANDLE (WINAPI *)( SC_HANDLE, LPCWSTR, DWORD );
     using SetConsoleModeFunc    = BOOL (WINAPI *)( HANDLE, DWORD );
+    using PeekNamedPipeFunc     = BOOL (WINAPI *)( HANDLE, LPVOID, DWORD, LPDWORD, LPDWORD, LPDWORD );
+    using ReadConsoleInputWFunc = BOOL (WINAPI *)( HANDLE, PINPUT_RECORD, DWORD, LPDWORD );
     using LeaveSectionFunc      = void (WINAPI *)( LPCRITICAL_SECTION );
 
     using SocketFunc            = SOCKET (WSAAPI *)( int, int, int );
@@ -1115,6 +1136,8 @@ namespace
     OpenSCManagerWFunc      gOpenSCManagerW     { nullptr };
     OpenServiceWFunc        gOpenServiceW       { nullptr };
     SetConsoleModeFunc      gSetConsoleMode     { nullptr };
+    PeekNamedPipeFunc       gPeekNamedPipe      { nullptr };
+    ReadConsoleInputWFunc   gReadConsoleInputW  { nullptr };
     LeaveSectionFunc        gLeaveSection       { nullptr };
 
     //!< The calls of LeaveCriticalSection() by a thread that does not own the section.
@@ -1235,6 +1258,22 @@ namespace
     BOOL WINAPI _fault_SetConsoleMode( HANDLE console, DWORD mode )
     {
         return _fails( areg_fault::FaultPoint::ConsoleMode ) ? FALSE : gSetConsoleMode( console, mode );
+    }
+
+    BOOL WINAPI _fault_PeekNamedPipe( HANDLE pipe, LPVOID buffer, DWORD size, LPDWORD read, LPDWORD available, LPDWORD left )
+    {
+        return _fails( areg_fault::FaultPoint::PipePeek ) ? FALSE : gPeekNamedPipe( pipe, buffer, size, read, available, left );
+    }
+
+    BOOL WINAPI _fault_ReadConsoleInputW( HANDLE console, PINPUT_RECORD records, DWORD size, LPDWORD read )
+    {
+        if ( _fails( areg_fault::FaultPoint::ConsoleRead ) == false )
+            return gReadConsoleInputW( console, records, size, read );
+
+        if ( read != nullptr )
+            *read = 0u;
+
+        return FALSE;
     }
 
     void WINAPI _fault_LeaveCriticalSection( LPCRITICAL_SECTION section )
@@ -1384,6 +1423,8 @@ namespace
         , AREG_FAULT_HOOK( "advapi32.dll", OpenSCManagerW           , gOpenSCManagerW )
         , AREG_FAULT_HOOK( "advapi32.dll", OpenServiceW             , gOpenServiceW )
         , AREG_FAULT_HOOK( "kernel32.dll", SetConsoleMode           , gSetConsoleMode )
+        , AREG_FAULT_HOOK( "kernel32.dll", PeekNamedPipe            , gPeekNamedPipe )
+        , AREG_FAULT_HOOK( "kernel32.dll", ReadConsoleInputW        , gReadConsoleInputW )
         , AREG_FAULT_HOOK( "kernel32.dll", LeaveCriticalSection     , gLeaveSection )
         , AREG_FAULT_HOOK( "ws2_32.dll"  , socket                   , gSocket )
         , AREG_FAULT_HOOK( "ws2_32.dll"  , connect                  , gConnect )
@@ -1479,6 +1520,8 @@ namespace
         case areg_fault::FaultPoint::ServiceManagerOpen:
         case areg_fault::FaultPoint::ServiceOpen:
         case areg_fault::FaultPoint::ConsoleMode:
+        case areg_fault::FaultPoint::PipePeek:
+        case areg_fault::FaultPoint::ConsoleRead:
         case areg_fault::FaultPoint::Allocation:
             return true;
 
@@ -1490,14 +1533,12 @@ namespace
     void _install( ) noexcept
     {
         static std::mutex lock;
-        static bool installed{ false };
         std::lock_guard<std::mutex> guard( lock );
-        if ( installed )
-            return;
-
-        installed = true;
         for ( Hook & hook : gHooks )
         {
+            if ( *hook.original != nullptr )
+                continue;
+
             const HMODULE module{ ::GetModuleHandleA( hook.module ) };
             *hook.original = ( module != nullptr ) ? reinterpret_cast<void *>(::GetProcAddress( module, hook.name )) : nullptr;
         }

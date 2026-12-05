@@ -20,6 +20,7 @@
 #include "aregextend/db/LogSqliteDatabase.hpp"
 #include "areg/base/DateTime.hpp"
 
+#include <iterator>
 #include <new>
 
 namespace {
@@ -259,22 +260,51 @@ inline bool LogDbWriter::_push(Record && record)
 
 void LogDbWriter::on_run()
 {
+    std::vector<Record> arrived;
+    uint32_t dropped{ 0u };
+    uint32_t droppedId{ 0u };
+    bool stopping{ false };
+    bool locked{ false };
+    uint64_t lockedSince{ 0u };
+
     for ( ; ; )
     {
-        uint32_t dropped{ 0u };
-        uint32_t droppedId{ 0u };
         bool quit{ false };
 
         do
         {
             areg::Lock lock(mLock);
-            mBatch.swap(mQueue);
-            dropped = mDroppedReport;
-            mDroppedReport = 0u;
-            droppedId = (dropped != 0u) ? mNextLogId ++ : 0u;
+            if (mBatch.empty())
+            {
+                mBatch.swap(mQueue);
+            }
+            else
+            {
+                arrived.swap(mQueue);
+            }
+
+            if ((dropped == 0u) && (mDroppedReport != 0u))
+            {
+                dropped = mDroppedReport;
+                mDroppedReport = 0u;
+                droppedId = mNextLogId ++;
+            }
+
             quit = mQuit;
             mWriterIdle = mBatch.empty() && (dropped == 0u) && (mTxOpen == false);
         } while (false);
+
+        if (arrived.empty() == false)
+        {
+            mBatch.insert(mBatch.end(), std::make_move_iterator(arrived.begin()), std::make_move_iterator(arrived.end()));
+            arrived.clear();
+        }
+
+        if (quit && (stopping == false))
+        {
+            stopping = true;
+            locked = false;
+        }
 
         if (mBatch.empty() && (dropped == 0u))
         {
@@ -295,17 +325,55 @@ void LogDbWriter::on_run()
             continue;
         }
 
-        for (Record & record : mBatch)
+        size_t written{ 0u };
+        bool busy{ false };
+        for ( ; written < mBatch.size(); ++ written)
         {
-            _write(record);
+            if (_write(mBatch[written]) == false)
+            {
+                busy = true;
+                break;
+            }
         }
 
-        mBatch.clear();
-        if (dropped != 0u)
+        if (busy)
         {
-            _begin();
-            mDatabase.log_dropped_messages(dropped, droppedId);
+            mBatch.erase(mBatch.begin(), mBatch.begin() + static_cast<std::ptrdiff_t>(written));
         }
+        else
+        {
+            mBatch.clear();
+            if (dropped != 0u)
+            {
+                busy = (_begin() == false);
+                if (busy == false)
+                {
+                    mDatabase.log_dropped_messages(dropped, droppedId);
+                    dropped = 0u;
+                }
+            }
+        }
+
+        if (busy)
+        {
+            // Retries the locked file, measuring the time from the last saved entry.
+            const uint64_t now{ areg::DateTime::system_tick_count() };
+            if ((locked == false) || (written != 0u))
+            {
+                locked = true;
+                lockedSince = now;
+            }
+            else if (stopping && ((now - lockedSince) >= LogDbWriter::STOP_LOCKED_MS))
+            {
+                _drop_batch();
+                break;
+            }
+
+            static_cast<void>(mWakeEvent.lock(LogDbWriter::BATCH_TIMEOUT_MS));
+            continue;
+        }
+
+        locked = false;
 
         if (mTxOpen && ((areg::DateTime::system_tick_count() - mTxStartMs) >= LogDbWriter::BATCH_TIMEOUT_MS))
         {
@@ -321,20 +389,24 @@ void LogDbWriter::on_run()
     _commit();
 }
 
-inline void LogDbWriter::_write(Record & record)
+inline bool LogDbWriter::_write(Record & record)
 {
-    _begin();
+    if (_begin() == false)
+        return false;
+
     if (record.recTask != nullptr)
     {
         (*record.recTask)(mDatabase);
         record.recTask.reset();
-        return;
+        return true;
     }
 
     const uint8_t* data{ record.recLog.buffer() };
-    if (data != nullptr)
+    if ((data != nullptr) && (mDatabase.log_message(*reinterpret_cast<const areg::LogEntry *>(data), record.recId) == false))
     {
-        mDatabase.log_message(*reinterpret_cast<const areg::LogEntry *>(data), record.recId);
+        mDroppedTotal.fetch_add(1u, std::memory_order_relaxed);
+        areg::Lock lock(mLock);
+        ++ mDroppedReport;
     }
 
     mPendingBytes.fetch_sub(static_cast<uint64_t>(LogDbWriter::RECORD_OVERHEAD) + record.recLog.size_used(), std::memory_order_relaxed);
@@ -344,16 +416,40 @@ inline void LogDbWriter::_write(Record & record)
     {
         _commit();
     }
+
+    return true;
 }
 
-inline void LogDbWriter::_begin()
+inline bool LogDbWriter::_begin()
 {
     if (mTxOpen)
-        return;
+        return true;
 
-    mTxOpen     = mDatabase.begin();
+    const LogSqliteDatabase::WriteBegin result{ mDatabase.begin_write() };
+    if (result == LogSqliteDatabase::WriteBegin::Busy)
+        return false;
+
+    mTxOpen     = (result == LogSqliteDatabase::WriteBegin::Opened);
     mTxRows     = 0u;
     mTxStartMs  = areg::DateTime::system_tick_count();
+    return true;
+}
+
+inline void LogDbWriter::_drop_batch()
+{
+    uint32_t count{ 0u };
+    for (Record & record : mBatch)
+    {
+        if (record.recTask == nullptr)
+        {
+            ++ count;
+            mPendingBytes.fetch_sub(static_cast<uint64_t>(LogDbWriter::RECORD_OVERHEAD) + record.recLog.size_used(), std::memory_order_relaxed);
+        }
+    }
+
+    mPendingCount.fetch_sub(count, std::memory_order_relaxed);
+    mDroppedTotal.fetch_add(count, std::memory_order_relaxed);
+    mBatch.clear();
 }
 
 inline void LogDbWriter::_commit()

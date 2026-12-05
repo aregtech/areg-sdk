@@ -36,6 +36,7 @@
 #include "areg/component/TimerConsumer.hpp"
 #include "areg/ipc/RemoteServiceDefs.hpp"
 #include "aregextend/console/Console.hpp"
+#include "aregextend/console/private/ConsoleTerminal.hpp"
 #include "aregextend/service/private/SendBacklog.hpp"
 
 #include <WinSock2.h>
@@ -46,6 +47,7 @@
 #include <cstdio>
 #include <cstring>
 #include <deque>
+#include <future>
 #include <initializer_list>
 #include <map>
 #include <mutex>
@@ -1342,6 +1344,525 @@ namespace
 TEST( FaultInjectWin32Test, console_without_terminal_input_edits_and_recalls_with_key_codes )
 {
     AREG_EXPECT_IN_CHILD( console_without_terminal_input_edits_and_recalls_with_key_codes( ) );
+}
+
+namespace
+{
+    //!< Checks that disabling the input releases a thread waiting for a line that never comes.
+    //!< The input is disabled after the reader waited for the given time.
+    void expect_waiting_read_released( areg::ext::Console & console, std::chrono::milliseconds waited = std::chrono::milliseconds( 100 ) )
+    {
+        std::promise<areg::String> finished;
+        std::future<areg::String> result{ finished.get_future( ) };
+        std::thread reader( [&console, &finished]( ) { finished.set_value( console.wait_for_input( nullptr ) ); } );
+        std::this_thread::sleep_for( waited );
+        AREG_CHILD_CHECK( console.enable_console_input( false ) );
+        AREG_CHILD_CHECK( result.wait_for( std::chrono::seconds( 30 ) ) == std::future_status::ready );
+        reader.join( );
+        AREG_CHILD_CHECK( result.get( ).is_empty( ) );
+    }
+
+    void console_without_a_wake_event_releases_the_waiting_read( )
+    {
+        open_own_console( );
+        areg_fault::FaultScope faults;
+        AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::EventCreate, ERROR_NOT_ENOUGH_MEMORY, 1u, 1u ) );
+        areg::ext::Console & console{ areg::ext::Console::instance( ) };
+        AREG_CHILD_CHECK( (areg_fault::failed( areg_fault::FaultPoint::EventCreate ) == 1u) && NOT_REPLACED );
+        AREG_CHILD_CHECK( console.is_terminal( ) );
+        AREG_CHILD_CHECK( console.enable_console_input( true ) );
+        expect_waiting_read_released( console );
+        console.uninitialize( );
+    }
+
+    void console_without_a_wake_event_reads_keys_and_keeps_an_interrupt( )
+    {
+        open_own_console( );
+        areg_fault::FaultScope faults;
+        AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::EventCreate, ERROR_NOT_ENOUGH_MEMORY, 1u, 1u ) );
+        areg::ext::Console & console{ areg::ext::Console::instance( ) };
+        AREG_CHILD_CHECK( (areg_fault::failed( areg_fault::FaultPoint::EventCreate ) == 1u) && NOT_REPLACED );
+        AREG_CHILD_CHECK( console.enable_console_input( true ) );
+        put_keys( { key_press( L'o' ), key_press( L'k' ), key_press( L'\r' ) } );
+        AREG_CHILD_CHECK( console.wait_for_input( nullptr ) == "ok" );
+
+        AREG_CHILD_CHECK( console.enable_console_input( false ) );
+        put_keys( { key_press( L'n' ), key_press( L'o' ), key_press( L'\r' ) } );
+        char buffer[16]{ };
+        AREG_CHILD_CHECK( areg::ext::Console::read_console_data( buffer, sizeof( buffer ) ) == false );
+        AREG_CHILD_CHECK( console.enable_console_input( true ) );
+        AREG_CHILD_CHECK( areg::ext::Console::read_console_data( buffer, sizeof( buffer ) ) && (std::strcmp( buffer, "no" ) == 0) );
+        console.uninitialize( );
+    }
+
+    void console_releases_a_pipe_read_that_starts_late( )
+    {
+        HANDLE readEnd{ nullptr };
+        HANDLE writeEnd{ nullptr };
+        AREG_CHILD_CHECK( ::CreatePipe( &readEnd, &writeEnd, nullptr, 0u ) != FALSE );
+        AREG_CHILD_CHECK( ::SetStdHandle( STD_INPUT_HANDLE, readEnd ) != FALSE );
+        areg::ext::Console & console{ areg::ext::Console::instance( ) };
+        AREG_CHILD_CHECK( console.enable_console_input( true ) );
+
+        areg_fault::FaultScope faults;
+        AREG_CHILD_CHECK( areg_fault::hold( areg_fault::FaultPoint::FileRead ) );
+        std::promise<areg::String> finished;
+        std::future<areg::String> result{ finished.get_future( ) };
+        std::thread reader( [&console, &finished]( ) { finished.set_value( console.wait_for_input( nullptr ) ); } );
+        AREG_CHILD_CHECK( areg_fault::wait_held( areg_fault::FaultPoint::FileRead, 1u, 30000u ) );
+        AREG_CHILD_CHECK( console.enable_console_input( false ) );
+        std::this_thread::sleep_for( std::chrono::seconds( 2 ) );
+        areg_fault::release( areg_fault::FaultPoint::FileRead );
+
+        AREG_CHILD_CHECK( result.wait_for( std::chrono::seconds( 30 ) ) == std::future_status::ready );
+        reader.join( );
+        AREG_CHILD_CHECK( result.get( ).is_empty( ) );
+        ::CloseHandle( writeEnd );
+        console.uninitialize( );
+    }
+
+    void console_without_a_pipe_watcher_reads_lines_and_releases_the_waiting_read( )
+    {
+        HANDLE readEnd{ nullptr };
+        HANDLE writeEnd{ nullptr };
+        AREG_CHILD_CHECK( ::CreatePipe( &readEnd, &writeEnd, nullptr, 0u ) != FALSE );
+        AREG_CHILD_CHECK( ::SetStdHandle( STD_INPUT_HANDLE, readEnd ) != FALSE );
+        {
+            areg_fault::FaultScope faults;
+            AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::ThreadCreate, ERROR_NOT_ENOUGH_MEMORY, 0u, 0u ) );
+            static_cast<void>( areg::ext::Console::instance( ) );
+            AREG_CHILD_CHECK( (areg_fault::failed( areg_fault::FaultPoint::ThreadCreate ) != 0u) && NOT_REPLACED );
+        }
+
+        areg::ext::Console & console{ areg::ext::Console::instance( ) };
+        AREG_CHILD_CHECK( console.enable_console_input( true ) );
+        DWORD written{ 0u };
+        AREG_CHILD_CHECK( (::WriteFile( writeEnd, "one\n", 4u, &written, nullptr ) != FALSE) && (written == 4u) );
+        AREG_CHILD_CHECK( console.wait_for_input( nullptr ) == "one" );
+        expect_waiting_read_released( console );
+        ::CloseHandle( writeEnd );
+        console.uninitialize( );
+    }
+}
+
+// Reproduces the defect: when the wake event of the console could not be created, a thread waiting for a key stayed blocked after the input was disabled.
+TEST( FaultInjectWin32Test, console_without_a_wake_event_releases_the_waiting_read )
+{
+    AREG_EXPECT_IN_CHILD( console_without_a_wake_event_releases_the_waiting_read( ) );
+}
+
+// Without the wake event of the console, keys are still read, and an input disabled before the read ends that read at once.
+TEST( FaultInjectWin32Test, console_without_a_wake_event_reads_keys_and_keeps_an_interrupt )
+{
+    AREG_EXPECT_IN_CHILD( console_without_a_wake_event_reads_keys_and_keeps_an_interrupt( ) );
+}
+
+namespace
+{
+    //!< Gives the process a console of its own as the input and a pipe as the output. Returns the read end of the output.
+    HANDLE console_input_with_redirected_output( )
+    {
+        open_own_console( );
+        HANDLE readEnd{ nullptr };
+        HANDLE writeEnd{ nullptr };
+        AREG_CHILD_CHECK( ::CreatePipe( &readEnd, &writeEnd, nullptr, 65536u ) != FALSE );
+        AREG_CHILD_CHECK( ::SetStdHandle( STD_OUTPUT_HANDLE, writeEnd ) != FALSE );
+        return readEnd;
+    }
+
+    void console_line_input_with_redirected_output_releases_the_waiting_read( )
+    {
+        const HANDLE output{ console_input_with_redirected_output( ) };
+        areg::ext::Console & console{ areg::ext::Console::instance( ) };
+        AREG_CHILD_CHECK( console.is_terminal( ) == false );
+        AREG_CHILD_CHECK( console.enable_console_input( true ) );
+        expect_waiting_read_released( console );
+        console.uninitialize( );
+        ::CloseHandle( output );
+    }
+
+    void console_line_input_with_redirected_output_is_edited_and_kept( )
+    {
+        const HANDLE output{ console_input_with_redirected_output( ) };
+        areg::ext::Console & console{ areg::ext::Console::instance( ) };
+        AREG_CHILD_CHECK( console.enable_console_input( true ) );
+        put_keys( { key_press( L'a' ), key_press( L'\b', VK_BACK ), key_press( L'b' ), key_press( L'\r', VK_RETURN ) } );
+        AREG_CHILD_CHECK( console.wait_for_input( nullptr ) == "b" );
+
+        expect_waiting_read_released( console );
+        put_keys( { key_press( L'n' ), key_press( L'o' ), key_press( L'\r', VK_RETURN ) } );
+        AREG_CHILD_CHECK( console.enable_console_input( true ) );
+        AREG_CHILD_CHECK( console.wait_for_input( nullptr ) == "no" );
+        console.uninitialize( );
+        ::CloseHandle( output );
+    }
+}
+
+// Reproduces the defect: with the console as the input and the output redirected, a thread waiting for a line stayed blocked after the input was disabled.
+TEST( FaultInjectWin32Test, console_line_input_with_redirected_output_releases_the_waiting_read )
+{
+    AREG_EXPECT_IN_CHILD( console_line_input_with_redirected_output_releases_the_waiting_read( ) );
+}
+
+// With the console as the input and the output redirected, the console edits the typed line, and a line typed after the input was disabled is read once it is enabled.
+TEST( FaultInjectWin32Test, console_line_input_with_redirected_output_is_edited_and_kept )
+{
+    AREG_EXPECT_IN_CHILD( console_line_input_with_redirected_output_is_edited_and_kept( ) );
+}
+
+// Reproduces the defect: a read from a pipe that reached the system only after the input was disabled waited for the next line.
+TEST( FaultInjectWin32Test, console_releases_a_pipe_read_that_starts_late )
+{
+    AREG_EXPECT_IN_CHILD( console_releases_a_pipe_read_that_starts_late( ) );
+}
+
+// Without the thread that waits for data in the pipe, lines are still read and disabling the input still releases the waiting read.
+TEST( FaultInjectWin32Test, console_without_a_pipe_watcher_reads_lines_and_releases_the_waiting_read )
+{
+    AREG_EXPECT_IN_CHILD( console_without_a_pipe_watcher_reads_lines_and_releases_the_waiting_read( ) );
+}
+
+namespace
+{
+    //!< Makes a new pipe the standard input. Returns its write end.
+    HANDLE pipe_as_input( )
+    {
+        HANDLE readEnd{ nullptr };
+        HANDLE writeEnd{ nullptr };
+        AREG_CHILD_CHECK( ::CreatePipe( &readEnd, &writeEnd, nullptr, 0u ) != FALSE );
+        AREG_CHILD_CHECK( ::SetStdHandle( STD_INPUT_HANDLE, readEnd ) != FALSE );
+        return writeEnd;
+    }
+
+    //!< Writes the text into the pipe.
+    void write_input( HANDLE writeEnd, const char * text )
+    {
+        const DWORD size{ static_cast<DWORD>(std::strlen( text )) };
+        DWORD written{ 0u };
+        AREG_CHILD_CHECK( (::WriteFile( writeEnd, text, size, &written, nullptr ) != FALSE) && (written == size) );
+    }
+
+    //!< Starts the console while the given fault points fail every call, and disarms them.
+    areg::ext::Console & start_console_with_faults( std::initializer_list<areg_fault::FaultPoint> points )
+    {
+        areg_fault::FaultScope faults;
+        for ( const areg_fault::FaultPoint point : points )
+        {
+            // The first event is made by the console itself before its input is set up: the wake event is the second.
+            const uint32_t skip{ point == areg_fault::FaultPoint::EventCreate ? 1u : 0u };
+            const uint32_t count{ point == areg_fault::FaultPoint::EventCreate ? 1u : 0u };
+            AREG_CHILD_CHECK( areg_fault::arm( point, ERROR_NOT_ENOUGH_MEMORY, skip, count ) );
+        }
+
+        areg::ext::Console & console{ areg::ext::Console::instance( ) };
+        for ( const areg_fault::FaultPoint point : points )
+        {
+            AREG_CHILD_CHECK( (areg_fault::failed( point ) != 0u) && NOT_REPLACED );
+        }
+
+        return console;
+    }
+
+    void console_pipe_input_without_a_wake_event_reads_lines_and_releases_the_waiting_read( )
+    {
+        const HANDLE input{ pipe_as_input( ) };
+        areg::ext::Console & console{ start_console_with_faults( { areg_fault::FaultPoint::EventCreate } ) };
+        AREG_CHILD_CHECK( console.enable_console_input( true ) );
+        write_input( input, "one\n" );
+        AREG_CHILD_CHECK( console.wait_for_input( nullptr ) == "one" );
+
+        expect_waiting_read_released( console, std::chrono::milliseconds( 300 ) );
+        AREG_CHILD_CHECK( console.enable_console_input( true ) );
+        write_input( input, "two\n" );
+        AREG_CHILD_CHECK( console.wait_for_input( nullptr ) == "two" );
+        ::CloseHandle( input );
+        console.uninitialize( );
+    }
+
+    void console_pipe_input_without_a_wake_event_and_a_watcher_reads_lines_up_to_the_end( )
+    {
+        const HANDLE input{ pipe_as_input( ) };
+        areg::ext::Console & console{ start_console_with_faults( { areg_fault::FaultPoint::EventCreate, areg_fault::FaultPoint::ThreadCreate } ) };
+        AREG_CHILD_CHECK( console.enable_console_input( true ) );
+        write_input( input, "one\n" );
+        AREG_CHILD_CHECK( console.wait_for_input( nullptr ) == "one" );
+
+        expect_waiting_read_released( console, std::chrono::milliseconds( 300 ) );
+        AREG_CHILD_CHECK( console.enable_console_input( true ) );
+        write_input( input, "last\n" );
+        ::CloseHandle( input );
+        AREG_CHILD_CHECK( console.wait_for_input( nullptr ) == "last" );
+        AREG_CHILD_CHECK( console.wait_for_input( nullptr ).is_empty( ) );
+        console.uninitialize( );
+    }
+
+    void console_line_input_without_a_watcher_reads_the_typed_lines( )
+    {
+        const HANDLE output{ console_input_with_redirected_output( ) };
+        areg::ext::Console & console{ start_console_with_faults( { areg_fault::FaultPoint::ThreadCreate } ) };
+        AREG_CHILD_CHECK( console.is_terminal( ) == false );
+        AREG_CHILD_CHECK( console.enable_console_input( true ) );
+        put_keys( { key_press( L'a' ), key_press( L'b' ), key_press( L'\r', VK_RETURN ) } );
+        AREG_CHILD_CHECK( console.wait_for_input( nullptr ) == "ab" );
+        put_keys( { key_press( L'c' ), key_press( L'd' ), key_press( L'\r', VK_RETURN ) } );
+        AREG_CHILD_CHECK( console.wait_for_input( nullptr ) == "cd" );
+        console.uninitialize( );
+        ::CloseHandle( output );
+    }
+
+    void console_line_input_that_fails_ends_the_read( )
+    {
+        const HANDLE output{ console_input_with_redirected_output( ) };
+        areg::ext::Console & console{ areg::ext::Console::instance( ) };
+        AREG_CHILD_CHECK( console.enable_console_input( true ) );
+        put_keys( { key_press( L'o' ), key_press( L'k' ), key_press( L'\r', VK_RETURN ) } );
+        AREG_CHILD_CHECK( console.wait_for_input( nullptr ) == "ok" );
+
+        areg_fault::FaultScope faults;
+        AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::FileRead, ERROR_INVALID_HANDLE, 0u, 1u ) );
+        AREG_CHILD_CHECK( console.wait_for_input( nullptr ).is_empty( ) );
+        AREG_CHILD_CHECK( (areg_fault::failed( areg_fault::FaultPoint::FileRead ) == 1u) && NOT_REPLACED );
+        console.uninitialize( );
+        ::CloseHandle( output );
+    }
+
+    void console_input_disabled_in_the_middle_of_a_line_ends_the_read( )
+    {
+        const HANDLE input{ pipe_as_input( ) };
+        areg::ext::Console & console{ areg::ext::Console::instance( ) };
+        AREG_CHILD_CHECK( console.enable_console_input( true ) );
+        write_input( input, "x\nabc\n" );
+        AREG_CHILD_CHECK( console.wait_for_input( nullptr ) == "x" );
+
+        // The next line is already in the pipe, so the first held read is the read of its first byte.
+        areg_fault::FaultScope faults;
+        AREG_CHILD_CHECK( areg_fault::hold( areg_fault::FaultPoint::FileRead ) );
+        std::promise<areg::String> finished;
+        std::future<areg::String> result{ finished.get_future( ) };
+        std::thread reader( [&console, &finished]( ) { finished.set_value( console.wait_for_input( nullptr ) ); } );
+        AREG_CHILD_CHECK( areg_fault::wait_held( areg_fault::FaultPoint::FileRead, 1u, WAIT_MS ) );
+        AREG_CHILD_CHECK( console.enable_console_input( false ) );
+        areg_fault::release( areg_fault::FaultPoint::FileRead );
+
+        AREG_CHILD_CHECK( result.wait_for( std::chrono::milliseconds( WAIT_MS ) ) == std::future_status::ready );
+        reader.join( );
+        AREG_CHILD_CHECK( result.get( ).is_empty( ) );
+        ::CloseHandle( input );
+        console.uninitialize( );
+    }
+
+    //!< Set when the test handler of the console events runs, with the console modes it saw.
+    HANDLE  gBreakSeen      { nullptr };
+    DWORD   gOutputModeSeen { 0u };
+    DWORD   gInputModeSeen  { 0u };
+
+    //!< Records the console modes at Ctrl+Break and keeps the process running.
+    BOOL WINAPI record_modes_on_break( DWORD type )
+    {
+        if ( type != CTRL_BREAK_EVENT )
+            return FALSE;
+
+        static_cast<void>(::GetConsoleMode( ::GetStdHandle( STD_OUTPUT_HANDLE ), &gOutputModeSeen ));
+        static_cast<void>(::GetConsoleMode( ::GetStdHandle( STD_INPUT_HANDLE ), &gInputModeSeen ));
+        ::SetEvent( gBreakSeen );
+        return TRUE;
+    }
+
+    void console_event_restores_the_console_modes( )
+    {
+        open_own_console( );
+        const HANDLE output{ ::GetStdHandle( STD_OUTPUT_HANDLE ) };
+        const HANDLE input{ ::GetStdHandle( STD_INPUT_HANDLE ) };
+        DWORD outputMode{ 0u };
+        DWORD inputMode{ 0u };
+        AREG_CHILD_CHECK( (::GetConsoleMode( output, &outputMode ) != FALSE) && (::GetConsoleMode( input, &inputMode ) != FALSE) );
+        gBreakSeen = ::CreateEventW( nullptr, TRUE, FALSE, nullptr );
+        AREG_CHILD_CHECK( gBreakSeen != nullptr );
+
+        // Handlers run from the last one set, so the handler of the console runs before this one.
+        AREG_CHILD_CHECK( ::SetConsoleCtrlHandler( &record_modes_on_break, TRUE ) != FALSE );
+        areg::ext::Console & console{ areg::ext::Console::instance( ) };
+        AREG_CHILD_CHECK( console.is_terminal( ) );
+        DWORD keysMode{ 0u };
+        AREG_CHILD_CHECK( (::GetConsoleMode( input, &keysMode ) != FALSE) && (keysMode != inputMode) );
+
+        AREG_CHILD_CHECK( ::GenerateConsoleCtrlEvent( CTRL_BREAK_EVENT, 0u ) != FALSE );
+        AREG_CHILD_CHECK( ::WaitForSingleObject( gBreakSeen, WAIT_MS ) == WAIT_OBJECT_0 );
+        AREG_CHILD_CHECK( gOutputModeSeen == outputMode );
+        AREG_CHILD_CHECK( gInputModeSeen == inputMode );
+
+        console.uninitialize( );
+        static_cast<void>(::SetConsoleCtrlHandler( &record_modes_on_break, FALSE ));
+        ::CloseHandle( gBreakSeen );
+    }
+
+    void console_output_redirected_after_the_start_has_no_size( )
+    {
+        open_own_console( );
+        areg::ext::Console & console{ areg::ext::Console::instance( ) };
+        AREG_CHILD_CHECK( console.is_terminal( ) );
+        const areg::ext::Console::Coord size{ console.screen_size( ) };
+        AREG_CHILD_CHECK( (size.posX > 0) && (size.posY > 0) );
+
+        HANDLE readEnd{ nullptr };
+        HANDLE writeEnd{ nullptr };
+        AREG_CHILD_CHECK( ::CreatePipe( &readEnd, &writeEnd, nullptr, 65536u ) != FALSE );
+        AREG_CHILD_CHECK( ::SetStdHandle( STD_OUTPUT_HANDLE, writeEnd ) != FALSE );
+        const areg::ext::Console::Coord unknown{ console.screen_size( ) };
+        AREG_CHILD_CHECK( (unknown.posX == 0) && (unknown.posY == 0) );
+        console.uninitialize( );
+        ::CloseHandle( writeEnd );
+        ::CloseHandle( readEnd );
+    }
+
+    void console_without_a_standard_input_draws_and_reads_nothing( )
+    {
+        open_own_console( );
+        AREG_CHILD_CHECK( ::SetStdHandle( STD_INPUT_HANDLE, nullptr ) != FALSE );
+        areg::ext::Console & console{ areg::ext::Console::instance( ) };
+        AREG_CHILD_CHECK( console.is_terminal( ) );
+        AREG_CHILD_CHECK( console.enable_console_input( true ) );
+        std::promise<areg::String> finished;
+        std::future<areg::String> result{ finished.get_future( ) };
+        std::thread reader( [&console, &finished]( ) { finished.set_value( console.wait_for_input( nullptr ) ); } );
+        AREG_CHILD_CHECK( result.wait_for( std::chrono::milliseconds( WAIT_MS ) ) == std::future_status::ready );
+        reader.join( );
+        AREG_CHILD_CHECK( result.get( ).is_empty( ) );
+        console.uninitialize( );
+    }
+
+    void console_reads_a_pipe_whose_size_cannot_be_queried( )
+    {
+        const HANDLE input{ pipe_as_input( ) };
+        areg::ext::Console & console{ areg::ext::Console::instance( ) };
+        AREG_CHILD_CHECK( console.enable_console_input( true ) );
+        write_input( input, "ok\n" );
+        areg_fault::FaultScope faults;
+        AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::PipePeek, ERROR_BAD_PIPE, 0u, 1u ) );
+        AREG_CHILD_CHECK( console.wait_for_input( nullptr ) == "ok" );
+        AREG_CHILD_CHECK( (areg_fault::failed( areg_fault::FaultPoint::PipePeek ) == 1u) && NOT_REPLACED );
+        ::CloseHandle( input );
+        console.uninitialize( );
+    }
+
+    void console_key_input_that_fails_ends_the_read( )
+    {
+        open_own_console( );
+        areg::ext::Console & console{ areg::ext::Console::instance( ) };
+        AREG_CHILD_CHECK( console.is_terminal( ) );
+        AREG_CHILD_CHECK( console.enable_console_input( true ) );
+        put_keys( { key_press( L'o' ), key_press( L'k' ), key_press( L'\r' ) } );
+        AREG_CHILD_CHECK( console.wait_for_input( nullptr ) == "ok" );
+
+        areg_fault::FaultScope faults;
+        AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::ConsoleRead, ERROR_INVALID_HANDLE, 0u, 1u ) );
+        put_keys( { key_press( L'n' ), key_press( L'o' ), key_press( L'\r' ) } );
+        AREG_CHILD_CHECK( console.wait_for_input( nullptr ).is_empty( ) );
+        AREG_CHILD_CHECK( (areg_fault::failed( areg_fault::FaultPoint::ConsoleRead ) == 1u) && NOT_REPLACED );
+        console.uninitialize( );
+    }
+
+    //!< Reads one byte of the standard input with the terminal layer of the console.
+    char terminal_read_byte( )
+    {
+        char ch{ 0 };
+        AREG_CHILD_CHECK( areg::ext::terminal::read_byte( -1, -1, ch ) == areg::ext::terminal::KeyRead::Byte );
+        return ch;
+    }
+
+    void terminal_opened_again_starts_its_pipe_watcher_once( )
+    {
+        const HANDLE input{ pipe_as_input( ) };
+        write_input( input, "abc" );
+        int wake[2]{ -1, -1 };
+        {
+            areg_fault::FaultScope faults;
+            AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::ThreadCreate, ERROR_NOT_ENOUGH_MEMORY, 0u, 0u ) );
+            static_cast<void>(areg::ext::terminal::open( wake ));
+            AREG_CHILD_CHECK( (areg_fault::failed( areg_fault::FaultPoint::ThreadCreate ) != 0u) && NOT_REPLACED );
+        }
+
+        AREG_CHILD_CHECK( terminal_read_byte( ) == 'a' );
+        areg::ext::terminal::close( wake );
+
+        static_cast<void>(areg::ext::terminal::open( wake ));
+        AREG_CHILD_CHECK( terminal_read_byte( ) == 'b' );
+        areg::ext::terminal::close( wake );
+
+        static_cast<void>(areg::ext::terminal::open( wake ));
+        AREG_CHILD_CHECK( terminal_read_byte( ) == 'c' );
+        areg::ext::terminal::close( wake );
+        ::CloseHandle( input );
+    }
+}
+
+// Without the wake event of the console, lines from a pipe are read and disabling the input releases a read that waits.
+TEST( FaultInjectWin32Test, console_pipe_input_without_a_wake_event_reads_lines_and_releases_the_waiting_read )
+{
+    AREG_EXPECT_IN_CHILD( console_pipe_input_without_a_wake_event_reads_lines_and_releases_the_waiting_read( ) );
+}
+
+// Without the wake event and without the thread that watches the pipe, lines are read, disabling the input releases
+// a read that waits, and the read after the last line ends when the pipe is closed.
+TEST( FaultInjectWin32Test, console_pipe_input_without_a_wake_event_and_a_watcher_reads_lines_up_to_the_end )
+{
+    AREG_EXPECT_IN_CHILD( console_pipe_input_without_a_wake_event_and_a_watcher_reads_lines_up_to_the_end( ) );
+}
+
+// With the console as the input, the output redirected and no watching thread, the typed lines are read one by one.
+TEST( FaultInjectWin32Test, console_line_input_without_a_watcher_reads_the_typed_lines )
+{
+    AREG_EXPECT_IN_CHILD( console_line_input_without_a_watcher_reads_the_typed_lines( ) );
+}
+
+// A console line that cannot be read ends the read with an empty line.
+TEST( FaultInjectWin32Test, console_line_input_that_fails_ends_the_read )
+{
+    AREG_EXPECT_IN_CHILD( console_line_input_that_fails_ends_the_read( ) );
+}
+
+// Disabling the input while a line is being read from a pipe ends that read with an empty line.
+TEST( FaultInjectWin32Test, console_input_disabled_in_the_middle_of_a_line_ends_the_read )
+{
+    AREG_EXPECT_IN_CHILD( console_input_disabled_in_the_middle_of_a_line_ends_the_read( ) );
+}
+
+// A console event restores the console modes the console changed, before the next handler of the event runs.
+TEST( FaultInjectWin32Test, console_event_restores_the_console_modes )
+{
+    AREG_EXPECT_IN_CHILD( console_event_restores_the_console_modes( ) );
+}
+
+// A terminal output redirected after the console started has no size.
+TEST( FaultInjectWin32Test, console_output_redirected_after_the_start_has_no_size )
+{
+    AREG_EXPECT_IN_CHILD( console_output_redirected_after_the_start_has_no_size( ) );
+}
+
+// Without a standard input the console still draws on the terminal, and a read returns an empty line at once.
+TEST( FaultInjectWin32Test, console_without_a_standard_input_draws_and_reads_nothing )
+{
+    AREG_EXPECT_IN_CHILD( console_without_a_standard_input_draws_and_reads_nothing( ) );
+}
+
+// A pipe whose waiting bytes cannot be counted is still read whole.
+TEST( FaultInjectWin32Test, console_reads_a_pipe_whose_size_cannot_be_queried )
+{
+    AREG_EXPECT_IN_CHILD( console_reads_a_pipe_whose_size_cannot_be_queried( ) );
+}
+
+// A key input of the console that cannot be read ends the read with an empty line.
+TEST( FaultInjectWin32Test, console_key_input_that_fails_ends_the_read )
+{
+    AREG_EXPECT_IN_CHILD( console_key_input_that_fails_ends_the_read( ) );
+}
+
+// Fits the code, not a contract: the console opens its terminal layer once per process, so a second open, and the
+// start of a pipe watcher that could not start at the first open, happen only when a test opens the layer itself.
+// Keep it; it does not check the correctness of the console.
+TEST( FaultInjectWin32Test, terminal_opened_again_starts_its_pipe_watcher_once )
+{
+    AREG_EXPECT_IN_CHILD( terminal_opened_again_starts_its_pipe_watcher_once( ) );
 }
 
 #endif  // defined(_WIN32)

@@ -79,8 +79,9 @@ namespace areg_child
 #if GTEST_HAS_DEATH_TEST
 
     //!< Runs the statements in a child process; passes if they return.
+    //!< A comma outside parentheses, as in a brace initializer, splits the statements.
     #define AREG_EXPECT_IN_CHILD( ... )                                             \
-        do                                                                          \
+        do                                                                    \
         {                                                                           \
             ::testing::GTEST_FLAG( death_test_style ) = "threadsafe";               \
             EXPECT_EXIT( { { __VA_ARGS__; } ::areg_child::pass( ); }                \

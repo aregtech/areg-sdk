@@ -182,8 +182,6 @@ void EventQueue::close_lanes() noexcept
     // A slot taken before the close is published within a move and a store. A producer
     // preempted in between is waited for by sleeping, which lets a thread of any priority run.
     const size_t claimed{ closing & ~EventQueue::RING_CLOSED };
-    std::chrono::steady_clock::time_point deadline{ };
-    bool sleeping{ false };
     for (size_t pos = mDequeuePos.load(std::memory_order_relaxed); pos != claimed; ++pos)
     {
         const Cell& cell{ ring[pos & mMask] };
@@ -195,17 +193,6 @@ void EventQueue::close_lanes() noexcept
                 Thread::cpu_pause();
                 ++spin;
                 continue;
-            }
-
-            const std::chrono::steady_clock::time_point now{ std::chrono::steady_clock::now() };
-            if (sleeping == false)
-            {
-                sleeping = true;
-                deadline = now + std::chrono::milliseconds(EventQueue::CLOSE_WAIT_MS);
-            }
-            else if (now >= deadline)
-            {
-                break;
             }
 
             Thread::sleep(EventQueue::RING_WAIT_RECHECK_MS);

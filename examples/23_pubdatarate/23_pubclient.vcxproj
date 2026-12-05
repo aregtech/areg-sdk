@@ -39,12 +39,14 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="pubclient\src\RateRecorder.cpp" />
     <ClCompile Include="pubclient\src\ServiceClient.cpp" />
     <ClCompile Include="pubclient\src\main.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="common\LargeDataDefs.hpp" />
     <ClInclude Include="common\SimpleBitmap.hpp" />
+    <ClInclude Include="pubclient\src\RateRecorder.hpp" />
     <ClInclude Include="pubclient\src\ServiceClient.hpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

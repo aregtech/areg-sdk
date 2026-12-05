@@ -52,6 +52,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <future>
 #include <iterator>
 #include <mutex>
 #include <sstream>
@@ -295,12 +296,11 @@ namespace
         }
 
         //!< Reads data messages and checks that their numbers run from 0 to count - 1. Counts the
-        //!< bytes read in total. While slow is true, it reads one batch, then sleeps. Names
-        //!< the reader as who when it fails.
-        bool read_numbered(const char * who, uint32_t count, std::atomic<uint64_t> & bytesRead, const std::atomic<bool> & slow)
+        //!< bytes read in total. If resume is not null, it reads one batch, then stops until resume
+        //!< is ready. Names the reader as who when it fails.
+        bool read_numbered(const char * who, uint32_t count, std::atomic<uint64_t> & bytesRead, const std::shared_future<void> * resume)
         {
             constexpr uint32_t SLOW_BATCH   { 16u };
-            constexpr int32_t  SLOW_PAUSE_MS{ 100 };
             areg::EventHeader hdr{ };
             std::vector<uint8_t> payload;
             for (uint32_t next = 0u; next < count; ++next)
@@ -324,9 +324,9 @@ namespace
                 }
 
                 bytesRead.fetch_add(areg::WIRE_HEADER_SIZE + payload.size(), std::memory_order_relaxed);
-                if (slow.load(std::memory_order_relaxed) && (((next + 1u) % SLOW_BATCH) == 0u))
+                if ((resume != nullptr) && ((next + 1u) == SLOW_BATCH))
                 {
-                    std::this_thread::sleep_for(std::chrono::milliseconds(SLOW_PAUSE_MS));
+                    resume->wait();
                 }
             }
 
@@ -1068,8 +1068,8 @@ namespace
         return result;
     }
 
-    //!< A client that reads slower than its sender writes holds back that sender only. Another
-    //!< client of the same send thread gets its messages at once, and nothing is lost.
+    //!< A client that stops reading holds back its sender only. Another client of the same send
+    //!< thread gets all its messages meanwhile, and nothing is lost.
     bool case_slow_reader(RouterServerService & router, uint32_t pairs)
     {
         constexpr uint32_t SIZE         { 1'024u };
@@ -1099,13 +1099,13 @@ namespace
         if (result == false)
             return false;
 
-        std::atomic<bool> slowMode{ true };
-        std::atomic<bool> neverSlow{ false };
+        std::promise<void> resumeSlow;
+        const std::shared_future<void> slowResumed{ resumeSlow.get_future().share() };
         std::atomic<uint64_t> slowRead{ 0u };
         std::atomic<uint64_t> fastRead{ 0u };
         bool slowOk{ false };
         bool slowSent{ false };
-        std::thread slowReader([&]() { slowOk = slow.read_numbered("slow reader", SLOW_COUNT, slowRead, slowMode); });
+        std::thread slowReader([&]() { slowOk = slow.read_numbered("slow reader", SLOW_COUNT, slowRead, &slowResumed); });
         std::thread slowWriter([&]() { slowSent = slowSender.send_numbered("sender of the slow reader", slow.cookie, SLOW_COUNT, SIZE); });
 
         // The slow reader is held once its sender wrote past the cap of the router.
@@ -1118,29 +1118,24 @@ namespace
         }
 
         result = check(held, "the router holds the slow reader") && result;
-        const uint64_t slowBefore{ slowRead.load() };
         bool fastOk{ false };
         bool fastSent{ false };
         const auto started{ std::chrono::steady_clock::now() };
-        std::thread fastReader([&]() { fastOk = fast.read_numbered("fast reader", FAST_COUNT, fastRead, neverSlow); });
+        std::thread fastReader([&]() { fastOk = fast.read_numbered("fast reader", FAST_COUNT, fastRead, nullptr); });
         std::thread fastWriter([&]() { fastSent = fastSender.send_numbered("sender of the fast reader", fast.cookie, FAST_COUNT, SIZE); });
         fastReader.join();
-        const uint64_t slowDuring{ slowRead.load() - slowBefore };
-        const uint64_t fastDuring{ fastRead.load() };
         const auto fastMs{ std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count() };
 
         // The slow reader reads at full speed now: everything its sender wrote arrives.
-        slowMode.store(false);
+        resumeSlow.set_value();
         fastWriter.join();
         slowReader.join();
         slowWriter.join();
 
-        std::printf("      fast reader: %u messages in %lld ms; the slow reader read %llu bytes meanwhile\n"
+        std::printf("      fast reader: %u messages in %lld ms while the slow reader was stopped\n"
                     , FAST_COUNT
-                    , static_cast<long long>(fastMs)
-                    , static_cast<unsigned long long>(slowDuring));
-        result = check(fastSent && fastOk, "the fast reader got all its messages, in order") && result;
-        result = check(slowDuring < fastDuring, "the fast reader did not wait for the slow one: it read more in the same time") && result;
+                    , static_cast<long long>(fastMs));
+        result = check(fastSent && fastOk, "the fast reader got all its messages, in order, while the slow reader was stopped") && result;
         result = check(slowSent && slowOk, "the slow reader got all its messages, in order, none lost") && result;
         return result;
     }

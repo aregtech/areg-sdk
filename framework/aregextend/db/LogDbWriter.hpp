@@ -46,8 +46,11 @@ class LogSqliteDatabase;
  *          A row gets its identifier when it is queued. Markers and other changes of the database
  *          go through the same queue, in order with the rows. The rows are committed in batches
  *          of BATCH_MESSAGES, or BATCH_TIMEOUT_MS after the first row of a batch. The writer
- *          thread waits without a timeout while it has nothing to commit. Stopping the writer
- *          saves everything that was queued.
+ *          thread waits without a timeout while it has nothing to commit. While another connection
+ *          holds the write lock of the file, the queued entries wait and the writer tries again
+ *          every BATCH_TIMEOUT_MS. A log message that the database refuses for another reason is
+ *          counted as dropped. Stopping the writer saves everything that was queued, unless the
+ *          file stays locked by another connection for STOP_LOCKED_MS.
  **/
 class LogDbWriter final : private areg::ThreadConsumer
 {
@@ -69,6 +72,9 @@ public:
 
     //!< The queue size in megabytes used when none is given.
     static constexpr uint32_t   DEFAULT_QUEUE_MB    { 256u };
+
+    //!< The most milliseconds a stop waits while another connection keeps the file locked.
+    static constexpr uint32_t   STOP_LOCKED_MS      { 30'000u };
 
     /**
      * \brief   The state of the queue, read without a lock.
@@ -144,7 +150,9 @@ public:
 
     /**
      * \brief   Stops accepting messages, saves and commits everything queued, and stops the writer
-     *          thread. Returns when all is saved.
+     *          thread. Returns when all is saved. If another connection keeps the file locked for
+     *          STOP_LOCKED_MS, the queued log messages are counted as dropped and the queued tasks
+     *          are not run.
      **/
     void stop();
 
@@ -172,7 +180,7 @@ public:
     uint32_t queue_marker(uint32_t masterId, areg::LogPriority level, const areg::String & author, const areg::String & note);
 
     /**
-     * \brief   Queues a change of the database. A task is never dropped.
+     * \brief   Queues a change of the database. A full queue does not drop a task.
      *
      * \param   task    The change to run on the writer thread.
      * \return  Returns true if the task is queued; false if the writer does not run or the task
@@ -209,14 +217,25 @@ private:
 
     /**
      * \brief   Saves one entry of the queue. Opens a transaction if none is open and commits it
-     *          when it holds BATCH_MESSAGES log messages.
+     *          when it holds BATCH_MESSAGES log messages. A log message the database refuses is
+     *          counted as dropped.
+     *
+     * \return  Returns false if the entry is not saved because another connection keeps the file
+     *          locked.
      **/
-    inline void _write(Record & record);
+    inline bool _write(Record & record);
 
     /**
      * \brief   Opens a transaction if none is open.
+     *
+     * \return  Returns false if another connection keeps the file locked.
      **/
-    inline void _begin();
+    inline bool _begin();
+
+    /**
+     * \brief   Counts the log messages of the batch as dropped and empties the batch.
+     **/
+    inline void _drop_batch();
 
     /**
      * \brief   Commits the open transaction. If the commit fails, the transaction stays open and

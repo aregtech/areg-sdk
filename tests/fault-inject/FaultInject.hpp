@@ -23,8 +23,9 @@
  *              Linux:   the library is linked before the C library, so its definitions win.
  *              macOS:   the library interposes with a __DATA,__interpose section; the tests
  *                       also insert it with DYLD_INSERT_LIBRARIES.
- *              Windows: arming patches the import address tables of the loaded modules that
- *                       are not in the system directory.
+ *              Windows: the test executable patches the import address tables of the loaded
+ *                       modules that are not in the system directory when it starts, before
+ *                       any test runs; arming patches the modules loaded since then.
  *
  *              Arm points only inside a child process (units/ChildProcess.hpp): a failed
  *              system call can leave the process unusable for the next test.
@@ -97,12 +98,21 @@ namespace areg_fault
         , ServiceManagerOpen  //!< Windows OpenSCManagerW(). Not replaced elsewhere. Error: Win32 error.
         , ServiceOpen       //!< Windows OpenServiceW(). Not replaced elsewhere. Error: Win32 error.
         , ConsoleMode       //!< Windows SetConsoleMode(). Not replaced elsewhere. Error: Win32 error.
+        , PipePeek          //!< Windows PeekNamedPipe(). Not replaced elsewhere. Error: Win32 error.
+        , ConsoleRead       //!< Windows ReadConsoleInputW(). Not replaced elsewhere. Error: Win32 error.
+        , MicroSleep        //!< macOS usleep(). Not replaced elsewhere. Error: errno value.
         , Count             //!< The number of points.
     };
 }
 
 extern "C"
 {
+    /**
+     * \brief   Replaces the system calls in the modules loaded so far. On Windows the test
+     *          executable calls it when it starts. Does nothing on other platforms.
+     **/
+    AREG_FAULT_API void areg_fault_install( void );
+
     /**
      * \brief   Arms a fault point.
      * \param   point   The FaultPoint value.
@@ -175,7 +185,7 @@ extern "C"
 
     /**
      * \brief   Windows only. Returns the calls of LeaveCriticalSection() made by a thread that does
-     *          not own the section, since this function or areg_fault_arm() was first called. The calls still run.
+     *          not own the section, since the system calls were replaced. The calls still run.
      **/
     AREG_FAULT_API uint32_t areg_fault_unowned_leaves( );
 }
@@ -268,6 +278,11 @@ namespace areg_fault
         FaultScope( const FaultScope & ) = delete;
         FaultScope & operator = ( const FaultScope & ) = delete;
     };
+
+#if defined(_WIN32) && !defined(AREG_FAULT_EXPORTS)
+    //!< Replaces the system calls when the test executable starts, before a test creates a thread.
+    inline const bool gInstalled{ (::areg_fault_install( ), true) };
+#endif  // defined(_WIN32) && !defined(AREG_FAULT_EXPORTS)
 }
 
 #endif  // AREG_TESTS_FAULT_INJECT_FAULTINJECT_HPP

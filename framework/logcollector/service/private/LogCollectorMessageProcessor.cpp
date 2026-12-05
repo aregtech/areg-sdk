@@ -200,18 +200,12 @@ void LogCollectorMessageProcessor::log_source_scopes_updated(const areg::Message
     _forward_message_to_observers(msgReceived);
 }
 
-#ifdef      DEBUG
 void LogCollectorMessageProcessor::log_source_configuration_saved(const areg::MessageEnvelope& msgReceived)
 {
     ASSERT(msgReceived.message_id() == static_cast<uint32_t>(areg::FuncIdRange::ServiceLogConfigurationSaved));
+    _forward_message_to_observers(msgReceived);
     process_next_save_config();
 }
-#else   // DEBUG
-void LogCollectorMessageProcessor::log_source_configuration_saved(const areg::MessageEnvelope& /*msgReceived*/)
-{
-    process_next_save_config();
-}
-#endif  // DEBUG
 
 void LogCollectorMessageProcessor::process_next_save_config()
 {

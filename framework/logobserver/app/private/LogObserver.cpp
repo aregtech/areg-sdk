@@ -22,6 +22,7 @@
 #include "areg/base/DateTime.hpp"
 #include "areg/base/File.hpp"
 #include "areg/base/String.hpp"
+#include "areg/base/SyncPrimitives.hpp"
 #include "areg/base/Thread.hpp"
 #include "areg/persist/ConfigManager.hpp"
 #include "aregextend/service/SystemServiceDefs.hpp"
@@ -57,18 +58,13 @@ namespace
         , areg::ext::MSG_SEPARATOR
         , {"The options are accepted on the console prompt and in the command line."}
         , {"In the command line the observer connects, waits for the data of the log collector,"}
-        , {"runs the options in the given order and exits, unless \'--console\' is specified."}
+        , {"runs the options in the given order, each after the answers of the previous one,"}
+        , {"and exits, unless \'--console\' is specified."}
         , areg::ext::MSG_SEPARATOR
     };
 
-    //!< The maximum time in milliseconds to wait for the data of the log collector.
-    constexpr uint32_t  MS_WAIT_DATA    { 15000 };
-    //!< The time in milliseconds to wait for the first answer of the log collector after connecting.
-    constexpr uint32_t  MS_SETTLE_DATA  { 3000 };
-    //!< The time in milliseconds between 2 checks of the received data.
-    constexpr uint32_t  MS_WAIT_SLICE   { 100 };
-    //!< The time in milliseconds to let the requests of the command line options complete.
-    constexpr uint32_t  MS_DRAIN_DATA   { 2000 };
+    //!< The maximum time in milliseconds to wait for the data of the log collector or the answers to an option.
+    constexpr uint32_t  MS_WAIT_DATA    { 60000 };
 
     struct LoggerConnect
     {
@@ -78,6 +74,24 @@ namespace
 
     using ListInstances = areg::ArrayList<LogInstance>;
     using ListScopes    = areg::ArrayList<ScopeInfo>;
+
+    //!< The kind of answer that a request of an option asks for.
+    enum class Answer : uint8_t
+    {
+          Scopes    //!< The list of registered scopes.
+        , Updates   //!< The list of updated scopes.
+        , Saved     //!< The configuration is saved.
+    };
+
+    //!< The answers that an instance still owes to the executed option.
+    struct Pending
+    {
+        uint32_t    pdScopes { 0u };    //!< The number of lists of registered scopes.
+        uint32_t    pdUpdates{ 0u };    //!< The number of lists of updated scopes.
+        bool        pdSaved  { false }; //!< True if the saved configuration is awaited.
+    };
+
+    using MapPending    = areg::HashMap<ITEM_ID, Pending>;
     using MapScopes     = areg::HashMap<ITEM_ID, ListScopes>;
 
     LoggerConnect   _logConnect;
@@ -92,6 +106,104 @@ namespace
 
     //!< True when the log collector reported the list of connected instances at least once.
     bool            _hasInstances{ false };
+
+    //!< True while the observer is connected to the log collector, guarded by _dataLock.
+    bool            _isConnected{ false };
+
+    //!< Signaled when the connection, the instances, their scopes or the awaited answers change.
+    areg::SyncEvent _dataEvent( true, true );
+
+    //!< The answers awaited from each instance in the command line mode, guarded by _dataLock.
+    MapPending      _mapPending;
+
+    //!< Adds or takes back the answer that a request to the target asks from each listed instance.
+    //!< The target TARGET_ALL or COOKIE_LOGGER reaches every instance.
+    void _expect_answer( ITEM_ID target, Answer answer, bool add )
+    {
+        areg::Lock lock( _dataLock );
+        const bool all{ (target == areg::TARGET_ALL) || (target == areg::COOKIE_LOGGER) };
+        for ( uint32_t i = 0; i < _listInstances.size( ); ++ i )
+        {
+            const ITEM_ID cookie{ _listInstances[ i ].liCookie };
+            if ( (all == false) && (cookie != target) )
+                continue;
+
+            if ( _mapPending.contains( cookie ) == false )
+            {
+                if ( add == false )
+                    continue;
+
+                _mapPending.set_value_at( cookie, Pending( ) );
+            }
+
+            Pending & entry{ _mapPending.value_at( cookie ) };
+            switch ( answer )
+            {
+            case Answer::Scopes:
+                entry.pdScopes = add ? entry.pdScopes + 1u : (entry.pdScopes != 0u ? entry.pdScopes - 1u : 0u);
+                break;
+            case Answer::Updates:
+                entry.pdUpdates = add ? entry.pdUpdates + 1u : (entry.pdUpdates != 0u ? entry.pdUpdates - 1u : 0u);
+                break;
+            case Answer::Saved:
+            default:
+                entry.pdSaved = add;
+                break;
+            }
+
+            if ( (entry.pdScopes == 0u) && (entry.pdUpdates == 0u) && (entry.pdSaved == false) )
+            {
+                _mapPending.remove_at( cookie );
+            }
+        }
+    }
+
+    //!< Counts one answer of the instance. Called with _dataLock held.
+    void _take_answer( ITEM_ID cookie, Answer answer )
+    {
+        if ( _mapPending.contains( cookie ) == false )
+            return;
+
+        Pending & entry{ _mapPending.value_at( cookie ) };
+        switch ( answer )
+        {
+        case Answer::Scopes:
+            entry.pdScopes -= (entry.pdScopes != 0u ? 1u : 0u);
+            break;
+        case Answer::Updates:
+            entry.pdUpdates -= (entry.pdUpdates != 0u ? 1u : 0u);
+            break;
+        case Answer::Saved:
+        default:
+            entry.pdSaved = false;
+            break;
+        }
+
+        if ( (entry.pdScopes == 0u) && (entry.pdUpdates == 0u) && (entry.pdSaved == false) )
+        {
+            _mapPending.remove_at( cookie );
+        }
+
+        _dataEvent.set_signaled( );
+    }
+
+    //!< Sends a request of an option to the target. In the command line mode the answers it asks for are awaited.
+    template<typename Request>
+    bool _send_request( ITEM_ID target, Answer answer, Request request )
+    {
+        if ( _cmdLineMode )
+        {
+            _expect_answer( target, answer, true );
+        }
+
+        const bool result{ request( ) };
+        if ( _cmdLineMode && (result == false) )
+        {
+            _expect_answer( target, answer, false );
+        }
+
+        return result;
+    }
 
     //!< Locks or unlocks the console. Has no effect in the command line mode.
     void _lock_console( bool doLock )
@@ -187,6 +299,7 @@ void LogObserver::callback_database_configured(bool /* is_enabled */, const char
 void LogObserver::callback_service_connected(bool is_connected, const char* address, uint16_t port)
 {
     areg::Lock lock(_dataLock);
+    _isConnected = is_connected;
     if (is_connected)
     {
         _logConnect.lcAddress = address;
@@ -196,10 +309,13 @@ void LogObserver::callback_service_connected(bool is_connected, const char* addr
     {
         _listInstances.clear();
         _mapScopes.clear();
+        _mapPending.clear();
         _hasInstances = false;
         _logConnect.lcAddress.clear();
         _logConnect.lcPort = areg::InvalidPort;
     }
+
+    _dataEvent.set_signaled();
 }
 
 void LogObserver::callback_observer_started(bool /* is_started */)
@@ -218,6 +334,7 @@ void LogObserver::callback_connected_instances(const LogInstance* instances, uin
 {
     areg::Lock lock(_dataLock);
     _hasInstances = true;
+    _dataEvent.set_signaled();
     if (count == 0)
     {
         _listInstances.clear();
@@ -273,6 +390,7 @@ void LogObserver::callback_connected_instances(const LogInstance* instances, uin
 void LogObserver::callback_disconnected_instances(const ITEM_ID * instances, uint32_t count)
 {
     areg::Lock lock(_dataLock);
+    _dataEvent.set_signaled();
     for (uint32_t i = 0; i < count; ++i)
     {
         const ITEM_ID& cookie = instances[i];
@@ -304,6 +422,7 @@ void LogObserver::callback_disconnected_instances(const ITEM_ID * instances, uin
 
                 _listInstances.remove_at(j, 1);
                 _mapScopes.remove_at(cookie);
+                _mapPending.remove_at(cookie);
 
                 areg::log_any_message(log);
                 break;
@@ -315,6 +434,8 @@ void LogObserver::callback_disconnected_instances(const ITEM_ID * instances, uin
 void LogObserver::callback_log_scopes(ITEM_ID cookie, const ScopeInfo* scopes, uint32_t count)
 {
     areg::Lock lock(_dataLock);
+    _dataEvent.set_signaled();
+    _take_answer(cookie, Answer::Scopes);
     for (uint32_t i = 0; i < _listInstances.size(); ++i)
     {
         const LogInstance& inst{ _listInstances[i] };
@@ -354,8 +475,16 @@ void LogObserver::callback_log_scopes(ITEM_ID cookie, const ScopeInfo* scopes, u
     }
 }
 
-void LogObserver::callback_log_update_scopes(ITEM_ID /* cookie */, const ScopeInfo* /* scopes */, uint32_t /* count */)
+void LogObserver::callback_log_update_scopes(ITEM_ID cookie, const ScopeInfo* /* scopes */, uint32_t /* count */)
 {
+    areg::Lock lock(_dataLock);
+    _take_answer(cookie, Answer::Updates);
+}
+
+void LogObserver::callback_log_config_saved(ITEM_ID cookie)
+{
+    areg::Lock lock(_dataLock);
+    _take_answer(cookie, Answer::Saved);
 }
 
 #ifdef  DEBUG
@@ -390,6 +519,7 @@ void LogObserver::log_main( int32_t argc, char ** argv )
         , &LogObserver::callback_log_message_ex
         , nullptr
         , nullptr
+        , &LogObserver::callback_log_config_saved
     };
 
     areg::Application::set_working_directory(nullptr);
@@ -465,58 +595,79 @@ void LogObserver::log_main( int32_t argc, char ** argv )
 
 bool LogObserver::_wait_collector_data()
 {
-    uint32_t msPassed{ 0u };
-    while ((msPassed < MS_WAIT_DATA) && (::log_observer_is_connected() == false))
+    // Waits until the instance list came and each listed instance reported its scopes.
+    const uint64_t start{ areg::DateTime::system_tick_count() };
+    bool isRequested{ false };
+
+    for ( ; ; )
     {
-        areg::Thread::sleep(MS_WAIT_SLICE);
-        msPassed += MS_WAIT_SLICE;
-    }
+        const uint64_t passed{ areg::DateTime::system_tick_count() - start };
 
-    if (::log_observer_is_connected() == false)
-    {
-        return false;
-    }
-
-    ::log_observer_request_instances();
-
-    // Waits the settle time for the first answer, then waits until each instance reported its scopes.
-    uint32_t msSettle{ 0u };
-    bool result{ false };
-    while (msPassed < MS_WAIT_DATA)
-    {
-        areg::Thread::sleep(MS_WAIT_SLICE);
-        msPassed += MS_WAIT_SLICE;
-        msSettle += MS_WAIT_SLICE;
-
-        areg::Lock lock(_dataLock);
-        if (_hasInstances == false)
+        bool connected{ false };
+        do
         {
-            result = msSettle >= MS_SETTLE_DATA;
-            if (result)
+            areg::Lock lock(_dataLock);
+            connected = _isConnected;
+        } while (false);
+
+        if (connected || ::log_observer_is_connected())
+        {
+            if (isRequested == false)
             {
-                break;
+                isRequested = true;
+                ::log_observer_request_instances();
             }
 
-            continue;
-        }
-
-        result = true;
-        for (uint32_t i = 0; i < _listInstances.size(); ++ i)
-        {
-            if (_mapScopes.contains(_listInstances[i].liCookie) == false)
+            areg::Lock lock(_dataLock);
+            if (_hasInstances)
             {
-                result = false;
-                break;
+                bool complete{ true };
+                for (uint32_t i = 0; complete && (i < _listInstances.size()); ++ i)
+                {
+                    complete = _mapScopes.contains(_listInstances[i].liCookie);
+                }
+
+                if (complete)
+                    return true;
             }
         }
 
-        if (result)
-        {
-            break;
-        }
-    }
+        if (passed >= MS_WAIT_DATA)
+            return false;
 
-    return result;
+        static_cast<void>(_dataEvent.lock(static_cast<uint32_t>(MS_WAIT_DATA - passed)));
+    }
+}
+
+bool LogObserver::_wait_answers()
+{
+    const uint64_t start{ areg::DateTime::system_tick_count() };
+    for ( ; ; )
+    {
+        const uint64_t passed{ areg::DateTime::system_tick_count() - start };
+        do
+        {
+            areg::Lock lock(_dataLock);
+            if (_mapPending.is_empty())
+                return true;
+
+            if (passed >= MS_WAIT_DATA)
+            {
+                areg::String silent;
+                for (const auto & entry : _mapPending.data())
+                {
+                    silent += areg::String::make_string(static_cast<uint32_t>(entry.first));
+                    silent += " ";
+                }
+
+                _mapPending.clear();
+                ::printf("No answer within %u seconds from the instances: %s\n", MS_WAIT_DATA / 1000u, silent.as_string());
+                return false;
+            }
+        } while (false);
+
+        static_cast<void>(_dataEvent.lock(static_cast<uint32_t>(MS_WAIT_DATA - passed)));
+    }
 }
 
 bool LogObserver::_run_command_line(const areg::ext::OptionParser::InputOptionList& options)
@@ -551,10 +702,10 @@ bool LogObserver::_run_command_line(const areg::ext::OptionParser::InputOptionLi
                 ::printf("%.*s\n", static_cast<int>(msg.length()), msg.data());
             }
         }
+
+        static_cast<void>(LogObserver::_wait_answers());
     }
 
-    // Waits for the answers of the requests that the options sent.
-    areg::Thread::sleep(MS_DRAIN_DATA);
     _cmdLineMode = false;
 
     return quit;
@@ -752,7 +903,7 @@ bool LogObserver::_process_save_config(const areg::ext::OptionParser::InputOptio
     bool result{ true };
     for (const auto& target : listTargets.data())
     {
-        result &= ::log_observer_request_save_config(target);
+        result &= _send_request(target, Answer::Saved, [target]() { return ::log_observer_request_save_config(target); });
     }
 
     return result;
@@ -898,7 +1049,7 @@ bool LogObserver::_process_query_scopes(const areg::ext::OptionParser::InputOpti
 
     for (const auto& target : listTargets.data())
     {
-        result &= ::log_observer_request_scopes(target);
+        result &= _send_request(target, Answer::Scopes, [target]() { return ::log_observer_request_scopes(target); });
     }
 
     return result;
@@ -966,7 +1117,7 @@ bool LogObserver::_send_scope_update_message(const areg::String& scope)
                 logScope.lsId   = areg::make_scope_id_ex(scopeName.as_string());
                 logScope.lsPrio = scopePrio;
                 areg::copy_string<char>(logScope.lsName, LENGTH_SCOPE, scopeName.as_string(), scopeName.length());
-                result = ::log_observer_request_change_scope_prio(target, &logScope, 1);
+                result = _send_request(target, Answer::Updates, [target, &logScope]() { return ::log_observer_request_change_scope_prio(target, &logScope, 1); });
             }
         }
     }

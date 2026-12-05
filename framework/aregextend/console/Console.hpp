@@ -55,6 +55,15 @@ namespace areg::ext {
  *          together when the console is unlocked.
  *          When the standard output is not a terminal, every positioned output is written
  *          as one plain line without escape sequences, and cursor operations do nothing.
+ *
+ *          Limits of the input on Windows, when the standard input is a pipe, or a console
+ *          while the standard output is redirected:
+ *          - the input is watched by one thread, started on the first use and running until
+ *            the process ends;
+ *          - a console line that this thread waits for when the console is uninitialized is
+ *            read by it, and is returned by the next read after the console is set up again;
+ *          - if the thread cannot be started, disabling the input does not end a read that
+ *            waits for a console line.
  **/
 class Console
 {
@@ -110,25 +119,26 @@ public:
     static Console& instance();
 
     /**
-     * \brief   Before calling the method the console input must be enabled. Otherwise, the user
-     *          cannot make input on console. When called, the calling thread is blocked until user
-     *          completes the input procedure. By completion, it triggers the callback and passes
-     *          the input string of maximum INPUT_BUFFER_SIZE - 1 characters to validate. Returns
+     * \brief   Blocks the calling thread until the user completes the input procedure. By
+     *          completion, it triggers the callback and passes the input string of maximum
+     *          INPUT_BUFFER_SIZE - 1 characters to validate. Returns
      *          input string if it is validated by callback call or the callback is empty. Repeats
      *          the procedure if callback is not empty and the input was not validated.
      *          On a terminal the input line supports Backspace, Delete, Left, Right, Home, End,
      *          Ctrl+A, Ctrl+E and Ctrl+U. Characters past the buffer size are dropped. Up and Down
      *          recall the entered lines, see set_history_size().
+     *          When the input is a pipe or a file, it is read no further than the end of the line;
+     *          the rest stays in the standard input. When the output is redirected and the input is
+     *          a terminal, the terminal echoes and edits the line itself.
      *
      * \param   callback    The callback to validate user input string.
      * \return  Returns input string after validation by callback, or if the callback is empty.
-     *          Returns an empty string if the input is disabled or closed.
+     *          Returns an empty string if the input is disabled or reached its end.
      **/
     String wait_for_input( Console::CallBack callback ) const;
 
     /**
-     * \brief   Before calling the method the console input must be enabled. Otherwise, the user
-     *          cannot make input on console. Reads one line as wait_for_input() does and converts
+     * \brief   Reads one line as wait_for_input() does and converts
      *          it like 'sscanf', writing the data into the given arguments.
      *          Each argument must be a pointer to a variable of a type that corresponds to a type
      *          specifier in format. The maximum length of the strings must be specified in the format.
@@ -139,8 +149,7 @@ public:
     bool read_inputs(const char* format, ...) const;
 
     /**
-     * \brief   Before calling the method the console input must be enabled. Otherwise, the user
-     *          cannot make input on console. Reads one line as wait_for_input() does and converts
+     * \brief   Reads one line as wait_for_input() does and converts
      *          it like 'vsscanf', writing the data into the given variable argument list. Each
      *          argument in the list must be a pointer to a variable of a type that corresponds to
      *          a type specifier in format. The maximum expected length of the strings must be
@@ -153,8 +162,7 @@ public:
     bool read_input_list(const char* format, va_list varList) const;
 
     /**
-     * \brief   Before calling the method the console input must be enabled. Otherwise, the user
-     *          cannot make input on console. Reads one line and returns its first word, at most
+     * \brief   Reads one line and returns its first word, at most
      *          510 characters.
      *
      * \return  Returns the first word of the line, or an empty string if nothing was read.
@@ -217,9 +225,13 @@ public:
     uint32_t history_size() const noexcept;
 
     /**
-     * \brief   Enables or disables the console input. It has no effect if the Console already is
-     *          blocked by waiting for the user input. This is used to synchronize input and output
-     *          procedures in the multithreading environment.
+     * \brief   Enables or disables the console input. The input is enabled from the start.
+     *          Disabling it ends the read a thread waits in, and every read returns an empty string
+     *          at once and takes no input until the input is enabled again. A thread reading the
+     *          input is stopped by disabling the input, then joined.
+     *
+     * \param   enable  True to read the input again, false to stop reading it.
+     * \return  Returns false if enabling a console that is not ready, otherwise true.
      **/
     bool enable_console_input(bool enable) noexcept;
 
@@ -472,8 +484,7 @@ private:
      **/
     mutable int32_t     mMaxUsedRow { 0 };
     /**
-     * \brief   Set to true by enable_console_input(false) to signal wait_for_input
-     *          to exit its retry loop after an interrupted OS read.
+     * \brief   True while the input is disabled by enable_console_input(false).
      **/
     mutable std::atomic<bool>   mInterrupted    { false };
     /**
@@ -502,10 +513,6 @@ private:
      *          Both are -1 on Windows, before _setup() and after _release().
      **/
     int                         mInterruptPipe[2]   { -1, -1 };
-    /**
-     * \brief   An object used to block the user input procedure to use in multithreading environment.
-     **/
-    mutable SyncEvent   mEnable;
     /**
      * \brief   Signaled while no resize callback runs.
      **/

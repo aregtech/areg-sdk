@@ -21,6 +21,7 @@
 
 #if defined(_POSIX) || defined(POSIX)
 
+#include <atomic>
 #include <errno.h>
 #include <fcntl.h>
 #include <iterator>
@@ -44,6 +45,11 @@ namespace {
     constexpr int           _SIGNALS[]      { SIGINT, SIGTERM, SIGQUIT, SIGABRT, SIGCONT };
     struct sigaction        _oldActions[std::size(_SIGNALS)] { };
     bool                    _installed[std::size(_SIGNALS)]  { };
+
+    //!< True if interrupt() was called while there is no interrupt pipe, and no read returned it yet.
+    std::atomic<bool>       _interrupted    { false };
+    //!< The time in milliseconds between two checks of the interrupt request when there is no interrupt pipe.
+    constexpr int           WAKE_CHECK_MS   { 100 };
 
     //!< Restores the terminal and raises the signal again, or re-enters key by key mode on SIGCONT.
     void _on_signal(int sig)
@@ -157,8 +163,10 @@ bool open(int (&pipe)[2]) noexcept
 {
     const char* term{ ::getenv("TERM") };
     const bool isTerminal{ (::isatty(STDOUT_FILENO) == 1) && ((term == nullptr) || (::strcmp(term, "dumb") != 0)) };
+    _interrupted.store(false);
     if (::pipe(pipe) == 0)
     {
+        ::fcntl(pipe[0], F_SETFL, O_NONBLOCK);
         ::fcntl(pipe[1], F_SETFL, O_NONBLOCK);
     }
 
@@ -175,6 +183,7 @@ void close(int (&pipe)[2]) noexcept
     _leave_raw_mode();
     _close_fd(pipe[0]);
     _close_fd(pipe[1]);
+    _interrupted.store(false);
 }
 
 areg::Coord screen_size() noexcept
@@ -203,8 +212,13 @@ KeyRead read_byte(int pipeFd, int timeoutMs, char& ch) noexcept
         fds[1].fd       = pipeFd;
         fds[1].events   = POLLIN;
         const nfds_t count{ static_cast<nfds_t>(pipeFd >= 0 ? 2 : 1) };
+        const bool recheck{ (count == 1) && (timeoutMs < 0) };
+        if (recheck && _interrupted.exchange(false))
+        {
+            return KeyRead::Interrupted;
+        }
 
-        const int ready{ ::poll(fds, count, timeoutMs) };
+        const int ready{ ::poll(fds, count, recheck ? WAKE_CHECK_MS : timeoutMs) };
         if (ready < 0)
         {
             if (errno == EINTR)
@@ -214,6 +228,9 @@ KeyRead read_byte(int pipeFd, int timeoutMs, char& ch) noexcept
         }
         else if (ready == 0)
         {
+            if (recheck)
+                continue;
+
             return KeyRead::Timeout;
         }
         else if ((count == 2) && (fds[1].revents != 0))
@@ -239,6 +256,19 @@ void interrupt(const int (&pipe)[2]) noexcept
     {
         const char wake{ '\n' };
         [[maybe_unused]] const ssize_t ignored{ ::write(pipe[1], &wake, 1u) };
+    }
+    else
+    {
+        _interrupted.store(true);
+    }
+}
+
+void clear_interrupt(const int (&pipe)[2]) noexcept
+{
+    _interrupted.store(false);
+    char wake[16];
+    while ((pipe[0] >= 0) && (::read(pipe[0], wake, sizeof(wake)) > 0))
+    {
     }
 }
 

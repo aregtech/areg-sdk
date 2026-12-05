@@ -33,6 +33,7 @@
 #include "areg/base/SocketMultiplexer.hpp"
 #include "areg/base/SocketServer.hpp"
 #include "areg/base/SocketDefs.hpp"
+#include "areg/base/SyncPrimitives.hpp"
 #include "areg/base/Thread.hpp"
 #include "areg/logging/LoggingDefs.hpp"
 #include "areg/ipc/RemoteServiceDefs.hpp"
@@ -54,8 +55,11 @@
     #include <system_error>
 #endif  // AREG_LOGGING
 
+#include <chrono>
 #include <deque>
+#include <future>
 #include <errno.h>
+#include <thread>
 
 #if defined(__linux__)
     #include "fault-inject/FaultSweep.hpp"
@@ -264,6 +268,73 @@ TEST( FaultInjectTest, file_open_fails_and_leaves_the_file_closed_when_the_syste
         AREG_CHILD_CHECK( file.open( "fault_inject_file.txt", mode ) );
         file.close( );
         static_cast<void>(areg::File::delete_file( "fault_inject_file.txt" ));
+    );
+}
+
+namespace
+{
+    //!< The timeout of the timed lock, far longer than a waiter needs to take a free mutex.
+    constexpr uint32_t  TIMED_LOCK_MS   { 20'000u };
+    //!< The longest wait for the waiter to sleep in its lock, or to take the free mutex.
+    constexpr uint32_t  WAITER_STEP_MS  { 2'000u };
+
+    //!< A thread waits for the mutex with a timed lock. This thread frees the mutex and takes it
+    //!< back if the waiter has not taken it. Returns the result of the timed lock.
+    bool timed_lock_of_a_mutex_freed_during_the_wait( )
+    {
+        areg::Mutex mutex( false );
+        AREG_CHILD_CHECK( mutex.lock( ) );
+
+        const bool sleeps{ areg_fault::hold( areg_fault::FaultPoint::MicroSleep ) };
+        std::promise<bool> taken;
+        std::future<bool> result{ taken.get_future( ) };
+        std::thread waiter( [&mutex, &taken]( )
+            {
+                const bool locked{ mutex.lock( TIMED_LOCK_MS ) };
+                taken.set_value( locked );
+                if ( locked )
+                {
+                    mutex.unlock( );
+                }
+            } );
+
+        if ( sleeps )
+        {
+            static_cast<void>(areg_fault::wait_held( areg_fault::FaultPoint::MicroSleep, 1u, WAITER_STEP_MS ));
+        }
+
+        mutex.unlock( );
+        const bool retaken{ result.wait_for( std::chrono::milliseconds( WAITER_STEP_MS ) ) != std::future_status::ready };
+        if ( retaken )
+        {
+            AREG_CHILD_CHECK( mutex.lock( ) );
+        }
+
+        if ( sleeps )
+        {
+            areg_fault::release( areg_fault::FaultPoint::MicroSleep );
+        }
+
+        const bool locked{ result.get( ) };
+        waiter.join( );
+        if ( retaken )
+        {
+            mutex.unlock( );
+        }
+
+        return locked;
+    }
+}
+
+/**
+ * \brief   A timed lock takes a mutex that its owner frees during the wait. Where the lock polls,
+ *          the waiter is held in its sleep while the mutex is free.
+ **/
+TEST( FaultInjectTest, timed_lock_takes_a_mutex_freed_during_the_wait )
+{
+    AREG_EXPECT_IN_CHILD(
+        areg_fault::FaultScope faults;
+        AREG_CHILD_CHECK( timed_lock_of_a_mutex_freed_during_the_wait( ) );
     );
 }
 
@@ -1062,6 +1133,50 @@ TEST( FaultInjectTest, console_reads_lines_without_an_interrupt_pipe )
         char buffer[16]{ };
         AREG_CHILD_CHECK( areg::ext::Console::read_console_data( buffer, sizeof( buffer ) ) && (::strcmp( buffer, "second" ) == 0) );
         AREG_CHILD_CHECK( console.enable_console_input( false ) );
+        console.uninitialize( );
+    );
+}
+
+// Reproduces the defect: without the interrupt pipe, a thread waiting for a line stayed blocked after the input was disabled.
+TEST( FaultInjectTest, console_without_an_interrupt_pipe_releases_the_waiting_read )
+{
+    AREG_EXPECT_IN_CHILD(
+        int fds[2]{ };
+        AREG_CHILD_CHECK( ::pipe( fds ) == 0 );
+        AREG_CHILD_CHECK( ::dup2( fds[0], 0 ) == 0 );
+        ::close( fds[0] );
+        areg_fault::FaultScope faults;
+        AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::PipeCreate, EMFILE ) );
+        areg::ext::Console & console{ areg::ext::Console::instance( ) };
+        AREG_CHILD_CHECK( areg_fault::failed( areg_fault::FaultPoint::PipeCreate ) == 1u && NOT_REPLACED );
+        AREG_CHILD_CHECK( console.enable_console_input( true ) );
+        std::promise<areg::String> finished;
+        std::future<areg::String> result{ finished.get_future( ) };
+        std::thread reader( [&]( ) { finished.set_value( console.wait_for_input( nullptr ) ); } );
+        std::this_thread::sleep_for( std::chrono::milliseconds( 100 ) );
+        AREG_CHILD_CHECK( console.enable_console_input( false ) );
+        AREG_CHILD_CHECK( result.wait_for( std::chrono::seconds( 30 ) ) == std::future_status::ready );
+        reader.join( );
+        AREG_CHILD_CHECK( result.get( ).is_empty( ) );
+        ::close( fds[1] );
+        console.uninitialize( );
+    );
+}
+
+// Without the interrupt pipe, an input disabled before the read ends that read at once, and the next read gets the line.
+TEST( FaultInjectTest, console_without_an_interrupt_pipe_keeps_an_interrupt_for_the_next_read )
+{
+    AREG_EXPECT_IN_CHILD(
+        _input_from( "line\n" );
+        areg_fault::FaultScope faults;
+        AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::PipeCreate, EMFILE ) );
+        areg::ext::Console & console{ areg::ext::Console::instance( ) };
+        AREG_CHILD_CHECK( areg_fault::failed( areg_fault::FaultPoint::PipeCreate ) == 1u && NOT_REPLACED );
+        AREG_CHILD_CHECK( console.enable_console_input( false ) );
+        char buffer[16]{ };
+        AREG_CHILD_CHECK( areg::ext::Console::read_console_data( buffer, sizeof( buffer ) ) == false );
+        AREG_CHILD_CHECK( console.enable_console_input( true ) );
+        AREG_CHILD_CHECK( areg::ext::Console::read_console_data( buffer, sizeof( buffer ) ) && (::strcmp( buffer, "line" ) == 0) );
         console.uninitialize( );
     );
 }

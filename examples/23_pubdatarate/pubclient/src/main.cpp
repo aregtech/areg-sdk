@@ -61,10 +61,22 @@ DEF_LOG_SCOPE(examples_23_clientdatarate_main, main);
  * \brief   The main method enables logging, service manager and timer.
  *          it loads and unloads the services, releases application.
  **/
-int main()
+int main(int argc, char* argv[])
 {
     areg::ext::Console& console = areg::ext::Console::instance();
     console.output_below("Testing remote servicing ultra-small client...");
+
+    // The commands of the console are accepted on the command line too, for example: 23_pubclient -f
+    areg::String & command = ServiceClient::startup_command();
+    for (int i = 1; i < argc; ++i)
+    {
+        if (i > 1)
+        {
+            command += " ";
+        }
+
+        command += argv[i];
+    }
     // force to start logging with default settings
     LOGGING_CONFIGURE_AND_START( nullptr, false );
     // Initialize application, enable logging, servicing, routing, timer and watchdog.

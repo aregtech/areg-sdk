@@ -19,6 +19,8 @@
 #include "areg/component/RequestEvents.hpp"
 #include "areg/component/ResponseEvents.hpp"
 #include "areg/component/StubBase.hpp"
+#include "areg/component/Timer.hpp"
+#include "areg/component/TimerConsumer.hpp"
 #include "areg/component/private/ServiceManagerEvents.hpp"
 #include "areg/component/private/TimerEventData.hpp"
 
@@ -1034,4 +1036,23 @@ TEST(TimerEventCoverageTest, an_event_that_is_no_timer_event_names_no_timer)
 {
     const areg::Event custom(areg::EventType::EventCustomExternal);
     EXPECT_EQ(areg::TimerEvent::timer_from_event(custom), nullptr);
+}
+
+//!< A timer event is not sent to a thread that does not run, and the timer stays stopped.
+TEST(TimerEventCoverageTest, a_timer_event_is_not_sent_to_a_thread_that_does_not_run)
+{
+    class IdleConsumer final : public areg::TimerConsumer
+    {
+    protected:
+        void process_timer(areg::Timer & /*timer*/) override
+        {
+        }
+    };
+
+    IdleConsumer consumer;
+    areg::Timer timer(consumer, areg::String("TimerEventIdleTarget"));
+    areg::ComponentThread thread(areg::String("TimerEventIdleThread"));
+    ASSERT_FALSE(thread.is_running());
+    EXPECT_FALSE(areg::TimerEvent::send_event(timer, thread));
+    EXPECT_TRUE(timer.is_stopped());
 }

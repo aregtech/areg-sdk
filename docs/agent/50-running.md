@@ -111,7 +111,7 @@ both on its command line and at its prompt:
 ./build/bin/logobserver.elf -o "*::areg_base_Socket=DEBUG" -q # raise one scope everywhere
 ```
 
-**Use the command line.** The observer connects, waits up to 15 seconds for the
+**Use the command line.** The observer connects, waits up to 60 seconds for the
 collector to report the applications and their scopes, runs the options in order and
 exits, printing plain lines. `-c` opens the console afterwards instead of exiting.
 

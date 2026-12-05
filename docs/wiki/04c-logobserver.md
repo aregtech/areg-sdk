@@ -322,8 +322,15 @@ options in the order they are written, and exits:
 
 The output is written on the standard output as plain lines, so it can be piped. Add
 `-c` or `--console` to open the interactive console after the options have run instead
-of exiting. The wait for the data of the Log Collector is at most 15 seconds; the
+of exiting. The wait for the data of the Log Collector is at most 60 seconds; the
 observer reports it when the data did not arrive.
+
+Each option that sends a request waits for the answers before the next option runs:
+`-e` for the scope list of each queried application, `-o` for the updated scopes, and
+`-f` for each application's confirmation that it saved its configuration. The wait for
+the answers of one option is at most 60 seconds; the observer prints the IDs of the
+applications that did not answer. An application that fails to save its configuration
+does not answer.
 
 At the console prompt the connection is not automatic: type `-r` first, then `-n`. On
 the command line the connection is triggered by the observer itself.
@@ -356,7 +363,8 @@ Usage of Areg Log Observer console application :
 ---------------------------------------------------------------------------------------------
 The options are accepted on the console prompt and in the command line.
 In the command line the observer connects, waits for the data of the log collector,
-runs the options in the given order and exits, unless '--console' is specified.
+runs the options in the given order, each after the answers of the previous one,
+and exits, unless '--console' is specified.
 ---------------------------------------------------------------------------------------------
 ```
 

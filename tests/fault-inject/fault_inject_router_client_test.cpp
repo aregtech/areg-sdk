@@ -1107,6 +1107,7 @@ namespace
         void on_log_message( const areg::MessageEnvelope & ) override { }
         void on_log_source_state( ITEM_ID, areg::LogSourceState, ITEM_ID ) override { }
         void on_log_configuration_restored( ITEM_ID ) override { }
+        void on_log_configuration_saved( ITEM_ID ) override { }
     };
 
     //!< Waits for the event up to the router timeout.

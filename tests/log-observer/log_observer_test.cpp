@@ -19,6 +19,7 @@
 
 #include "areg/base/areg_global.h"
 #include "areg/appbase/Application.hpp"
+#include "areg/base/File.hpp"
 #include "areg/base/MessageEnvelope.hpp"
 #include "areg/base/Process.hpp"
 #include "areg/base/SocketDefs.hpp"
@@ -123,7 +124,8 @@ namespace
         }
 
         //!< Starts the program of the first argument and passes every argument unchanged.
-        bool start(const std::vector<std::string> & args)
+        //!< A non-empty output path receives the standard output of the child.
+        bool start(const std::vector<std::string> & args, const std::string & output = std::string())
         {
 #if defined(_WIN32)
             std::string command;
@@ -138,29 +140,46 @@ namespace
 
             SECURITY_ATTRIBUTES inherit{ sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE };
             HANDLE input{ nullptr };
-            HANDLE output{ nullptr };
-            if (::CreatePipe(&input, &output, &inherit, 0) == FALSE)
+            HANDLE writer{ nullptr };
+            if (::CreatePipe(&input, &writer, &inherit, 0) == FALSE)
                 return false;
 
-            ::SetHandleInformation(output, HANDLE_FLAG_INHERIT, 0);
+            ::SetHandleInformation(writer, HANDLE_FLAG_INHERIT, 0);
+            HANDLE file{ INVALID_HANDLE_VALUE };
+            if (output.empty() == false)
+            {
+                file = ::CreateFileA(output.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &inherit, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+                if (file == INVALID_HANDLE_VALUE)
+                {
+                    ::CloseHandle(input);
+                    ::CloseHandle(writer);
+                    return false;
+                }
+            }
+
             STARTUPINFOA startup{ };
             startup.cb          = sizeof(startup);
             startup.dwFlags     = STARTF_USESTDHANDLES;
             startup.hStdInput   = input;
-            startup.hStdOutput  = ::GetStdHandle(STD_OUTPUT_HANDLE);
+            startup.hStdOutput  = (file != INVALID_HANDLE_VALUE) ? file : ::GetStdHandle(STD_OUTPUT_HANDLE);
             startup.hStdError   = ::GetStdHandle(STD_ERROR_HANDLE);
             PROCESS_INFORMATION process{ };
             const BOOL started{ ::CreateProcessA(args[0].c_str(), command.data(), nullptr, nullptr, TRUE, 0, nullptr, nullptr, &startup, &process) };
             ::CloseHandle(input);
+            if (file != INVALID_HANDLE_VALUE)
+            {
+                ::CloseHandle(file);
+            }
+
             if (started == FALSE)
             {
-                ::CloseHandle(output);
+                ::CloseHandle(writer);
                 return false;
             }
 
             ::CloseHandle(process.hThread);
             mProcess = process.hProcess;
-            const int descriptor{ ::_open_osfhandle(reinterpret_cast<intptr_t>(output), _O_WRONLY) };
+            const int descriptor{ ::_open_osfhandle(reinterpret_cast<intptr_t>(writer), _O_WRONLY) };
             mPipe = (descriptor != -1 ? ::_fdopen(descriptor, "w") : nullptr);
 #else   // !defined(_WIN32)
             int ends[2]{ -1, -1 };
@@ -179,6 +198,11 @@ namespace
             posix_spawn_file_actions_t actions;
             ::posix_spawn_file_actions_init(&actions);
             ::posix_spawn_file_actions_adddup2(&actions, ends[0], STDIN_FILENO);
+            if (output.empty() == false)
+            {
+                ::posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, output.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+            }
+
             const int error{ ::posix_spawn(&mProcess, args[0].c_str(), &actions, nullptr, argv.data(), environ) };
             ::posix_spawn_file_actions_destroy(&actions);
             ::close(ends[0]);
@@ -208,6 +232,64 @@ namespace
             return (mPipe != nullptr);
         }
 
+        //!< Stops every thread of the child until resume() is called.
+        bool suspend()
+        {
+#if defined(_WIN32)
+            using Func = LONG (NTAPI *)(HANDLE);
+            const Func call{ reinterpret_cast<Func>(::GetProcAddress(::GetModuleHandleA("ntdll.dll"), "NtSuspendProcess")) };
+            return (mProcess != nullptr) && (call != nullptr) && (call(mProcess) == 0);
+#else   // !defined(_WIN32)
+            return (mProcess != 0) && (::kill(mProcess, SIGSTOP) == 0);
+#endif  // defined(_WIN32)
+        }
+
+        //!< Lets the threads of a suspended child run again.
+        bool resume()
+        {
+#if defined(_WIN32)
+            using Func = LONG (NTAPI *)(HANDLE);
+            const Func call{ reinterpret_cast<Func>(::GetProcAddress(::GetModuleHandleA("ntdll.dll"), "NtResumeProcess")) };
+            return (mProcess != nullptr) && (call != nullptr) && (call(mProcess) == 0);
+#else   // !defined(_WIN32)
+            return (mProcess != 0) && (::kill(mProcess, SIGCONT) == 0);
+#endif  // defined(_WIN32)
+        }
+
+        //!< Waits up to the given time for the child to exit. Returns true if it exited.
+        bool wait_exit(uint32_t milliseconds)
+        {
+#if defined(_WIN32)
+            return (mProcess != nullptr) && (::WaitForSingleObject(mProcess, milliseconds) == WAIT_OBJECT_0);
+#else   // !defined(_WIN32)
+            const auto until{ std::chrono::steady_clock::now() + std::chrono::milliseconds(milliseconds) };
+            while ((mExited == false) && (mProcess != 0))
+            {
+                int status{ 0 };
+                const pid_t done{ ::waitpid(mProcess, &status, WNOHANG) };
+                if (done == mProcess)
+                {
+                    mExited = true;
+                    mStatus = status;
+                }
+                else if ((done == -1) && (errno != EINTR))
+                {
+                    break;
+                }
+                else if (std::chrono::steady_clock::now() >= until)
+                {
+                    break;
+                }
+                else
+                {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+                }
+            }
+
+            return mExited;
+#endif  // defined(_WIN32)
+        }
+
         //!< Asks the child to quit, waits for it and returns true if it exited with 0.
         bool finish()
         {
@@ -229,14 +311,17 @@ namespace
             mProcess = nullptr;
             return (code == 0u);
 #else   // !defined(_WIN32)
-            int status{ 0 };
-            pid_t done{ -1 };
-            do
+            int status{ mStatus };
+            pid_t done{ mExited ? mProcess : -1 };
+            while (mExited == false)
             {
                 done = ::waitpid(mProcess, &status, 0);
-            } while ((done == -1) && (errno == EINTR));
+                if ((done != -1) || (errno != EINTR))
+                    break;
+            }
 
             mProcess = 0;
+            mExited = false;
             return (done != -1) && WIFEXITED(status) && (WEXITSTATUS(status) == 0);
 #endif  // defined(_WIN32)
         }
@@ -247,6 +332,8 @@ namespace
         HANDLE      mProcess;       //!< The handle of the child process.
 #else   // !defined(_WIN32)
         pid_t       mProcess;       //!< The process ID of the child.
+        bool        mExited { false };  //!< True if wait_exit() collected the exit of the child.
+        int         mStatus { 0 };      //!< The exit status wait_exit() collected.
 #endif  // defined(_WIN32)
         std::string mQuitLine;      //!< The line that makes the child leave, empty if EOF is enough.
     };
@@ -478,6 +565,7 @@ namespace
         std::vector<std::string>    rawTexts;           //!< Message texts received by the raw callback.
         std::vector<StateEvent>     states;             //!< Source state events.
         std::vector<ITEM_ID>        restored;           //!< Sources whose configuration was restored.
+        std::vector<ITEM_ID>        saved;              //!< Sources whose configuration was saved.
         std::set<ITEM_ID>           knownSources;       //!< Sources the test has taken.
         bool                        serviceDisconnectedCalled{ false }; //!< Base class: the service disconnect callback.
     };
@@ -635,6 +723,13 @@ namespace
         _seen.changed.notify_all();
     }
 
+    void on_saved(ITEM_ID cookie)
+    {
+        std::lock_guard<std::mutex> guard(_seen.lock);
+        _seen.saved.push_back(cookie);
+        _seen.changed.notify_all();
+    }
+
     ObserverEvents make_events(bool rawMessages)
     {
         ObserverEvents events{ };
@@ -652,6 +747,7 @@ namespace
         events.evtLogMessageEx      = rawMessages ? &on_message_ex : nullptr;
         events.evtLogSourceState    = &on_source_state;
         events.evtLogConfigRestored = &on_restored;
+        events.evtLogConfigSaved    = &on_saved;
         return events;
     }
 
@@ -1171,6 +1267,10 @@ namespace
         CHECK(log_observer_request_restore_config(ID_IGNORE) == false);
         CHECK(log_observer_request_save_config(areg::COOKIE_LOGGER));
         CHECK(log_observer_request_save_config(session.cookie));
+        CHECK(wait_for([&session]() -> bool
+            {
+                return std::find(_seen.saved.begin(), _seen.saved.end(), session.cookie) != _seen.saved.end();
+            }));
         CHECK(log_observer_request_restore_config(session.cookie));
         CHECK(wait_for([&session]() -> bool
             {
@@ -1611,7 +1711,131 @@ namespace
         {
             on_restored(cookie);
         }
+
+        void on_log_configuration_saved(ITEM_ID cookie) override
+        {
+            on_saved(cookie);
+        }
     };
+
+    //!< The longest time the source does not answer, longer than the observer waited for answers before it quit.
+    constexpr uint32_t  SOURCE_HOLD_MS  { 25'000u };
+
+    //!< The time the source holds its configuration, longer than the observer waited after the options before it quit.
+    constexpr uint32_t  SAVE_HOLD_MS    { 10'000u };
+
+    //!< Returns the path of the logobserver executable, built beside the logcollector one.
+    std::string observer_path()
+    {
+        std::string path{ _env.collector };
+        const std::size_t name{ path.rfind("logcollector") };
+        return (name == std::string::npos) ? std::string() : path.replace(name, std::strlen("logcollector"), "logobserver");
+    }
+
+    //!< Returns the number of scopes the instance table of the output gives the instance, or -1 if it has no row.
+    int scopes_in_table(const std::string & output, ITEM_ID cookie)
+    {
+        std::ifstream file(output);
+        std::string line;
+        while (std::getline(file, line))
+        {
+            std::vector<std::string> cells;
+            std::istringstream row(line);
+            std::string cell;
+            while (std::getline(row, cell, '|'))
+            {
+                cells.push_back(cell);
+            }
+
+            if ((cells.size() == 5u) && (std::strtoul(cells[1].c_str(), nullptr, 10) == static_cast<unsigned long>(cookie)))
+                return std::atoi(cells[3].c_str());
+        }
+
+        return -1;
+    }
+
+    //!< In the command line, logobserver runs its options once every connected source reported its scopes, however late.
+    bool case_command_line_waits_for_late_scopes()
+    {
+        Child collector{ "-q" };
+        Child source;
+        REQUIRE(start_collector(collector));
+        REQUIRE(start_observer(false, _env.dbPath.c_str()));
+        REQUIRE(start_source(source));
+        const ITEM_ID cookie{ next_source() };
+        REQUIRE(cookie != ID_IGNORE);
+        ScopeInfo scope{ };
+        REQUIRE(wait_scope(_seen.registered, cookie, 0u, scope));
+        stop_observer();
+
+        const std::string program{ observer_path() };
+        const std::string output{ _env.dir + "/observer-output.txt" };
+        REQUIRE(program.empty() == false);
+        REQUIRE(source.suspend());
+        Child observer;
+        REQUIRE(observer.start({ program, "--load=" + _env.observerCfg, "--instances" }, output));
+
+        // The source answers when the observer has quit, or after the hold.
+        static_cast<void>(observer.wait_exit(SOURCE_HOLD_MS));
+        REQUIRE(source.resume());
+        CHECK(observer.finish());
+
+        const int scopes{ scopes_in_table(output, cookie) };
+        if (scopes <= 0)
+        {
+            std::printf("the instance table gives the source %d scopes\n", scopes);
+        }
+
+        CHECK(scopes > 0);
+        CHECK(source.send("exit"));
+        CHECK(source.finish());
+        return collector.finish();
+    }
+
+    //!< In the command line, logobserver quits only after the source confirmed that it saved its configuration.
+    bool case_command_line_waits_for_the_saved_configuration()
+    {
+        Child collector{ "-q" };
+        Child source;
+        REQUIRE(start_collector(collector));
+        REQUIRE(start_observer(false, _env.dbPath.c_str()));
+        REQUIRE(start_source(source));
+        const ITEM_ID cookie{ next_source() };
+        REQUIRE(cookie != ID_IGNORE);
+        ScopeInfo scope{ };
+        REQUIRE(wait_scope(_seen.registered, cookie, 0u, scope));
+        stop_observer();
+
+        // The save of the source waits for the lock of its configuration file, which the test holds.
+        const std::string saved{ _env.dir + "/" + areg::Process::instance().app_name().as_string() + ".init" };
+        areg::File lockFile((saved + ".lock").c_str(), static_cast<uint32_t>(areg::File::OpenMode::ShareWrite) | static_cast<uint32_t>(areg::File::OpenMode::OpenAlways));
+        REQUIRE(lockFile.open());
+        REQUIRE(lockFile.lock_file(true));
+
+        const std::string program{ observer_path() };
+        const std::string output{ _env.dir + "/observer-output.txt" };
+        REQUIRE(program.empty() == false);
+        Child observer;
+        REQUIRE(observer.start({ program, "--load=" + _env.observerCfg, "--config" }, output));
+
+        const bool quitBeforeSave{ observer.wait_exit(SAVE_HOLD_MS) };
+        lockFile.unlock_file();
+        lockFile.close();
+        CHECK(observer.finish());
+        if (quitBeforeSave)
+        {
+            std::printf("the observer quit before the source saved its configuration\n");
+        }
+
+        CHECK(quitBeforeSave == false);
+
+        std::ifstream file(output);
+        const std::string printed{ std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() };
+        CHECK(printed.find("No answer") == std::string::npos);
+        CHECK(source.send("exit"));
+        CHECK(source.finish());
+        return collector.finish();
+    }
 
     bool case_observer_base_class()
     {
@@ -1853,6 +2077,10 @@ int main(int argc, char * argv[])
         result = case_config_address_fills_buffer();
     else if (name == "observer-base-class")
         result = case_observer_base_class();
+    else if (name == "command-line-waits-for-late-scopes")
+        result = case_command_line_waits_for_late_scopes();
+    else if (name == "command-line-waits-for-the-saved-configuration")
+        result = case_command_line_waits_for_the_saved_configuration();
     else
         std::printf("FAIL: unknown case '%s'\n", name.c_str());
 
