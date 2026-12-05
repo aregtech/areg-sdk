@@ -460,7 +460,7 @@ or type `-f` in the consumer's console while it runs.
 
 | Command | Long form | Description |
 |---------|-----------|-------------|
-| `-f` | `--file` | Start recording into new files in the current directory |
+| `-f` | `--file` | Start recording into new files beside the executable |
 | `-e` | `--end` | End recording and write the files |
 | `-q` | `--quit` | Quit; a running recording is written first |
 | `-h` | `--help` | Print the commands |
@@ -470,7 +470,8 @@ or type `-f` in the consumer's console while it runs.
 > them in. Or give `-f` on the command line: the recording is then written when the consumer
 > quits, which it does when the provider quits.
 
-**The files.** Each recording creates two files with the same name prefix and start time:
+**The files.** Each recording creates two files with the same name prefix and start time,
+in the directory of `23_pubclient` (the application makes it its working directory at start):
 
 | File | Content |
 |------|---------|

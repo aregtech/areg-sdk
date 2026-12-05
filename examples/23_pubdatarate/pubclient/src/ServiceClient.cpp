@@ -211,7 +211,7 @@ void ServiceClient::_on_command(const ClientCommand & data)
         }
         else
         {
-            text = " Could not create the files in the current directory.";
+            text = " Could not create the files beside the executable.";
         }
 
         _print_message(text);
@@ -296,7 +296,7 @@ void ServiceClient::_print_help() const
 
     int32_t row{ COORD_INFO.posY };
     console.output_txt({ 0, row++ }, " Commands, also accepted on the command line:");
-    console.output_txt({ 0, row++ }, " -f  or --file ...: Start recording the receive rates into CSV files in the current directory.");
+    console.output_txt({ 0, row++ }, " -f  or --file ...: Start recording the receive rates into CSV files beside the executable.");
     console.output_txt({ 0, row++ }, " -e  or --end ....: End recording and write the files.");
     console.output_txt({ 0, row++ }, " -q  or --quit ...: Quit the application. A running recording is written first.");
     console.output_txt({ 0, row   }, " -h  or --help ...: Print this help.");
