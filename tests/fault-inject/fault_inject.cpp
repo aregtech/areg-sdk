@@ -152,6 +152,11 @@ namespace
 
 extern "C"
 {
+    AREG_FAULT_API void areg_fault_install( void )
+    {
+        _install( );
+    }
+
     AREG_FAULT_API bool areg_fault_arm( uint32_t point, int error, uint32_t skip, uint32_t count )
     {
         if ( (point >= POINT_COUNT) || (_is_supported( static_cast<areg_fault::FaultPoint>(point) ) == false) )
@@ -1514,14 +1519,12 @@ namespace
     void _install( ) noexcept
     {
         static std::mutex lock;
-        static bool installed{ false };
         std::lock_guard<std::mutex> guard( lock );
-        if ( installed )
-            return;
-
-        installed = true;
         for ( Hook & hook : gHooks )
         {
+            if ( *hook.original != nullptr )
+                continue;
+
             const HMODULE module{ ::GetModuleHandleA( hook.module ) };
             *hook.original = ( module != nullptr ) ? reinterpret_cast<void *>(::GetProcAddress( module, hook.name )) : nullptr;
         }

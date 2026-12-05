@@ -142,12 +142,20 @@ function). dyld redirects every call of the replaced function in every other ima
 replacement; inside the library, the call reaches the original. The pairs are written with
 `AREG_FAULT_INTERPOSE( replacement, replaced )`.
 
-**Windows.** Arming the first point patches the import address tables. For every loaded module
-that is not under the Windows directory and is not the fault library itself, every import slot
-that holds the address of a replaced function gets the replacement. Slots are matched by
-address, not by name, so an import through `kernel32.dll` or through an API set is found alike.
-`areg.dll`, or the executable when areg is static, is patched this way. A call that a system
-DLL makes internally is not replaced.
+**Windows.** The test executable patches the import address tables when it starts, before
+`main()` and before any test creates a thread: `FaultInject.hpp` calls `areg_fault_install()`
+from a static initializer. For every loaded module that is not under the Windows directory and
+is not the fault library itself, every import slot that holds the address of a replaced function
+gets the replacement. Slots are matched by address, not by name, so an import through
+`kernel32.dll` or through an API set is found alike. `areg.dll`, or the executable when areg is
+static, is patched this way. Arming, holding or delaying a point patches again, for a module
+loaded since the start. A call that a system DLL makes internally is not replaced.
+
+Patching at the start matters. A compiler may read an import slot once and keep the address in
+a register for a whole loop: clang-cl does so in the thread that watches the console input
+(`ConsoleTerminalWin32.cpp`, `_watch_input()`), MSVC reads the slot at each call. A thread that
+read the slot before the patch keeps calling the real function, so a point armed later never
+fails there, and the test waits for a failure that does not come.
 
 ---
 
