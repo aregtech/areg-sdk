@@ -53,6 +53,7 @@ namespace
             return result;
         }
 
+        // GCOVR_EXCL_START: no caller, the streamed types write only raw bytes
         uint32_t write( const areg::SharedBuffer & buffer ) override
         {
             const uint32_t used{ mTarget.size_used( ) };
@@ -77,6 +78,7 @@ namespace
         {
             return nullptr;
         }
+        // GCOVR_EXCL_STOP
 
     private:
         areg::SharedBuffer &    mTarget;    //!< The buffer that is written.

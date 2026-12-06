@@ -1797,6 +1797,17 @@ TEST(LogSqliteDatabaseTest, test_logStatementReadsWindowOfTheSet)
         EXPECT_EQ(_log_of(slot)->logCookie, 32u);
     }
 
+    // A negative maximum fetches every remaining row from the start position and leaves the other slots.
+    std::vector<areg::SharedBuffer> wide(8);
+    EXPECT_EQ(db.setup_statement_read_logs(stmt, 32u, -1, 0u), 6u);
+    EXPECT_EQ(LogDb::fill_log_messages(wide, stmt, 1u, -1), 6);
+    EXPECT_TRUE(wide[0].is_empty());
+    EXPECT_TRUE(wide[7].is_empty());
+    for (size_t i = 1u; i <= 6u; ++i)
+    {
+        EXPECT_EQ(_log_of(wide[i])->logCookie, 32u);
+    }
+
     std::vector<areg::SharedBuffer> none;
     EXPECT_EQ(db.setup_statement_read_logs(stmt, 32u, -1, 0u), 6u);
     EXPECT_EQ(LogDb::fill_log_messages(none, stmt, 0u, -1), 0);

@@ -749,6 +749,9 @@ TEST_F(SocketLoopbackTest, legacy_accept_allows_null_for_an_empty_client_list)
     EXPECT_TRUE(areg::is_valid_socket(accepted.value()));
     EXPECT_TRUE(peer.is_valid());
     EXPECT_EQ(areg::SocketMultiplexer{}.wait(listener.value(), nullptr, 2, 0), areg::FailedSocketHandle);
+    const SOCKETHANDLE clients[]{ accepted.value() };
+    EXPECT_EQ(areg::SocketMultiplexer{}.wait(listener.value(), nullptr, -1, 0), areg::FailedSocketHandle);
+    EXPECT_EQ(areg::SocketMultiplexer{}.wait(listener.value(), clients, -1, 0), areg::FailedSocketHandle);
 }
 
 // Accepting on an invalid listener must report a failed handle, not a timeout.

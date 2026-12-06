@@ -516,6 +516,19 @@ TEST(IpcServiceEventCoverageTest, every_service_command_has_its_name)
     EXPECT_STREQ(areg::ServiceEventData::as_string(Command::CMD_ServiceExit), "ServiceEventData::CMD_ServiceExit");
 }
 
+// A value outside the command list still has a text, and it is not the name of a command.
+TEST(IpcServiceEventCoverageTest, undefined_service_command_is_not_named_as_a_command)
+{
+    using Command = areg::ServiceEventData::ServiceCommand;
+    const char * const text{ areg::ServiceEventData::as_string(static_cast<Command>(0x7FFF)) };
+    ASSERT_NE(text, nullptr);
+    for (Command cmd : { Command::CMD_StartService, Command::CMD_StopService, Command::CMD_RestartService, Command::CMD_ServiceStarted
+                       , Command::CMD_ServiceStopped, Command::CMD_ServiceLost, Command::CMD_ServiceExit })
+    {
+        EXPECT_STRNE(text, areg::ServiceEventData::as_string(cmd));
+    }
+}
+
 TEST(IpcServiceEventCoverageTest, remote_consumer_preserves_envelope_and_payload)
 {
     CommandRecorder recorder;
@@ -1686,6 +1699,86 @@ TEST_F(IpcSocketCoverageTest, remote_request_before_the_connection_is_confirmed_
     } while (later.message_id() != REQUEST + 1u);
 
     EXPECT_EQ(later.target(), STUB_COOKIE);
+}
+
+namespace
+{
+    //! Runs the action of the event on the thread that dispatches it.
+    class ThreadActionConsumer final : public LifecycleActionConsumer
+    {
+    private:
+        void process_event(const LifecycleActionData & data) override
+        {
+            data.action();
+        }
+    };
+}
+
+/**
+ * \brief   A remote request and a remote response queued while the router has not confirmed
+ *          the connection, and handled after the confirmation, go out with the cookie of the
+ *          connection as their source.
+ **/
+TEST_F(IpcSocketCoverageTest, remote_messages_queued_before_and_handled_after_the_confirmation_are_sent)
+{
+    constexpr ITEM_ID COOKIE{ areg::COOKIE_REMOTE_SERVICE + 95u };
+    constexpr ITEM_ID STUB_COOKIE{ areg::COOKIE_REMOTE_SERVICE + 96u };
+    constexpr uint32_t REQUEST{ areg::crc32_calculate("request_queued_before_confirmation") };
+    constexpr uint32_t RESPONSE{ areg::crc32_calculate("response_queued_before_confirmation") };
+    FakeRouter router;
+    ASSERT_TRUE(router.listener.open());
+    areg::Application::setup(false, true, false, true, false);
+    router.started = true;
+    areg::ConnectionConfiguration config(areg::RemoteServiceKind::Router, areg::ConnectionType::Tcpip);
+    config.set_connection_enable(true);
+    config.set_connection_data(router.listener.address().host_address(), router.listener.address().host_port());
+    ASSERT_TRUE(areg::Application::connect_router());
+    router.peer = router.listener.accept();
+    ASSERT_TRUE(router.peer.is_valid());
+    areg::MessageEnvelope handshake;
+    ASSERT_TRUE(receive_wire(router.peer, handshake));
+
+    areg::Thread * thread{ areg::Thread::find_by_address(areg::ThreadAddress(areg::String("router_CLIENT_DISPATCH_MESSAGE_THREAD"))) };
+    areg::DispatcherThread * dispatcher{ AREG_RUNTIME_CAST(thread, areg::DispatcherThread) };
+    ASSERT_NE(dispatcher, nullptr);
+
+    // Holds the dispatcher of the router client, so the messages stay queued until the confirmation.
+    ThreadActionConsumer consumer;
+    EventTestGate entered;
+    EventTestGate release;
+    ASSERT_TRUE(LifecycleActionEvent::send_event(LifecycleActionData{ [&entered, &release]()
+        {
+            entered.open();
+            release.wait();
+        } }, consumer, *dispatcher));
+    ASSERT_TRUE(entered.wait());
+
+    const bool posted{ post_remote_request(STUB_COOKIE, REQUEST)
+                    && post_remote_notify_and_response(STUB_COOKIE, areg::crc32_calculate("attribute_QueuedBeforeConfirmation"), RESPONSE) };
+    const bool sent{ send_wire(router.peer, areg::create_connect_notify(areg::COOKIE_ROUTER, COOKIE)) };
+    const bool connected{ sent && wait_router_connected() };
+    release.open();
+    ASSERT_TRUE(posted);
+    ASSERT_TRUE(connected);
+
+    bool requestSent{ false };
+    bool responseSent{ false };
+    areg::MessageEnvelope outgoing;
+    while (!requestSent || !responseSent)
+    {
+        ASSERT_TRUE(receive_wire(router.peer, outgoing));
+        if (outgoing.message_id() == REQUEST)
+        {
+            requestSent = true;
+            EXPECT_EQ(outgoing.source(), COOKIE);
+            EXPECT_EQ(outgoing.target(), STUB_COOKIE);
+        }
+        else if (outgoing.message_id() == RESPONSE)
+        {
+            responseSent = true;
+            EXPECT_EQ(outgoing.source(), COOKIE);
+        }
+    }
 }
 
 // Reproduces the defect: the dispatcher thread read the channel to stamp an outgoing message

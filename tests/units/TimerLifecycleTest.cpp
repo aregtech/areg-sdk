@@ -158,6 +158,23 @@ protected:
     }
 };
 
+// The tick count is a millisecond clock: it never goes back and moves no more than the time that passed.
+TEST(TimerBaseTickTest, tick_count_never_goes_back_and_counts_milliseconds)
+{
+    const auto start{ std::chrono::steady_clock::now() };
+    uint32_t previous{ areg::TimerBase::tick_count() };
+    const uint32_t first{ previous };
+    for (int i{ 0 }; i < 1000; ++i)
+    {
+        const uint32_t now{ areg::TimerBase::tick_count() };
+        EXPECT_LT(static_cast<uint32_t>(now - previous), 0x8000'0000u);
+        previous = now;
+    }
+
+    const auto elapsed{ std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count() };
+    EXPECT_LE(static_cast<uint32_t>(previous - first), static_cast<uint32_t>(elapsed) + 100u);
+}
+
 TEST_F(TimerLifecycleTest, construction_attributes_and_idempotent_stop)
 {
     TimerListener consumer;

@@ -36,12 +36,14 @@ TimerManagerBase::TimerManagerBase(const String& threadName, uint32_t stackSizeK
 {
 }
 
+// GCOVR_EXCL_START: never deleted, both timer managers live until the process ends
 TimerManagerBase::~TimerManagerBase()
 {
 #ifdef __linux__
     _close_descriptors();
 #endif  // __linux__
 }
+// GCOVR_EXCL_STOP
 
 // Windows and macOS drive their timers from an OS callback, so this loop only serves the
 // event queue. Linux and the other POSIX platforms have their own loop.

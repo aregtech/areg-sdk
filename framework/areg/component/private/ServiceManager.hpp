@@ -252,7 +252,7 @@ private:
 
     ServiceManager();
 
-    ~ServiceManager() override = default;
+    ~ServiceManager() override = default;   // GCOVR_EXCL_LINE: never deleted
 
 //////////////////////////////////////////////////////////////////////////
 // Private static methods

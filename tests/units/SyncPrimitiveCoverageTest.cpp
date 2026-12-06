@@ -439,6 +439,42 @@ TEST(MutexPosixCoverageTest, timed_lock_fails_while_another_thread_owns_the_mute
     EXPECT_TRUE(lock_from_other_thread(mutex, areg::DO_NOT_WAIT));
 }
 
+TEST(MutexPosixCoverageTest, timed_lock_fails_when_the_timeout_expires_and_the_owner_keeps_the_mutex)
+{
+    CoverageDeadline deadline;
+    areg::os::MutexPosix mutex(areg::os::SyncKind::SoMutex, false);
+    ASSERT_TRUE(mutex.lock(areg::DO_NOT_WAIT));
+    EXPECT_FALSE(lock_from_other_thread(mutex, 1u));
+    EXPECT_FALSE(lock_from_other_thread(mutex, 20u));
+    mutex.unlock();
+    EXPECT_TRUE(lock_from_other_thread(mutex, areg::DO_NOT_WAIT));
+}
+
+TEST(MutexPosixCoverageTest, timed_lock_acquires_the_mutex_the_owner_releases_while_it_waits)
+{
+    CoverageDeadline deadline;
+    areg::os::MutexPosix mutex(areg::os::SyncKind::SoMutex, false);
+    ASSERT_TRUE(mutex.lock(areg::DO_NOT_WAIT));
+
+    CoverageGate waiting;
+    bool acquired{ false };
+    std::thread waiter([&]()
+        {
+            waiting.arrive();
+            acquired = mutex.lock(COVERAGE_WAIT_MS);
+            if (acquired)
+            {
+                mutex.unlock();
+            }
+        });
+
+    ASSERT_TRUE(waiting.wait());
+    mutex.unlock();
+    waiter.join();
+    EXPECT_TRUE(acquired);
+    EXPECT_TRUE(lock_from_other_thread(mutex, areg::DO_NOT_WAIT));
+}
+
 TEST(MutexPosixCoverageTest, freeing_resources_releases_a_locked_mutex)
 {
     CoverageDeadline deadline;
