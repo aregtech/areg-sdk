@@ -60,23 +60,23 @@ namespace areg_fault
         , ProcessSpawn      //!< POSIX posix_spawnp(). Not replaced on Windows.
         , SocketConnect     //!< Linux connect(), Windows connect(). Not replaced on macOS. Error: errno value / WSA error.
         , SocketSend        //!< Linux send() and sendmsg(), Windows send() and WSASend(). Not replaced on macOS. Error: errno value / WSA error.
-        , SocketRecv        //!< Linux recv(), Windows recv(). Not replaced on macOS. Error: errno value / WSA error.
+        , SocketRecv        //!< Linux recv() and __recv_chk(), Windows recv(). Not replaced on macOS. Error: errno value / WSA error.
         , SocketBind        //!< Linux bind(), Windows bind(). Not replaced on macOS. Error: errno value / WSA error.
         , SocketListen      //!< Linux listen(), Windows listen(). Not replaced on macOS. Error: errno value / WSA error.
         , EpollCtl          //!< Linux epoll_ctl(). Not replaced elsewhere. Error: errno value.
-        , FileRead          //!< Linux read(), Windows ReadFile(). Not replaced on macOS. Error: errno value / Win32 error.
+        , FileRead          //!< Linux read() and __read_chk(), Windows ReadFile(). Not replaced on macOS. Error: errno value / Win32 error.
         , FileWrite         //!< Linux write(), Windows WriteFile(). Not replaced on macOS. Error: errno value / Win32 error.
         , Allocation        //!< Linux operator new(std::nothrow) and operator new[](std::nothrow), Windows malloc() of the C runtime, which every allocation of a module calls: returns nullptr. Not replaced on macOS; the error is ignored.
         , AlignedAllocation //!< Linux operator new(std::align_val_t, std::nothrow) and new[]: returns nullptr. Not replaced elsewhere; the error is ignored.
         , PipeCreate        //!< Linux pipe(). Not replaced elsewhere. Error: errno value.
-        , Poll              //!< Linux poll(), Windows WSAPoll() and select(). Not replaced on macOS. Error: errno value / WSA error.
+        , Poll              //!< Linux poll() and __poll_chk(), Windows WSAPoll() and select(). Not replaced on macOS. Error: errno value / WSA error.
         , TermGet           //!< Linux tcgetattr(). Not replaced elsewhere. Error: errno value.
         , TermSet           //!< Linux tcsetattr(). Not replaced elsewhere. Error: errno value.
         , Fcntl             //!< Linux fcntl() and fcntl64(), Windows ioctlsocket(). Not replaced on macOS. Error: errno value / WSA error.
         , SocketGetOption   //!< Linux getsockopt(), Windows getsockopt(). Not replaced on macOS. Error: errno value / WSA error.
         , SocketSetOption   //!< Linux setsockopt(), Windows setsockopt(). Not replaced on macOS. Error: errno value / WSA error.
         , SocketAccept      //!< Linux accept4(), Windows accept(). Not replaced on macOS. Error: errno value / WSA error.
-        , HostName          //!< Linux gethostname(), Windows gethostname(). Not replaced on macOS. Error: errno value / WSA error.
+        , HostName          //!< Linux gethostname() and __gethostname_chk(), Windows gethostname(). Not replaced on macOS. Error: errno value / WSA error.
         , EpollCreate       //!< Linux epoll_create1(), Windows CreateIoCompletionPort(). Not replaced on macOS. Error: errno value / Win32 error.
         , EpollWait         //!< Linux epoll_wait(), Windows GetQueuedCompletionStatusEx(). Not replaced on macOS. Error: errno value / Win32 error.
         , EventCreate       //!< Linux eventfd(), Windows CreateEventW(). Not replaced on macOS. Error: errno value / Win32 error.
@@ -91,7 +91,7 @@ namespace areg_fault
         , TimerFdSet        //!< Linux timerfd_settime(). Not replaced elsewhere. Error: errno value.
         , SignalAction      //!< Linux sigaction(). Not replaced elsewhere. Error: errno value.
         , NameInfo          //!< Linux getnameinfo(), Windows getnameinfo(). Not replaced on macOS. Error: the returned EAI_* value / WSA error.
-        , AddressText       //!< Linux inet_ntop(), Windows inet_ntop(). Not replaced on macOS. Error: errno value / WSA error.
+        , AddressText       //!< Linux inet_ntop() and __inet_ntop_chk(), Windows inet_ntop(). Not replaced on macOS. Error: errno value / WSA error.
         , FileStat          //!< Linux fstat64(). Not replaced elsewhere. Error: errno value.
         , NanoSleep         //!< Linux nanosleep(). Not replaced elsewhere. Error: errno value.
         , ThreadAttrSetDetach //!< Linux pthread_attr_setdetachstate(). Not replaced elsewhere. Error: return value.

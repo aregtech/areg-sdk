@@ -100,7 +100,7 @@ namespace areg_fault
 | `Allocation` | `operator new(std::nothrow)`, `operator new[](std::nothrow)` | not replaced | `malloc` of the C runtime (`ucrtbase.dll`, `ucrtbased.dll`): every allocation of a module, a throwing `new` too | ignored; the call returns null. The tests are skipped in sanitizer builds, whose runtimes define the operators |
 | `AlignedAllocation` | aligned `operator new(std::nothrow)`, `operator new[](std::nothrow)` | not replaced | not replaced | ignored; the call returns null. Skipped in sanitizer builds, as `Allocation` |
 | `PipeCreate` | `pipe` | not replaced | not replaced | `errno` |
-| `Poll` | `poll` | not replaced | `WSAPoll`, `select` | `errno` / `WSAGetLastError()`. The AddressSanitizer interceptor does not reach the replacement, so its tests are skipped in that build. `HostName` (`gethostname`) behaves the same |
+| `Poll` | `poll`, `__poll_chk` | not replaced | `WSAPoll`, `select` | `errno` / `WSAGetLastError()` |
 | `TermGet` | `tcgetattr` | not replaced | not replaced | `errno` |
 | `TermSet` | `tcsetattr` | not replaced | not replaced | `errno` |
 | `Fcntl`, `SocketGetOption`, `SocketSetOption`, `SocketAccept`, `HostName` | `fcntl` and `fcntl64`, `getsockopt`, `setsockopt`, `accept4`, `gethostname` | not replaced | `ioctlsocket`, `getsockopt`, `setsockopt`, `accept`, `gethostname` | `errno` / `WSAGetLastError()` |
@@ -228,8 +228,12 @@ Example: make `bind()` fail.
    `noexcept` in C++; `open` and `opendir` are not). Fail with `_should_fail()`, otherwise call
    `_next<Func>("bind")`. Watch the header renames: `_FILE_OFFSET_BITS=64` turns `open` into
    `open64` (the file undefines it for this reason), and fortified headers add inline wrappers
-   (the library builds with `-U_FORTIFY_SOURCE`). Replace every name the framework imports;
-   check with `nm -D --undefined-only`.
+   (the library builds with `-U_FORTIFY_SOURCE`). A fortified build of the framework imports
+   `__<name>_chk` instead of `<name>` wherever the compiler knows the size of the buffer
+   (`__read_chk`, `__recv_chk`, `__poll_chk`, `__gethostname_chk`, `__inet_ntop_chk`); which
+   calls are fortified changes with the optimization level and with the sanitizer, so replace
+   both names. Replace every name the framework imports; check with `nm --undefined-only` on
+   the library or the object files of the build in question.
 3. **macOS:** add `_fault_bind` in the macOS block, calling `::bind` when not failing, and
    `AREG_FAULT_INTERPOSE( _fault_bind, bind );`.
 4. **Windows:** add a function pointer type, a `g` original, a `WSAAPI`/`WINAPI` replacement
@@ -267,7 +271,7 @@ The CMake build on Windows defines the same targets. It is built with clang-cl a
 
 | Platform | State |
 |---|---|
-| Linux, GCC, Debug | Built and run: 4 of 4 pass, through ctest and directly, repeated. The console cases (`PipeCreate`, `Poll`, `TermGet`, `TermSet`, `FileRead`) pass in Release, in a coverage build, and with ThreadSanitizer; with AddressSanitizer the `Poll` case is skipped |
+| Linux, GCC, Debug | Built and run: 4 of 4 pass, through ctest and directly, repeated. The console cases (`PipeCreate`, `Poll`, `TermGet`, `TermSet`, `FileRead`) pass in Release, in a coverage build, with ThreadSanitizer and with AddressSanitizer |
 | Windows, MSVC 2022, Debug and Release x64 | Built through the `.vcxproj` files and run, all pass. The CMake build with clang-cl and coverage also runs them |
 | macOS, AddressSanitizer | Built and run: 4 of 4 pass, the interposing pairs of the linked library apply |
 | macOS, ThreadSanitizer | The library is built without instrumentation, as on every POSIX platform. The runtime opens its suppressions file through the replaced `open` while it initializes, before its thread state exists, and an instrumented replacement crashes there |
@@ -286,7 +290,7 @@ The output `child check failed: areg_fault::failed( ... ) == 1u && NOT_REPLACED`
 made the call but the replacement did not see it. Check, in this order:
 
 1. **The imported name.** The framework may import a different symbol than the one replaced
-   (`open64` for `open`, `opendir$INODE64` on an Intel Mac, `__open_2` from a fortified call,
+   (`open64` for `open`, `opendir$INODE64` on an Intel Mac, `__open_2` or `__read_chk` from a fortified call,
    `WSASocketW` for `socket`). `nm -D --undefined-only` or `dumpbin /imports` shows it.
 2. **Link order (Linux).** `readelf -d areg-fault-inject-test.elf | grep NEEDED` must list
    `libareg-fault-inject.so`. A static runtime or `-Bsymbolic` linking of the C library defeats

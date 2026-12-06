@@ -399,6 +399,21 @@ extern "C"
         return ( next != nullptr ) ? next( fd, buf, len, flags ) : ( errno = ENOSYS, -1 );
     }
 
+    //!< The name a fortified build imports for recv().
+    AREG_FAULT_API ssize_t __recv_chk( int fd, void * buf, size_t len, size_t bufferSize, int flags )
+    {
+        int error{ 0 };
+        if ( _should_fail( areg_fault::FaultPoint::SocketRecv, error ) )
+        {
+            errno = error;
+            return -1;
+        }
+
+        using Func = ssize_t (*)( int, void *, size_t, size_t, int );
+        static const Func next{ _next<Func>( "__recv_chk" ) };
+        return ( next != nullptr ) ? next( fd, buf, len, bufferSize, flags ) : ( errno = ENOSYS, -1 );
+    }
+
     AREG_FAULT_API int bind( int fd, const struct sockaddr * addr, socklen_t len )
     {
         int error{ 0 };
@@ -461,6 +476,21 @@ extern "C"
         return ( next != nullptr ) ? next( fd, buf, len ) : ( errno = ENOSYS, -1 );
     }
 
+    //!< The name a fortified build imports for read().
+    AREG_FAULT_API ssize_t __read_chk( int fd, void * buf, size_t len, size_t bufferSize )
+    {
+        int error{ 0 };
+        if ( _should_fail( areg_fault::FaultPoint::FileRead, error ) )
+        {
+            errno = error;
+            return -1;
+        }
+
+        using Func = ssize_t (*)( int, void *, size_t, size_t );
+        static const Func next{ _next<Func>( "__read_chk" ) };
+        return ( next != nullptr ) ? next( fd, buf, len, bufferSize ) : ( errno = ENOSYS, -1 );
+    }
+
     AREG_FAULT_API ssize_t write( int fd, const void * buf, size_t len )
     {
         int error{ 0 };
@@ -501,6 +531,21 @@ extern "C"
         using Func = int (*)( struct pollfd *, nfds_t, int );
         static const Func next{ _next<Func>( "poll" ) };
         return ( next != nullptr ) ? next( fds, count, timeout ) : ( errno = ENOSYS, -1 );
+    }
+
+    //!< The name a fortified build imports for poll().
+    AREG_FAULT_API int __poll_chk( struct pollfd * fds, nfds_t count, int timeout, size_t bufferSize )
+    {
+        int error{ 0 };
+        if ( _should_fail( areg_fault::FaultPoint::Poll, error ) )
+        {
+            errno = error;
+            return -1;
+        }
+
+        using Func = int (*)( struct pollfd *, nfds_t, int, size_t );
+        static const Func next{ _next<Func>( "__poll_chk" ) };
+        return ( next != nullptr ) ? next( fds, count, timeout, bufferSize ) : ( errno = ENOSYS, -1 );
     }
 
     AREG_FAULT_API int tcgetattr( int fd, struct termios * modes ) noexcept
@@ -661,6 +706,21 @@ extern "C"
         return ( next != nullptr ) ? next( name, length ) : ( errno = ENOSYS, -1 );
     }
 
+    //!< The name a fortified build imports for gethostname().
+    AREG_FAULT_API int __gethostname_chk( char * name, size_t length, size_t bufferSize ) noexcept
+    {
+        int error{ 0 };
+        if ( _should_fail( areg_fault::FaultPoint::HostName, error ) )
+        {
+            errno = error;
+            return -1;
+        }
+
+        using Func = int (*)( char *, size_t, size_t );
+        static const Func next{ _next<Func>( "__gethostname_chk" ) };
+        return ( next != nullptr ) ? next( name, length, bufferSize ) : ( errno = ENOSYS, -1 );
+    }
+
     AREG_FAULT_API int getnameinfo( const struct sockaddr * address, socklen_t addressLength, char * host, socklen_t hostLength
                                   , char * service, socklen_t serviceLength, int flags )
     {
@@ -685,6 +745,21 @@ extern "C"
         using Func = const char * (*)( int, const void *, char *, socklen_t );
         static const Func next{ _next<Func>( "inet_ntop" ) };
         return ( next != nullptr ) ? next( family, address, buffer, length ) : ( errno = ENOSYS, nullptr );
+    }
+
+    //!< The name a fortified build imports for inet_ntop(), glibc 2.42 and later.
+    AREG_FAULT_API const char * __inet_ntop_chk( int family, const void * address, char * buffer, socklen_t length, size_t bufferSize ) noexcept
+    {
+        int error{ 0 };
+        if ( _should_fail( areg_fault::FaultPoint::AddressText, error ) )
+        {
+            errno = error;
+            return nullptr;
+        }
+
+        using Func = const char * (*)( int, const void *, char *, socklen_t, size_t );
+        static const Func next{ _next<Func>( "__inet_ntop_chk" ) };
+        return ( next != nullptr ) ? next( family, address, buffer, length, bufferSize ) : ( errno = ENOSYS, nullptr );
     }
 
     AREG_FAULT_API int fstat64( int fd, struct stat64 * buffer ) noexcept

@@ -278,7 +278,6 @@ TEST( FaultInjectTest, resolvers_return_their_input_when_the_system_cannot_resol
         AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::NameInfo, NAME_ERROR, 0u, 1u ) );
         AREG_CHILD_CHECK( areg::ip_to_host( loopback ) == loopback );
         AREG_CHILD_CHECK( areg_fault::failed( areg_fault::FaultPoint::NameInfo ) == 1u && NOT_REPLACED );
-        AREG_CHILD_CHECK( areg::ip_to_host( loopback ).is_empty( ) == false );
 
         AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::AddressText, TEXT_ERROR, 0u, 1u ) );
         AREG_CHILD_CHECK( areg::host_to_ip( localhost ) == localhost );
@@ -1278,10 +1277,6 @@ TEST( FaultInjectTest, console_without_an_interrupt_pipe_keeps_an_interrupt_for_
 
 TEST( FaultInjectTest, console_read_retries_an_interrupted_wait_and_ends_on_a_failed_wait )
 {
-#if defined(__SANITIZE_ADDRESS__)
-    GTEST_SKIP( ) << "the AddressSanitizer interceptor of poll() does not reach the replaced poll()";
-#endif  // defined(__SANITIZE_ADDRESS__)
-
     AREG_EXPECT_IN_CHILD(
         _input_from( "ab\ncd\n" );
         areg::ext::Console & console{ areg::ext::Console::instance( ) };
