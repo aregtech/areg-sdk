@@ -23,6 +23,7 @@
 #include "units/ChildProcess.hpp"
 #include "areg/appbase/Application.hpp"
 #include "areg/base/File.hpp"
+#include "areg/base/SocketAccepted.hpp"
 #include "areg/base/SocketDefs.hpp"
 #include "areg/base/SocketMultiplexer.hpp"
 #include "areg/persist/ConfigManager.hpp"
@@ -236,6 +237,35 @@ TEST_F( SocketOsLoopTest, client_by_name_fills_in_the_address_only_when_it_conne
     EXPECT_FALSE( peer.is_valid( ) );
     EXPECT_FALSE( areg::is_valid_socket( areg::client_connect( areg::String( "::1" ), port, &peer ) ) );
     EXPECT_FALSE( peer.is_valid( ) );
+}
+
+/**
+ * \brief   A socket assigned to itself keeps its handle, address and packet sizes;
+ *          after a move to itself it can still be compared and copied.
+ **/
+TEST_F( SocketOsLoopTest, socket_assigned_to_itself_keeps_its_handle )
+{
+    areg::SocketAddress address;
+    const SOCKETHANDLE handle{ bind_loopback( address, false ) };
+    ASSERT_TRUE( areg::is_valid_socket( handle ) );
+
+    areg::SocketAccepted socket( handle, address );
+    const uint32_t sendSize{ socket.send_packet_size( ) };
+    const uint32_t recvSize{ socket.recv_packet_size( ) };
+    areg::SocketAccepted & self{ socket };
+
+    socket = self;
+    EXPECT_EQ( socket.handle( ), handle );
+    EXPECT_EQ( socket.shared_handle( ).use_count( ), 1 );
+    EXPECT_EQ( socket.address( ), address );
+    EXPECT_EQ( socket.send_packet_size( ), sendSize );
+    EXPECT_EQ( socket.recv_packet_size( ), recvSize );
+
+    socket = std::move( self );
+    areg::SocketAccepted copy;
+    copy = socket;
+    EXPECT_EQ( copy.handle( ), socket.handle( ) );
+    EXPECT_EQ( copy.address( ), socket.address( ) );
 }
 
 /**

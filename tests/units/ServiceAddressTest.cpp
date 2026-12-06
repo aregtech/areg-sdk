@@ -125,7 +125,7 @@ TEST(ChannelTest, parts_setters_and_validity)
 }
 
 /**
- * \brief   Equality compares all three fields.
+ * \brief   Equality compares all three fields; a channel equals itself.
  **/
 TEST(ChannelTest, compare)
 {
@@ -139,6 +139,11 @@ TEST(ChannelTest, compare)
     EXPECT_TRUE(a != areg::Channel(1u, 9u, 3u));
     EXPECT_TRUE(a != areg::Channel(1u, 2u, 9u));
     EXPECT_FALSE(a == areg::Channel(1u, 2u, 9u));
+
+    areg::Channel changing(4u, 5u, 6u);
+    const areg::Channel& self{ changing };
+    EXPECT_TRUE(changing == self);
+    EXPECT_FALSE(changing != self);
 }
 
 /**
@@ -274,7 +279,7 @@ TEST(ServiceItemTest, long_name_is_truncated)
 }
 
 /**
- * \brief   Copy keeps the identity; move keeps it in the target.
+ * \brief   Copy keeps the identity; move keeps it in the target; a self-moved item can be assigned again.
  **/
 TEST(ServiceItemTest, copy_and_move)
 {
@@ -299,6 +304,11 @@ TEST(ServiceItemTest, copy_and_move)
     moveAssigned = std::move(moved);
     EXPECT_EQ(moveAssigned, item);
     EXPECT_EQ(moveAssigned.service_version(), svc_version());
+
+    areg::ServiceItem& self{ moveAssigned };
+    moveAssigned = std::move(self);
+    moveAssigned = item;
+    EXPECT_EQ(moveAssigned, item);
 }
 
 /**
@@ -547,6 +557,7 @@ TEST(ServiceRoleTest, construct_from_name_and_number)
 
 /**
  * \brief   Roles compare by number; copy and move keep it, and the moved role is reset.
+ *          A self-moved role can be assigned again.
  **/
 TEST(ServiceRoleTest, compare_copy_move)
 {
@@ -576,6 +587,11 @@ TEST(ServiceRoleTest, compare_copy_move)
     moveAssigned = std::move(moved);
     EXPECT_EQ(moveAssigned, a);
     EXPECT_FALSE(moved.is_valid());
+
+    areg::ServiceRole& self{ moveAssigned };
+    moveAssigned = std::move(self);
+    moveAssigned = b;
+    EXPECT_EQ(moveAssigned, b);
 }
 
 /**
@@ -1191,6 +1207,7 @@ TEST(ProxyAddressTest, construct_from_service_address_and_stub)
 
 /**
  * \brief   Copy keeps all parts; move resets the source identity; self assignment changes nothing.
+ *          A self-moved proxy can be assigned again.
  **/
 TEST(ProxyAddressTest, copy_and_move)
 {
@@ -1222,6 +1239,12 @@ TEST(ProxyAddressTest, copy_and_move)
     EXPECT_EQ(moveAssigned, proxy);
     EXPECT_EQ(moveAssigned.channel(), proxy.channel());
     EXPECT_FALSE(moved.is_valid());
+
+    areg::ProxyAddress& self{ moveAssigned };
+    moveAssigned = std::move(self);
+    moveAssigned = proxy;
+    EXPECT_EQ(moveAssigned, proxy);
+    EXPECT_EQ(moveAssigned.channel(), proxy.channel());
 }
 
 /**
@@ -1629,6 +1652,7 @@ TEST(StubAddressTest, assign_service_address_resets_stub_parts)
 
 /**
  * \brief   Copy keeps all parts; move keeps them in the target; self assignment changes nothing.
+ *          A self-moved stub can be assigned again.
  **/
 TEST(StubAddressTest, copy_and_move)
 {
@@ -1655,6 +1679,12 @@ TEST(StubAddressTest, copy_and_move)
 
     areg::StubAddress moveAssigned;
     moveAssigned = std::move(moved);
+    EXPECT_EQ(moveAssigned, stub);
+    EXPECT_EQ(moveAssigned.channel(), stub.channel());
+
+    areg::StubAddress& self{ moveAssigned };
+    moveAssigned = std::move(self);
+    moveAssigned = stub;
     EXPECT_EQ(moveAssigned, stub);
     EXPECT_EQ(moveAssigned.channel(), stub.channel());
 }

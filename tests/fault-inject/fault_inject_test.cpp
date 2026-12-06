@@ -78,6 +78,7 @@
 
     #include <arpa/inet.h>
     #include <fcntl.h>
+    #include <netdb.h>
     #include <signal.h>
     #include <stdlib.h>
     #include <sys/ioctl.h>
@@ -253,6 +254,42 @@ TEST( FaultInjectTest, socket_create_returns_an_invalid_socket_when_the_system_r
     );
 }
 
+#if !defined(__APPLE__)
+
+namespace
+{
+#if defined(_WIN32)
+    constexpr int NAME_ERROR{ WSATRY_AGAIN };
+    constexpr int TEXT_ERROR{ WSAEFAULT };
+#else   // defined(_WIN32)
+    constexpr int NAME_ERROR{ EAI_AGAIN };
+    constexpr int TEXT_ERROR{ ENOSPC };
+#endif  // defined(_WIN32)
+}
+
+TEST( FaultInjectTest, resolvers_return_their_input_when_the_system_cannot_resolve )
+{
+    AREG_EXPECT_IN_CHILD(
+        AREG_CHILD_CHECK( areg::socket_initialize( ) );
+        const areg::String loopback{ "127.0.0.1" };
+        const areg::String localhost{ "localhost" };
+        areg_fault::FaultScope faults;
+
+        AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::NameInfo, NAME_ERROR, 0u, 1u ) );
+        AREG_CHILD_CHECK( areg::ip_to_host( loopback ) == loopback );
+        AREG_CHILD_CHECK( areg_fault::failed( areg_fault::FaultPoint::NameInfo ) == 1u && NOT_REPLACED );
+        AREG_CHILD_CHECK( areg::ip_to_host( loopback ).is_empty( ) == false );
+
+        AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::AddressText, TEXT_ERROR, 0u, 1u ) );
+        AREG_CHILD_CHECK( areg::host_to_ip( localhost ) == localhost );
+        AREG_CHILD_CHECK( areg_fault::failed( areg_fault::FaultPoint::AddressText ) == 1u && NOT_REPLACED );
+        AREG_CHILD_CHECK( areg::is_ip_address( areg::host_to_ip( localhost ) ) );
+        areg::socket_release( );
+    );
+}
+
+#endif  // !defined(__APPLE__)
+
 TEST( FaultInjectTest, file_open_fails_and_leaves_the_file_closed_when_the_system_refuses )
 {
     AREG_EXPECT_IN_CHILD(
@@ -270,6 +307,64 @@ TEST( FaultInjectTest, file_open_fails_and_leaves_the_file_closed_when_the_syste
         static_cast<void>(areg::File::delete_file( "fault_inject_file.txt" ));
     );
 }
+
+#if defined(__linux__)
+
+namespace
+{
+    void file_length_is_zero_while_the_system_cannot_report_the_size( )
+    {
+        constexpr uint32_t mode{ static_cast<uint32_t>(areg::File::OpenMode::Write) | static_cast<uint32_t>(areg::File::OpenMode::Create) };
+        const uint8_t data[5]{ 1u, 2u, 3u, 4u, 5u };
+        areg::File file;
+        AREG_CHILD_CHECK( file.open( "fault_inject_length.txt", mode ) );
+        AREG_CHILD_CHECK( file.write( data, sizeof( data ) ) == sizeof( data ) );
+
+        areg_fault::FaultScope faults;
+        AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::FileStat, EIO, 0u, 1u ) );
+        AREG_CHILD_CHECK( file.length( ) == 0u );
+        AREG_CHILD_CHECK( areg_fault::failed( areg_fault::FaultPoint::FileStat ) == 1u && NOT_REPLACED );
+        AREG_CHILD_CHECK( file.length( ) == sizeof( data ) );
+        file.close( );
+        static_cast<void>(areg::File::delete_file( "fault_inject_length.txt" ));
+    }
+}
+
+TEST( FaultInjectTest, file_length_is_zero_while_the_system_cannot_report_the_size )
+{
+    AREG_EXPECT_IN_CHILD( file_length_is_zero_while_the_system_cannot_report_the_size( ) );
+}
+
+TEST( FaultInjectTest, thread_start_fails_when_the_thread_attributes_cannot_be_set )
+{
+    AREG_EXPECT_IN_CHILD(
+        ReturningConsumer consumer;
+        areg_fault::FaultScope faults;
+        AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::ThreadAttrSetDetach, EINVAL, 0u, 1u ) );
+
+        areg::Thread thread( consumer, "FaultInjectThread" );
+        AREG_CHILD_CHECK( thread.start( areg::WAIT_INFINITE ) == false );
+        AREG_CHILD_CHECK( areg_fault::failed( areg_fault::FaultPoint::ThreadAttrSetDetach ) == 1u && NOT_REPLACED );
+        AREG_CHILD_CHECK( thread.is_running( ) == false );
+
+        AREG_CHILD_CHECK( thread.start( areg::WAIT_INFINITE ) );
+        static_cast<void>(thread.shutdown( areg::WAIT_INFINITE ));
+    );
+}
+
+TEST( FaultInjectTest, interrupted_sleep_reports_an_invalid_wait )
+{
+    AREG_EXPECT_IN_CHILD(
+        areg::Wait wait;
+        areg_fault::FaultScope faults;
+        AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::NanoSleep, EINTR, 0u, 1u ) );
+        AREG_CHILD_CHECK( wait.wait( 1u ) == areg::Wait::WaitResolution::Invalid );
+        AREG_CHILD_CHECK( areg_fault::failed( areg_fault::FaultPoint::NanoSleep ) == 1u && NOT_REPLACED );
+        AREG_CHILD_CHECK( wait.wait( 1u ) != areg::Wait::WaitResolution::Invalid );
+    );
+}
+
+#endif  // defined(__linux__)
 
 namespace
 {

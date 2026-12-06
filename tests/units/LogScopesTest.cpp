@@ -1045,6 +1045,28 @@ TEST(LoggingCoreTest, tree_copy_move_grouping_and_empty_paths_preserve_state)
     EXPECT_TRUE(movedLeaf.is_empty());
 }
 
+// A scope tree assigned to itself keeps its children; moved to itself it can be assigned again.
+TEST(LoggingCoreTest, tree_assigned_to_itself_keeps_its_children)
+{
+    areg::ScopeNode node;
+    node.set_node_name("branch");
+    areg::String first{ ".first" };
+    areg::String second{ ".second" };
+    ASSERT_TRUE(node.add_child_node(first, static_cast<uint32_t>(areg::LogPriority::PrioInfo)).second);
+    ASSERT_TRUE(node.add_child_node(second, static_cast<uint32_t>(areg::LogPriority::PrioInfo)).second);
+    const areg::ScopeNode original{ node };
+
+    areg::ScopeNode& self{ node };
+    node = self;
+    EXPECT_EQ(node.child_node_count(), 2u);
+    EXPECT_EQ(node.make_config_string("parent_"), original.make_config_string("parent_"));
+
+    node = std::move(self);
+    node = original;
+    EXPECT_EQ(node.child_node_count(), 2u);
+    EXPECT_EQ(node.make_config_string("parent_"), original.make_config_string("parent_"));
+}
+
 // Removing the nodes of a priority drops the leaves of that priority and keeps the others.
 TEST(LoggingCoreTest, tree_removes_the_leaves_of_a_priority)
 {

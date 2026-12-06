@@ -290,6 +290,9 @@ TEST(ConfigManagerTest, last_set_value_wins)
     config.set_file_location("./logs/again.log", true);
     EXPECT_EQ(std::string(config.log_file_location().as_string()), std::string("./logs/again.log"));
 
+    config.set_file_location("./logs/other.log", true);
+    EXPECT_EQ(std::string(config.log_file_location().as_string()), std::string("./logs/other.log"));
+
     config.set_file_location("./logs/saved.log", true);
     EXPECT_EQ(std::string(config.log_file_location().as_string()), std::string("./logs/saved.log"));
 
@@ -303,7 +306,8 @@ TEST(ConfigManagerTest, last_set_value_wins)
 }
 
 /**
- * \brief   A temporary entry given after the saved entry of the same key still wins once it is set again.
+ * \brief   A temporary entry given after the saved entry of the same key still wins once it is set again,
+ *          and a value set later without the temporary flag replaces both.
  **/
 TEST(ConfigManagerTest, temporary_value_set_again_wins_whatever_its_place)
 {
@@ -316,6 +320,20 @@ TEST(ConfigManagerTest, temporary_value_set_again_wins_whatever_its_place)
     config.set_configuration(areg::ListProperties(), writable);
     config.set_file_location("./logs/again.log", true);
     EXPECT_EQ(std::string(config.log_file_location().as_string()), std::string("./logs/again.log"));
+
+    areg::ConfigManager saved;
+    saved.set_configuration(areg::ListProperties(), writable);
+    saved.set_file_location("./logs/new.log", false);
+    EXPECT_EQ(std::string(saved.log_file_location().as_string()), std::string("./logs/new.log"));
+    saved.set_file_location("./logs/next.log", true);
+    EXPECT_EQ(std::string(saved.log_file_location().as_string()), std::string("./logs/next.log"));
+
+    areg::ListProperties onlyTemporary;
+    onlyTemporary.add(areg::Property(key.c_str(), "./logs/temporary.log", nullptr, true));
+    areg::ConfigManager fresh;
+    fresh.set_configuration(areg::ListProperties(), onlyTemporary);
+    fresh.set_file_location("./logs/new.log", false);
+    EXPECT_EQ(std::string(fresh.log_file_location().as_string()), std::string("./logs/new.log"));
 }
 
 /**
@@ -1528,6 +1546,37 @@ TEST(ConfigManagerTest, process_file_round_trip)
     EXPECT_EQ(txt(third.log_file_location()), "shared");
     EXPECT_EQ(third.module_properties().size(), 0u);
 }
+
+#if defined(_POSIX)
+/**
+ * \brief   A process file that exists but cannot be read gives no process values and reports that
+ *          nothing was read; the shared values stay in force.
+ **/
+TEST(ConfigManagerTest, process_file_that_cannot_be_read)
+{
+    const fs::path dir{ test_dir() };
+    const fs::path shared{ dir / "areg.init" };
+    const fs::path process{ process_file(dir) };
+    write_file(shared, { "log::*::file::location = shared" });
+    write_file(process, { "log::" + std::string(areg::Process::instance().app_name().as_string()) + "::file::location = process" });
+    fs::permissions(process, fs::perms::none);
+    if (std::ifstream(process).is_open())
+    {
+        fs::permissions(process, fs::perms::owner_read | fs::perms::owner_write);
+        GTEST_SKIP() << "the user of the test reads any file";
+    }
+
+    areg::ConfigManager config;
+    const bool read{ config.read_config(areg::String(shared.string())) };
+    const bool readProcess{ config.read_process_config() };
+    fs::permissions(process, fs::perms::owner_read | fs::perms::owner_write);
+
+    ASSERT_TRUE(read);
+    EXPECT_FALSE(readProcess);
+    EXPECT_EQ(config.module_properties().size(), 0u);
+    EXPECT_EQ(txt(config.log_file_location()), "shared");
+}
+#endif  // defined(_POSIX)
 
 /**
  * \brief   A process file that holds only lines that are not properties gives no process values and

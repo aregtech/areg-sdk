@@ -24,6 +24,7 @@
 
 #if defined(_WIN32)
     #include <WinSock2.h>
+    #include <WS2tcpip.h>
     #include <Windows.h>
     #include <winsvc.h>
     #include <Psapi.h>
@@ -32,12 +33,16 @@
     #include <errno.h>
     #include <fcntl.h>
 #if defined(__linux__)
+    #include <arpa/inet.h>
+    #include <netdb.h>
     #include <poll.h>
     #include <signal.h>
     #include <sys/epoll.h>
     #include <sys/eventfd.h>
+    #include <sys/stat.h>
     #include <sys/timerfd.h>
     #include <termios.h>
+    #include <time.h>
 #endif  // defined(__linux__)
     #include <pthread.h>
     #include <spawn.h>
@@ -656,6 +661,60 @@ extern "C"
         return ( next != nullptr ) ? next( name, length ) : ( errno = ENOSYS, -1 );
     }
 
+    AREG_FAULT_API int getnameinfo( const struct sockaddr * address, socklen_t addressLength, char * host, socklen_t hostLength
+                                  , char * service, socklen_t serviceLength, int flags )
+    {
+        int error{ 0 };
+        if ( _should_fail( areg_fault::FaultPoint::NameInfo, error ) )
+            return error;
+
+        using Func = int (*)( const struct sockaddr *, socklen_t, char *, socklen_t, char *, socklen_t, int );
+        static const Func next{ _next<Func>( "getnameinfo" ) };
+        return ( next != nullptr ) ? next( address, addressLength, host, hostLength, service, serviceLength, flags ) : EAI_SYSTEM;
+    }
+
+    AREG_FAULT_API const char * inet_ntop( int family, const void * address, char * buffer, socklen_t length ) noexcept
+    {
+        int error{ 0 };
+        if ( _should_fail( areg_fault::FaultPoint::AddressText, error ) )
+        {
+            errno = error;
+            return nullptr;
+        }
+
+        using Func = const char * (*)( int, const void *, char *, socklen_t );
+        static const Func next{ _next<Func>( "inet_ntop" ) };
+        return ( next != nullptr ) ? next( family, address, buffer, length ) : ( errno = ENOSYS, nullptr );
+    }
+
+    AREG_FAULT_API int fstat64( int fd, struct stat64 * buffer ) noexcept
+    {
+        int error{ 0 };
+        if ( _should_fail( areg_fault::FaultPoint::FileStat, error ) )
+        {
+            errno = error;
+            return -1;
+        }
+
+        using Func = int (*)( int, struct stat64 * );
+        static const Func next{ _next<Func>( "fstat64" ) };
+        return ( next != nullptr ) ? next( fd, buffer ) : ( errno = ENOSYS, -1 );
+    }
+
+    AREG_FAULT_API int nanosleep( const struct timespec * requested, struct timespec * remaining )
+    {
+        int error{ 0 };
+        if ( _should_fail( areg_fault::FaultPoint::NanoSleep, error ) )
+        {
+            errno = error;
+            return -1;
+        }
+
+        using Func = int (*)( const struct timespec *, struct timespec * );
+        static const Func next{ _next<Func>( "nanosleep" ) };
+        return ( next != nullptr ) ? next( requested, remaining ) : ( errno = ENOSYS, -1 );
+    }
+
     AREG_FAULT_API int epoll_create1( int flags ) noexcept
     {
         int error{ 0 };
@@ -773,6 +832,17 @@ extern "C"
         using Func = int (*)( pthread_attr_t * );
         static const Func next{ _next<Func>( "pthread_attr_init" ) };
         return ( next != nullptr ) ? next( attr ) : ENOSYS;
+    }
+
+    AREG_FAULT_API int pthread_attr_setdetachstate( pthread_attr_t * attr, int state ) noexcept
+    {
+        const int error{ _pthread_error( areg_fault::FaultPoint::ThreadAttrSetDetach ) };
+        if ( error != 0 )
+            return error;
+
+        using Func = int (*)( pthread_attr_t *, int );
+        static const Func next{ _next<Func>( "pthread_attr_setdetachstate" ) };
+        return ( next != nullptr ) ? next( attr, state ) : ENOSYS;
     }
 
     AREG_FAULT_API int timerfd_create( clockid_t clock, int flags ) noexcept
@@ -1117,6 +1187,8 @@ namespace
     using PollFunc              = int (WSAAPI *)( LPWSAPOLLFD, ULONG, INT );
     using SelectFunc            = int (WSAAPI *)( int, fd_set *, fd_set *, fd_set *, const timeval * );
     using HostNameFunc          = int (WSAAPI *)( char *, int );
+    using NameInfoFunc          = INT (WSAAPI *)( const SOCKADDR *, socklen_t, PCHAR, DWORD, PCHAR, DWORD, INT );
+    using AddressTextFunc       = PCSTR (WSAAPI *)( INT, const VOID *, PSTR, size_t );
     using StartupFunc           = int (WSAAPI *)( WORD, LPWSADATA );
     using MallocFunc            = void * (__cdecl *)( size_t );
 
@@ -1158,6 +1230,8 @@ namespace
     PollFunc                gPoll               { nullptr };
     SelectFunc              gSelect             { nullptr };
     HostNameFunc            gHostName           { nullptr };
+    NameInfoFunc            gNameInfo           { nullptr };
+    AddressTextFunc         gAddressText        { nullptr };
     StartupFunc             gStartup            { nullptr };
     MallocFunc              gMalloc             { nullptr };
     MallocFunc              gMallocDebug        { nullptr };
@@ -1376,6 +1450,16 @@ namespace
         return _fails_wsa( areg_fault::FaultPoint::HostName ) ? SOCKET_ERROR : gHostName( name, length );
     }
 
+    INT WSAAPI _fault_getnameinfo( const SOCKADDR * address, socklen_t addressLength, PCHAR host, DWORD hostLength, PCHAR service, DWORD serviceLength, INT flags )
+    {
+        return _fails_wsa( areg_fault::FaultPoint::NameInfo ) ? ::WSAGetLastError( ) : gNameInfo( address, addressLength, host, hostLength, service, serviceLength, flags );
+    }
+
+    PCSTR WSAAPI _fault_inet_ntop( INT family, const VOID * address, PSTR buffer, size_t length )
+    {
+        return _fails_wsa( areg_fault::FaultPoint::AddressText ) ? nullptr : gAddressText( family, address, buffer, length );
+    }
+
     int WSAAPI _fault_WSAStartup( WORD version, LPWSADATA data )
     {
         int error{ 0 };
@@ -1441,6 +1525,8 @@ namespace
         , AREG_FAULT_HOOK( "ws2_32.dll"  , WSAPoll                  , gPoll )
         , AREG_FAULT_HOOK( "ws2_32.dll"  , select                   , gSelect )
         , AREG_FAULT_HOOK( "ws2_32.dll"  , gethostname              , gHostName )
+        , AREG_FAULT_HOOK( "ws2_32.dll"  , getnameinfo              , gNameInfo )
+        , AREG_FAULT_HOOK( "ws2_32.dll"  , inet_ntop                , gAddressText )
         , AREG_FAULT_HOOK( "ws2_32.dll"  , WSAStartup               , gStartup )
         , { "ucrtbase.dll" , "malloc", reinterpret_cast<void *>(&_fault_malloc)      , reinterpret_cast<void **>(&gMalloc) }
         , { "ucrtbased.dll", "malloc", reinterpret_cast<void *>(&_fault_malloc_debug), reinterpret_cast<void **>(&gMallocDebug) }
@@ -1507,6 +1593,8 @@ namespace
         case areg_fault::FaultPoint::SocketSetOption:
         case areg_fault::FaultPoint::SocketAccept:
         case areg_fault::FaultPoint::HostName:
+        case areg_fault::FaultPoint::NameInfo:
+        case areg_fault::FaultPoint::AddressText:
         case areg_fault::FaultPoint::EpollCreate:
         case areg_fault::FaultPoint::EpollWait:
         case areg_fault::FaultPoint::EventCreate:

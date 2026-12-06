@@ -108,6 +108,11 @@ namespace areg_fault
 | `MutexInit`, `MutexAttrInit`, `MutexAttrSetType`, `CondInit`, `CondAttrInit`, `CondAttrSetClock`, `ThreadAttrInit` | `pthread_mutex_init`, `pthread_mutexattr_init`, `pthread_mutexattr_settype`, `pthread_cond_init`, `pthread_condattr_init`, `pthread_condattr_setclock`, `pthread_attr_init` | not replaced | `MutexInit` only: `CreateMutexW` | return value / `GetLastError()` |
 | `TimerFdCreate`, `TimerFdSet` | `timerfd_create`, `timerfd_settime` | not replaced | `TimerFdCreate` only: `CreateThreadpoolTimer`, the system timer of a `Timer` | `errno` / `GetLastError()` |
 | `SignalAction` | `sigaction` | not replaced | not replaced | `errno` |
+| `NameInfo` | `getnameinfo` | not replaced | `getnameinfo` | the returned `EAI_*` value / `WSAGetLastError()` |
+| `AddressText` | `inet_ntop` | not replaced | `inet_ntop` | `errno` / `WSAGetLastError()` |
+| `FileStat` | `fstat64` (what `fstat` becomes with `_FILE_OFFSET_BITS=64`) | not replaced | not replaced | `errno` |
+| `NanoSleep` | `nanosleep` | not replaced | not replaced | `errno` |
+| `ThreadAttrSetDetach` | `pthread_attr_setdetachstate` | not replaced | not replaced | return value |
 | `SocketInit`, `SocketName` | not replaced | not replaced | `WSAStartup`, `getsockname` | the returned error (`WSAStartup`) / `WSAGetLastError()` |
 | `SemaphoreCreate`, `WaitableTimerCreate`, `FileSeek` | not replaced | not replaced | `CreateSemaphoreW`, `CreateWaitableTimerExW`, `SetFilePointer` | `GetLastError()` |
 | `ServiceManagerOpen`, `ServiceOpen` | not replaced | not replaced | `OpenSCManagerW`, `OpenServiceW` | `GetLastError()` |

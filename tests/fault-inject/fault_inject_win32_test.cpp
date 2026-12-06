@@ -29,6 +29,7 @@
 #include "areg/appbase/Application.hpp"
 #include "areg/base/FatalError.hpp"
 #include "areg/base/File.hpp"
+#include "areg/base/Process.hpp"
 #include "areg/base/SocketDefs.hpp"
 #include "areg/base/SocketMultiplexer.hpp"
 #include "areg/base/SyncPrimitives.hpp"
@@ -47,6 +48,7 @@
 #include <cstdio>
 #include <cstring>
 #include <deque>
+#include <functional>
 #include <future>
 #include <initializer_list>
 #include <map>
@@ -320,6 +322,25 @@ namespace
         AREG_CHILD_CHECK( areg::send_data_v( pair.client, flushLast, 2u, 2u ) == 2 );
         uint8_t received[2]{ };
         AREG_CHILD_CHECK( read_exact( pair.server, received, sizeof( received ) ) && ( received[1] == 0x55u ) );
+
+        // Without a fault every flush is followed by the next block, and the peer gets all bytes in order.
+        std::vector<uint8_t> stream( bigTotal + overflowTotal );
+        bool readAll{ false };
+        const SOCKETHANDLE peer{ pair.server };
+        std::thread reader( [peer, &stream, &readAll]( ) { readAll = read_exact( peer, stream.data( ), static_cast<uint32_t>(stream.size( )) ); } );
+        const int32_t sentBig{ areg::send_data_v( pair.client, bigAfter, 12u, bigTotal ) };
+        const int32_t sentOverflow{ areg::send_data_v( pair.client, overflow, 12u, overflowTotal ) };
+        if ( (sentBig != static_cast<int32_t>(bigTotal)) || (sentOverflow != static_cast<int32_t>(overflowTotal)) )
+        {
+            pair.close( );
+        }
+
+        reader.join( );
+        AREG_CHILD_CHECK( sentBig == static_cast<int32_t>(bigTotal) );
+        AREG_CHILD_CHECK( sentOverflow == static_cast<int32_t>(overflowTotal) );
+        AREG_CHILD_CHECK( readAll );
+        AREG_CHILD_CHECK( (stream[0] == 0x55u) && (stream[1] == 0x33u) && (stream[big.size( )] == 0x33u) && (stream[big.size( ) + 1u] == 0x55u) );
+        AREG_CHILD_CHECK( (stream[bigTotal] == 0x44u) && (stream[bigTotal + 2u * most.size( ) - 1u] == 0x44u) && (stream.back( ) == 0x55u) );
     }
 }
 
@@ -453,6 +474,121 @@ namespace
 TEST( FaultInjectWin32Test, window_and_nowait_receives_report_failed_calls )
 {
     AREG_EXPECT_IN_CHILD( window_and_nowait_receives_report_failed_calls( ) );
+}
+
+namespace
+{
+    //!< Runs the action on a new thread; the allocation of the given index fails, if it is not 0xFFFF'FFFF.
+    //!< With 'held' the action waits in its first call of the point. Returns the allocations made until then.
+    uint32_t run_on_new_thread( const std::function<void( )> & action, uint32_t failing, areg_fault::FaultPoint held )
+    {
+        areg_fault::FaultScope faults;
+        const bool hold{ failing == 0xFFFF'FFFFu };
+        if ( hold && (areg_fault::hold( held ) == false) )
+            return 0u;
+
+        std::promise<void> go;
+        std::future<void> started{ go.get_future( ) };
+        std::thread worker( [&started, &action]( ) { started.wait( ); action( ); } );
+        uint32_t allocations{ 0u };
+        if ( areg_fault::arm( areg_fault::FaultPoint::Allocation, 0, failing, 1u ) )
+        {
+            go.set_value( );
+            if ( hold && areg_fault::wait_held( held, 1u, WAIT_MS ) )
+            {
+                allocations = areg_fault::calls( areg_fault::FaultPoint::Allocation );
+            }
+        }
+        else
+        {
+            go.set_value( );
+        }
+
+        areg_fault::release( held );
+        worker.join( );
+        return allocations;
+    }
+
+    void scatter_send_without_a_staging_buffer_sends_the_list_directly( )
+    {
+        LoopPair pair;
+        AREG_CHILD_CHECK( pair.open( ) );
+        const uint8_t first[3]{ 1u, 2u, 3u };
+        const uint8_t second[2]{ 4u, 5u };
+        const areg::IoBuffer buffers[2]{ { first, sizeof( first ) }, { second, sizeof( second ) } };
+
+        // The staging buffer is the last allocation before the first send of a new thread.
+        int32_t sent{ 0 };
+        const auto send = [&pair, &buffers, &sent]( ) { sent = areg::send_data_v( pair.client, buffers, 2u, 5u ); };
+        const uint32_t allocations{ run_on_new_thread( send, 0xFFFF'FFFFu, areg_fault::FaultPoint::SocketSend ) };
+        AREG_CHILD_CHECK( (allocations != 0u) && NOT_REPLACED );
+        AREG_CHILD_CHECK( sent == 5 );
+        uint8_t received[5]{ };
+        AREG_CHILD_CHECK( read_exact( pair.server, received, sizeof( received ) ) );
+
+        uint32_t failed{ 0u };
+        bool cached{ false };
+        const auto sendWithout = [&pair, &buffers, &sent, &failed, &cached]( )
+            {
+                sent = areg::send_data_v( pair.client, buffers, 2u, 5u );
+                failed = areg_fault::failed( areg_fault::FaultPoint::Allocation );
+                ::areg_fault_disarm_all( );
+                cached = areg::thread_tx_cache( ).cache( ) != nullptr;
+            };
+        static_cast<void>( run_on_new_thread( sendWithout, allocations - 1u, areg_fault::FaultPoint::SocketSend ) );
+        AREG_CHILD_CHECK( failed == 1u );
+        AREG_CHILD_CHECK( sent == 5 );
+        AREG_CHILD_CHECK( read_exact( pair.server, received, sizeof( received ) ) );
+        AREG_CHILD_CHECK( (received[0] == 1u) && (received[4] == 5u) );
+        AREG_CHILD_CHECK( cached );
+    }
+}
+
+TEST( FaultInjectWin32Test, scatter_send_without_a_staging_buffer_sends_the_list_directly )
+{
+    AREG_EXPECT_IN_CHILD( scatter_send_without_a_staging_buffer_sends_the_list_directly( ) );
+}
+
+namespace
+{
+    void cached_receive_without_a_cache_reads_exactly( )
+    {
+        LoopPair pair;
+        AREG_CHILD_CHECK( pair.open( ) );
+        const uint8_t data[4]{ 4u, 3u, 2u, 1u };
+        uint8_t received[4]{ };
+        int32_t got{ 0 };
+        const auto receive = [&pair, &received, &got]( )
+            {
+                ModeScope scope( areg::ReceiveMode::MultiCache );
+                got = areg::receive_data( pair.client, received, sizeof( received ) );
+            };
+
+        // The cache is the last allocation before the first receive of a new thread.
+        AREG_CHILD_CHECK( areg::send_data( pair.server, data, sizeof( data ) ) == 4 );
+        const uint32_t allocations{ run_on_new_thread( receive, 0xFFFF'FFFFu, areg_fault::FaultPoint::SocketRecv ) };
+        AREG_CHILD_CHECK( (allocations != 0u) && NOT_REPLACED );
+        AREG_CHILD_CHECK( got == 4 );
+
+        uint32_t failed{ 0u };
+        const auto receiveWithout = [&receive, &failed]( )
+            {
+                receive( );
+                failed = areg_fault::failed( areg_fault::FaultPoint::Allocation );
+            };
+        std::memset( received, 0, sizeof( received ) );
+        AREG_CHILD_CHECK( areg::send_data( pair.server, data, sizeof( data ) ) == 4 );
+        static_cast<void>( run_on_new_thread( receiveWithout, allocations - 1u, areg_fault::FaultPoint::SocketRecv ) );
+        AREG_CHILD_CHECK( failed == 1u );
+        AREG_CHILD_CHECK( got == 4 );
+        AREG_CHILD_CHECK( std::memcmp( data, received, sizeof( data ) ) == 0 );
+        AREG_CHILD_CHECK( areg::recv_data_available( pair.client ) == 0u );
+    }
+}
+
+TEST( FaultInjectWin32Test, cached_receive_without_a_cache_reads_exactly )
+{
+    AREG_EXPECT_IN_CHILD( cached_receive_without_a_cache_reads_exactly( ) );
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -780,6 +916,62 @@ TEST( FaultInjectWin32Test, critical_section_is_left_only_by_its_owner )
 
 namespace
 {
+    void critical_section_is_fatal_without_memory( )
+    {
+        expect_fatal( "a CriticalSection cannot be created" );
+        areg_fault::FaultScope faults;
+        AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::Allocation, 0, 0u, 1u ) );
+        areg::CriticalSection section;
+        AREG_CHILD_CHECK( (areg_fault::failed( areg_fault::FaultPoint::Allocation ) == 0u) && "the critical section was created" );
+    }
+}
+
+TEST( FaultInjectWin32Test, critical_section_is_fatal_without_memory )
+{
+    AREG_EXPECT_IN_CHILD( critical_section_is_fatal_without_memory( ) );
+}
+
+namespace
+{
+    void environment_variable_without_memory_for_its_value_is_empty( )
+    {
+        AREG_CHILD_CHECK( ::SetEnvironmentVariableA( "AREG_FAULT_VALUE", "value" ) != FALSE );
+        const areg::Process & process{ areg::Process::instance( ) };
+        AREG_CHILD_CHECK( process.safe_env_variable( "AREG_FAULT_VALUE" ) == "value" );
+
+        // The short value is stored without an allocation, so the buffer of the value is the last one.
+        areg::String value;
+        uint32_t allocations{ 0u };
+        {
+            areg_fault::FaultScope faults;
+            AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::Allocation, 0, 0xFFFF'FFFFu, 1u ) );
+            value = process.safe_env_variable( "AREG_FAULT_VALUE" );
+            allocations = areg_fault::calls( areg_fault::FaultPoint::Allocation );
+        }
+
+        AREG_CHILD_CHECK( (allocations != 0u) && NOT_REPLACED );
+        AREG_CHILD_CHECK( value == "value" );
+        uint32_t failed{ 0u };
+        {
+            areg_fault::FaultScope faults;
+            AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::Allocation, 0, allocations - 1u, 1u ) );
+            value = process.safe_env_variable( "AREG_FAULT_VALUE" );
+            failed = areg_fault::failed( areg_fault::FaultPoint::Allocation );
+        }
+
+        AREG_CHILD_CHECK( (failed == 1u) && NOT_REPLACED );
+        AREG_CHILD_CHECK( value.is_empty( ) );
+        AREG_CHILD_CHECK( process.safe_env_variable( "AREG_FAULT_VALUE" ) == "value" );
+    }
+}
+
+TEST( FaultInjectWin32Test, environment_variable_without_memory_for_its_value_is_empty )
+{
+    AREG_EXPECT_IN_CHILD( environment_variable_without_memory_for_its_value_is_empty( ) );
+}
+
+namespace
+{
     void event_is_fatal_while_the_system_cannot_create_it( )
     {
         expect_fatal( "a SyncEvent cannot be created" );
@@ -1077,6 +1269,69 @@ namespace
 TEST( FaultInjectWin32Test, backlog_writes_a_socket_it_cannot_attach_and_a_failed_port_wait_returns )
 {
     AREG_EXPECT_IN_CHILD( backlog_writes_a_socket_it_cannot_attach_and_a_failed_port_wait_returns( ) );
+}
+
+namespace
+{
+    //!< Returns the number of allocations a backlog makes before it creates its completion port.
+    uint32_t backlog_allocations_before_its_port( areg::SendQueueGate & gate )
+    {
+        areg_fault::FaultScope faults;
+        AREG_CHILD_CHECK( areg_fault::hold( areg_fault::FaultPoint::EpollCreate ) );
+        uint32_t allocations{ 0u };
+        std::thread observer( [&allocations]( ) {
+            if ( areg_fault::wait_held( areg_fault::FaultPoint::EpollCreate, 1u, WAIT_MS ) )
+            {
+                allocations = areg_fault::calls( areg_fault::FaultPoint::Allocation );
+            }
+
+            areg_fault::release( areg_fault::FaultPoint::EpollCreate );
+        } );
+
+        AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::Allocation, 0, 0xFFFF'FFFFu, 1u ) );
+        {
+            areg::ext::SendBacklog backlog{ gate };
+        }
+
+        observer.join( );
+        return allocations;
+    }
+
+    void backlog_without_memory_for_its_wait_object_writes_and_wakes_its_send_thread( )
+    {
+        LoopPair pair;
+        AREG_CHILD_CHECK( pair.open( ) );
+        areg::SendQueueGate gate{ };
+        const uint32_t allocations{ backlog_allocations_before_its_port( gate ) };
+        AREG_CHILD_CHECK( (allocations != 0u) && "the backlog created no completion port" );
+
+        areg_fault::FaultScope faults;
+        AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::EpollCreate, ERROR_NOT_ENOUGH_MEMORY, 0xFFFF'FFFFu, 1u ) );
+        AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::Allocation, 0, allocations - 1u, 1u ) );
+        areg::ext::SendBacklog backlog{ gate };
+        AREG_CHILD_CHECK( (areg_fault::failed( areg_fault::FaultPoint::Allocation ) == 1u) && NOT_REPLACED );
+        AREG_CHILD_CHECK( areg_fault::calls( areg_fault::FaultPoint::EpollCreate ) == 0u );
+
+        AREG_CHILD_CHECK( backlog.attach( pair.server ) == false );
+        const areg::MessageEnvelope message{ make_message( 256u ) };
+        AREG_CHILD_CHECK( message.header( ) != nullptr );
+        {
+            areg::SocketWriteGuard guard{ pair.server };
+            AREG_CHILD_CHECK( backlog.write_inline( 11u, pair.server, message ) == 1 );
+        }
+
+        AREG_CHILD_CHECK( peer_receives( pair.client, message ) );
+        AREG_CHILD_CHECK( backlog.is_empty( ) );
+
+        backlog.reset_wake( );
+        backlog.wake( );
+        backlog.wait( areg::WAIT_INFINITE );
+    }
+}
+
+TEST( FaultInjectWin32Test, backlog_without_memory_for_its_wait_object_writes_and_wakes_its_send_thread )
+{
+    AREG_EXPECT_IN_CHILD( backlog_without_memory_for_its_wait_object_writes_and_wakes_its_send_thread( ) );
 }
 
 namespace

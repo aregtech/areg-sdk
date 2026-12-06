@@ -90,6 +90,11 @@ namespace areg_fault
         , TimerFdCreate     //!< Linux timerfd_create(), Windows CreateThreadpoolTimer(): the system timer of a Timer. Not replaced on macOS. Error: errno value / Win32 error.
         , TimerFdSet        //!< Linux timerfd_settime(). Not replaced elsewhere. Error: errno value.
         , SignalAction      //!< Linux sigaction(). Not replaced elsewhere. Error: errno value.
+        , NameInfo          //!< Linux getnameinfo(), Windows getnameinfo(). Not replaced on macOS. Error: the returned EAI_* value / WSA error.
+        , AddressText       //!< Linux inet_ntop(), Windows inet_ntop(). Not replaced on macOS. Error: errno value / WSA error.
+        , FileStat          //!< Linux fstat64(). Not replaced elsewhere. Error: errno value.
+        , NanoSleep         //!< Linux nanosleep(). Not replaced elsewhere. Error: errno value.
+        , ThreadAttrSetDetach //!< Linux pthread_attr_setdetachstate(). Not replaced elsewhere. Error: return value.
         , SocketInit        //!< Windows WSAStartup(). Not replaced elsewhere. Error: the returned WSA error.
         , SocketName        //!< Windows getsockname(). Not replaced elsewhere. Error: WSA error.
         , SemaphoreCreate   //!< Windows CreateSemaphoreW(). Not replaced elsewhere. Error: Win32 error.
