@@ -39,6 +39,8 @@
 #                                        -> only the tests whose name matches, with
 #                                           --repeat N as 'until-fail:N' rounds. Use it
 #                                           to hammer a test that fails once in a while.
+#                                        Each ctest run keeps its log as
+#                                        Testing/Temporary/LastTest-<UTC time>-<what>.log.
 #                             examples   -> the example scenario driver over the whole
 #                                           instrumented tree
 #                             examples:<name>[,<name>...]
@@ -245,6 +247,21 @@ locate_binary() {
 }
 
 # --------------------------------------------------------------------------
+# Helper: copy the log of the last ctest run under its own name.
+#   $1 build dir, $2 what ran. The next ctest run in the same tree overwrites
+#   Testing/Temporary/LastTest.log; the copy stays beside it.
+# --------------------------------------------------------------------------
+keep_ctest_log() {
+    local log_dir="$1/Testing/Temporary"
+    [[ -f "${log_dir}/LastTest.log" ]] || return 0
+    local label="${2//[!A-Za-z0-9._-]/_}"
+    local kept
+    kept="${log_dir}/LastTest-$(date -u +%Y%m%d-%H%M%S)-${label:0:60}.log"
+    cp "${log_dir}/LastTest.log" "${kept}"
+    info "ctest log kept: ${kept}"
+}
+
+# --------------------------------------------------------------------------
 # Helper: run whatever --run asks for.
 # --------------------------------------------------------------------------
 do_run() {
@@ -257,7 +274,10 @@ do_run() {
             local rounds=()
             [[ "${REPEAT}" -gt 1 ]] && rounds=(--repeat "until-fail:${REPEAT}")
             info "Running ctest in ${build_dir} ${only[*]-} ${rounds[*]-} (timeout ${TEST_TIMEOUT} s per test)"
-            ( cd "${build_dir}" && ${prefix[@]+"${prefix[@]}"} ctest --output-on-failure --timeout "${TEST_TIMEOUT}" ${only[@]+"${only[@]}"} ${rounds[@]+"${rounds[@]}"} ) ;;
+            local rc=0
+            ( cd "${build_dir}" && ${prefix[@]+"${prefix[@]}"} ctest --output-on-failure --timeout "${TEST_TIMEOUT}" ${only[@]+"${only[@]}"} ${rounds[@]+"${rounds[@]}"} ) || rc=$?
+            keep_ctest_log "${build_dir}" "${RUN#ctest:}"
+            return "${rc}" ;;
         examples|examples:*)
             # The interesting defects live between processes, not inside one binary, so the
             # scenario driver is what has to run under the sanitizer. Every process it

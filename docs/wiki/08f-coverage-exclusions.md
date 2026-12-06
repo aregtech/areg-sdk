@@ -24,6 +24,33 @@ enumeration, which the API forbids.
 | `logging/private/FileLogger.cpp` | `default` arm of the logged message type switch | all |
 | `appbase/private/Application.cpp` | `default` arm of the application state switch | all |
 
+### 1.1 Destructors of objects that live until the process ends
+
+The service manager, the log manager, the timer and watchdog managers, the null dispatcher, the
+logger client of the observer library and the router application are created once and never
+deleted. Their destructors, and the destructors of the objects they hold as members, never run.
+
+| File | Block | Platform |
+|---|---|---|
+| `component/private/ServiceManager.hpp` | `~ServiceManager()` | all |
+| `component/private/SystemController.cpp` | `~SystemController()`, a member of the service manager | all |
+| `ipc/private/RouterClient.hpp` | `~RouterClient()`, a member of the service manager | all |
+| `logging/private/LogManager.hpp` | `~LogManager()` | all |
+| `logging/private/NetTcpLogger.hpp` | `~NetTcpLogger()`, a member of the log manager | all |
+| `component/private/TimerManagerBase.cpp` | `~TimerManagerBase()`, base of the timer and watchdog managers | all |
+| `component/private/DispatcherThread.cpp` | `~NullDispatcherThread()` | all |
+| `areglogger/client/private/LoggerClient.hpp` | `~LoggerClient()` | all |
+| `mtrouter/app/MultitargetRouter.hpp` | `~MultitargetRouter()` | all |
+
+### 1.2 Code with no caller
+
+| File | Block | Why nothing reaches it | Platform |
+|---|---|---|---|
+| `logging/private/DebugOutputLogger.cpp` | `write(const SharedBuffer&)`, `ensure_size()`, `write_view()` | protected overrides of a final class; the layouts call only `write(const uint8_t*, uint32_t)` | all |
+| `component/private/ServiceManagerEvents.cpp` | `write(const SharedBuffer&)`, `flush()`, `ensure_size()`, `write_view()` of the checked stream | the types streamed into it write only raw bytes | all |
+| `base/private/posix/SocketMultiplexerPosix.cpp` | the wakeup arm of the cached batch in `wait()` | the batch is filled only from registered sockets, and `register_socket()` refuses the wakeup pipe | Cygwin and other POSIX without epoll or kqueue |
+| `base/private/win32/SocketMultiplexerWin32.cpp` | the wakeup arm of the cached batch in `wait()` | the batch is filled only from registered sockets, and `register_socket()` refuses the wakeup socket | Windows |
+
 ## 2. What is not excluded
 
 - A branch after a failing system call or a failing allocation. The tests in

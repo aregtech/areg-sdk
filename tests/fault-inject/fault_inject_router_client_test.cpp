@@ -1756,33 +1756,68 @@ TEST( FaultInjectTest, provider_rejected_by_the_router_keeps_serving_the_consume
 
 namespace
 {
-    //!< Empties the envelope cache of the dispatcher thread it runs on.
+    //!< Reports that the dispatcher thread it runs on reached it; empties the envelope cache of the thread first if asked.
     class CacheTrimmer final : public areg::EventConsumer
     {
     public:
+        explicit CacheTrimmer( bool trim )
+            : mTrim ( trim )
+        {
+        }
+
         std::promise<void>  done;
 
         void start_event_processing( areg::Event & /*eventElem*/ ) override
         {
-            areg::envelope_cache_trim( );
+            if ( mTrim )
+            {
+                areg::envelope_cache_trim( );
+            }
+
             done.set_value( );
         }
+
+    private:
+        const bool  mTrim;
     };
+
+    //!< The dispatcher thread of the name, or nullptr if it does not dispatch events.
+    areg::EventDispatcher * running_dispatcher( const areg::String & threadName )
+    {
+        areg::DispatcherThread & dispatcher{ areg::DispatcherThread::dispatcher_thread( areg::ThreadAddress( threadName ) ) };
+        areg::EventDispatcher & base{ static_cast<areg::EventDispatcher &>( dispatcher ) };
+        return ( dispatcher.is_valid( ) && base.is_ready( ) ) ? &base : nullptr;
+    }
+
+    //!< Queues a trimmer of the priority on the dispatcher and waits until it runs. Returns false if it is not queued or does not run in time.
+    bool run_trimmer( areg::EventDispatcher & dispatcher, bool trim, areg::EventPriority priority )
+    {
+        CacheTrimmer trimmer( trim );
+        auto finished{ trimmer.done.get_future( ) };
+        areg::Event event( areg::EventType::EventCustomExternal );
+        event.set_event_consumer( &trimmer );
+        event.set_event_priority( priority );
+        // The base dispatcher queues an event of any class.
+        return dispatcher.areg::EventDispatcher::post_event( event )
+            && ( finished.wait_for( std::chrono::seconds( IO_WAIT_S ) ) == std::future_status::ready );
+    }
 
     //!< Empties the envelope cache of the dispatcher thread of the name. Returns true if the thread does not dispatch events.
     bool trim_cache_of( const areg::String & threadName )
     {
-        areg::DispatcherThread & dispatcher{ areg::DispatcherThread::dispatcher_thread( areg::ThreadAddress( threadName ) ) };
-        if ( ( dispatcher.is_valid( ) == false ) || ( static_cast<areg::EventDispatcher &>( dispatcher ).is_ready( ) == false ) )
-            return true;
+        areg::EventDispatcher * dispatcher{ running_dispatcher( threadName ) };
+        return ( dispatcher == nullptr ) || run_trimmer( *dispatcher, true, areg::EventPriority::NormalPrio );
+    }
 
-        CacheTrimmer trimmer;
-        auto finished{ trimmer.done.get_future( ) };
-        areg::Event event( areg::EventType::EventCustomExternal );
-        event.set_event_consumer( &trimmer );
-        // The base dispatcher queues an event of any class.
-        return static_cast<areg::EventDispatcher &>( dispatcher ).areg::EventDispatcher::post_event( event )
-            && ( finished.wait_for( std::chrono::seconds( IO_WAIT_S ) ) == std::future_status::ready );
+    //!< Waits until the router client has handled the start of its connection and the service manager its report. Returns false if a thread does not dispatch events or on timeout.
+    bool wait_connection_reported( )
+    {
+        areg::EventDispatcher * client{ running_dispatcher( areg::String( "router_CLIENT_DISPATCH_MESSAGE_THREAD" ) ) };
+        if ( ( client == nullptr ) || ( run_trimmer( *client, false, areg::EventPriority::HighPrio ) == false ) )
+            return false;
+
+        areg::EventDispatcher * manager{ running_dispatcher( areg::String( "_AREG_SERVICE_MANAGER_THREAD_" ) ) };
+        return ( manager != nullptr ) && run_trimmer( *manager, false, areg::EventPriority::HighPrio );
     }
 
     //!< Empties the envelope caches of the service manager and of the calling thread, so that their next blocks are allocated.
@@ -2263,6 +2298,7 @@ namespace
         AREG_CHILD_CHECK( notice.is_valid( ) );
         AREG_CHILD_CHECK( request_connection( router ) );
         AREG_CHILD_CHECK( connect_answering( router, notice ) );
+        AREG_CHILD_CHECK( wait_connection_reported( ) );
 
         bool refused{ false };
         uint32_t failed{ 0u };
@@ -2312,6 +2348,7 @@ namespace
         AREG_CHILD_CHECK( notice.is_valid( ) && provider.is_valid( ) );
         AREG_CHILD_CHECK( request_connection( router ) );
         AREG_CHILD_CHECK( connect_answering( router, notice ) );
+        AREG_CHILD_CHECK( wait_connection_reported( ) );
         AREG_CHILD_CHECK( areg::Application::load_model( _helloModel, true ) );
         AREG_CHILD_CHECK( receive_consumer_registration( router, cookie ) );
         FiHelloClient::sConnects.store( 0u );
@@ -2408,6 +2445,7 @@ namespace
         AREG_CHILD_CHECK( notice.is_valid( ) );
         AREG_CHILD_CHECK( request_connection( router ) );
         AREG_CHILD_CHECK( connect_answering( router, notice ) );
+        AREG_CHILD_CHECK( wait_connection_reported( ) );
 
         bool loaded{ false };
         bool refused{ false };
@@ -2538,6 +2576,7 @@ namespace
         AREG_CHILD_CHECK( notice.is_valid( ) );
         AREG_CHILD_CHECK( request_connection( router ) );
         AREG_CHILD_CHECK( connect_answering( router, notice ) );
+        AREG_CHILD_CHECK( wait_connection_reported( ) );
 
         bool refused{ false };
         uint32_t failed{ 0u };
@@ -2681,6 +2720,7 @@ namespace
         AREG_CHILD_CHECK( notice.is_valid( ) && consumer.is_valid( ) );
         AREG_CHILD_CHECK( request_connection( router ) );
         AREG_CHILD_CHECK( connect_answering( router, notice ) );
+        AREG_CHILD_CHECK( wait_connection_reported( ) );
         FiCountedService::sConsumers.store( 0u );
         AREG_CHILD_CHECK( areg::Application::load_model( _countedModel, true ) );
         AREG_CHILD_CHECK( receive_registration_raw( router, areg::CallType::RegisterProvider, cookie ) );

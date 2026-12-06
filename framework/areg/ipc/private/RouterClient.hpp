@@ -84,7 +84,7 @@ public:
      * \param   owner                   The owner told when the client's thread stopped.
      **/
     RouterClient(ConnectionConsumer& connectionConsumer, RegistrationConsumer & registerConsumer, RouterClientOwner & owner);
-    ~RouterClient() override = default;
+    ~RouterClient() override = default;   // GCOVR_EXCL_LINE: never deleted
 
 //////////////////////////////////////////////////////////////////////////
 // Raw-message fast-path helpers

@@ -96,7 +96,7 @@ public:
      **/
     NetTcpLogger(LogConfiguration & logConfig, ScopeController & scopeController, DispatcherThread & dispatchThread);
 
-    ~NetTcpLogger() override = default;
+    ~NetTcpLogger() override = default;   // GCOVR_EXCL_LINE: never deleted
 
 //////////////////////////////////////////////////////////////////////////
 // Override operations and attribute

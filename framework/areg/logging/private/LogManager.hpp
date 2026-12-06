@@ -323,7 +323,7 @@ private:
 
     LogManager();
 
-    virtual ~LogManager() = default;
+    virtual ~LogManager() = default;   // GCOVR_EXCL_LINE: never deleted
 
 protected:
 //////////////////////////////////////////////////////////////////////////

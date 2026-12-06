@@ -229,12 +229,14 @@ collect() {
   [ -n "$GCOV" ] && gcov=(--gcov-executable "$GCOV")
   # A line may run more than 2^32 times over the whole suite; a count above 2^48 is rejected as corrupt.
   # A destructor declared without a body holds only the deleting destructor the MSVC ABI generates.
+  # The branch of a LOG_* call depends only on the logging configuration; the LOG_*_IF calls keep theirs.
   ( cd "$SRC" && "$GCOVR" --root . --filter 'framework/' -j "$NPROC" ${gcov[@]+"${gcov[@]}"} \
       --gcov-suspicious-hits-threshold 281474976710656 \
       --exclude-unreachable-branches --exclude-throw-branches \
       --exclude-branches-by-pattern '^\s*ASSERT(_MSG)?\s*\(' \
       --exclude-branches-by-pattern '^\s*static\s' \
       --exclude-branches-by-pattern '^\s*delete\s' \
+      --exclude-branches-by-pattern '^\s*LOG_(DBG|INFO|WARN|ERR|FATAL)\s*\(' \
       --exclude-lines-by-pattern '^\s*ASSERT(_MSG)?\s*\(\s*false\b.*' \
       --exclude-lines-by-pattern '^\s*(virtual\s+)?~\w+\s*\(\s*\)\s*(noexcept\s*)?(override\s*)?;\s*$' \
       --json "$1" "$BUILD" ) || die "gcovr failed to collect $1"

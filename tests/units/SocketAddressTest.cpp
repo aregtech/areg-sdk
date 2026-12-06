@@ -300,6 +300,8 @@ TEST_F(SocketLoopbackTest, resolves_local_names_and_rejects_non_ipv4_hosts)
     EXPECT_EQ(areg::host_to_ip(name), constructed.host_address());
     EXPECT_EQ(areg::host_to_ip(invalid), invalid);
     EXPECT_EQ(areg::ip_to_host(invalid), invalid);
+    // Fits the code, not a contract: runs a resolved lookup. The name of the loopback address comes
+    // from the hosts file of the system, and a failed lookup returns the address, so only non-empty holds.
     EXPECT_FALSE(areg::ip_to_host(areg::String(LOOPBACK)).is_empty());
     EXPECT_FALSE(areg::hostname().is_empty());
     EXPECT_EQ(&areg::hostname(), &areg::hostname());
@@ -749,6 +751,9 @@ TEST_F(SocketLoopbackTest, legacy_accept_allows_null_for_an_empty_client_list)
     EXPECT_TRUE(areg::is_valid_socket(accepted.value()));
     EXPECT_TRUE(peer.is_valid());
     EXPECT_EQ(areg::SocketMultiplexer{}.wait(listener.value(), nullptr, 2, 0), areg::FailedSocketHandle);
+    const SOCKETHANDLE clients[]{ accepted.value() };
+    EXPECT_EQ(areg::SocketMultiplexer{}.wait(listener.value(), nullptr, -1, 0), areg::FailedSocketHandle);
+    EXPECT_EQ(areg::SocketMultiplexer{}.wait(listener.value(), clients, -1, 0), areg::FailedSocketHandle);
 }
 
 // Accepting on an invalid listener must report a failed handle, not a timeout.

@@ -488,6 +488,17 @@ TEST(MultiLockCoverageTest, mutex_abandoned_by_its_thread_is_taken_by_the_next_l
     EXPECT_TRUE(listed.unlock());
 }
 
+TEST(MultiLockCoverageTest, wait_with_an_object_without_handle_reports_an_invalid_index_and_keeps_the_others)
+{
+    areg::SyncEvent ready(false, true);
+    areg::SyncEvent hollow(areg::NullTag{});
+    areg::SyncObject* objects[]{ &ready, &hollow };
+    areg::MultiLock multi(objects, 2, false);
+    EXPECT_EQ(multi.lock(areg::DO_NOT_WAIT, false), areg::MultiLock::LOCK_INDEX_INVALID);
+    EXPECT_EQ(multi.lock(areg::DO_NOT_WAIT, true), areg::MultiLock::LOCK_INDEX_INVALID);
+    EXPECT_TRUE(ready.lock(areg::DO_NOT_WAIT));
+}
+
 #endif  // defined(_WIN32)
 
 #if defined(AREG_TEST_PRIVATE_POSIX)

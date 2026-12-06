@@ -76,7 +76,7 @@ class AREG_API NullDispatcherThread final   : public DispatcherThread
 //////////////////////////////////////////////////////////////////////////
 private:
     NullDispatcherThread();
-    virtual ~NullDispatcherThread() = default;
+    virtual ~NullDispatcherThread() = default;   // GCOVR_EXCL_LINE: never deleted
 //////////////////////////////////////////////////////////////////////////
 // All operations are disabled: the null thread never runs and never holds
 // any consumers. Every method is a guarded no-op or ASSERT.

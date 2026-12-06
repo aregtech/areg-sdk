@@ -279,6 +279,7 @@ SOCKETHANDLE areg::SocketMultiplexer::wait(int32_t timeoutMs) const noexcept
     if (mBatchIdx < mBatchCount)
     {
         const SOCKETHANDLE fd = mBatchFds[mBatchIdx++];
+        // GCOVR_EXCL_START: the batch holds only registered sockets, never the wakeup socket
         if (fd == mWakeupReadFd)
         {
             drain_wakeup(static_cast<SOCKET>(mWakeupReadFd));
@@ -292,6 +293,7 @@ SOCKETHANDLE areg::SocketMultiplexer::wait(int32_t timeoutMs) const noexcept
 
             return areg::InvalidSocketHandle;
         }
+        // GCOVR_EXCL_STOP
 
         return fd;
     }

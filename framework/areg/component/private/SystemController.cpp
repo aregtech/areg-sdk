@@ -176,12 +176,14 @@ SystemController::SystemController()
     static_assert(std::is_trivially_copyable<ThreadRecord>::value, "The records are copied as bytes");
 }
 
+// GCOVR_EXCL_START: never deleted, the service manager owns it until the process ends
 SystemController::~SystemController()
 {
     // Leaves behind a guard that stop() did not release.
     static_cast<void>(mGuard.release());
     delete[] mRecords;
 }
+// GCOVR_EXCL_STOP
 
 bool SystemController::start()
 {

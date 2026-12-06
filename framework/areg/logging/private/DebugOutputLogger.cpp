@@ -147,10 +147,12 @@ uint32_t DebugOutputLogger::write(const uint8_t * /* buffer */, uint32_t size)
 }
 #endif  // defined(OUTPUT_DEBUG)
 
+// GCOVR_EXCL_START: no caller, the layouts write only raw bytes
 uint32_t DebugOutputLogger::write(const SharedBuffer& buffer)
 {
     return write(buffer.buffer(), buffer.size_used());
 }
+// GCOVR_EXCL_STOP
 
 void DebugOutputLogger::flush() noexcept
 {
@@ -161,6 +163,7 @@ void DebugOutputLogger::flush() noexcept
     mOutputMessageA.clear();
 }
 
+// GCOVR_EXCL_START: no caller, the layouts write only raw bytes
 bool DebugOutputLogger::ensure_size(uint32_t /*addSize*/)
 {
     return true;
@@ -170,6 +173,7 @@ uint8_t* DebugOutputLogger::write_view(uint32_t /*size*/) noexcept
 {
     return nullptr;
 }
+// GCOVR_EXCL_STOP
 
 } // namespace areg
 

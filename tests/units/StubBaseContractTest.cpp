@@ -1130,6 +1130,31 @@ TEST(StubBaseListenerTest, moved_listener_list_keeps_its_listeners_and_leaves_th
     }
 }
 
+TEST(StubBaseListenerTest, listener_list_moved_to_itself_stays_usable)
+{
+    for (const uint32_t count : { ContractStub::LIST_INLINE_COUNT, ContractStub::LIST_INLINE_COUNT + 1u })
+    {
+        ContractStub::StubListenerList list;
+        for (uint32_t i = 0u; i < count; ++i)
+        {
+            ASSERT_TRUE(list.add(ContractStub::Listener(i)));
+        }
+
+        ContractStub::StubListenerList& self{ list };
+        list = std::move(self);
+        list.clear();
+        EXPECT_TRUE(list.is_empty());
+        for (uint32_t i = 0u; i <= count; ++i)
+        {
+            ASSERT_TRUE(list.add(ContractStub::Listener(i + 20u)));
+        }
+
+        ASSERT_EQ(count + 1u, list.size());
+        EXPECT_EQ(20u, list.first_entry().mMessageId);
+        EXPECT_EQ(count + 20u, list[count].mMessageId);
+    }
+}
+
 TEST(StubBaseListenerTest, listener_list_appends_a_slot_after_its_own_listeners)
 {
     ContractStub::ListenerSlotList slot(0u);

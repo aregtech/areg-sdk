@@ -610,8 +610,9 @@ AREG_API SOCKETHANDLE server_accept(SocketMultiplexer& multiplexer, SOCKETHANDLE
  * \param   socketAddr      If not nullptr, receives the new client's address when a new connection
  *                          is accepted; in every other case it is reset to an invalid address.
  * \return  Valid descriptor for the new connection or an existing readable client;
- *          FailedSocketHandle if \a serverSocket or the list is invalid, or the wait failed;
- *          InvalidSocketHandle if accepting the new connection failed.
+ *          FailedSocketHandle at once, without a wait, if \a serverSocket is invalid, does not
+ *          listen or its state cannot be read; FailedSocketHandle if the list is invalid or the
+ *          wait failed; InvalidSocketHandle if accepting the new connection failed.
  **/
 [[nodiscard]]
 AREG_API SOCKETHANDLE server_accept(SOCKETHANDLE serverSocket, const SOCKETHANDLE* masterList, int32_t entriesCount, SocketAddress* socketAddr = nullptr);

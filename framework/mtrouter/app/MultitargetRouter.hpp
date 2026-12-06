@@ -98,7 +98,7 @@ public:
 private:
     MultitargetRouter();
 
-    ~MultitargetRouter() override = default;
+    ~MultitargetRouter() override = default;   // GCOVR_EXCL_LINE: never deleted
 
 //////////////////////////////////////////////////////////////////////////
 // Attributes and operations

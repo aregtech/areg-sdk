@@ -1136,6 +1136,52 @@ TEST(LogSqliteDatabaseTest, test_loggingSwitchPathsAndAccessors)
 }
 
 /**
+ * \brief   A log that was never connected opens no write transaction and ignores a disconnect; a viewer
+ *          without a path and without an earlier path has no file to open. Connected, a write transaction
+ *          opens, and a second one inside it fails.
+ **/
+TEST(LogSqliteDatabaseTest, test_writeTransactionNeedsAnOpenFile)
+{
+    LogDb db;
+    EXPECT_EQ(db.begin_write(), LogDb::WriteBegin::Failed);
+    db.disconnect();
+    EXPECT_FALSE(db.is_operable());
+    EXPECT_FALSE(db.connect(areg::String(), areg::DatabaseRole::Viewer));
+    EXPECT_FALSE(db.is_operable());
+    EXPECT_EQ(db.begin_write(), LogDb::WriteBegin::Failed);
+
+    const std::string path{ _db_path("s2begin.sqlog") };
+    ASSERT_TRUE(db.connect(areg::String(path.c_str()), areg::DatabaseRole::Recorder));
+    EXPECT_EQ(db.begin_write(), LogDb::WriteBegin::Opened);
+    EXPECT_EQ(db.begin_write(), LogDb::WriteBegin::Failed);
+    EXPECT_TRUE(db.commit(true));
+    EXPECT_EQ(db.begin_write(), LogDb::WriteBegin::Opened);
+    EXPECT_TRUE(db.commit(true));
+    db.disconnect();
+}
+
+/**
+ * \brief   A closed log prepares no read: the counts are 0, the lists are empty and a window reads no rows.
+ **/
+TEST(LogSqliteDatabaseTest, test_closedLogReadsNothing)
+{
+    LogDb db;
+    areg::ext::SqliteStatement stmt(db.database());
+    EXPECT_EQ(db.setup_statement_read_scopes(stmt, areg::TARGET_ALL), 0u);
+    EXPECT_EQ(db.setup_statement_read_scopes(stmt, 1u), 0u);
+    EXPECT_EQ(db.setup_statement_read_logs(stmt, areg::TARGET_ALL, -1, 0u), 0u);
+    EXPECT_EQ(db.setup_statement_read_logs(stmt, 1u, -1, 0u), 0u);
+    EXPECT_TRUE(db.log_messages(1u, 2u).empty());
+
+    std::vector<areg::SharedBuffer> logs;
+    std::vector<uint32_t> ids;
+    LogDb::LogPosition last{};
+    EXPECT_EQ(LogDb::fill_log_window(logs, stmt, 10, last, ids), 0);
+    EXPECT_TRUE(logs.empty());
+    EXPECT_TRUE(ids.empty());
+}
+
+/**
  * \brief   A new file gets the schema and the header row; connecting an existing file keeps its rows; a viewer has
  *          no insert statement and cannot add rows.
  **/
@@ -1795,6 +1841,17 @@ TEST(LogSqliteDatabaseTest, test_logStatementReadsWindowOfTheSet)
     for (const areg::SharedBuffer& slot : slots)
     {
         EXPECT_EQ(_log_of(slot)->logCookie, 32u);
+    }
+
+    // A negative maximum fetches every remaining row from the start position and leaves the other slots.
+    std::vector<areg::SharedBuffer> wide(8);
+    EXPECT_EQ(db.setup_statement_read_logs(stmt, 32u, -1, 0u), 6u);
+    EXPECT_EQ(LogDb::fill_log_messages(wide, stmt, 1u, -1), 6);
+    EXPECT_TRUE(wide[0].is_empty());
+    EXPECT_TRUE(wide[7].is_empty());
+    for (size_t i = 1u; i <= 6u; ++i)
+    {
+        EXPECT_EQ(_log_of(wide[i])->logCookie, 32u);
     }
 
     std::vector<areg::SharedBuffer> none;

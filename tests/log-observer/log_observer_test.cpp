@@ -1871,6 +1871,7 @@ namespace
         CHECK(observer.is_connected());
         CHECK(observer.is_stated());
         CHECK(observer.logger_ip_address() == "127.0.0.1");
+        CHECK(observer.logger_host_name().empty() == false);
         CHECK(observer.logger_port() == _env.port);
         CHECK(observer.logger_address().host_port() == _env.port);
         CHECK(observer.active_database_path().find("session.sqlog") != std::string::npos);

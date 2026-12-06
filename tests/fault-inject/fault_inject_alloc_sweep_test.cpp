@@ -1794,6 +1794,35 @@ TEST( FaultInjectSweepTest, layouts_whose_object_cannot_be_allocated_are_not_cre
     AREG_EXPECT_IN_CHILD( _layouts_without_memory_are_not_created( ) );
 }
 
+/**
+ * \brief   A long layout format that cannot be copied for parsing creates no layout, and the
+ *          same manager creates the layouts of that format with memory.
+ **/
+TEST( FaultInjectSweepTest, long_layout_format_without_memory_for_its_copy_creates_no_layout )
+{
+    AREG_EXPECT_IN_CHILD(
+        ::alarm( CHILD_ALARM_S );
+        const std::string format{ std::string( 600u, 'x' ) + "%m%n" };
+        areg::LayoutManager layouts;
+        AREG_CHILD_CHECK( layouts.create_layouts( format.c_str( ) ) );
+
+        bool created{ true };
+        uint32_t failed{ 0u };
+        {
+            areg_fault::FaultScope faults;
+            AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::Allocation, 0, 0u, 1u ) );
+            created = layouts.create_layouts( format.c_str( ) );
+            failed = areg_fault::failed( areg_fault::FaultPoint::Allocation );
+        }
+
+        AREG_CHILD_CHECK( failed == 1u );
+        AREG_CHILD_CHECK( created == false );
+        AREG_CHILD_CHECK( layouts.is_valid( ) == false );
+        AREG_CHILD_CHECK( layouts.create_layouts( format.c_str( ) ) );
+        AREG_CHILD_CHECK( layouts.is_valid( ) );
+    );
+}
+
 #endif  // defined(AREG_FAULT_SWEEP_TESTS) && AREG_LOGGING
 
 #if defined(AREG_FAULT_SWEEP_TESTS)

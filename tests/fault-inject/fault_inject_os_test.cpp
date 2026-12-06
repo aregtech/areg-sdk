@@ -42,18 +42,6 @@
 #include <thread>
 #include <vector>
 
-#if defined(__SANITIZE_ADDRESS__)
-    #define AREG_SKIP_UNDER_ASAN( )     GTEST_SKIP( ) << "the AddressSanitizer interceptor does not reach the replaced function"
-#elif defined(__has_feature)
-    #if __has_feature(address_sanitizer)
-        #define AREG_SKIP_UNDER_ASAN( ) GTEST_SKIP( ) << "the AddressSanitizer interceptor does not reach the replaced function"
-    #endif  // __has_feature(address_sanitizer)
-#endif  // defined(__SANITIZE_ADDRESS__)
-
-#ifndef AREG_SKIP_UNDER_ASAN
-    #define AREG_SKIP_UNDER_ASAN( )
-#endif  // AREG_SKIP_UNDER_ASAN
-
 namespace
 {
     //!< The message of a fault point that did not fail any call.
@@ -151,7 +139,6 @@ namespace
 
 TEST( FaultInjectOsTest, send_data_on_a_non_blocking_socket_waits_through_an_interrupted_poll )
 {
-    AREG_SKIP_UNDER_ASAN( );
     AREG_EXPECT_IN_CHILD( send_data_on_a_non_blocking_socket_waits_through_an_interrupted_poll( ) );
 }
 
@@ -174,7 +161,6 @@ namespace
 
 TEST( FaultInjectOsTest, send_data_on_a_non_blocking_socket_fails_when_the_wait_fails )
 {
-    AREG_SKIP_UNDER_ASAN( );
     AREG_EXPECT_IN_CHILD( send_data_on_a_non_blocking_socket_fails_when_the_wait_fails( ) );
 }
 
@@ -614,7 +600,6 @@ namespace
 
 TEST( FaultInjectOsTest, client_connect_waits_through_an_interrupted_poll_and_fails_when_the_result_cannot_be_read )
 {
-    AREG_SKIP_UNDER_ASAN( );
     AREG_EXPECT_IN_CHILD( client_connect_waits_through_an_interrupted_poll_and_fails_when_the_result_cannot_be_read( ) );
 }
 
@@ -664,7 +649,6 @@ namespace
 
 TEST( FaultInjectOsTest, socket_alive_repeats_interrupted_calls_and_is_false_when_the_poll_fails )
 {
-    AREG_SKIP_UNDER_ASAN( );
     AREG_EXPECT_IN_CHILD( socket_alive_repeats_interrupted_calls_and_is_false_when_the_poll_fails( ) );
 }
 
@@ -699,11 +683,17 @@ namespace
         AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::Allocation, 0 ) );
         AREG_CHILD_CHECK( areg::send_data_v( pair.client, buffers, 2u, 5u ) == 5 );
         AREG_CHILD_CHECK( areg_fault::failed( areg_fault::FaultPoint::Allocation ) == 1u && NOT_REPLACED );
+        AREG_CHILD_CHECK( (areg::thread_tx_cache( ).buffer == nullptr) && "the failed allocation was not the staging buffer" );
 
         uint8_t received[5]{ };
         AREG_CHILD_CHECK( read_exact( pair.server, received, sizeof( received ) ) );
         AREG_CHILD_CHECK( ( received[0] == 1u ) && ( received[4] == 5u ) );
-        AREG_CHILD_CHECK( areg::thread_tx_cache( ).cache( ) != nullptr );
+
+        AREG_CHILD_CHECK( areg::send_data_v( pair.client, buffers, 2u, 5u ) == 5 );
+        AREG_CHILD_CHECK( (areg::thread_tx_cache( ).buffer != nullptr) && "the small blocks were not staged" );
+        std::memset( received, 0, sizeof( received ) );
+        AREG_CHILD_CHECK( read_exact( pair.server, received, sizeof( received ) ) );
+        AREG_CHILD_CHECK( ( received[0] == 1u ) && ( received[4] == 5u ) );
     }
 }
 
@@ -727,6 +717,7 @@ namespace
         AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::Allocation, 0 ) );
         AREG_CHILD_CHECK( areg::receive_data( pair.client, received, sizeof( received ) ) == 4 );
         AREG_CHILD_CHECK( areg_fault::failed( areg_fault::FaultPoint::Allocation ) == 1u && NOT_REPLACED );
+        AREG_CHILD_CHECK( (areg::thread_rx_cache( pair.client ).buffer == nullptr) && "the failed allocation was not the read-ahead cache" );
         AREG_CHILD_CHECK( std::memcmp( data, received, sizeof( data ) ) == 0 );
         AREG_CHILD_CHECK( areg::recv_data_available( pair.client ) == 0u );
 
@@ -736,6 +727,7 @@ namespace
 
         AREG_CHILD_CHECK( areg::send_data( pair.server, data, sizeof( data ) ) == 4 );
         AREG_CHILD_CHECK( areg::receive_data( pair.client, received, sizeof( received ) ) == 4 );
+        AREG_CHILD_CHECK( (areg::thread_rx_cache( pair.client ).buffer != nullptr) && "the receive made no read-ahead cache" );
     }
 }
 
@@ -1062,13 +1054,11 @@ namespace
 
 TEST( FaultInjectOsTest, client_connect_fails_when_the_wait_for_the_connection_fails )
 {
-    AREG_SKIP_UNDER_ASAN( );
     AREG_EXPECT_IN_CHILD( client_connect_fails_when_the_wait_for_the_connection_fails( ) );
 }
 
 TEST( FaultInjectOsTest, socket_alive_with_unread_data_depends_on_the_peek )
 {
-    AREG_SKIP_UNDER_ASAN( );
     AREG_EXPECT_IN_CHILD( socket_alive_with_unread_data_depends_on_the_peek( ) );
 }
 
@@ -1083,7 +1073,6 @@ TEST( FaultInjectOsTest, cached_small_receive_waits_on_a_non_blocking_socket_and
  **/
 TEST( FaultInjectOsTest, stateless_accept_fails_at_once_on_a_socket_that_does_not_listen )
 {
-    AREG_SKIP_UNDER_ASAN( );
     AREG_EXPECT_IN_CHILD( stateless_accept_fails_at_once_on_a_socket_that_does_not_listen( ) );
 }
 
@@ -1094,7 +1083,6 @@ TEST( FaultInjectOsTest, server_accept_reports_no_socket_when_the_accept_fails )
 
 TEST( FaultInjectOsTest, host_name_is_empty_while_the_system_cannot_report_it )
 {
-    AREG_SKIP_UNDER_ASAN( );
     AREG_EXPECT_IN_CHILD( host_name_is_empty_while_the_system_cannot_report_it( ) );
 }
 
