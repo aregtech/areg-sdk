@@ -218,7 +218,7 @@ bool Thread::_os_create() noexcept
             {
                 if (mStackSizeKB != areg::DEFAULT_STACK_SIZE)
                 {
-                    size_t stackSize = static_cast<size_t>(mStackSizeKB) * areg::ONE_KILOBYTE;
+                    size_t stackSize = static_cast<size_t>(mStackSizeKB) * areg::ONE_KIB;
                     ::pthread_attr_setstacksize(&handle->pthreadAttr, stackSize);
                 }
 

@@ -1,5 +1,5 @@
 # benchmark_mode_runs=10;;;;;;;;;;;;;;;
-# benchmark_hardware=CPU: 13th Gen i7-13700H 2400 Mhz 14 Core(s) 20 Logical Processor(s) RAM: 32 GB DDR4;;;;;;;;;;;;;;;
+# benchmark_hardware=CPU: 13th Gen i7-13700H 2400 Mhz 14 Core(s) 20 Logical Processor(s) RAM: 32 GB DDR5-5200;;;;;;;;;;;;;;;
 # mtrouter_tty_run=taskset -c 10 ./mtrouter.elf;;;;;;;;;;;;;;;
 # 30_pubconsumer_tty_run=taskset -c 1  ./30_pubconsumer.elf;;;;;;;;;;;;;;;
 # 30_pubprovider_tty_run=taskset -c 6  ./30_pubprovider.elf;;;;;;;;;;;;;;;

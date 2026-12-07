@@ -303,11 +303,11 @@ constexpr uint32_t      PACKET_INVALID_SIZE     { 0u };
 
 //!< Compile-time default for SO_SNDBUF applied to every new socket. Applied on all platforms.
 //!< Override at runtime via `net::SERVICE::TRANSPORT::sndbuf` in areg.init (value in KB).
-constexpr uint32_t      SOCKET_SEND_BUFFER_SIZE { 4u * areg::ONE_MEGABYTE };
+constexpr uint32_t      SOCKET_SEND_BUFFER_SIZE { 4u * areg::ONE_MIB };
 
 //!< Compile-time default for SO_RCVBUF applied on Linux and macOS.
 //!< Override at runtime via net::SERVICE::TRANSPORT::rcvbuf in areg.init (value in KB).
-constexpr uint32_t      SOCKET_RECV_BUFFER_SIZE { 4u * areg::ONE_MEGABYTE };
+constexpr uint32_t      SOCKET_RECV_BUFFER_SIZE { 4u * areg::ONE_MIB };
 
 //!< Maximum milliseconds a single send() call may block waiting for TCP send-window space.
 constexpr uint32_t      SOCKET_SEND_TIMEOUT_MS  { 2500u };
@@ -341,13 +341,13 @@ constexpr uint32_t          DEFAULT_CONNECTIONS     { DEFAULT_DRAIN_LIMIT };
 constexpr uint32_t          DEFAULT_POOL_PAIRS      { 0u };
 
 //!< Default thread-local receive-cache size in, align to KB.
-constexpr const uint32_t    DEFAULT_THREAD_CACHE    { 256 * areg::ONE_KILOBYTE };
+constexpr const uint32_t    DEFAULT_THREAD_CACHE    { 256 * areg::ONE_KIB };
 
 //!< Maximum aggregate wire bytes coalesced into one send_data_v() / scatter-gather send call.
 constexpr uint32_t          MAX_SEND_BATCH_BYTES    { 0x7000'0000u };   // 1.75 GiB, < INT32_MAX
 
 //!< The minimum size of the block to send without copying to the cache.
-constexpr uint32_t          MIN_BIG_BLOCK           { 64 * areg::ONE_KILOBYTE };
+constexpr uint32_t          MIN_BIG_BLOCK           { 64 * areg::ONE_KIB };
 //!< Number of per-socket writer locks. Must be a power of two.
 constexpr uint32_t          SOCKET_WRITER_SLOTS     { 128u };
 

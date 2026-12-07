@@ -432,44 +432,72 @@ TEST(UtilityDefsTest, generate_unique_id_grows)
 // Data size and duration literals
 //////////////////////////////////////////////////////////////////////////
 
+TEST(UtilityDefsTest, size_constants_are_decimal_and_binary)
+{
+    EXPECT_EQ(areg::ONE_KB, 1'000u);
+    EXPECT_EQ(areg::ONE_MB, 1'000'000u);
+    EXPECT_EQ(areg::ONE_GB, 1'000'000'000u);
+    EXPECT_EQ(areg::ONE_KIB, 1'024u);
+    EXPECT_EQ(areg::ONE_MIB, 1'048'576u);
+    EXPECT_EQ(areg::ONE_GIB, 1'073'741'824u);
+}
+
 TEST(UtilityDefsTest, data_size_in_bytes)
 {
     areg::DataLiteral zero{ areg::conv_data_size(0) };
     EXPECT_EQ(zero.first, 0.0);
     EXPECT_EQ(zero.second, areg::STR_ONE_BYTE);
 
-    areg::DataLiteral last{ areg::conv_data_size(areg::ONE_KILOBYTE - 1u) };
-    EXPECT_EQ(last.first, static_cast<double>(areg::ONE_KILOBYTE - 1u));
+    areg::DataLiteral last{ areg::conv_data_size(999u) };
+    EXPECT_EQ(last.first, 999.0);
     EXPECT_EQ(last.second, areg::STR_ONE_BYTE);
 }
 
 TEST(UtilityDefsTest, data_size_in_kilobytes)
 {
-    areg::DataLiteral one{ areg::conv_data_size(areg::ONE_KILOBYTE) };
+    areg::DataLiteral one{ areg::conv_data_size(1'000u) };
     EXPECT_EQ(one.first, 1.0);
-    EXPECT_EQ(one.second, areg::STR_ONE_KILOBYTE);
+    EXPECT_EQ(one.second, areg::STR_ONE_KB);
 
-    areg::DataLiteral half{ areg::conv_data_size(areg::ONE_KILOBYTE + areg::ONE_KILOBYTE / 2u) };
+    areg::DataLiteral binary{ areg::conv_data_size(1'024u) };
+    EXPECT_DOUBLE_EQ(binary.first, 1.024);
+    EXPECT_EQ(binary.second, areg::STR_ONE_KB);
+
+    areg::DataLiteral half{ areg::conv_data_size(1'500u) };
     EXPECT_EQ(half.first, 1.5);
-    EXPECT_EQ(half.second, areg::STR_ONE_KILOBYTE);
+    EXPECT_EQ(half.second, areg::STR_ONE_KB);
 
-    areg::DataLiteral last{ areg::conv_data_size(areg::ONE_MEGABYTE - 1u) };
-    EXPECT_EQ(last.second, areg::STR_ONE_KILOBYTE);
+    areg::DataLiteral last{ areg::conv_data_size(999'999u) };
+    EXPECT_EQ(last.second, areg::STR_ONE_KB);
 }
 
 TEST(UtilityDefsTest, data_size_in_megabytes)
 {
-    areg::DataLiteral one{ areg::conv_data_size(areg::ONE_MEGABYTE) };
+    areg::DataLiteral one{ areg::conv_data_size(1'000'000u) };
     EXPECT_EQ(one.first, 1.0);
-    EXPECT_EQ(one.second, areg::STR_ONE_MEGABYTE);
+    EXPECT_EQ(one.second, areg::STR_ONE_MB);
 
-    areg::DataLiteral big{ areg::conv_data_size(10ULL * areg::ONE_GIGABYTE) };
-    EXPECT_EQ(big.first, 10.0 * 1024.0);
-    EXPECT_EQ(big.second, areg::STR_ONE_MEGABYTE);
+    areg::DataLiteral binary{ areg::conv_data_size(1'048'576u) };
+    EXPECT_DOUBLE_EQ(binary.first, 1.048576);
+    EXPECT_EQ(binary.second, areg::STR_ONE_MB);
+
+    areg::DataLiteral last{ areg::conv_data_size(999'999'999u) };
+    EXPECT_EQ(last.second, areg::STR_ONE_MB);
+}
+
+TEST(UtilityDefsTest, data_size_in_gigabytes)
+{
+    areg::DataLiteral one{ areg::conv_data_size(1'000'000'000u) };
+    EXPECT_EQ(one.first, 1.0);
+    EXPECT_EQ(one.second, areg::STR_ONE_GB);
+
+    areg::DataLiteral rate{ areg::conv_data_size(2'400'033'569ULL) };
+    EXPECT_DOUBLE_EQ(rate.first, 2.400033569);
+    EXPECT_EQ(rate.second, areg::STR_ONE_GB);
 
     areg::DataLiteral max{ areg::conv_data_size(UINT64_MAX) };
-    EXPECT_EQ(max.second, areg::STR_ONE_MEGABYTE);
-    EXPECT_GT(max.first, 1.0e12);
+    EXPECT_EQ(max.second, areg::STR_ONE_GB);
+    EXPECT_GT(max.first, 1.8e10);
 }
 
 TEST(UtilityDefsTest, duration_in_nanoseconds)

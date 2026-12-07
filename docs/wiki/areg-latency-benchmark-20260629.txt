@@ -9,7 +9,7 @@
  baseline in 08b-areg-sdk-performance-benchmarks.md §4 – only core affinity differs.
  8 runs per mode, count=5000, warmup=1000, T=0.
 
- Hardware: CPU 13th Gen Intel(R) Core(TM) i7-13700H, 2400 Mhz, 14 Core(s), 20 Logical Processor(s), RAM 32 GB DDR4
+ Hardware: CPU 13th Gen Intel(R) Core(TM) i7-13700H, 2400 Mhz, 14 Core(s), 20 Logical Processor(s), RAM 32 GB DDR5-5200
 
 Runs:
 

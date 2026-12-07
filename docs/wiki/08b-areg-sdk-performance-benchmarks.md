@@ -3,10 +3,14 @@
 
 > **Scope:** All measurements are same-machine TCP loopback (`127.0.0.1`) only.
 > No cross-machine or real-network numbers appear in this document.
-> All benchmark code is open-source and reproducible. Two raw-output datasets are published:
+> All benchmark code is open-source and reproducible. Two raw-output Linux datasets are published:
 > [`areg-latency-benchmark-20260629.txt`](./areg-latency-benchmark-20260629.txt) (gnome-terminal, June 2026) and
 > [`areg-latency-benchmark-20260705.csv`](./areg-latency-benchmark-20260705.csv) (bare TTY, July 2026,
 > the current lowest-latency reference). See Section 2.1 for why the two differ.
+> Windows raw data (December 2026): latency [`areg-latency-benchmark-win-20261207.csv`](./areg-latency-benchmark-win-20261207.csv),
+> data rate [`areg-datarate-benchmark-win-20261207.csv`](./areg-datarate-benchmark-win-20261207.csv),
+> message rate [`areg-msgrate-benchmark-win-20261207.csv`](./areg-msgrate-benchmark-win-20261207.csv).
+> How every figure is measured, on all platforms: [Benchmark Measurement Rules](./08g-benchmark-measurement-rules.md).
 
 ---
 
@@ -33,8 +37,8 @@ cmake --build ./build -j$(nproc)
 
 | Platform    | CPU                                                     | RAM          | OS                                     |
 |-------------|---------------------------------------------------------|--------------|----------------------------------------|
-| **Linux**   | Intel i7-13700H (mobile, 14C/20T, 5.0 GHz P-core boost) | 32 GB DDR4   | Ubuntu 26.04, Performance power mode   |
-| **Windows** | Same i7-13700H (same physical machine)                  | 32 GB DDR4   | Windows 11                             |
+| **Linux**   | Intel i7-13700H (mobile, 14C/20T, ~4.8 GHz P-core boost measured, 5.0 GHz rated) | 32 GB DDR5-5200   | Ubuntu 26.04, Performance power mode   |
+| **Windows** | Same i7-13700H (same physical machine)                  | 32 GB DDR5-5200   | Windows 11 Pro, default settings       |
 | **macOS**   | Apple M3 Pro                                            | 32 GB LPDDR5 | macOS 26 Tahoe                         |
 
 > **Linux note:** Latency figures in this document were measured on Ubuntu 26.04
@@ -210,7 +214,7 @@ cycles per mode, full process restart between modes (§2.1). `gnome-terminal` da
 (secondary): 8 consecutive runs, no restart between runs.
 All values in **μs**.
 
-### 4.1 Linux – Ubuntu 26.04 LTS (Performance mode, i7-13700H, 32 GB DDR4, pinned cores)
+### 4.1 Linux – Ubuntu 26.04 LTS (Performance mode, i7-13700H, 32 GB DDR5-5200, pinned cores)
 
 #### Bare TTY, restart-per-mode (current reference – lowest measured)
 
@@ -272,22 +276,27 @@ All values in **μs**.
 > tight at this mode. Higher P50 than Linux reflects macOS TCP stack overhead; macOS was
 > not re-tested with core pinning.
 
-### 4.3 Windows 11 – same i7-13700H, 32 GB DDR4
+### 4.3 Windows 11 – same i7-13700H, 32 GB DDR5-5200
 
 | Mode    | Payload struct                | Total msg size | Min  | P50  | P95  | P99   | Mean |
 |---------|-------------------------------|----------------|------|------|------|-------|------|
-| bc0     | None                          | 140 B          | 32.0 | 39.5 | 41.9 | 57.1  | 40.1 |
-| bc64    | Latency64 (8×u64)             | 204 B          | 32.5 | 40.3 | 43.3 | 60.0  | 41.2 |
-| bc128   | Latency128                    | 268 B          | 33.0 | 40.5 | 43.5 | 53.6  | 40.5 |
-| bc256   | Latency256                    | 396 B          | 33.4 | 41.6 | 46.3 | 72.0  | 42.2 |
-| bc512   | Latency512                    | 652 B          | 33.5 | 41.4 | 46.0 | 68.6  | 42.0 |
-| bc1024  | Lat64 + Lat128 + SharedBuffer | 1164 B         | 33.8 | 41.8 | 45.8 | 60.4  | 42.9 |
-| bc4096  | Lat64 + Lat128 + SharedBuffer | 4236 B         | 36.4 | 46.7 | 49.8 | 67.4  | 46.1 |
-| bc65536 | u64 + Lat128 + SharedBuffer   | 65676 B        | 57.6 | 72.8 | 76.9 | 104.3 | 73.7 |
+| bc0     | None                          | 140 B          | 25.7 | 27.3 | 29.2 | 36.4  | 27.6 |
+| bc8     | Latency8 (1×u64)              | 148 B          | 25.6 | 27.1 | 28.8 | 36.0  | 27.4 |
+| bc16    | Latency16 (2×u64)             | 156 B          | 24.7 | 26.9 | 28.6 | 34.8  | 27.6 |
+| bc32    | Latency32 (4×u64)             | 172 B          | 25.1 | 27.2 | 28.5 | 34.0  | 27.6 |
+| bc64    | Latency64 (8×u64)             | 204 B          | 25.2 | 27.1 | 29.9 | 35.6  | 27.7 |
+| bc128   | Latency128                    | 268 B          | 26.1 | 27.7 | 29.2 | 35.6  | 27.9 |
+| bc512   | Latency512                    | 652 B          | 26.6 | 28.0 | 29.7 | 36.3  | 28.3 |
+| bc1024  | Lat64 + Lat128 + SharedBuffer | 1164 B         | 25.8 | 27.9 | 29.4 | 35.5  | 28.3 |
+| bc4096  | Lat64 + Lat128 + SharedBuffer | 4236 B         | 28.2 | 30.8 | 33.4 | 43.2  | 31.1 |
+| bc65536 | u64 + Lat128 + SharedBuffer   | 65676 B        | 56.9 | 59.2 | 66.9 | 89.9  | 60.9 |
 
-> Windows OWT is approximately 4.1× higher than Linux at the same hardware (bc64 P50: 40.3 vs 9.9 μs, TTY, pinned cores).
+> Measured in December 2026 on Windows 11 Pro with default settings: cores not pinned, no
+> network tuning. Values are the median of 10 consecutive runs per mode.
+> Windows OWT is approximately 2.7× higher than Linux at the same hardware (bc64 P50: 27.1 vs 9.9 μs, TTY, pinned cores).
 > The Windows TCP loopback stack has higher per-message overhead than Linux.
-> No bimodal distribution – all 8 runs land in the same cluster.
+> No bimodal distribution – the P50 of every run stays within ±1.4 μs of the mode median.
+> Raw data: [`areg-latency-benchmark-win-20261207.csv`](./areg-latency-benchmark-win-20261207.csv).
 
 ---
 
@@ -298,7 +307,7 @@ consecutive cycles per mode, full process restart between modes (§2.1). `gnome-
 dataset (secondary): 8 consecutive runs, no restart between runs.
 All values in **μs**.
 
-### 5.1 Linux – Ubuntu 26.04 LTS (Performance mode, i7-13700H, 32 GB DDR4, pinned cores)
+### 5.1 Linux – Ubuntu 26.04 LTS (Performance mode, i7-13700H, 32 GB DDR5-5200, pinned cores)
 
 #### Bare TTY, restart-per-mode (current reference – lowest measured)
 
@@ -360,23 +369,28 @@ All values in **μs**.
 > The TTY Linux dataset (§2.1) is similarly tight at this mode: pp65536 P99 spread = 2.4 μs
 > across its 10 cycles.
 
-### 5.3 Windows 11 – i7-13700H, 32 GB DDR4
+### 5.3 Windows 11 – i7-13700H, 32 GB DDR5-5200
 
 | Mode    | Payload struct                | Request / Response total | Min   | P50   | P95   | P99   | Mean  |
 |---------|-------------------------------|--------------------------|-------|-------|-------|-------|-------|
-| pp0     | None                          | 140 / 148 B              | 63.0  | 81.9  | 84.6  | 104.9 | 81.9  |
-| pp32    | Latency32                     | 172 / 180 B              | 63.5  | 82.0  | 84.8  | 108.0 | 82.3  |
-| pp64    | Latency64                     | 204 / 212 B              | 64.0  | 82.5  | 85.2  | 107.8 | 82.5  |
-| pp128   | Latency128                    | 268 / 276 B              | 64.5  | 82.5  | 89.3  | 133.0 | 83.5  |
-| pp256   | Latency256                    | 396 / 404 B              | 64.5  | 82.5  | 85.0  | 108.8 | 82.5  |
-| pp512   | Latency512                    | 652 / 660 B              | 65.0  | 84.1  | 87.0  | 113.5 | 84.5  |
-| pp1024  | Lat64 + Lat128 + SharedBuffer | 1164 / 1172 B            | 65.3  | 83.0  | 85.8  | 112.5 | 83.5  |
-| pp4096  | Lat64 + Lat128 + SharedBuffer | 4236 / 4244 B            | 69.1  | 85.3  | 89.6  | 114.1 | 86.7  |
-| pp65536 | u64 + Lat128 + SharedBuffer   | 65676 / 65684 B          | 115.6 | 142.5 | 204.8 | 242.9 | 152.8 |
+| pp0     | None                          | 140 / 148 B              | 52.6  | 54.0  | 57.9  | 72.8  | 54.9  |
+| pp8     | Latency8                      | 148 / 156 B              | 52.9  | 54.1  | 56.8  | 69.9  | 54.8  |
+| pp16    | Latency16                     | 156 / 164 B              | 52.6  | 53.9  | 57.2  | 73.7  | 54.7  |
+| pp32    | Latency32                     | 172 / 180 B              | 52.7  | 54.0  | 56.4  | 68.3  | 54.7  |
+| pp64    | Latency64                     | 204 / 212 B              | 52.4  | 54.3  | 56.7  | 69.1  | 55.0  |
+| pp128   | Latency128                    | 268 / 276 B              | 53.5  | 54.9  | 59.5  | 80.1  | 56.1  |
+| pp512   | Latency512                    | 652 / 660 B              | 55.0  | 56.7  | 62.6  | 80.8  | 58.0  |
+| pp1024  | Lat64 + Lat128 + SharedBuffer | 1164 / 1172 B            | 54.5  | 55.8  | 60.3  | 78.4  | 56.8  |
+| pp4096  | Lat64 + Lat128 + SharedBuffer | 4236 / 4244 B            | 57.5  | 60.6  | 64.9  | 85.6  | 61.4  |
+| pp65536 | u64 + Lat128 + SharedBuffer   | 65676 / 65684 B          | 120.5 | 142.4 | 206.0 | 241.5 | 154.7 |
 
-> Windows RTT is approximately 4.2× higher than Linux at the same hardware (pp64 P50: 82.5 vs 19.5 μs, TTY, pinned cores).
-> No bimodal distribution – results are stable and predictable across all runs.
-> pp65536 shows higher tail (P99 242 μs) due to TCP segmentation overhead on the Windows loopback stack.
+> Measured in December 2026 on Windows 11 Pro with default settings: cores not pinned, no
+> network tuning. Values are the median of 10 consecutive runs per mode (20 for `pp8`).
+> Windows RTT is approximately 2.8× higher than Linux at the same hardware (pp64 P50: 54.3 vs 19.5 μs, TTY, pinned cores).
+> No bimodal distribution – up to 4 KB the P50 of every run stays within ±1.8 μs of the mode median.
+> pp65536 shows higher tail (P99 242 μs) and a wider run-to-run P50 spread (128–149 μs) due to
+> TCP segmentation overhead on the Windows loopback stack.
+> Raw data: [`areg-latency-benchmark-win-20261207.csv`](./areg-latency-benchmark-win-20261207.csv).
 
 ---
 
@@ -418,12 +432,14 @@ with the same TCP-segmentation jump at 65 KB (+20.2 μs from bc4096 to bc65536).
 
 ## 7. Throughput Results (23_pubdatarate)
 
-### 7.1 Linux – Ubuntu 26.04 LTS (Performance mode, i7-13700H, 32 GB DDR4)
+> Data rates are in decimal units: 1 GB/s = 10⁹ bytes per second, the unit `mtrouter`, `23_pubservice` and `23_pubclient` print. Figures measured before December 2026 were read from consoles that printed 2²⁰-byte megabytes and are converted here (× 1.048576).
+
+### 7.1 Linux – Ubuntu 26.04 LTS (Performance mode, i7-13700H, 32 GB DDR5-5200)
 
 | Metric        | Payload | Peak            | Sustained       |
 |---------------|---------|-----------------|-----------------|
 | Message rate  | ~0.5 KB | **~2.5M msg/s** | ~2.0M msg/s     |
-| Data rate     | ~3 MB   | **~8.0 GB/s**   | ~6.0–6.5 GB/s   |
+| Data rate     | ~3 MB   | **~8.4 GB/s**   | ~6.3–6.8 GB/s   |
 
 > Peak is the best short-run reading; sustained is the stable 5-minute rate.
 > Both measured under Ubuntu 26.04, **Performance** power mode, **cores not pinned**.
@@ -436,21 +452,94 @@ with the same TCP-segmentation jump at 65 KB (+20.2 μs from bc4096 to bc65536).
 | Metric | Payload | Sustained rate |
 |--------|---------|---------------|
 | Message rate | ~0.5 KB | **~2.5M msg/s** |
-| Data rate | ~3 MB | **~6.7–7.0 GB/s** |
+| Data rate | ~3 MB | **~7.0–7.3 GB/s** |
 
 Higher message rate than Linux (2.5M vs 2.0M sustained) due to LPDDR5 memory bandwidth
 and a consistently active CPU performance state on Apple Silicon.
 
-### 7.3 Windows 11 – i7-13700H, 32 GB DDR4
+### 7.3 Windows 11 – i7-13700H, 32 GB DDR5-5200
 
-| Metric        | Payload | Peak            | Sustained   |
-|---------------|---------|-----------------|-------------|
-| Message rate  | ~0.5 KB | **~2.5M msg/s** | ~1.8M msg/s ² |
-| Data rate     | ~3 MB   | **~3.0 GB/s**   | ~2.2 GB/s   |
+| Metric        | Payload | Peak            | Sustained       |
+|---------------|---------|-----------------|-----------------|
+| Message rate  | ~0.5 KB | **~3.7M msg/s** | **~2.4M msg/s** |
+| Data rate     | ~3 MB   | **~3.2 GB/s**   | **~2.4 GB/s**   |
 
-Message rate at small payloads declines over the first 2 minutes before stabilizing;
-Windows sustained data rate is approximately 2.7–3.0× lower than Linux sustained (2.2 vs 6.0–6.5 GB/s)
-due to higher per-message TCP overhead on the Windows loopback stack.
+Measured in December 2026 at the consumer, with default Windows settings: no network tuning,
+cores not pinned. Peak is the best one-second reading; sustained is the highest rate that held
+stable: 2.39 GB/s for 180 s and 2.44M msg/s for 240 s. See the two tables below and the
+[measurement rules](./08g-benchmark-measurement-rules.md#33-published-values).
+
+Windows sustained data rate is approximately 2.6–2.8× lower than Linux sustained (2.4 vs 6.3–6.8 GB/s).
+
+#### Data rate by channel count (December 2026)
+
+Provider settings `-w=1024 -h=1024 -l=1024 -t=25 -c=<N>`: one 1024×1024 frame per message,
+3,145,772 bytes per block. Each extra channel asks for 0.12 GB/s more. One test per setting.
+Rates are the bytes delivered to `23_pubclient` per second, recorded with
+`23_pubclient -f=auto`. 1 GB = 10⁹ bytes. Test lengths are rounded to the minute; the raw CSV
+holds the exact lengths and bytes per second.
+
+| `-c` | Target GB/s | Mean GB/s | % of target | Slowest 1 s | Fastest 1 s | CV %  | Msg/s mean | Run   | Verdict  |
+|------|-------------|-----------|-------------|-------------|-------------|-------|------------|-------|----------|
+| 19   | 2.28        | 2.28      | 100.0       | 2.26        | 2.30        | 0.19  | 725        | 180 s | stable   |
+| 20   | 2.40        | **2.39**  | **99.8**    | 2.27        | 2.45        | 1.04  | 761        | 180 s | stable   |
+| 21   | 2.52        | 2.28      | 90.4        | 1.79        | 2.55        | 11.53 | 724        | 120 s | variable |
+| 22   | 2.64        | 2.36      | 89.2        | 1.87        | 2.65        | 12.64 | 749        | 120 s | variable |
+| 23   | 2.76        | 2.26      | 81.8        | 1.88        | 2.77        | 14.85 | 718        | 120 s | variable |
+| 24   | 2.88        | 2.35      | 81.6        | 1.94        | 2.88        | 15.60 | 747        | 120 s | unstable |
+| 25   | 3.00        | 2.23      | 74.4        | 1.81        | 3.00        | 16.15 | 710        | 120 s | unstable |
+| 26   | 3.12        | 2.07      | 66.2        | 1.82        | 2.65        | 7.86  | 657        | 60 s  | variable |
+| 27   | 3.24        | 2.32      | 71.5        | 1.94        | 3.17        | 16.85 | 736        | 60 s  | unstable |
+| 28   | 3.36        | 2.36      | 70.3        | 2.01        | **3.18**    | 14.21 | 751        | 60 s  | variable |
+
+> **CV** is the coefficient of variation of the per-second rate: up to 5 % is `stable`,
+> up to 15 % `variable`, above that `unstable`.
+>
+> - ✅ **Up to 2.40 GB/s the consumer keeps up with the provider**: 2.28 GB/s at 100.0 % of the
+>   target and 2.39 GB/s at 99.8 %, each for 180 s with a CV of 1 % or less.
+> - 📈 **Above that the mean stops following the target**: it stays at 2.07–2.36 GB/s while the
+>   target rises to 3.36 GB/s, and the per-second rate swings more.
+> - ⚡ **Single seconds reach 3.00–3.18 GB/s** at `-c=25`, `-c=27` and `-c=28`; the slowest
+>   second of the same tests is 1.81–2.01 GB/s.
+> - 🟢 **No test had a second without data** (`stall_s` = 0 in all ten).
+> - The tests above 2.40 GB/s were stopped once the rate was clearly not going to recover
+>   (60–120 s); their figures describe that span only.
+> - The consumer does not count the message headers; at this block size they are under 0.01 % of
+>   the bytes, so the figures are comparable with the `mtrouter` figures of the other platforms.
+>
+> Raw data: [`areg-datarate-benchmark-win-20261207.csv`](./areg-datarate-benchmark-win-20261207.csv).
+
+#### Message rate by setting (December 2026)
+
+Provider settings `-w=128 -h=128 -l=1 -t=<T> -c=<N>`: one 128-pixel line per message,
+428 bytes per block. Each channel asks for 10⁹ / (128 × T) messages per second: 312.5K at
+`-t=25`. One test per setting, sorted by the asked rate. Rates are the messages delivered to
+`23_pubclient` per second, recorded with `23_pubclient -f=auto`. Test lengths are rounded to the
+minute; the raw CSV holds the exact lengths.
+
+| `-t` | `-c` | Target msg/s | Mean msg/s | % of target | Slowest 1 s | Fastest 1 s | CV %  | GB/s mean | Run   | Verdict  |
+|------|------|--------------|------------|-------------|-------------|-------------|-------|-----------|-------|----------|
+| 25   | 7    | 2.19M        | 2.18M      | 99.7        | 2.12M       | 2.18M       | 0.22  | 0.93      | 300 s | stable   |
+| 27   | 8    | 2.31M        | 2.30M      | 99.2        | 1.93M       | 2.32M       | 1.82  | 0.98      | 360 s | stable   |
+| 26   | 8    | 2.40M        | 2.40M      | 99.7        | 2.39M       | 2.41M       | 0.11  | 1.03      | 240 s | stable   |
+| 25   | 8    | 2.50M        | **2.44M**  | **97.8**    | 2.13M       | 2.51M       | 3.94  | 1.05      | 240 s | stable   |
+| 31   | 10   | 2.52M        | 2.47M      | 98.0        | 2.22M       | 2.72M       | 7.04  | 1.06      | 240 s | variable |
+| 25   | 9    | 2.81M        | 2.41M      | 85.6        | 2.17M       | 2.82M       | 7.86  | 1.03      | 180 s | variable |
+| 25   | 10   | 3.13M        | 2.53M      | 81.1        | 2.22M       | 3.12M       | 11.47 | 1.08      | 120 s | variable |
+| 25   | 11   | 3.44M        | 2.48M      | 72.2        | 2.06M       | 3.43M       | 14.20 | 1.06      | 60 s  | variable |
+| 25   | 12   | 3.75M        | 2.40M      | 63.9        | 2.11M       | **3.74M**   | 14.15 | 1.03      | 60 s  | variable |
+| 25   | 14   | 4.38M        | 2.48M      | 56.6        | 2.16M       | 3.44M       | 12.56 | 1.06      | 60 s  | variable |
+| 25   | 16   | 5.00M        | 2.70M      | 53.9        | 2.33M       | 3.53M       | 12.74 | 1.15      | 60 s  | variable |
+
+> - ✅ **Up to 2.5M msg/s the consumer keeps up with the provider**: four stable tests of 4 to
+>   6 minutes, 97.8–99.7 % of the target, the highest at **2.44M msg/s** (1.05 GB/s).
+> - 📈 **Above that the mean stops following the target**: it stays at 2.40–2.70M msg/s while
+>   the target rises to 5.0M msg/s, and every such test is `variable`.
+> - ⚡ **Single seconds reach 3.74M msg/s** at `-c=12`; the slowest second of the tests
+>   above 2.5M msg/s is 2.06–2.33M msg/s.
+> - 🟢 **No test had a second without data** (`stall_s` = 0 in all eleven).
+>
+> Raw data: [`areg-msgrate-benchmark-win-20261207.csv`](./areg-msgrate-benchmark-win-20261207.csv).
 
 ---
 
@@ -462,10 +551,11 @@ due to higher per-message TCP overhead on the Windows loopback stack.
 |------------------|-------------|-------------|-------------|-------------|-------------|
 | **Linux Ubuntu** ¹ | **9.6 μs** | **9.9 μs** | **10.1 μs** | **11.0 μs** | **9.9 μs** |
 | **macOS M3 Pro** | 21.6 μs     | 31.4 μs     | 37.8 μs     | 40.6 μs     | 31.6 μs     |
-| **Windows 11**   | 32.5 μs     | 40.3 μs     | 43.3 μs     | 60.0 μs     | 41.2 μs     |
+| **Windows 11** ² | 25.2 μs     | 27.1 μs     | 29.9 μs     | 35.6 μs     | 27.7 μs     |
 
 ¹ TTY dataset, restart-per-mode (§2.1) – the current reference. `gnome-terminal` dataset
 reads ~0.9–1.4 μs higher; see §4.1.
+² Measured in December 2026; see §4.3. Raw data: [`areg-latency-benchmark-win-20261207.csv`](./areg-latency-benchmark-win-20261207.csv).
 
 ### RTT Latency (pp64, 204+212 B)
 
@@ -473,31 +563,38 @@ reads ~0.9–1.4 μs higher; see §4.1.
 |------------------|-------------|-------------|-------------|-------------|
 | **Linux Ubuntu** ¹ | **19.1 μs** | **19.5 μs** | **20.1 μs** | **20.9 μs** |
 | **macOS M3 Pro** | 46.0 μs     | 62.5 μs     | 74.6 μs     | 78.3 μs     |
-| **Windows 11**   | 64.0 μs     | 82.5 μs     | 85.2 μs     | 107.8 μs    |
+| **Windows 11** ² | 52.4 μs     | 54.3 μs     | 56.7 μs     | 69.1 μs     |
 
 ¹ TTY dataset, restart-per-mode (§2.1) – the current reference.
+² Measured in December 2026; see §5.3. Raw data: [`areg-latency-benchmark-win-20261207.csv`](./areg-latency-benchmark-win-20261207.csv).
 
 ### Throughput
 
 | Platform         | Msg/s peak | Msg/s sustained | Data rate peak | Data rate sustained |
 |------------------|------------|-----------------|----------------|---------------------|
-| **Linux Ubuntu** | ~2.5M      | ~2.0M           | **~8.0 GB/s**  | ~6.0–6.5 GB/s     |
-| **macOS M3 Pro** | **~3.0M**  | **~2.5M**       | ~7.0 GB/s      | **~6.5 GB/s**       |
-| **Windows 11**   | ~2.5M      | ~1.8M           | ~3.0 GB/s      | ~2.2 GB/s           |
+| **Linux Ubuntu** | ~2.5M      | ~2.0M           | **~8.4 GB/s**  | ~6.3–6.8 GB/s     |
+| **macOS M3 Pro** | ~3.0M      | **~2.5M**       | ~7.3 GB/s      | **~6.8 GB/s**       |
+| **Windows 11** ³ | **~3.7M**  | ~2.4M           | ~3.2 GB/s      | ~2.4 GB/s           |
+
+Decimal units, 1 GB = 10⁹ bytes; earlier figures converted, see §7.
+³ Measured in December 2026 at the consumer, default settings; see §7.3. Raw data:
+[data rate](./areg-datarate-benchmark-win-20261207.csv), [message rate](./areg-msgrate-benchmark-win-20261207.csv).
 
 ### Platform Profiles
 
 **Linux** (TTY, pinned cores) offers the lowest OWT Min and RTT Min latency (9.6 μs / 19.1 μs),
 the lowest P99 of all three platforms (11.0 μs bc64 OWT), and the
-highest peak data rate and message rate of all three platforms (unpinned, see §2.1).
+highest peak data rate of all three platforms (unpinned, see §2.1).
 
 **macOS M3 Pro** offers the highest confirmed *sustained* message rate (2.5M msg/s) versus
 Linux's 2.0M. The higher P50 latency vs Linux reflects macOS TCP stack per-packet overhead;
 macOS was not re-tested with core pinning.
 
-**Windows 11** has the highest OWT and RTT latency and the lowest *sustained* data rate.
-Sustained throughput is stable at ~2.2 GB/s; peak readings now reach ~3.0 GB/s / ~2.5M msg/s.
-Message rate declines over time on long runs. Suitable for Windows-native production deployments.
+**Windows 11** has the highest OWT Min and RTT Min latency (25.2 μs / 52.4 μs) and the lowest *sustained* data rate,
+measured with default settings and no network tuning.
+The data rate holds 2.39 GB/s stable; asking for more does not lift the mean (2.07–2.36 GB/s),
+with single seconds up to 3.18 GB/s. The message rate holds 2.44M msg/s stable for 4 minutes,
+with single seconds up to 3.74M msg/s. Suitable for Windows-native production deployments.
 
 ---
 
@@ -505,6 +602,7 @@ Message rate declines over time on long runs. Suitable for Windows-native produc
 
 The following comparisons use **only publicly available, measured benchmark data**.
 All areg-sdk numbers above include full service dispatch, routing, serialization, and deserialization.
+A comparison that uses only figures measured on Windows is in [areg-sdk on Windows](./08h-areg-windows-comparison.md).
 
 ### 9.1 ZeroMQ, NanoMsg, NNG – TCP Loopback
 
@@ -701,13 +799,19 @@ with both message size and available memory bandwidth.
 
 ## 11. Reproducing the Results
 
+Measure with the [Benchmark Measurement Rules](./08g-benchmark-measurement-rules.md): the same settings, the same
+procedure and the same statistics on Linux, Windows and macOS. The commands below are a short start.
+
 ### 30_publatency – Latency
 
-Two raw datasets are published, reflecting the two environments in §2.1:
+Two raw Linux datasets are published, reflecting the two environments in §2.1:
 → **[areg-latency-benchmark-20260705.csv](./areg-latency-benchmark-20260705.csv)** (bare TTY, current reference)
 → **[areg-latency-benchmark-20260629.txt](./areg-latency-benchmark-20260629.txt)** (gnome-terminal, earlier baseline)
 
-Both include the exact `taskset` commands used.
+Windows raw dataset:
+→ **[areg-latency-benchmark-win-20261207.csv](./areg-latency-benchmark-win-20261207.csv)** (Windows 11, December 2026)
+
+The two Linux datasets include the exact `taskset` commands used.
 
 Start three processes in order. On Linux, pin each to a dedicated physical core
 (not hyperthread siblings) to match the published Linux numbers. For the lowest published
@@ -747,10 +851,24 @@ Results appear in a scrolling table of the last 8 runs.
 
 ### 23_pubdatarate – Throughput
 
+Windows raw datasets (Windows 11, December 2026):
+→ **[areg-datarate-benchmark-win-20261207.csv](./areg-datarate-benchmark-win-20261207.csv)** (data rate, `-w=1024 -h=1024 -l=1024 -t=25`, `-c=19` to `-c=28`)
+→ **[areg-msgrate-benchmark-win-20261207.csv](./areg-msgrate-benchmark-win-20261207.csv)** (message rate, `-w=128 -h=128 -l=1`, `-t=25` to `-t=31`, `-c=7` to `-c=16`)
+
 ```bash
 # Terminal 1: mtrouter
 # Terminal 2: 23_pubclient.elf
 # Terminal 3: 23_pubservice.elf
+```
+
+To record the rates the consumer receives into CSV files, as in the Windows dataset, start
+the consumer with `-f=auto`: every provider setting gets a file of its own,
+`<YYYYmmdd>-datarate-<W>x<H>-l<L>-t<T>-c<C>.csv`. The columns are described in
+[Recording the Rates to a File](./../../examples/23_pubdatarate/ReadMe.md#recording-the-rates-to-a-file).
+
+```bash
+.\23_pubclient.exe -f=auto
+.\23_pubservice.exe -w=1024 -h=1024 -l=1024 -t=25 -c=20 -s
 ```
 
 In the provider console, configure then start:
@@ -759,16 +877,19 @@ In the provider console, configure then start:
 # ~3 MB messages, data rate
 -w=1024 -h=1024 -l=1024 -t=25 -c=55
 -s
-# Read mtrouter console for network-layer throughput
-# Run for 5+ minutes for sustained figure; read mtrouter before stopping
+# Run each setting for at least 125 s; the consumer's CSV files hold the result
 -p
+# 428-byte messages, message rate: keep -w -h -l, tune -t and -c
+-w=128 -h=128 -l=1 -t=25 -c=8
+-s
 ```
 
-Watch `mtrouter` output – it shows the highest-accuracy throughput signal
-(raw bytes at the socket boundary, both directions).
+The published sustained and peak rates are computed from the consumer's CSV files, as the
+[rules](./08g-benchmark-measurement-rules.md#33-published-values) describe; the consoles are for watching the run.
 
 ---
 
 *Measurements taken June 2026 (`gnome-terminal` dataset) and July 2026 (bare TTY dataset, current reference – see §2.1).*
+*Windows latency, data rate and message rate measured December 2026, default settings.*
 *areg-sdk build: Release, `AREG_LOGGING=OFF`.*
 *All latency values: TCP loopback (127.0.0.1) only. No cross-machine data.*

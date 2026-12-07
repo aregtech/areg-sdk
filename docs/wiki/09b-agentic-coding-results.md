@@ -47,7 +47,7 @@ After the agent finished, hidden probes it never saw checked the application:
 - a program left **alone** gives up within the task's 20-second limit;
 - when one side is **killed mid-run**, the other exits non-zero;
 - **no busy-waiting**: under half a CPU core over a normal run. Most applications used about
-  0.01-0.03 cores; the camera, which streams 2.6 MiB frames, 0.18-0.42;
+  0.01-0.03 cores; the camera, which streams 2.7 MB frames, 0.18-0.42;
 - the task's **number of programs**, and **every step line** the task asks for printed.
 
 ### Results per agent and task

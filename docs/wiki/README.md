@@ -202,6 +202,8 @@ Areg SDK is built on a performance mandate: **latency, throughput, stability, an
 - **[areg-sdk Framework Rankings](./08d-areg-framework-rankings.md)** – Competitive position across latency, message rate, and data rate versus all known frameworks with cited sources.
 - **[Embedded Ready](./08e-embedded-ready.md)** – What "embedded ready" means for areg-sdk: measured flash and RAM footprint, the supported Embedded Linux target classes, and where the line is.
 - **[Coverage exclusions](./08f-coverage-exclusions.md)** – The few framework lines left out of the coverage count, and why.
+- **[areg-sdk on Windows](./08h-areg-windows-comparison.md)** – Windows-only comparison with Cyclone DDS, ZeroMQ, NNG and gRPC over network transports, with the test machine and estimates for other PCs.
+- **[Benchmark Measurement Rules](./08g-benchmark-measurement-rules.md)** – One method for latency, message rate and data rate on every platform: settings, procedure, statistics, units and raw data files.
 
 > 📁 *Prefix note:* These files use the `08` prefix alongside examples, since benchmarks run via examples 23 and 30. If additional benchmark documents are added, a dedicated `10` prefix is recommended (`09` is agentic coding).
 
@@ -262,7 +264,7 @@ Areg SDK is built on a performance mandate: **latency, throughput, stability, an
 → **[CMake Troubleshooting](./07b-troubleshooting-cmake-linux-builds.md)** (build issues)
 
 ### ...increase message and data streaming
-→ **[Low-Latency TCP Tuning](./07d-troubleshooting-network-tunning.md)** (GBytes data and 1M messages per second)  
+→ **[Low-Latency TCP Tuning](./07d-troubleshooting-network-tunning.md)** (GB/s data rates and 1M messages per second)  
 
 ### ...measure or validate performance
 → **[Performance Benchmarks](./08b-areg-sdk-performance-benchmarks.md)** – latency and throughput data with methodology  

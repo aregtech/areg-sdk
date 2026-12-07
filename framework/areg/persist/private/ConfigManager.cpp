@@ -1422,14 +1422,14 @@ uint32_t ConfigManager::network_cache(const String& module, const String& connec
     {
         const Property* prop = _get_module_property(mWritableProperties, mReadonlyProperties, key.section, mod, transport, key.position, confKey);
         if ((prop != nullptr) && (prop->value().as_integer() > 0))
-            return static_cast<uint32_t>(prop->value().as_integer()) * areg::ONE_KILOBYTE;
+            return static_cast<uint32_t>(prop->value().as_integer()) * areg::ONE_KIB;
     }
 
     // Step 2: wildcard "*" entry
     {
         const Property* prop = _get_all_modules_property(mReadonlyProperties, key.section, transport, key.position, confKey);
         if ((prop != nullptr) && (prop->value().as_integer() > 0))
-            return static_cast<uint32_t>(prop->value().as_integer()) * areg::ONE_KILOBYTE;
+            return static_cast<uint32_t>(prop->value().as_integer()) * areg::ONE_KIB;
     }
 
     // Step 3: compile-time default

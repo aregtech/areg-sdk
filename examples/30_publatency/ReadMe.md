@@ -116,8 +116,7 @@ stuck. An unattended run can therefore never wait for ever.
 > [!IMPORTANT]
 > Headless is also the **more accurate** way to measure. With the console, both applications
 > repaint the screen and run a display thread once per second, next to the very messages that
-> are being timed. Measured on WSL2, `bc64` reports about 113 us with the console and about
-> 80 us without it. Never compare a number taken with the console against one taken without.
+> are being timed. Never compare a number taken with the console against one taken without.
 
 To run it as part of the example test suite, together with example 31:
 
@@ -231,6 +230,7 @@ all modes of the day in one file:
 
 **For numbers that can be compared:** use the same `-c` and `-w` on both sides, restart all three
 processes before changing the mode, and never compare a headless number with a console number.
+Published figures follow the [Benchmark Measurement Rules](../../docs/wiki/08g-benchmark-measurement-rules.md).
 
 ### Saving the Results
 
@@ -346,6 +346,7 @@ is measured in every RTT sample.
 > Raw data behind these numbers:
 > → **[areg-latency-benchmark-20260705.csv](../../docs/wiki/areg-latency-benchmark-20260705.csv)** (bare TTY, current reference)
 > → **[areg-latency-benchmark-20260629.txt](../../docs/wiki/areg-latency-benchmark-20260629.txt)** (`gnome-terminal`, earlier round, 8 runs, no restart between runs)
+> → **[areg-latency-benchmark-win-20261207.csv](../../docs/wiki/areg-latency-benchmark-win-20261207.csv)** (Windows 11, December 2026)
 >
 > Full methodology, timestamp placement, and interpretation:
 > → **[areg-sdk Performance Benchmarks](../../docs/wiki/08b-areg-sdk-performance-benchmarks.md)**
@@ -360,12 +361,13 @@ is measured in every RTT sample.
 |:---------|:-------:|:-------:|:-------:|:-------:|:-------:|
 | **Linux** ¹ | **9.6 μs** | **~9.9 μs** | **19.1 μs** | **~19.6 μs** | ~20.9 μs |
 | **macOS M3 Pro** | 21.6 μs | 31.4 μs | 46.0 μs | 62.5 μs | 78.3 μs |
-| **Windows 11** | 32.5 μs | 40.3 μs | 64.0 μs | 82.5 μs | 107.8 μs |
+| **Windows 11** ² | 25.2 μs | 27.1 μs | 52.4 μs | 54.3 μs | 69.1 μs |
 
-> ¹ Same i7-13700H / 32 GB DDR4 laptop as Windows, Ubuntu 26.04, **Performance** power mode,
+> ¹ Same i7-13700H / 32 GB DDR5-5200 laptop as Windows, Ubuntu 26.04, **Performance** power mode,
 > bare TTY, cores pinned via `taskset`. The single lowest sample observed to date is 9.14 μs
 > (OWT) / 18.34 μs (RTT). A `gnome-terminal` desktop session reads ~0.9–1.4 μs higher; not
 > pinning cores at all adds a further ~2–4 μs on top of either dataset.
+> ² Measured in December 2026, Windows 11 Pro with default settings, same i7-13700H / 32 GB DDR5-5200 laptop.
 > macOS: Apple M3 Pro, 32 GB LPDDR5. All three platforms tested on native SSD.
 >
 > Latency is **payload-insensitive up to 4 KB**: Linux Min increases only 1.0 μs over a
@@ -376,7 +378,7 @@ is measured in every RTT sample.
 
 ---
 
-### Linux – Ubuntu 26.04, Intel i7-13700H (mobile), 32 GB DDR4
+### Linux – Ubuntu 26.04, Intel i7-13700H (mobile), 32 GB DDR5-5200
 
 > **Performance** power mode, bare TTY (no desktop GUI), cores pinned via `taskset`, all
 > three processes restarted before each mode switch. Values are averages across 10
@@ -421,36 +423,41 @@ is measured in every RTT sample.
 
 ---
 
-### Windows 11 – Intel i7-13700H (mobile), 32 GB DDR4
+### Windows 11 – Intel i7-13700H (mobile), 32 GB DDR5-5200
 
-> Native SSD install. Results are stable – no bimodal distribution.
+> Native SSD install, measured in December 2026 with default settings. Results are stable – no bimodal distribution.
+> Cores not pinned, no network tuning. Values are the median of 10 runs per mode (20 for `pp8`). Raw data:
+> [areg-latency-benchmark-win-20261207.csv](../../docs/wiki/areg-latency-benchmark-win-20261207.csv).
 
 #### Ping-Pong RTT (μs)
 
 | Mode      | Total msg size       | Min    | P50    | P95    | P99    | Mean   |
 |:----------|:--------------------:|:------:|:------:|:------:|:------:|:------:|
-| `pp0`     | 140 / 148 B          | 63.0   | 81.9   | 84.6   | 104.9  | 81.9   |
-| `pp32`    | 172 / 180 B          | 63.5   | 82.0   | 84.8   | 108.0  | 82.3   |
-| `pp64`    | 204 / 212 B          | 64.0   | 82.5   | 85.2   | 107.8  | 82.5   |
-| `pp128`   | 268 / 276 B          | 64.5   | 82.5   | 89.3   | 133.0  | 83.5   |
-| `pp256`   | 396 / 404 B          | 64.5   | 82.5   | 85.0   | 108.8  | 82.5   |
-| `pp512`   | 652 / 660 B          | 65.0   | 84.1   | 87.0   | 113.5  | 84.5   |
-| `pp1024`  | 1 164 / 1 172 B      | 65.3   | 83.0   | 85.8   | 112.5  | 83.5   |
-| `pp4096`  | 4 236 / 4 244 B      | 69.1   | 85.3   | 89.6   | 114.1  | 86.7   |
-| `pp65536` | 65 676 / 65 684 B    | 115.6  | 142.5  | 204.8  | 242.9  | 152.8  |
+| `pp0`     | 140 / 148 B          | 52.6   | 54.0   | 57.9   | 72.8   | 54.9   |
+| `pp8`     | 148 / 156 B          | 52.9   | 54.1   | 56.8   | 69.9   | 54.8   |
+| `pp16`    | 156 / 164 B          | 52.6   | 53.9   | 57.2   | 73.7   | 54.7   |
+| `pp32`    | 172 / 180 B          | 52.7   | 54.0   | 56.4   | 68.3   | 54.7   |
+| `pp64`    | 204 / 212 B          | 52.4   | 54.3   | 56.7   | 69.1   | 55.0   |
+| `pp128`   | 268 / 276 B          | 53.5   | 54.9   | 59.5   | 80.1   | 56.1   |
+| `pp512`   | 652 / 660 B          | 55.0   | 56.7   | 62.6   | 80.8   | 58.0   |
+| `pp1024`  | 1 164 / 1 172 B      | 54.5   | 55.8   | 60.3   | 78.4   | 56.8   |
+| `pp4096`  | 4 236 / 4 244 B      | 57.5   | 60.6   | 64.9   | 85.6   | 61.4   |
+| `pp65536` | 65 676 / 65 684 B    | 120.5  | 142.4  | 206.0  | 241.5  | 154.7  |
 
 #### Broadcast One-Way (μs)
 
 | Mode      | Total msg size | Min    | P50    | P95    | P99    | Mean   |
 |:----------|:--------------:|:------:|:------:|:------:|:------:|:------:|
-| `bc0`     | 140 B          | 32.0   | 39.5   | 41.9   | 57.1   | 40.1   |
-| `bc64`    | 204 B          | 32.5   | 40.3   | 43.3   | 60.0   | 41.2   |
-| `bc128`   | 268 B          | 33.0   | 40.5   | 43.5   | 53.6   | 40.5   |
-| `bc256`   | 396 B          | 33.4   | 41.6   | 46.3   | 72.0   | 42.2   |
-| `bc512`   | 652 B          | 33.5   | 41.4   | 46.0   | 68.6   | 42.0   |
-| `bc1024`  | 1 164 B        | 33.8   | 41.8   | 45.8   | 60.4   | 42.9   |
-| `bc4096`  | 4 236 B        | 36.4   | 46.7   | 49.8   | 67.4   | 46.1   |
-| `bc65536` | 65 676 B       | 57.6   | 72.8   | 76.9   | 104.3  | 73.7   |
+| `bc0`     | 140 B          | 25.7   | 27.3   | 29.2   | 36.4   | 27.6   |
+| `bc8`     | 148 B          | 25.6   | 27.1   | 28.8   | 36.0   | 27.4   |
+| `bc16`    | 156 B          | 24.7   | 26.9   | 28.6   | 34.8   | 27.6   |
+| `bc32`    | 172 B          | 25.1   | 27.2   | 28.5   | 34.0   | 27.6   |
+| `bc64`    | 204 B          | 25.2   | 27.1   | 29.9   | 35.6   | 27.7   |
+| `bc128`   | 268 B          | 26.1   | 27.7   | 29.2   | 35.6   | 27.9   |
+| `bc512`   | 652 B          | 26.6   | 28.0   | 29.7   | 36.3   | 28.3   |
+| `bc1024`  | 1 164 B        | 25.8   | 27.9   | 29.4   | 35.5   | 28.3   |
+| `bc4096`  | 4 236 B        | 28.2   | 30.8   | 33.4   | 43.2   | 31.1   |
+| `bc65536` | 65 676 B       | 56.9   | 59.2   | 66.9   | 89.9   | 60.9   |
 
 ---
 
@@ -527,7 +534,7 @@ Timestamps are taken **before serialization** (sender) and **after deserializati
 |:----------|:---------:|:---------:|:------:|:-------|
 | **areg-sdk** | TCP, 2-hop broker (Linux, bare TTY, pinned) | OWT **9.6 μs** Min / **~9.9 μs** P50 | Full: serialization + routing + dispatch | Measured – this example |
 | **areg-sdk** | TCP, 2-hop broker (Linux, bare TTY, pinned) | RTT **19.1 μs** Min / **~19.6 μs** P50 | Full: broker + dispatch + thread affinity | Measured – this example |
-| **areg-sdk** | TCP, 2-hop broker (Windows) | RTT **82.5 μs** P50 | Full: broker + dispatch + thread affinity | Measured – this example |
+| **areg-sdk** | TCP, 2-hop broker (Windows) | RTT **54.3 μs** P50 | Full: broker + dispatch + thread affinity | Measured – this example |
 | **areg-sdk** | TCP, 2-hop broker (macOS M3) | RTT **62.5 μs** P50 | Full: broker + dispatch + thread affinity | Measured – this example |
 | NanoMsg | TCP, direct (Linux) | OWT **18.0 μs** Min / **21.9 μs** Avg | Raw transport, no dispatch | [Hitachi Energy, arXiv:2508.07934v1](https://arxiv.org/abs/2508.07934) |
 | ZMQ | TCP, direct (Linux) | OWT **22.0 μs** Min / **27.5 μs** Avg | Raw transport, no dispatch | [Hitachi Energy, arXiv:2508.07934v1](https://arxiv.org/abs/2508.07934) |
@@ -546,7 +553,8 @@ Timestamps are taken **before serialization** (sender) and **after deserializati
 >
 > Raw output of these exact runs:
 > [areg-latency-benchmark-20260705.csv](../../docs/wiki/areg-latency-benchmark-20260705.csv) (bare TTY, current) ·
-> [areg-latency-benchmark-20260629.txt](../../docs/wiki/areg-latency-benchmark-20260629.txt) (`gnome-terminal`, earlier round)
+> [areg-latency-benchmark-20260629.txt](../../docs/wiki/areg-latency-benchmark-20260629.txt) (`gnome-terminal`, earlier round) ·
+> [areg-latency-benchmark-win-20261207.csv](../../docs/wiki/areg-latency-benchmark-win-20261207.csv) (Windows)
 >
 > For the full competitive analysis, see:
 > → **[areg-sdk vs ZMQ / NanoMsg / NNG](../../docs/wiki/08c-areg-vs-hitachi-benchmark.md)**

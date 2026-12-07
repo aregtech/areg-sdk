@@ -36,7 +36,7 @@ No cross-machine or real-network numbers appear anywhere in this document.
 
 | Parameter | Value |
 |-----------|-------|
-| Hardware | Lenovo ThinkBook 16 G6, i7-13700H mobile (14C/20T, 5.0 GHz P-core boost), 32 GB DDR4 |
+| Hardware | Lenovo ThinkBook 16 G6, i7-13700H mobile (14C/20T, ~4.8 GHz P-core boost measured, 5.0 GHz rated), 32 GB DDR5-5200 |
 | OS tested | Ubuntu 26.04 LTS (`Performance` power mode) / Windows 11 (native SSD) / macOS M3 Pro (native) |
 | Core isolation | Pinned via `taskset` (not kernel-isolated) |
 | Terminal | Bare TTY, no desktop session (primary dataset, this document); `gnome-terminal` desktop session (secondary dataset, ~0.9–1.4 μs higher) – see [08b §2.1](./08b-areg-sdk-performance-benchmarks.md#21-measurement-environment-terminal-restart-protocol-and-absolute-floor) |
@@ -142,7 +142,7 @@ typed, field-by-field serialization, not a flat buffer.
 
 | Factor | Competitors | areg-sdk | Impact on areg |
 |--------|-------------|---------|----------------|
-| CPU boost clock | 4.2 GHz | 5.0 GHz | areg slight advantage |
+| CPU boost clock | 4.2 GHz | ~4.8 GHz measured (5.0 GHz rated) | areg slight advantage |
 | Core isolation | Yes (kernel isolcpus) | Pinned via `taskset` (not kernel-isolated) | reduced but not eliminated scheduling exposure |
 | Power / OS state | Native SSD | Native SSD; `Performance` power mode (Linux) | comparable |
 | Send rate | T=1000 μs (1 msg/ms) | Natural rate (~5–50K msg/s) | Higher scheduling exposure |
@@ -275,7 +275,7 @@ for why the two datasets differ.
 Full round-trip: Consumer → mtrouter → Provider → mtrouter → Consumer (4 TCP hops).
 Both sides fully processed: serialize, dispatch, method call, response.
 
-### Linux (Ubuntu 26.04, `Performance` power mode, i7-13700H, DDR4, bare TTY, pinned cores)
+### Linux (Ubuntu 26.04, `Performance` power mode, i7-13700H, DDR5-5200, bare TTY, pinned cores)
 
 | Mode | Total size | Min | P50 | P95 | P99 | Mean |
 |------|-----------|-----|-----|-----|-----|------|
@@ -377,7 +377,7 @@ NanoMsg comparison (T=1000 μs): 1 KB → 4 KB: +1.3 μs (+7%). areg: +0.6 μs (
 > reference rates at all three sizes.
 >
 > **The actual throughput ceiling is measured separately**, in the dedicated `23_pubdatarate`
-> benchmark with parallel channels: up to **~8.0 GB/s** and **~2.5M msg/s** on the same Linux
+> benchmark with parallel channels: up to **~8.4 GB/s** and **~2.5M msg/s** on the same Linux
 > hardware (Performance power mode, cores **not** pinned) – see
 > [areg-sdk Performance Benchmarks](./08b-areg-sdk-performance-benchmarks.md).
 > Pinning cores for the latency measurements above (as this document's numbers use) costs
@@ -390,7 +390,8 @@ NanoMsg comparison (T=1000 μs): 1 KB → 4 KB: +1.3 μs (+7%). areg: +0.6 μs (
 
 ## 10. Platform Analysis – areg-sdk Across Three Platforms
 
-Tested on same hardware (i7-13700H, DDR4) for Windows and Linux.
+Tested on same hardware (i7-13700H, DDR5-5200) for Windows and Linux.
+Raw data: [Linux](./areg-latency-benchmark-20260705.csv), [Windows](./areg-latency-benchmark-win-20261207.csv).
 macOS on MacBook Pro M3 Pro, LPDDR5.
 
 ### 10.1 OWT Latency by Platform (bc64, 204 B)
@@ -399,7 +400,7 @@ macOS on MacBook Pro M3 Pro, LPDDR5.
 |----------|----|-----|-----|-----|-----|------|-------|
 | **Linux Ubuntu** | `Performance` mode, bare TTY, pinned cores | **9.4–10.1** | **9.7–10.4** | **9.8–11.1** | **10.8–11.6** | **9.7–10.5** | Min and P50 are stable across cycles. |
 | **macOS M3 Pro** | Native LPDDR5 | 21.6 | 31.4 | 37.8 | 40.6 | 31.6 | Excellent consistency |
-| **Windows 11** | Native SSD | ~32 | ~40 | ~44 | ~47–64 | ~41 | Stable |
+| **Windows 11** | Native SSD, default settings, December 2026 | 25.2 | 27.1 | 29.9 | 35.6 | 27.7 | Stable |
 
 ### 10.2 RTT Latency by Platform (pp64, 204+212 B)
 
@@ -407,22 +408,26 @@ macOS on MacBook Pro M3 Pro, LPDDR5.
 |----------|-----|-----|-----|-----|------|
 | **Linux** (`Performance` mode, bare TTY, pinned cores) | **19.1 μs** | **19.5 μs** | **20.1 μs** | **20.9 μs** | **19.6 μs** |
 | **macOS M3 Pro** | 46.0 μs | 62.5 μs | 74.6 μs | 78.3 μs | 62.9 μs |
-| **Windows 11** | ~64 μs | ~83 μs | ~86 μs | ~108 μs | ~83 μs |
+| **Windows 11** (December 2026) | 52.4 μs | 54.3 μs | 56.7 μs | 69.1 μs | 55.0 μs |
 
 ### 10.3 Throughput by Platform
 
 | Platform | Msg/s peak | Msg/s sustained | Data rate peak | Data rate sustained |
 |----------|------------|----------------|----------------|--------------------|
-| **macOS M3 Pro** | – | **~2.5M** | – | **~6.7–7.0 GB/s** |
-| **Linux Ubuntu 26.04** | **~2.5M** | ~2.0M | **~8.0 GB/s** | ~6.0–6.5 GB/s |
-| **Windows 11** | ~2.8M | ~1.1M | ~3.0 GB/s | ~2.5 GB/s |
+| **macOS M3 Pro** | – | **~2.5M** | – | **~7.0–7.3 GB/s** |
+| **Linux Ubuntu 26.04** | ~2.5M | ~2.0M | **~8.4 GB/s** | ~6.3–6.8 GB/s |
+| **Windows 11** ¹ | **~3.7M** | ~2.4M | ~3.2 GB/s | ~2.4 GB/s |
+
+Decimal units, 1 GB = 10⁹ bytes. Linux and macOS figures were read in 2²⁰-byte megabytes and are converted (× 1.048576).
+¹ Measured in December 2026 at the consumer with default settings: 2.39 GB/s stable for 180 s and 2.44M msg/s stable for 240 s;
+peak = best one-second reading. Raw CSV: [data rate](./areg-datarate-benchmark-win-20261207.csv), [message rate](./areg-msgrate-benchmark-win-20261207.csv).
 
 ### 10.4 Platform Profiles
 
 **Linux (Ubuntu 26.04, `Performance` power mode, bare TTY, pinned cores):**
 - Strongest latency: Min 9.6 μs, P50 9.9 μs – fastest single-message delivery
 - P99 (11.0 μs) now the lowest of all three platforms, well below macOS (40.6 μs)
-- Highest peak throughput of all three platforms: ~8.0 GB/s / ~2.5M msg/s (unpinned; §2.2)
+- Highest peak data rate of all three platforms: ~8.4 GB/s (unpinned; §2.2)
 - Best for: latency-critical applications, maximum responsiveness
 
 **macOS M3 Pro (LPDDR5, native):**
@@ -431,25 +436,26 @@ macOS on MacBook Pro M3 Pro, LPDDR5.
 - Highest confirmed *sustained* message rate: 2.5M msg/s vs 2.0M on Linux
 - Best for: real-time systems requiring guaranteed latency bounds; high-throughput pipelines
 
-**Windows 11 (native SSD):**
-- Highest latency (P50 ~40 μs OWT, ~83 μs RTT)
+**Windows 11 (native SSD, default settings, no network tuning):**
+- Highest Min latency (25.2 μs OWT, 52.4 μs RTT); P50 27.1 μs OWT, 54.3 μs RTT
 - Stable and predictable – no bimodal distribution
-- Lowest *sustained* data rate (2.5 GB/s) vs 6.0–7.0 GB/s on Linux/macOS; peak now reaches 3.0 GB/s / 2.8M msg/s
+- Lowest *sustained* data rate (2.4 GB/s stable) vs 6.3–7.3 GB/s on Linux/macOS; peak reaches 3.2 GB/s
+- Message rate 2.4M msg/s sustained, single seconds up to 3.7M msg/s
 - Best for: Windows-native production deployments; development and testing
 
 ### 10.5 Platform Comparison vs Competitors
 
 | Comparison | Linux | macOS M3 | Windows |
 |------------|-------|----------|---------|
-| vs NanoMsg TCP Min (18.0 μs) | **wins −8.4 μs** | **loses +3.6 μs** | **loses +14 μs** |
-| vs NanoMsg TCP Avg (21.9 μs) | **wins −12.0 μs** | **loses +9.7 μs** | **loses +18 μs** |
-| vs ZMQ TCP Avg (27.5 μs) | **wins −17.6 μs** | **loses +4.1 μs** | **loses +12.5 μs** |
-| vs NNG TCP Avg (34.9 μs) | **wins −25.0 μs** | **wins −3.3 μs** | **wins −5.1 μs** |
+| vs NanoMsg TCP Min (18.0 μs) | **wins −8.4 μs** | **loses +3.6 μs** | **loses +7.2 μs** |
+| vs NanoMsg TCP Avg (21.9 μs) | **wins −12.0 μs** | **loses +9.7 μs** | **loses +5.8 μs** |
+| vs ZMQ TCP Avg (27.5 μs) | **wins −17.6 μs** | **loses +4.1 μs** | **ties +0.2 μs** |
+| vs NNG TCP Avg (34.9 μs) | **wins −25.0 μs** | **wins −3.3 μs** | **wins −7.2 μs** |
 
 Linux areg-sdk (bare TTY, pinned cores) beats all three competitors at all metrics, by the
 widest margin measured to date.
 macOS M3 areg-sdk beats ZMQ and NNG; is close to NanoMsg.
-Windows areg-sdk beats NNG; is slower than ZMQ and NanoMsg.
+Windows areg-sdk beats NNG, is on par with ZMQ and is slower than NanoMsg.
 
 ---
 
@@ -485,9 +491,11 @@ The following claims are directly supported by measured data:
 |------|--------|
 | Competitor latency / IPC data | arXiv:2508.07934v1, CSV: github.com/hitachienergy/messaging-libraries-benchmark |
 | Competitor architecture | utils.c, source: github.com/hitachienergy/messaging-libraries-benchmark |
-| areg-sdk Linux latency (primary, this document) | Measured July 2026, i7-13700H, 32 GB DDR4, Ubuntu 26.04, `Performance` power mode, bare TTY, pinned cores via `taskset`, restart before each mode switch – [raw CSV](./areg-latency-benchmark-20260705.csv) |
+| areg-sdk Linux latency (primary, this document) | Measured July 2026, i7-13700H, 32 GB DDR5-5200, Ubuntu 26.04, `Performance` power mode, bare TTY, pinned cores via `taskset`, restart before each mode switch – [raw CSV](./areg-latency-benchmark-20260705.csv) |
 | areg-sdk Linux latency (secondary, earlier round) | Measured June 2026, same hardware, `gnome-terminal` desktop session, pinned cores, no restart – [raw output](./areg-latency-benchmark-20260629.txt) |
-| areg-sdk Windows latency | Measured June 2026, i7-13700H, 32 GB DDR4, Windows 11 SSD |
+| areg-sdk Windows latency | Measured December 2026, i7-13700H, 32 GB DDR5-5200, Windows 11 SSD, default settings – [raw CSV](./areg-latency-benchmark-win-20261207.csv) |
+| areg-sdk Windows data rate | Measured December 2026, same machine, `23_pubdatarate` ~3 MB blocks, `-c=19` to `-c=28` – [raw CSV](./areg-datarate-benchmark-win-20261207.csv) |
+| areg-sdk Windows message rate | Measured December 2026, same machine, `23_pubdatarate` 428-byte blocks, `-w=128 -h=128 -l=1` – [raw CSV](./areg-msgrate-benchmark-win-20261207.csv) |
 | areg-sdk macOS latency | Measured June 2026, MacBook Pro M3 Pro, 32 GB LPDDR5 |
 | areg-sdk queuing model | Example 30 source code analysis (closed-loop, reactive push confirmed) |
 | Library maintenance status | arXiv:2508.07934v1, January–April 2025 activity scan |

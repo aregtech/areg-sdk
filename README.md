@@ -24,7 +24,7 @@ C++17 · Linux · macOS · Windows · embedded Linux
 
 <div align="center">
 
-| **~9.9 µs** | **~6 GB/s** | **288 KB** | **28 of 28** |
+| **~9.9 µs** | **~6.3 GB/s** | **288 KB** | **28 of 28** |
 |:---:|:---:|:---:|:---:|
 | one-way latency, P50 | sustained throughput | code of a static service on ARMv7 | AI-agent runs passed every hidden test (gRPC: 12 of 15) |
 
@@ -240,25 +240,30 @@ Details: [Service interface guide](./docs/wiki/06e-lusan-service-interface.md) �
 **Microsecond latency and gigabytes per second, with the full stack on a laptop.**
 
 Measured on **mobile-class consumer hardware** with the full stack active: serialization, event dispatching and multithreading.
-These are not raw socket numbers. Raw data is published: [latency dataset](./docs/wiki/areg-latency-benchmark-20260705.csv).
+These are not raw socket numbers. Raw data is published: [Linux latency dataset](./docs/wiki/areg-latency-benchmark-20260705.csv), [Windows latency dataset](./docs/wiki/areg-latency-benchmark-win-20261207.csv) (December 2026).
 
 <a id="latency-tcp-localhost-full-stack-204-byte-messages"></a>
 **Latency:** TCP `localhost`, full API call, 204-byte messages. OWT = one-way (2 hops); RTT = round trip through `mtrouter` (4 hops).
 
 | Platform       | CPU               | OWT Min    | OWT P50     | RTT Min     | RTT P50      |
 |----------------|-------------------|------------|-------------|-------------|--------------|
-| Linux Ubuntu   | i7-13700H (DDR4)  | **9.6 µs** | **~9.9 µs** | **19.1 µs** | **~19.5 µs** |
+| Linux Ubuntu   | i7-13700H (DDR5-5200)  | **9.6 µs** | **~9.9 µs** | **19.1 µs** | **~19.5 µs** |
 | macOS          | M3 Pro (LPDDR5)   | 21.6 µs    | 31.4 µs     | 46.0 µs     | 62.5 µs      |
-| Windows 11     | i7-13700H (DDR4)  | 32.5 µs    | 40.3 µs     | 64.0 µs     | 82.5 µs      |
+| Windows 11     | i7-13700H (DDR5-5200)  | 25.2 µs    | ~27.1 µs    | 52.4 µs     | ~54.3 µs     |
 
 <a id="throughput-tcp-localhost-11-measured-at-mtrouter"></a>
-**Throughput:** TCP `localhost`, 1:1, measured at `mtrouter`. Sustained = 5+ min run; peak = best short run.
+**Throughput:** TCP `localhost`, 1:1. Sustained = the highest rate held stable; peak = the best one-second reading. [How it is measured](./docs/wiki/08g-benchmark-measurement-rules.md).
 
 | Platform       | CPU              | ~3 MB, GB/s                | ~0.5 KB, msg/s            |
 |----------------|------------------|----------------------------|---------------------------|
-| Linux Ubuntu   | i7-13700H (DDR4) | ~6.0-6.5 sust. / ~8.0 peak | ~2.0M sust. / ~2.5M peak  |
-| macOS          | M3 Pro (LPDDR5)  | ~6.7-7.0 sust.             | ~2.5M sust.               |
-| Windows 11     | i7-13700H (DDR4) | ~2.2 sust. / ~3.0 peak     | ~1.8M sust. / ~2.5M peak  |
+| Linux Ubuntu   | i7-13700H (DDR5-5200) | ~6.3-6.8 sust. / ~8.4 peak | ~2.0M sust. / ~2.5M peak  |
+| macOS          | M3 Pro (LPDDR5)  | ~7.0-7.3 sust.             | ~2.5M sust.               |
+| Windows 11 ¹   | i7-13700H (DDR5-5200) | ~2.4 sust. / ~3.2 peak     | ~2.4M sust. / ~3.7M peak  |
+
+1 GB = 10⁹ bytes; figures measured before December 2026 were read in 2²⁰-byte megabytes and are converted (× 1.048576).
+¹ Measured in December 2026 at the consumer, default Windows settings: 2.39 GB/s stable for 180 s and 2.44M msg/s stable for 240 s,
+peak = best one-second reading. Windows datasets: [data rate](./docs/wiki/areg-datarate-benchmark-win-20261207.csv),
+[message rate](./docs/wiki/areg-msgrate-benchmark-win-20261207.csv).
 
 Latency is payload-insensitive up to 4 KB: Min rises 1.0 µs across a 20× size increase. Linux latency is measured with pinned cores,
 throughput unpinned: two configurations, not one. For context only (third-party, 2021, different hardware): gRPC C++ sequential
@@ -299,7 +304,7 @@ More recipes, small messages included, are in each example's guide; [`35_loglate
 
 **Share your numbers:** [post them in this discussion](https://github.com/aregtech/areg-sdk/discussions/885), with your CPU, OS and compiler. ARM boards and servers are the most wanted.
 
-📈 [Full data and methodology](./docs/wiki/08b-areg-sdk-performance-benchmarks.md) · [vs ZMQ/NanoMsg/NNG](./docs/wiki/08c-areg-vs-hitachi-benchmark.md) · [Framework rankings](./docs/wiki/08d-areg-framework-rankings.md)
+📈 [Full data and methodology](./docs/wiki/08b-areg-sdk-performance-benchmarks.md) · [vs ZMQ/NanoMsg/NNG](./docs/wiki/08c-areg-vs-hitachi-benchmark.md) · [Framework rankings](./docs/wiki/08d-areg-framework-rankings.md) · [Windows comparison](./docs/wiki/08h-areg-windows-comparison.md)
 
 <div align="right"><a href="#table-of-contents">Contents</a> · <a href="#top">Back to top ↑</a></div>
 

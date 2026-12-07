@@ -85,15 +85,21 @@ DataRateHelper::DataRate DataRateHelper::convert_data_rate_literals(uint64_t siz
 {
     DataRate dataRate{ 0.0f, "" };
 
-    if (sizeBytes >= ONE_MEGABYTE)
+    if (sizeBytes >= ONE_GB)
     {
-        double rate = static_cast<double>(sizeBytes) / static_cast<double>(ONE_MEGABYTE);
+        double rate = static_cast<double>(sizeBytes) / static_cast<double>(ONE_GB);
+        dataRate.first = static_cast<float>(rate);
+        dataRate.second = DataRateHelper::MSG_GIGABYTES;
+    }
+    else if (sizeBytes >= ONE_MB)
+    {
+        double rate = static_cast<double>(sizeBytes) / static_cast<double>(ONE_MB);
         dataRate.first = static_cast<float>(rate);
         dataRate.second = DataRateHelper::MSG_MEGABYTES;
     }
-    else if (sizeBytes >= ONE_KILOBYTE)
+    else if (sizeBytes >= ONE_KB)
     {
-        double rate = static_cast<double>(sizeBytes) / static_cast<double>(ONE_KILOBYTE);
+        double rate = static_cast<double>(sizeBytes) / static_cast<double>(ONE_KB);
         dataRate.first = static_cast<float>(rate);
         dataRate.second = DataRateHelper::MSG_KILOBYTES;
     }

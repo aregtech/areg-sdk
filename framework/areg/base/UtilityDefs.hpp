@@ -597,14 +597,15 @@ namespace areg {
     using DataLiteral = std::pair<double, std::string_view>;
 
     /**
-     * \brief   Converts the data size in bytes value into readable values bytes, kilobytes or megabytes.
+     * \brief   Converts the data size in bytes into bytes, kilobytes, megabytes or gigabytes,
+     *          in decimal units: 1 KB is 1000 bytes, 1 MB is 1000 KB, 1 GB is 1000 MB.
      *          In the returned pair type, first parameter contains converted size and the second
-     *          contains the string literal of the size.
-     * 
+     *          contains the symbol of the unit.
+     *
      * \param   dataSize    The data size in bytes to convert.
      * \return  Returns a pair where the first value contains converted size and
-     *          the second value is the string literal of converted size. For example,
-     *          the value 2500 bytes is converted in pairs <2.5, 'KBytes'>, i.e. 2.5 kilobytes.
+     *          the second value is the symbol of the unit. For example,
+     *          the value 2500 bytes is converted in pairs <2.5, 'KB'>, i.e. 2.5 kilobytes.
      */
     [[nodiscard]]
     AREG_API DataLiteral conv_data_size( uint64_t dataSize );

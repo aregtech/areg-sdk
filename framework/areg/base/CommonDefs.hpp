@@ -421,45 +421,63 @@ namespace areg {
 
     /**
      * \brief   areg::STR_ONE_BYTE
-     *          name (aligned) of one byte.
+     *          Symbol (aligned) of one byte.
      **/
-    constexpr std::string_view  STR_ONE_BYTE        { " Byte" };
+    constexpr std::string_view  STR_ONE_BYTE        { " B" };
 
     /**
-     * \brief   areg::ONE_KILOBYTE
-     *          Size of one Kilobyte.
+     * \brief   areg::ONE_KIB
+     *          Size of one kibibyte, 1024 bytes. Used for memory and buffer sizes.
      **/
-    constexpr uint32_t  ONE_KILOBYTE                { 1'024 * ONE_BYTE };
+    constexpr uint32_t  ONE_KIB                     { 1'024 * ONE_BYTE };
 
     /**
-     * \brief   areg::STR_ONE_KILOBYTE
-     *          name (aligned) of one Kilobyte.
+     * \brief   areg::ONE_MIB
+     *          Size of one mebibyte, 1024 kibibytes. Used for memory and buffer sizes.
      **/
-    constexpr std::string_view  STR_ONE_KILOBYTE    { "KByte" };
+    constexpr uint32_t  ONE_MIB                     { ONE_KIB * ONE_KIB };
 
     /**
-     * \brief   areg::ONE_MEGABYTE
-     *          Size of one Megabyte.
+     * \brief   areg::ONE_GIB
+     *          Size of one gibibyte, 1024 mebibytes. Used for memory and buffer sizes.
      **/
-    constexpr uint32_t  ONE_MEGABYTE                { ONE_KILOBYTE * ONE_KILOBYTE };
+    constexpr uint32_t  ONE_GIB                     { ONE_KIB * ONE_MIB };
 
     /**
-     * \brief   areg::STR_ONE_MEGABYTE
-     *          name (aligned) of one Megabyte.
+     * \brief   areg::ONE_KB
+     *          Size of one kilobyte, 1000 bytes. Used to display data sizes and rates.
      **/
-    constexpr std::string_view  STR_ONE_MEGABYTE    { "MByte" };
+    constexpr uint32_t  ONE_KB                      { 1'000 * ONE_BYTE };
 
     /**
-     * \brief   areg::ONE_GIGABYTE
-     *          Size of one Gigabyte.
+     * \brief   areg::STR_ONE_KB
+     *          Symbol of one kilobyte.
      **/
-    constexpr uint32_t  ONE_GIGABYTE                { ONE_KILOBYTE * ONE_MEGABYTE };
+    constexpr std::string_view  STR_ONE_KB          { "KB" };
 
     /**
-     * \brief   areg::STR_ONE_GIGABYTE
-     *          name (aligned) of one Gigabyte.
+     * \brief   areg::ONE_MB
+     *          Size of one megabyte, 1000 kilobytes. Used to display data sizes and rates.
      **/
-    constexpr std::string_view  STR_ONE_GIGABYTE    { "GByte" };
+    constexpr uint32_t  ONE_MB                      { ONE_KB * ONE_KB };
+
+    /**
+     * \brief   areg::STR_ONE_MB
+     *          Symbol of one megabyte.
+     **/
+    constexpr std::string_view  STR_ONE_MB          { "MB" };
+
+    /**
+     * \brief   areg::ONE_GB
+     *          Size of one gigabyte, 1000 megabytes. Used to display data sizes and rates.
+     **/
+    constexpr uint32_t  ONE_GB                      { ONE_KB * ONE_MB };
+
+    /**
+     * \brief   areg::STR_ONE_GB
+     *          Symbol of one gigabyte.
+     **/
+    constexpr std::string_view  STR_ONE_GB          { "GB" };
 
     /**
      * \brief   areg::COMPONENT_PATH_SEPARATOR

@@ -21,10 +21,9 @@ without a dedicated networking library underneath.
 
 | Platform       | Peak          | Sustained      |
 |----------------|---------------|----------------|
-| Linux ¹        | **~8.0 GB/s** | ~6.0–6.5 GB/s  |
-| macOS M3 Pro   | ~7.0 GB/s     | ~6.5 GB/s      |
-| Windows 11 ²   | **~3.0 GB/s** | ~2.5 GB/s      |
-| WSL2 (Win11) ³ | ~4.5 GB/s     | ~4.0 GB/s      |
+| Linux ¹        | **~8.4 GB/s** | ~6.3–6.8 GB/s  |
+| macOS M3 Pro   | ~7.3 GB/s     | ~6.8 GB/s      |
+| Windows 11 ²   | **~3.2 GB/s** | ~2.4 GB/s      |
 
 ---
 
@@ -34,21 +33,24 @@ without a dedicated networking library underneath.
 |--------------|-----------------|---------------|
 | Linux ¹      | **~2.5M msg/s** | ~2.0M msg/s   |
 | macOS M3 Pro | **~3.0M msg/s** | ~2.5M msg/s   |
-| Windows 11 ² | **~2.5M msg/s** | ~1.8M msg/s ⁴ |
-| WSL2 (Win11) | –               | ~1.5M msg/s   |
+| Windows 11 ² | **~3.7M msg/s** | ~2.4M msg/s   |
 
-All x86 rows: same physical machine, Intel i7-13700H, 32 GB DDR4. macOS: Apple M3 Pro, 32 GB LPDDR5.
+All x86 rows: same physical machine, Intel i7-13700H, 32 GB DDR5-5200. macOS: Apple M3 Pro, 32 GB LPDDR5.
+Decimal units, 1 GB = 10⁹ bytes. Figures measured before December 2026 were read in 2²⁰-byte
+megabytes and are converted (× 1.048576).
 
 ¹ Ubuntu 26.04, **Performance** power mode.  
-² Updated peak reading; supersedes the previous burst figures for Windows.  
-³ Without [network tuning](../../docs/wiki/07d-troubleshooting-network-tunning.md): ~4.0–4.5 GB/s.
-With tuning: ~5.0–5.6 GB/s. See [network tuning guide](../../docs/wiki/07d-troubleshooting-network-tunning.md).  
-⁴ Windows message rate at ~0.5 KB declines over time: stable → ~1.8M at 2 min (test stopped).
+² Measured in December 2026 at the consumer with `-f=auto`, default Windows settings (no network tuning):
+data rate 2.39 GB/s stable for 180 s (`-w=1024 -h=1024 -l=1024 -t=25 -c=20`), message rate 2.44M msg/s
+stable for 240 s (`-w=128 -h=128 -l=1 -t=25 -c=8`); peak = best one-second reading.
+Raw data: [data rate](../../docs/wiki/areg-datarate-benchmark-win-20261207.csv), [message rate](../../docs/wiki/areg-msgrate-benchmark-win-20261207.csv);
+[per-setting tables](../../docs/wiki/08b-areg-sdk-performance-benchmarks.md#73-windows-11--i7-13700h-32-gb-ddr5-5200).
 
 **Methodology:**
 - TCP `localhost`, 1:1 connection (single provider → single consumer) via `mtrouter`.
 - All tests use Areg SDK with full service dispatch, built-in threading, and automatic framing.
-- Measured at `mtrouter` – the highest-accuracy measurement point (see [Interpreting Results](#interpreting-results)).
+- Linux and macOS measured at `mtrouter` – the highest-accuracy measurement point (see [Interpreting Results](#interpreting-results));
+  Windows measured at `23_pubclient`, recorded with `-f=auto` (footnote ²).
 - Reported ranges reflect the most frequently observed values; occasional peak readings may exceed the upper bound.
 
 These numbers come from a full-stack, service-oriented pipeline – location-transparent
@@ -274,7 +276,7 @@ jitter and socket buffer behavior.
 
 > [!IMPORTANT]
 > **Monitor `23_pubclient` memory usage during high-rate tests.** When message rate
-> exceeds the stable dispatch ceiling (~300–400K msg/s on Windows, ~500–600K on macOS),
+> exceeds the stable dispatch ceiling (~2.4M msg/s on Windows, ~500–600K on macOS),
 > the consumer queue grows unbounded and memory climbs until the OS terminates the process.
 > **Before this happens, type `-p` (pause) or `-q` (quit) in the `23_pubservice` console.**
 > Read `mtrouter` output just before stopping – that is your hardware's throughput ceiling.
@@ -302,19 +304,19 @@ Enter the parameters in the `23_pubservice` console, then type `-s` to start.
 
 **What this does:** Sends full 1024×1024 frames as single ~3 MB blocks.
 One frame takes ~26 ms to generate (1024 × 1024 × 25 ns), producing 38 frames/sec
-and ~114 MiB/s per channel. With `-c=20`, the theoretical total is **~2.4 GB/s**
+and ~120 MB/s per channel. With `-c=20`, the theoretical total is **~2.40 GB/s**
 at 762 messages/sec.
 
 **Scaling with `-c`:**
 
 | `-c` | Data Rate   |
 |------|-------------|
-| 10   | ~1.4 GB/s   |
-| 30   | ~3.4 GB/s   |
-| 50   | ~5.7 GB/s   |
+| 10   | ~1.2 GB/s   |
+| 30   | ~3.6 GB/s   |
+| 50   | ~6.0 GB/s   |
 
 You can fine-tune the data rate by adjusting `-t`. Smaller `-t` → higher rate.
-For example, `-c=25 -t=28` produces ~2.55 GB/s:
+For example, `-c=25 -t=28` produces ~2.68 GB/s:
 
 ```
 -w=1024 -h=1024 -l=1024 -c=25 -t=28
@@ -382,11 +384,11 @@ Tune the message rate by changing number of channels and pixel time:
 >        Pixel Time ......:      26 ns.
 >        Channels ........:       4 ch.
 >        Time per Block ..:    3.33 us.
->        Block Size ......:  384.00  Byte.
+>        Block Size ......:  384.00  B.
 >        Block Rate ......:  300480 blocks/sec/ch.
->        Theoretical rate.:  110.04 MByte / sec (per channel)
+>        Theoretical rate.:  115.38 MB / sec (per channel)
 >        Total Block Rate : 1201923 blocks/sec
->        Total rate ......:  440.16 MByte / sec (all channels)
+>        Total rate ......:  461.54 MB / sec (all channels)
 >        Connected client :       1 clients.
 > ---------------------------------------
 > ```
@@ -418,14 +420,15 @@ then `-s` in its console.
 
 | Console | Line | Unit |
 |---------|------|------|
-| `mtrouter` | `Send data rate`, `Recv data rate` | the unit printed on the line, for example `MBytes / sec.` |
+| `mtrouter` | `Send data rate`, `Recv data rate` | the unit printed on the line, for example `GB / sec.` |
 | `mtrouter` | `Send messages`, `Recv messages` | messages per second |
-| `23_pubclient` | `Network receive rate ..: data [ ... ] MByte / sec, message [ ... ] blocks/sec.` | MB/s, messages per second |
+| `23_pubclient` | `Network receive rate ..: data [ ... ] GB / sec, message [ ... ] blocks/sec.` | the unit printed, messages per second |
 | `23_pubservice` | `Total rate`, `Total Block Rate` | the **theoretical** rate of the settings, not a measurement |
 
 Note two numbers per setting: the **peak**, which is the highest value seen, and the
-**sustained** rate, which is the value it keeps for the rest of the run. Quote the `mtrouter`
-values; see [Where to Read Throughput](#where-to-read-throughput).
+**sustained** rate, which is the value it keeps for the rest of the run. Figures to publish
+are computed from the consumer's recording, by the
+[Benchmark Measurement Rules](../../docs/wiki/08g-benchmark-measurement-rules.md).
 
 **4. Stop** with `-p` (pause) or `-q` (quit) in the `23_pubservice` console. Do it before
 `23_pubclient` runs out of memory (see the warning in [Step 3](#step-3-start-the-provider)).
@@ -589,7 +592,7 @@ The consumer process receives data at this rate at the socket level, but the
 **dispatch thread** – which deserializes and executes the RPC call – has a lower
 stable throughput ceiling.
 
-**Stable dispatch ceiling: ~2.0M msg/s on Linux (i7-13700H), ~2.0M msg/s on macOS (M3 pro) and ~1.8M on Windows (i7-13700H).**
+**Stable dispatch ceiling: ~2.0M msg/s on Linux (i7-13700H), ~2.0M msg/s on macOS (M3 pro) and ~2.4M on Windows (i7-13700H).**
 
 Above this rate, the consumer's internal queue between the socket pump and the
 dispatch thread grows faster than it drains. Memory climbs steadily and the OS
@@ -638,16 +641,17 @@ separate timestamped test.
 
 | Platform     | ~3 MB peak/sustained | ~0.5 KB peak/sustained |
 |--------------|----------------------|------------------------|
-| Linux        | ~8.0 / ~6.0–6.5 GB/s | ~2.5M / ~2.0M msg/s    |
-| macOS M3 Pro | ~7.0 / ~6.5 GB/s     | ~3.0M / ~2.5M msg/s    |
-| Windows 11   | ~3.0 / ~2.2 GB/s     | ~2.5M / ~1.8M msg/s    |
-| WSL2 (Win11) | – / 4.0–4.5 GB/s (untuned), 5.0–5.6 (tuned) | – / ~1.5M msg/s |
+| Linux        | ~8.4 / ~6.3–6.8 GB/s | ~2.5M / ~2.0M msg/s    |
+| macOS M3 Pro | ~7.3 / ~6.8 GB/s     | ~3.0M / ~2.5M msg/s    |
+| Windows 11 ¹ | ~3.2 / ~2.4 GB/s     | ~3.7M / ~2.4M msg/s    |
+
+¹ Windows: measured at `23_pubclient`, see the footnote of the tables at the top.
 
 **Stable end-to-end consumer dispatch (minutes of run):**
 
 - Linux (i7-13700H): **~2.0M msg/s**
 - macOS (M3 Pro): **~2.0M msg/s**
-- Windows (i7-13700H): **~1.8M msg/s**
+- Windows (i7-13700H): **~2.4M msg/s**
 
 Above these rates, seconds or minutes later the dispatch thread becomes the bottleneck – serialization- and dispatch-bound.
 
