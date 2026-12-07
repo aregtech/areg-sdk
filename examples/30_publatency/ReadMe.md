@@ -178,21 +178,14 @@ at maximum rate. Either way the reported `Dur(ms)` / `Msg/s` reflect what really
 -s
 ```
 
-By default, the CSV output is disabled. Enable it with `-f` (optionally `-f=<file>`),
-and use `-o=<path>` to choose the output file path.
-
-For benchmark sessions across parameter changes:
+By default nothing is written to a file. Type `-f` once and every run that follows is appended
+to one CSV file, whatever the mode, until `-f=off`. See [Saving the Results](#saving-the-results).
 
 ```
--b
--m=bc0 -c=5000 -w=1000
--s=10
--m=pp0 -c=10000 -w=1000
--s=10 -p=2000
--e
+-f -m=bc0 -c=5000 -w=1000 -s=10
+-m=pp0 -c=10000 -s=10 -p=2000
+-f=off
 ```
-
-`-e` (or `end`) exports all collected run summaries into a single CSV file.
 
 ---
 
@@ -227,27 +220,45 @@ run 1   mode pp64    samples 10000   min   151.923 p50   160.295 p95   208.798 p
 `min` to `mean` are in microseconds, `dur` is the measured time of the run, and `rate` is in messages
 per second. For the next mode, start the provider again and run the consumer with the new `-m`.
 
-**4. Per-sample CSV (optional).** Add `-f=<path>` to the consumer's command line. After each run
-the consumer writes a file with two `#` lines (the run's settings and its summary), then the header
-`seq,mode,t1_ns,t2_ns,t4_ns,rtt_ns,rtt_us` and one line per sample. `rtt_ns` is `t4_ns - t1_ns`.
+**4. Keep the results in a file (optional).** Add `-f` to the consumer's command line. Every run
+is appended as one line to `<YYYYmmdd>-latency.csv`, so calling the consumer once per mode collects
+all modes of the day in one file:
 
-- **Each run replaces the file.** With `-s=8 -f=pp64.csv` only the samples of run 8 remain. To keep
-  every run, call the consumer once per run (`-s=1`), with a different file name each time.
-- Without a name (`-f` alone) the file is `latency_<mode>_<YYYYmmdd_HHMMSS>.csv`. Two runs within
-  the same second write the same file.
-- **A relative path is relative to the directory of the executable**, not the directory of the
-  shell, because the application changes its working directory at start. Pass an absolute path
-  to put the file somewhere else.
-
-**5. One summary CSV for several modes (console only).** In the consumer's console, type `-b` on a
-line of its own, then each `-m=... -c=... -w=...` followed by `-s=N`, then `-e`. The file is
-`latency_benchmark_<YYYYmmdd_HHMMSS>.csv`, beside the executable, with one line per run:
-`run,timestamp,mode,stop,count,warmup,req_dur_ms,target_msg_s,min_us,p50_us,p95_us,p99_us,max_us,mean_us,dur_ms,msg_s`.
-Quitting with `-q` before `-e` saves the file too. This does not work headless: there `-b` and `-s`
-are on one line, and that line does not start a run.
+```bash
+./30_pubconsumer.elf -m=pp64 -c=10000 -w=1000 -s=8 -f
+./30_pubconsumer.elf -m=bc64 -c=10000 -w=1000 -s=8 -f    # provider started again; appended to the same file
+```
 
 **For numbers that can be compared:** use the same `-c` and `-w` on both sides, restart all three
 processes before changing the mode, and never compare a headless number with a console number.
+
+### Saving the Results
+
+| Command | Writes to | Effect |
+|:--------|:----------|:-------|
+| `-f` | `<YYYYmmdd>-latency.csv` | Appends every run, all modes, to one file |
+| `-f=<name>` | `<name>.csv` | The same, into the file you name |
+| `-f=auto` | `<YYYYmmdd>-latency-<mode>.csv` | One file per mode; `-m` switches to the file of the new mode |
+| `-f=off` | – | Stops writing; the settings stay as they are |
+| `-r` / `-r=off` | `<file>-samples.csv` | Also writes every measured sample, beside the result file |
+
+- 📌 **A file is never overwritten.** An existing file gets the new runs appended; a new file gets
+  the header line first. The date in the default name keeps one file per day, across restarts.
+- 🔁 **`-f` stays on** until `-f=off`. Typing `-s` again, or changing `-m`, `-c` or `-w`, keeps
+  writing to the same file (with `-f=auto`, a new `-m` moves to that mode's file).
+- 📂 **Where:** beside the executable. A relative `<name>` is relative to the directory of the
+  executable, not of the shell, because the application changes its working directory at start.
+  Pass an absolute path to put the file somewhere else.
+- ⚡ **Nothing is written while a run measures.** The result line is written once, after the run
+  ends. The samples are kept in memory, reserved for the expected count before the run starts,
+  and written after it ends, in blocks of 256 KB.
+
+**Result file**, one line per run:
+`run,timestamp,mode,stop,count,warmup,req_dur_ms,target_msg_s,min_us,p50_us,p95_us,p99_us,max_us,mean_us,dur_ms,msg_s`
+
+**Sample file** (`-r`), one line per measured sample:
+`run,timestamp,mode,seq,t1_ns,t2_ns,t4_ns,rtt_ns,rtt_us`. `rtt_ns` is `t4_ns - t1_ns`. A sample
+belongs to the run of the result file with the same `run` and `timestamp`.
 
 ---
 
@@ -295,10 +306,10 @@ is measured in every RTT sample.
 | `-p=<ms>`      | `ms >= 0`        | Pause between batch cycles (`-s=N`)                      |
 | `-p`           | --               | Stop running test                                        |
 | `-i`           | --               | Show current settings                                    |
-| `-o=<path>`    | path             | Set the CSV output file path (does not enable writing)   |
-| `-f[=<file>]`  | path (optional)  | Enable CSV file output; optionally set the file name     |
-| `-b` / `begin` | --       | Start benchmark collection mode (store completed runs in memory) |
-| `-e` / `end`   | --       | Stop benchmark mode and export all collected runs        |
+| `-f[=<name>]`  | name (optional)  | Append every run to `<YYYYmmdd>-latency.csv`, or to `<name>.csv` |
+| `-f=auto`      | --               | Append every run to the file of its mode                 |
+| `-f=off`       | --               | Stop writing the results                                 |
+| `-r[=off]`     | --               | Also write every sample into `<file>-samples.csv`        |
 | `-h`           | --               | Show help / redraw the console layout                    |
 | `-q`           | --               | Quit consumer and provider                               |
 | `-q=1`         | --               | Quit consumer only                                       |

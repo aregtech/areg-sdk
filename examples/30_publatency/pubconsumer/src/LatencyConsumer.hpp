@@ -14,6 +14,7 @@
  ************************************************************************/
 #include "areg/base/areg_global.h"
 #include "areg/base/ArrayList.hpp"
+#include "areg/base/File.hpp"
 #include "areg/base/String.hpp"
 #include "areg/base/Thread.hpp"
 #include "areg/base/ThreadConsumer.hpp"
@@ -28,6 +29,7 @@
 #include <atomic>
 #include <chrono>
 #include <climits>
+#include <string_view>
 #include <vector>
 
 //////////////////////////////////////////////////////////////////////////
@@ -73,6 +75,17 @@ struct ResultEntry
 };
 
 //////////////////////////////////////////////////////////////////////////
+// FileMode -- where the results of the runs are written
+//////////////////////////////////////////////////////////////////////////
+
+enum class FileMode : uint8_t
+{
+      Off       //!< -f=off: nothing is written.
+    , Single    //!< -f or -f=<name>: every run is appended to one file.
+    , PerMode   //!< -f=auto: every run is appended to the file of its mode.
+};
+
+//////////////////////////////////////////////////////////////////////////
 // CmdData -- carries a parsed console command to the component thread
 //////////////////////////////////////////////////////////////////////////
 
@@ -89,10 +102,9 @@ struct CmdData
     bool                    set_warmup  { false };
     bool                    set_duration{ false };
     bool                    set_pause   { false };
-    bool                    set_output  { false };
-    bool                    begin_benchmark { false };
-    bool                    end_benchmark   { false };
-    bool                    enable_file { false };  //!< -f: enable CSV output (optionally with path)
+    bool                    set_file    { false };  //!< -f was given
+    bool                    set_raw     { false };  //!< -r was given
+    bool                    raw_on      { false };  //!< -r value: true to write every sample
     bool                    error       { false };
     uint32_t                start_runs  { 1u };
     Latency::LatencyMode    mode        { Latency::LatencyMode::Request0 };
@@ -100,8 +112,8 @@ struct CmdData
     uint32_t                warmup      { 0u };
     uint32_t                duration_ms { 0u };  //!< -d value, milliseconds (run duration)
     uint32_t                pause_ms    { 0u };  //!< -p value, milliseconds (pause between batch cycles)
-    areg::String            csv_path    {    };  //!< path from -o=<path>
-    areg::String            csv_file    {    };  //!< path from -f=<path> (empty = auto)
+    FileMode                file_mode   { FileMode::Off };
+    areg::String            file_name   {    };  //!< name from -f=<name>, empty for the default name
 
     CmdData() = default;
     CmdData(const CmdData &) = default;
@@ -181,10 +193,8 @@ class LatencyConsumer final : public    areg::Component
         , Count    = 7
         , Warmup   = 8
         , Duration = 9
-        , Output   = 10
-        , File     = 11
-        , Begin    = 12
-        , End      = 13
+        , File     = 10
+        , Raw      = 11
     };
 
     //!< Selects how a measured run is bounded and (optionally) paced, chosen from the bounds given
@@ -225,8 +235,17 @@ private:
     static constexpr uint32_t DURATION_RESERVE_PER_SEC { 200000u };
     //!< Upper bound on pre-reserved samples, to keep memory bounded for long duration runs.
     static constexpr uint32_t MAX_SAMPLE_RESERVE    { 4000000u };
-    //!< Benchmark-mode result list size
-    static constexpr uint32_t BENCHMARK_RESERVE     { 512u };
+    //!< Size of the buffer the samples are formatted into before they are written.
+    static constexpr uint32_t TEXT_BUFFER_SIZE      { 256u * 1024u };
+    //!< Longest line of a result or a sample, the line end included.
+    static constexpr uint32_t MAX_TEXT_LINE         { 256u };
+
+    //!< Name of the result files without the date and the extension.
+    static constexpr std::string_view FILE_TAG      { "latency" };
+    static constexpr std::string_view FILE_EXT      { ".csv" };
+    static constexpr std::string_view SAMPLES_EXT   { "-samples.csv" };
+    static constexpr std::string_view RESULT_HEADER { "run,timestamp,mode,stop,count,warmup,req_dur_ms,target_msg_s,min_us,p50_us,p95_us,p99_us,max_us,mean_us,dur_ms,msg_s\n" };
+    static constexpr std::string_view SAMPLES_HEADER{ "run,timestamp,mode,seq,t1_ns,t2_ns,t4_ns,rtt_ns,rtt_us\n" };
 
 //////////////////////////////////////////////////////////////////////////
 // Console layout coordinates  (col=1, rows 2-32)
@@ -268,18 +287,18 @@ private:
     static constexpr std::string_view MSG_LIVE_1    { " Mode: %-6s  Status: %-8s  Samples: %-6u  Rate: %8.1f msg/sec" };
     static constexpr std::string_view MSG_LIVE_2    { " Min: %9.3f us   Mean: %9.3f us   Max: %9.3f us" };
     static constexpr std::string_view MSG_LIVE_FINAL{ " Min:%9.3f  P50:%9.3f  P95:%9.3f  P99:%9.3f  Max:%9.3f  Mean:%9.3f  (us)" };
-    static constexpr std::string_view MSG_PROMPT    { " Commands: -s[=N] | -p[=ms] | -b (`begin`) | -e (`end`) | -q | -q=1 | -h" };
+    static constexpr std::string_view MSG_PROMPT    { " Commands: -s[=N] | -p[=ms] | -f[=name|auto|off] | -r[=off] | -q | -q=1 | -h" };
     static constexpr std::string_view MSG_EX_HDR    { " Examples (short or long form, combinable on one line):" };
     static constexpr std::string_view MSG_EX1       { "   -s (or `start`)" };
     static constexpr std::string_view MSG_EX2       { "   -s -m=pp0 -c=1000 -w=50           (or `start mode=pp0 count=1000 warmup=50`)" };
     static constexpr std::string_view MSG_EX3       { "   -s -m=pp64 -d=2000 -w=500         (run pp64 for 2000 ms at max rate; report count and msg/s)" };
     static constexpr std::string_view MSG_EX4       { "   -s=10 -p=2000 -m=pp64 -c=2000     (run 10 sequential cycles; 2000 ms pause between cycles)" };
-    static constexpr std::string_view MSG_EX5       { "   -b (`begin`)   /   -e (`end`)  // benchmark mode begin / end" };
+    static constexpr std::string_view MSG_EX5       { "   -f -m=bc0 -s=10                   (append 10 runs to YYYYMMDD-latency.csv; -f=auto: a file per mode)" };
     static constexpr std::string_view MSG_EX6       { " PP Modes: pp0 | pp8 | pp16 | pp32 | pp64 | pp128 | pp512 | pp1024 | pp4096 | pp65536" };
     static constexpr std::string_view MSG_EX7       { " BC Modes: bc0 | bc8 | bc16 | bc32 | bc64 | bc128 | bc512 | bc1024 | bc4096 | bc65536" };
-    static constexpr std::string_view MSG_EX8       { " Other Opt: -i (`info`) | -h (`help`) | -q (global `quit`) | -q=1 (local `quit`) | -f/-o (`csv`)" };
-    static constexpr std::string_view MSG_SETTINGS  { " mode=%-6s stop=%-5s count=%-6u dur=%-6u warmup=%-3u pause=%-5u bench=%-3s connected=%-3s running=%-3s" };
-    static constexpr std::string_view MSG_RES_HDR   { " Test Results (last 8 runs):" };
+    static constexpr std::string_view MSG_EX8       { " Other Opt: -i (`info`) | -h (`help`) | -q (global `quit`) | -q=1 (local `quit`) | -r (`raw`, every sample)" };
+    static constexpr std::string_view MSG_SETTINGS  { " mode=%-6s stop=%-5s count=%-6u dur=%-6u warmup=%-3u pause=%-5u connected=%-3s running=%-3s" };
+    static constexpr std::string_view MSG_RES_HDR   { " Test Results (last %u runs)    File: %-40s    Samples: %s" };
     // Table strings -- all 115 chars wide (1 leading space + 114 table chars)
     static constexpr std::string_view MSG_TBL_SEP   { " +-----+---------+--------+----------+----------+----------+----------+----------+----------+----------+----------+" };
     static constexpr std::string_view MSG_TBL_HDR   { " |  #  |    Mode |  Count |  Min(us) |  P50(us) |  P95(us) |  P99(us) |  Max(us) | Mean(us) |  Dur(ms) |    Msg/s |" };
@@ -599,7 +618,7 @@ private:
     void _print_result(const ResultEntry & result) const;
 
     /**
-     * \brief   Ends the whole benchmark: stops the batch, writes a pending benchmark export,
+     * \brief   Ends the whole benchmark: stops the batch, closes the result files,
      *          asks the service provider to quit as well, and quits this application.
      *          This is what the console command `-q` does, and what headless mode does by
      *          itself once the last run is finished.
@@ -611,9 +630,6 @@ private:
     void _stop_test();
     void _cancel_batch();
     void _start_next_batch_cycle();
-    void _begin_benchmark_mode();
-    void _end_benchmark_mode();
-    void _flush_benchmark_on_exit();    //!< On quit, dumps buffered benchmark results to CSV if any (as if `-e`).
     void _send_next_ping();
     void _send_next_oneway();   //!< Broadcast/one-way: pull the next message from the provider.
     void _send_next_paced();    //!< Dispatch the next ping/one-way send (used by the pacing timer).
@@ -622,24 +638,41 @@ private:
     /**
      * \brief   Computes final stats, updates the live display with the final summary,
      *          stores a ResultEntry in the circular buffer, draws the table row, and
-     *          saves the CSV.  Called when a test completes (count reached or stopped).
+     *          appends the run to the open result files. Called when a test completes.
      **/
     void _finish_test();
 
     void _draw_result_row(uint32_t slot) const;
     void _redraw_results_table() const;
 
-    /**
-     * \brief   Writes all collected samples to CSV, preceded by # metadata lines
-     *          with run parameters and final summary statistics.
-     **/
-    void _save_csv(const ResultEntry & result) const;
-    void _save_benchmark_results() const;
+    //!< Draws the results header with the names of the files the runs are written to.
+    void _draw_file_info() const;
 
-    [[nodiscard]]
-    areg::String _default_csv_path() const;
-    [[nodiscard]]
-    areg::String _default_benchmark_path() const;
+    /**
+     * \brief   Opens, switches or closes the result and the sample files to match the
+     *          file mode, the file name, the mode of the test and the `-r` switch.
+     *          A file that is already open stays open.
+     * \return  Returns false if a file could not be opened. Writing is then switched off.
+     **/
+    bool _apply_file_settings();
+
+    //!< Closes the result and the sample files.
+    void _close_files();
+
+    /**
+     * \brief   Opens a file for appending. A new or empty file gets the header line first.
+     * \param   file    The file object to open.
+     * \param   path    The path of the file.
+     * \param   header  The header line, with its line end.
+     * \return  Returns true if the file is open for appending.
+     **/
+    static bool _open_append(areg::File & file, const areg::String & path, std::string_view header);
+
+    //!< Appends one line with the result of a run to the result file.
+    void _write_result(const ResultEntry & result);
+
+    //!< Appends every measured sample of the run to the sample file.
+    void _write_samples(const ResultEntry & result);
 
 //////////////////////////////////////////////////////////////////////////
 // Member variables
@@ -676,9 +709,15 @@ private:
     uint64_t                mPacingIntervalNs;  //!< Paced mode: target ns between measured sends (mDurationNs/mCount)
     uint32_t                mPauseMs;       //!< -p run pause in milliseconds for batch execution
     uint32_t                mBatchRunsLeft; //!< Remaining batch cycles to execute after the current run
-    bool                    mCsvEnabled;    //!< true only when -f was given; gates all CSV writes
-    bool                    mBenchmarkMode; //!< true if benchmark mode is active
-    areg::String            mCsvPath;
+
+    FileMode                mFileMode;      //!< Where the results are written, set by -f
+    bool                    mRawEnabled;    //!< True if every sample is written as well, set by -r
+    areg::String            mFileBase;      //!< File path without extension; with -f=auto without the mode
+    areg::String            mResultPath;    //!< Path of the open result file
+    areg::String            mSamplesPath;   //!< Path of the open sample file
+    areg::File              mResultFile;    //!< One line per run
+    areg::File              mSamplesFile;   //!< One line per measured sample
+    std::vector<char>       mTextBuffer;    //!< Samples are formatted here and written in large blocks
 
     uint32_t                mCurrentSeq;    //!< Total arrivals since test start (warmup + measured)
     uint64_t                mMeasureStartNs;//!< Send timestamp (t1) of the first measured sample; window origin
@@ -698,7 +737,6 @@ private:
     areg::Timer             mBatchTimer;    //!< One-shot timer to start the next batch cycle
 
     ResultEntry             mResults[MAX_RESULT_ROWS];  //!< Circular results buffer
-    areg::ArrayList<ResultEntry> mBenchmarkResults;     //!< Benchmark-mode run snapshots
 
 //////////////////////////////////////////////////////////////////////////
 // Forbidden calls
