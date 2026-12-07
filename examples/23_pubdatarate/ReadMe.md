@@ -443,10 +443,10 @@ tr -d '\033' < client.log | sed 's/\[[0-9;]*[A-Za-z]//g' | grep -a "Network rece
 
 ### Recording the Rates to a File
 
-`23_pubclient` can write what it **actually receives** into CSV files, one row per second,
-together with the provider's settings and the rate those settings should produce. The
-consumer is the right place to measure: it counts what was delivered, not what was queued
-for sending.
+`23_pubclient` can write what it **actually receives** into CSV files: one row per test,
+and on request one row per second, together with the provider's settings and the rate those
+settings should produce. The consumer is the right place to measure: it counts what was
+delivered, not what was queued for sending.
 
 **Start recording** in one of two ways:
 
@@ -460,8 +460,11 @@ or type `-f` in the consumer's console while it runs.
 
 | Command | Long form | Description |
 |---------|-----------|-------------|
-| `-f` | `--file` | Start recording into new files beside the executable |
-| `-e` | `--end` | End recording and write the files |
+| `-f` | `--file` | Append one row per test to `<YYYYmmdd>-datarate.csv` |
+| `-f=<name>` | `--file=<name>` | Append to `<name>.csv` |
+| `-f=auto` | `--file=auto` | Append to one file per settings, `<YYYYmmdd>-datarate-<W>x<H>-l<L>-t<T>-c<C>.csv` |
+| `-f=off` | `--file=off` | Stop recording and write the files |
+| `-r` / `-r=off` | `--raw` | Also write one row per second, into `<file>-samples.csv` |
 | `-q` | `--quit` | Quit; a running recording is written first |
 | `-h` | `--help` | Print the commands |
 
@@ -470,13 +473,21 @@ or type `-f` in the consumer's console while it runs.
 > them in. Or give `-f` on the command line: the recording is then written when the consumer
 > quits, which it does when the provider quits.
 
-**The files.** Each recording creates two files with the same name prefix and start time,
-in the directory of `23_pubclient` (the application makes it its working directory at start):
+**The files** are in the directory of `23_pubclient` (the application makes it its working
+directory at start). A relative `<name>` is relative to that directory.
 
-| File | Content |
-|------|---------|
-| `datarate_<YYYYmmdd_HHMMSS>.csv` | One row per second |
-| `datarate_<YYYYmmdd_HHMMSS>_summary.csv` | One row per test |
+| File | Content | Written |
+|------|---------|---------|
+| `<YYYYmmdd>-datarate.csv` | One row per test | always, while recording |
+| `<YYYYmmdd>-datarate-samples.csv` | One row per second | with `-r` |
+
+- 📌 **A file is never overwritten.** An existing file gets the new rows appended; a new file
+  gets the header line first. The date in the default name keeps one file per day, across
+  restarts, so the tests of several sessions end up in one file.
+- 🔁 **Recording stays on** until `-f=off` or quit. With `-f=auto` every new setting of the
+  provider (`-w`, `-h`, `-l`, `-t`, `-c`) moves to the file of that setting.
+- 🔗 A row of the samples file belongs to the test of the summary file with the same `test`
+  and `timestamp`.
 
 **What a test is.** A test is a stretch of time with data and unchanged settings. It starts
 with the first second that receives data and ends when the provider's settings change, when
@@ -484,14 +495,16 @@ no data arrives for 3 seconds (`-p` in the provider; longer for a stream slower 
 block per second), or when the recording ends. Each
 change of `-w`, `-h`, `-l`, `-t` or `-c` therefore starts a new test. The rows are kept in
 memory and written when a test ends, so the files are written on every pause, every change
-of settings and on quit; a long test is also written every 600 seconds.
+of settings and on quit; a long test is also written every 600 seconds. The rows are written
+in blocks, not one by one.
 
-**Rate file columns** (`datarate_<time>.csv`):
+**Samples file columns** (`<file>-samples.csv`, with `-r`):
 
 | Column | Meaning |
 |--------|---------|
 | `time_s` | Seconds since the recording started, at the end of the row's interval |
-| `test` | The number of the test |
+| `test` | The number of the test, counted from 1 in each recording |
+| `timestamp` | The date and time the test started, `YYYYmmdd_HHMMSS` |
 | `flag` | Empty for a full second; `start`, `end`, `zero` or `edge`, see below |
 | `window_ms` | The measured length of the interval; rates are divided by it, not by 1 second |
 | `msg_s`, `bytes_s` | Image blocks and their bytes delivered to the consumer, per second |
@@ -516,11 +529,12 @@ size (`block_bytes`): large blocks (`-w=1024 -h=1024 -l=1024`, about 3 MB) measu
 `net_bytes_s` and `bytes_s` is the cost of the message headers, which grows as blocks get
 smaller.
 
-**Summary file columns** (`datarate_<time>_summary.csv`):
+**Summary file columns** (`<YYYYmmdd>-datarate.csv`):
 
 | Column | Meaning |
 |--------|---------|
-| `test`, `start_s`, `end_s` | The test and its time span |
+| `test`, `timestamp` | The test and the date and time it started |
+| `start_s`, `end_s` | The time span of the test, in seconds since the recording started |
 | `seconds` | The number of seconds the summary is computed from |
 | `width` … `exp_bytes_s` | The settings, the block size and the expected rates |
 | `msg_s_mean`, `_min`, `_max`, `_stddev` | Image blocks per second |
@@ -543,11 +557,12 @@ A test that keeps its rate but stays below 100 % of the expected rate is **stabl
 limited**: the settings ask for more than the system delivers. Compare `msg_pct` and
 `bytes_pct` with `stability` to tell the two apart.
 
-**Drawing a graph.** The rate file opens in a spreadsheet as it is. With Python:
+**Drawing a graph.** The samples file opens in a spreadsheet as it is. With Python:
 
 ```python
 import pandas as pd, matplotlib.pyplot as plt
-df = pd.read_csv("datarate_20261204_213156.csv")
+df = pd.read_csv("20261207-datarate-samples.csv")
+df = df[df.timestamp == df.timestamp.iloc[-1]]      # the last test only
 ax = df.plot(x="time_s", y="msg_s", label="messages / s")
 df.plot(x="time_s", y="bytes_s", secondary_y=True, ax=ax, label="bytes / s")
 plt.show()

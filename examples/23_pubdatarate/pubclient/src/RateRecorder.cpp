@@ -10,6 +10,7 @@
  ************************************************************************/
 #include "pubclient/src/RateRecorder.hpp"
 #include "areg/base/DateTime.hpp"
+#include "areg/base/File.hpp"
 #include "common/SimpleBitmap.hpp"
 
 #include <algorithm>
@@ -22,17 +23,20 @@ namespace
 
     constexpr std::string_view  RATE_HEADER
     {
-        "time_s,test,flag,window_ms,msg_s,bytes_s,net_msg_s,net_bytes_s,exp_msg_s,exp_bytes_s,"
-        "msg_pct,bytes_pct,block_bytes,width,height,lines,pixel_ns,channels"
+        "time_s,test,timestamp,flag,window_ms,msg_s,bytes_s,net_msg_s,net_bytes_s,exp_msg_s,exp_bytes_s,"
+        "msg_pct,bytes_pct,block_bytes,width,height,lines,pixel_ns,channels\n"
     };
 
     constexpr std::string_view  SUMMARY_HEADER
     {
-        "test,start_s,end_s,seconds,width,height,lines,pixel_ns,channels,block_bytes,exp_msg_s,exp_bytes_s,"
+        "test,timestamp,start_s,end_s,seconds,width,height,lines,pixel_ns,channels,block_bytes,exp_msg_s,exp_bytes_s,"
         "msg_s_mean,msg_s_min,msg_s_max,msg_s_stddev,msg_cv_pct,"
         "bytes_s_mean,bytes_s_min,bytes_s_max,bytes_s_stddev,bytes_cv_pct,"
-        "worst_pct,msg_pct,bytes_pct,stall_s,stability"
+        "worst_pct,msg_pct,bytes_pct,stall_s,stability\n"
     };
+
+    //!< Size of the buffer the rows per second are formatted into before they are written.
+    constexpr uint32_t  TEXT_BUFFER { 128u * 1024u };
 
     //!< Coefficient of variation in percent up to which a test is stable or variable.
     constexpr double    STABLE_CV_PCT   { 5.0 };
@@ -83,10 +87,16 @@ inline double RateRecorder::Stats::cv_percent() const
 
 RateRecorder::RateRecorder()
     : mRecording    ( false )
+    , mFileMode     ( FileMode::Off )
+    , mSamplesOn    ( false )
+    , mBase         ( )
+    , mFailedPath   ( )
+    , mOpenBase     ( )
     , mStarted      ( )
     , mSettings     ( )
     , mTest         ( )
     , mSamples      ( )
+    , mText         ( )
     , mRateFile     ( )
     , mSummaryFile  ( )
     , mRatePath     ( )
@@ -98,9 +108,7 @@ RateRecorder::~RateRecorder()
 {
     if (mRecording)
     {
-        _flush(false);
-        mRateFile.close();
-        mSummaryFile.close();
+        _close_files();
     }
 }
 
@@ -130,43 +138,46 @@ RateRecorder::Expected RateRecorder::expected(const Settings & settings)
     return result;
 }
 
-bool RateRecorder::start()
+areg::String RateRecorder::make_base(FileMode mode, const areg::String & name)
 {
-    if (mRecording)
-        return false;
-
-    const areg::String stamp{ areg::DateTime::now().format_time("%Y%m%d_%H%M%S") };
-    areg::String base{ areg::File::current_dir() };
-    base += areg::File::PATH_SEPARATOR;
-    base += FILE_PREFIX.data();
-    base += "_";
-    base += stamp;
-
-    // A second recording started within the same second gets a numbered name.
-    areg::String name{ base };
-    for (uint32_t i = 2u; areg::File::has_file(name + ".csv"); ++i)
+    areg::String base;
+    if (name.is_empty() || (mode == FileMode::PerSettings))
     {
-        char suffix[16]{ 0 };
-        std::snprintf(suffix, sizeof(suffix), "_%u", i);
-        name = base + suffix;
+        // The default name carries the date only.
+        base  = areg::File::current_dir();
+        base += areg::File::PATH_SEPARATOR;
+        base += areg::DateTime::now().format_time("%Y%m%d");
+        base += "-";
+        base += FILE_TAG.data();
+    }
+    else
+    {
+        base = areg::File::file_full_path(name);
+        if (base.ends_with(FILE_EXT.data(), false))
+            base.substring(0, base.length() - static_cast<areg::CharCount>(FILE_EXT.size()));
     }
 
-    mRatePath    = name + ".csv";
-    mSummaryPath = name + "_summary.csv";
+    return base;
+}
 
-    const uint32_t mode = static_cast<uint32_t>(areg::FileBase::OpenMode::Write)
-                        | static_cast<uint32_t>(areg::FileBase::OpenMode::Text)
-                        | static_cast<uint32_t>(areg::FileBase::OpenMode::Create);
+bool RateRecorder::start(FileMode mode, const areg::String & base)
+{
+    if (mRecording || (mode == FileMode::Off))
+        return false;
 
-    if (!mRateFile.open(mRatePath, mode) || !mSummaryFile.open(mSummaryPath, mode))
+    mFileMode = mode;
+    mBase     = base;
+    mFailedPath.clear();
+    mOpenBase.clear();
+    mSummaryPath.clear();
+    mRatePath.clear();
+
+    if ((mode == FileMode::Single) && !_open_files(base))
     {
-        mRateFile.close();
-        mSummaryFile.close();
+        _close_files();
+        mFileMode = FileMode::Off;
         return false;
     }
-
-    mRateFile.write_line(RATE_HEADER.data());
-    mSummaryFile.write_line(SUMMARY_HEADER.data());
 
     mSamples.clear();
     mSamples.reserve(SAMPLE_BUFFER);
@@ -182,10 +193,99 @@ void RateRecorder::stop(const Tick & tick)
         return;
 
     end_test(tick);
+    _close_files();
+    mRecording = false;
+    mFileMode  = FileMode::Off;
+}
+
+bool RateRecorder::set_samples(bool enable)
+{
+    if (enable == mSamplesOn)
+        return true;
+
+    if (!enable)
+    {
+        _flush(false);
+        mRateFile.close();
+        mSamplesOn = false;
+        return true;
+    }
+
+    mSamplesOn = true;
+    if (mRecording && mSummaryFile.is_opened() && !_open_files(mOpenBase))
+    {
+        mSamplesOn = false;
+        return false;
+    }
+
+    return true;
+}
+
+bool RateRecorder::_open_files(const areg::String & base)
+{
+    if ((base != mOpenBase) || !mSummaryFile.is_opened())
+    {
+        _close_files();
+        mOpenBase    = base;
+        mSummaryPath = base + FILE_EXT.data();
+        mRatePath.clear();
+        if (!_open_append(mSummaryFile, mSummaryPath, SUMMARY_HEADER))
+        {
+            mFailedPath = mSummaryPath;
+            mOpenBase.clear();
+            return false;
+        }
+    }
+
+    if (mSamplesOn && !mRateFile.is_opened())
+    {
+        if (mText.size() < TEXT_BUFFER)
+            mText.resize(TEXT_BUFFER);
+
+        mRatePath = base + SAMPLES_EXT.data();
+        if (!_open_append(mRateFile, mRatePath, RATE_HEADER))
+        {
+            mFailedPath = mRatePath;
+            mRatePath.clear();
+            return false;
+        }
+    }
+
+    return true;
+}
+
+void RateRecorder::_close_files()
+{
     _flush(false);
     mRateFile.close();
     mSummaryFile.close();
-    mRecording = false;
+}
+
+bool RateRecorder::_open_append(areg::File & file, const areg::String & path, std::string_view header)
+{
+    const uint32_t mode = static_cast<uint32_t>(areg::FileBase::OpenMode::Write)
+                        | static_cast<uint32_t>(areg::FileBase::OpenMode::Text)
+                        | static_cast<uint32_t>(areg::FileBase::OpenMode::OpenAlways);
+
+    if (!file.open(path, mode))
+        return false;
+
+    if (file.length() == 0u)
+    {
+        const uint32_t size = static_cast<uint32_t>(header.size());
+        if (file.write(reinterpret_cast<const uint8_t *>(header.data()), size) != size)
+        {
+            file.close();
+            return false;
+        }
+    }
+    else if (!file.move_to_end())
+    {
+        file.close();
+        return false;
+    }
+
+    return true;
 }
 
 void RateRecorder::end_test(const Tick & tick)
@@ -215,9 +315,8 @@ void RateRecorder::add_tick(const Tick & tick)
 
     if (!mTest.active)
     {
-        if (tick.blocks != 0u)
+        if ((tick.blocks != 0u) && _begin_test(tick))
         {
-            _begin_test(tick);
             _push(tick, Flag::Start);
         }
 
@@ -255,8 +354,22 @@ void RateRecorder::add_tick(const Tick & tick)
     _push(tick, Flag::Normal);
 }
 
-void RateRecorder::_begin_test(const Tick & tick)
+bool RateRecorder::_begin_test(const Tick & tick)
 {
+    if (mFileMode == FileMode::PerSettings)
+    {
+        char suffix[96]{ 0 };
+        std::snprintf(suffix, sizeof(suffix), "-%ux%u-l%u-t%u-c%u"
+                    , mSettings.width, mSettings.height, mSettings.lines, mSettings.pixelTime, mSettings.channels);
+        if (!_open_files(mBase + suffix))
+        {
+            _close_files();
+            mRecording = false;
+            mFileMode  = FileMode::Off;
+            return false;
+        }
+    }
+
     const uint32_t id{ mTest.id + 1u };
     mTest           = Test();
     mTest.id        = id;
@@ -271,6 +384,10 @@ void RateRecorder::_begin_test(const Tick & tick)
     {
         mTest.idleLimit += static_cast<uint32_t>(std::ceil(1.0 / mTest.expected.msgPerSec));
     }
+
+    const areg::String stamp{ areg::DateTime::now().format_time("%Y%m%d_%H%M%S") };
+    std::snprintf(mTest.stamp, sizeof(mTest.stamp), "%s", stamp.as_string());
+    return true;
 }
 
 void RateRecorder::_finish_test()
@@ -296,6 +413,9 @@ void RateRecorder::_finish_test()
 
 void RateRecorder::_push(const Tick & tick, Flag flag)
 {
+    if (!mSamplesOn)
+        return;
+
     mSamples.push_back(Sample{ tick, mTest.settings, mTest.id, flag });
     if (mSamples.size() >= SAMPLE_BUFFER)
     {
@@ -307,14 +427,28 @@ void RateRecorder::_push(const Tick & tick, Flag flag)
 void RateRecorder::_flush(bool keepLast)
 {
     const size_t count{ (keepLast && (mSamples.empty() == false)) ? mSamples.size() - 1u : mSamples.size() };
+    if (!mRateFile.is_opened() || (count == 0u))
+    {
+        mSamples.erase(mSamples.begin(), mSamples.begin() + static_cast<std::ptrdiff_t>(count));
+        return;
+    }
+
     char expMsg[32]{ 0 };
     char expBytes[32]{ 0 };
     char pctMsg[16]{ 0 };
     char pctBytes[16]{ 0 };
-    char line[512]{ 0 };
+    char * const buffer{ mText.data() };
+    const uint32_t space{ static_cast<uint32_t>(mText.size()) };
+    uint32_t used{ 0u };
 
     for (size_t i = 0u; i < count; ++i)
     {
+        if ((space - used) < MAX_ROW)
+        {
+            mRateFile.write(reinterpret_cast<const uint8_t *>(buffer), used);
+            used = 0u;
+        }
+
         const Sample & sample{ mSamples[i] };
         const Tick & tick{ sample.tick };
         const Settings & set{ sample.settings };
@@ -334,9 +468,10 @@ void RateRecorder::_flush(bool keepLast)
             expMsg[0] = expBytes[0] = pctMsg[0] = pctBytes[0] = '\0';
         }
 
-        std::snprintf(line, sizeof(line), "%.3f,%u,%s,%.3f,%.1f,%.0f,%.1f,%.0f,%s,%s,%s,%s,%u,%u,%u,%u,%u,%u"
+        const int len = std::snprintf(buffer + used, MAX_ROW, "%.3f,%u,%s,%s,%.3f,%.1f,%.0f,%.1f,%.0f,%s,%s,%s,%s,%u,%u,%u,%u,%u,%u\n"
                     , _seconds(tick.end)
                     , sample.test
+                    , mTest.stamp
                     , _flag_name(static_cast<uint8_t>(sample.flag))
                     , static_cast<double>(tick.windowNs) / 1'000'000.0
                     , msgRate
@@ -354,8 +489,12 @@ void RateRecorder::_flush(bool keepLast)
                     , set.pixelTime
                     , set.channels);
 
-        mRateFile.write_line(line);
+        if (len > 0)
+            used += std::min(static_cast<uint32_t>(len), MAX_ROW - 1u);
     }
+
+    if (used != 0u)
+        mRateFile.write(reinterpret_cast<const uint8_t *>(buffer), used);
 
     mSamples.erase(mSamples.begin(), mSamples.begin() + static_cast<std::ptrdiff_t>(count));
 }
@@ -371,7 +510,7 @@ void RateRecorder::_write_summary()
     char expected[64]{ 0 };
     char stats[320]{ 0 };
     char ratio[96]{ 0 };
-    char line[640]{ 0 };
+    char line[768]{ 0 };
 
     if (exp.limited)
     {
@@ -418,8 +557,12 @@ void RateRecorder::_write_summary()
         std::snprintf(ratio, sizeof(ratio), ",,");
     }
 
-    std::snprintf(line, sizeof(line), "%u,%.3f,%.3f,%u,%u,%u,%u,%u,%u,%u,%s,%s,%s,%u,%s"
+    if (!mSummaryFile.is_opened())
+        return;
+
+    const int len = std::snprintf(line, sizeof(line), "%u,%s,%.3f,%.3f,%u,%u,%u,%u,%u,%u,%u,%s,%s,%s,%u,%s\n"
                 , test.id
+                , test.stamp
                 , _seconds(test.begin)
                 , _seconds(test.end)
                 , msg.count
@@ -435,7 +578,8 @@ void RateRecorder::_write_summary()
                 , test.stalls
                 , stability);
 
-    mSummaryFile.write_line(line);
+    if (len > 0)
+        mSummaryFile.write(reinterpret_cast<const uint8_t *>(line), std::min(static_cast<uint32_t>(len), static_cast<uint32_t>(sizeof(line) - 1u)));
 }
 
 double RateRecorder::_seconds(const Clock::time_point & when) const

@@ -105,7 +105,7 @@ void ServiceClient::shutdown_component(areg::ComponentThread & comThread)
     if (mRecorder.is_recording())
     {
         mRecorder.stop(_take_tick());
-        LOG_INFO("Saved the receive rates into [ %s ]", mRecorder.rate_path().as_string());
+        LOG_INFO("Saved the receive rates into [ %s ]", mRecorder.summary_path().as_string());
     }
 
     mInputStop.store(true, std::memory_order_relaxed);
@@ -157,10 +157,7 @@ void ServiceClient::_run_input_thread()
 ClientCommand ServiceClient::_parse_command(const areg::String & line)
 {
     ClientCommand result;
-    areg::String text{ line };
-    text.make_lower();
-
-    const areg::Tokenizer tokens(text, " ", false);
+    const areg::Tokenizer tokens(line, " ", false);
     const areg::StringArray & list{ tokens.list() };
     for (uint32_t i = 0u; i < list.size(); ++i)
     {
@@ -168,13 +165,43 @@ ClientCommand ServiceClient::_parse_command(const areg::String & line)
         entry.trim_all();
         if (entry.is_empty())
             continue;
-        else if ((entry == "-f") || (entry == "--file"))
+
+        // The key is not case sensitive, the value keeps its case.
+        areg::String key{ entry };
+        areg::String value;
+        const areg::CharPos pos{ entry.find_first('=') };
+        if (entry.is_valid_position(pos))
+        {
+            key.substring(0, pos);
+            entry.substring(value, pos + 1);
+        }
+
+        key.make_lower();
+        areg::String lower{ value };
+        lower.make_lower();
+        const bool hasValue{ value.is_empty() == false };
+
+        if ((key == "-f") || (key == "--file"))
+        {
             result.flags |= ClientCommand::CmdFile;
-        else if ((entry == "-e") || (entry == "--end"))
-            result.flags |= ClientCommand::CmdEnd;
-        else if ((entry == "-q") || (entry == "--quit"))
+            result.mode   = RateRecorder::FileMode::Single;
+            if (lower == "off")
+                result.mode = RateRecorder::FileMode::Off;
+            else if (lower == "auto")
+                result.mode = RateRecorder::FileMode::PerSettings;
+            else
+                result.name = value;
+        }
+        else if ((key == "-r") || (key == "--raw"))
+        {
+            result.flags |= ClientCommand::CmdRaw;
+            result.raw    = (lower != "off");
+            if (hasValue && (lower != "on") && (lower != "off"))
+                result.flags |= ClientCommand::CmdError;
+        }
+        else if (((key == "-q") || (key == "--quit")) && !hasValue)
             result.flags |= ClientCommand::CmdQuit;
-        else if ((entry == "-h") || (entry == "--help"))
+        else if (((key == "-h") || (key == "--help")) && !hasValue)
             result.flags |= ClientCommand::CmdHelp;
         else
             result.flags |= ClientCommand::CmdError;
@@ -196,40 +223,62 @@ void ServiceClient::_on_command(const ClientCommand & data)
         _print_help();
     }
 
-    if (data.has(ClientCommand::CmdFile))
+    areg::String text;
+    if (data.has(ClientCommand::CmdRaw))
     {
-        areg::String text;
-        if (mRecorder.is_recording())
-        {
-            text.format(" Already recording into %s", mRecorder.rate_path().as_string());
-        }
-        else if (mRecorder.start())
-        {
-            // The counters of the running window do not belong to the recording.
-            static_cast<void>(_take_tick());
-            text.format(" Recording into %s", mRecorder.rate_path().as_string());
-        }
+        if (mRecorder.set_samples(data.raw) == false)
+            text.format(" Could not open %s", mRecorder.failed_path().as_string());
+        else if (data.raw && (mRecorder.samples_path().is_empty() == false))
+            text.format(" Rows per second into %s", mRecorder.samples_path().as_string());
         else
-        {
-            text = " Could not create the files beside the executable.";
-        }
-
-        _print_message(text);
+            text = data.raw ? " Rows per second are written while recording." : " Rows per second are not written.";
     }
 
-    if (data.has(ClientCommand::CmdEnd))
+    if (data.has(ClientCommand::CmdFile))
     {
-        areg::String text;
-        if (mRecorder.is_recording())
+        if (data.mode == RateRecorder::FileMode::Off)
         {
-            mRecorder.stop(_take_tick());
-            text.format(" Saved %s", mRecorder.rate_path().as_string());
+            if (mRecorder.is_recording())
+            {
+                mRecorder.stop(_take_tick());
+                text.format(" Stopped recording, saved %s", mRecorder.summary_path().as_string());
+            }
+            else
+            {
+                text = " Not recording, type '-f' to start.";
+            }
         }
         else
         {
-            text = " Not recording, type '-f' to start.";
-        }
+            const areg::String base{ RateRecorder::make_base(data.mode, data.name) };
+            if (mRecorder.is_recording() && (mRecorder.file_mode() == data.mode) && (mRecorder.base() == base))
+            {
+                text = " Already recording into these files.";
+            }
+            else
+            {
+                if (mRecorder.is_recording())
+                    mRecorder.stop(_take_tick());
 
+                if (mRecorder.start(data.mode, base))
+                {
+                    // The counters of the running window do not belong to the recording.
+                    static_cast<void>(_take_tick());
+                    if (data.mode == RateRecorder::FileMode::PerSettings)
+                        text.format(" Recording into %s-<settings>.csv", base.as_string());
+                    else
+                        text.format(" Recording into %s", mRecorder.summary_path().as_string());
+                }
+                else
+                {
+                    text.format(" Could not open %s", mRecorder.failed_path().as_string());
+                }
+            }
+        }
+    }
+
+    if (text.is_empty() == false)
+    {
         _print_message(text);
     }
 
@@ -267,7 +316,17 @@ void ServiceClient::_print_recording() const
     console.clear_line(COORD_RECORD);
     if (mRecorder.is_recording())
     {
-        console.output_msg(COORD_RECORD, MSG_RECORD_ON.data(), mRecorder.test_id(), mRecorder.is_test_active() ? "running" : "waiting for data");
+        const areg::String & path{ mRecorder.summary_path() };
+        const areg::String file{ path.is_empty() ? areg::String("auto, opens with the data") : areg::File::name_with_extension(path) };
+        console.output_msg(COORD_RECORD, MSG_RECORD_ON.data()
+                         , file.as_string()
+                         , mRecorder.samples_enabled() ? "on" : "off"
+                         , mRecorder.test_id()
+                         , mRecorder.is_test_active() ? "running" : "waiting for data");
+    }
+    else if (mRecorder.failed_path().is_empty() == false)
+    {
+        console.output_msg(COORD_RECORD, MSG_RECORD_FAIL.data(), mRecorder.failed_path().as_string());
     }
     else
     {
@@ -296,8 +355,11 @@ void ServiceClient::_print_help() const
 
     int32_t row{ COORD_INFO.posY };
     console.output_txt({ 0, row++ }, " Commands, also accepted on the command line:");
-    console.output_txt({ 0, row++ }, " -f  or --file ...: Start recording the receive rates into CSV files beside the executable.");
-    console.output_txt({ 0, row++ }, " -e  or --end ....: End recording and write the files.");
+    console.output_txt({ 0, row++ }, " -f  or --file ...: Append one row per test to <date>-datarate.csv beside the executable.");
+    console.output_txt({ 0, row++ }, " -f=<name> .......: Append to <name>.csv. An existing file is never overwritten.");
+    console.output_txt({ 0, row++ }, " -f=auto .........: Append to one file per settings, <date>-datarate-<settings>.csv.");
+    console.output_txt({ 0, row++ }, " -f=off ..........: Stop recording and write the files.");
+    console.output_txt({ 0, row++ }, " -r[=off] or --raw: Also write one row per second, into <file>-samples.csv.");
     console.output_txt({ 0, row++ }, " -q  or --quit ...: Quit the application. A running recording is written first.");
     console.output_txt({ 0, row   }, " -h  or --help ...: Print this help.");
 
@@ -511,6 +573,7 @@ void ServiceClient::process_timer(areg::Timer& /* timer */)
     const RateRecorder::Tick tick{ _take_tick() };
     const uint32_t totalRecv = mReceivedBlocks;
     const uint32_t deltaRecv = static_cast<uint32_t>(tick.blocks);
+    const bool recording{ mRecorder.is_recording() };
     mRecorder.add_tick(tick);
 
 #if DO_STATS
@@ -545,7 +608,7 @@ void ServiceClient::process_timer(areg::Timer& /* timer */)
     console.restore_cursor_position();
     console.refresh_screen();
 
-    if (mRecorder.is_recording())
+    if (recording)
     {
         _print_recording();
     }

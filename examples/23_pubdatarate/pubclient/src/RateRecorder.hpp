@@ -24,9 +24,9 @@
 // RateRecorder class declaration
 //////////////////////////////////////////////////////////////////////////
 /**
- * \brief   Collects the per second receive rates in memory and writes them into two CSV
- *          files named with the prefix 'datarate' and the time the recording started.
- *          A test is a stretch of time in which data arrives with unchanged settings.
+ * \brief   Collects the per second receive rates in memory and appends one row per test to a
+ *          CSV file, and on request one row per second to a second file beside it. An existing
+ *          file is never overwritten. A test is a stretch of time in which data arrives with unchanged settings.
  *          It starts with the first second that receives data, and it ends when the
  *          settings change, when no data arrives for some seconds, or when the recording
  *          stops. The summary leaves out the first and the last second with data of a test,
@@ -40,6 +40,14 @@ class RateRecorder
 //////////////////////////////////////////////////////////////////////////
 public:
     using Clock = std::chrono::steady_clock;
+
+    //!< Where the results are written.
+    enum class FileMode : uint8_t
+    {
+          Off           //!< Nothing is written.
+        , Single        //!< Every test is appended to one file.
+        , PerSettings   //!< Every test is appended to the file of its settings.
+    };
 
     //!< The settings of the image generator of the provider.
     struct Settings
@@ -71,8 +79,15 @@ public:
         double      bytesPerSec { 0.0 };    //!< Expected bytes of image blocks per second.
     };
 
-    //!< The prefix of the names of the files.
-    static constexpr std::string_view   FILE_PREFIX     { "datarate" };
+    //!< The name of the files without the date and the extension.
+    static constexpr std::string_view   FILE_TAG        { "datarate" };
+    //!< The end of the name of the file with one row per test.
+    static constexpr std::string_view   FILE_EXT        { ".csv" };
+    //!< The end of the name of the file with one row per second.
+    static constexpr std::string_view   SAMPLES_EXT     { "-samples.csv" };
+
+    //!< The longest row of a file, the line end included.
+    static constexpr uint32_t           MAX_ROW         { 512u };
 
     //!< The number of rows kept in memory before they are written.
     static constexpr uint32_t           SAMPLE_BUFFER   { 600u };
@@ -121,6 +136,7 @@ private:
     {
         uint32_t            id          { 0u };
         bool                active      { false };
+        char                stamp[16]   { };        //!< The date and time the test started, YYYYmmdd_HHMMSS.
         Settings            settings    { };
         Expected            expected    { };
         Clock::time_point   begin       { };
@@ -148,11 +164,22 @@ public:
 public:
 
     /**
-     * \brief   Creates the two files in the current directory and starts recording.
-     * \return  Returns true if recording started. Returns false if it was already
-     *          recording, or if a file could not be created.
+     * \brief   Returns the path of the files without the extension.
+     * \param   mode    Single or PerSettings. With PerSettings the settings are added to it.
+     * \param   name    The name given by the user, empty for the default name with the date.
      **/
-    bool start();
+    [[nodiscard]]
+    static areg::String make_base(FileMode mode, const areg::String & name);
+
+    /**
+     * \brief   Starts recording. With Single the files are opened at once, with PerSettings
+     *          when the first test of new settings begins.
+     * \param   mode    Single or PerSettings.
+     * \param   base    The path of the files without the extension, see make_base().
+     * \return  Returns true if recording started. Returns false if it was already
+     *          recording, or if a file could not be opened.
+     **/
+    bool start(FileMode mode, const areg::String & base);
 
     /**
      * \brief   Ends the test, writes the buffered rows and closes the files.
@@ -160,6 +187,13 @@ public:
      * \param   tick    The counters since the last second, written as the last row of the test.
      **/
     void stop(const Tick & tick);
+
+    /**
+     * \brief   Switches the file with one row per second on or off.
+     * \param   enable  True to write a row per second as well.
+     * \return  Returns false if the file could not be opened.
+     **/
+    bool set_samples(bool enable);
 
     /**
      * \brief   Ends the test, because the settings changed.
@@ -198,16 +232,40 @@ public:
     inline uint32_t test_id() const;
 
     /**
-     * \brief   Returns the path of the file with one row per second.
-     **/
-    [[nodiscard]]
-    inline const areg::String & rate_path() const;
-
-    /**
-     * \brief   Returns the path of the file with one row per test.
+     * \brief   Returns the path of the file with one row per test, empty while no file is open.
      **/
     [[nodiscard]]
     inline const areg::String & summary_path() const;
+
+    /**
+     * \brief   Returns the path of the file with one row per second, empty while no file is open.
+     **/
+    [[nodiscard]]
+    inline const areg::String & samples_path() const;
+
+    /**
+     * \brief   Returns true if a row per second is written as well.
+     **/
+    [[nodiscard]]
+    inline bool samples_enabled() const;
+
+    /**
+     * \brief   Returns the way the files are chosen.
+     **/
+    [[nodiscard]]
+    inline FileMode file_mode() const;
+
+    /**
+     * \brief   Returns the path of the files without the extension, as given to start().
+     **/
+    [[nodiscard]]
+    inline const areg::String & base() const;
+
+    /**
+     * \brief   Returns the path of the last file that could not be opened, empty if none.
+     **/
+    [[nodiscard]]
+    inline const areg::String & failed_path() const;
 
     /**
      * \brief   Returns the rates the settings produce.
@@ -221,7 +279,17 @@ public:
 //////////////////////////////////////////////////////////////////////////
 private:
 
-    void _begin_test(const Tick & tick);
+    //!< Starts a test, with PerSettings opens the files of the settings first. Returns false if that failed.
+    bool _begin_test(const Tick & tick);
+
+    //!< Opens the files of the given base. Files that are open already stay open.
+    bool _open_files(const areg::String & base);
+
+    //!< Writes the buffered rows and closes the files.
+    void _close_files();
+
+    //!< Opens a file for appending, a new or empty file gets the header first.
+    static bool _open_append(areg::File & file, const areg::String & path, std::string_view header);
 
     void _finish_test();
 
@@ -239,10 +307,16 @@ private:
 //////////////////////////////////////////////////////////////////////////
 private:
     bool                mRecording;     //!< True while recording.
+    FileMode            mFileMode;      //!< The way the files are chosen.
+    bool                mSamplesOn;     //!< True if a row per second is written.
+    areg::String        mBase;          //!< The path of the files without the extension.
+    areg::String        mFailedPath;    //!< The last file that could not be opened.
+    areg::String        mOpenBase;      //!< The path without the extension of the open files.
     Clock::time_point   mStarted;       //!< The time the recording started.
     Settings            mSettings;      //!< The settings for the next test.
     Test                mTest;          //!< The running or the last test.
     std::vector<Sample> mSamples;       //!< The rows not written yet.
+    std::vector<char>   mText;          //!< The rows are formatted here and written at once.
     areg::File          mRateFile;      //!< The file with one row per second.
     areg::File          mSummaryFile;   //!< The file with one row per test.
     areg::String        mRatePath;      //!< The path of the rate file.
@@ -274,12 +348,32 @@ inline uint32_t RateRecorder::test_id() const
     return mTest.id;
 }
 
-inline const areg::String & RateRecorder::rate_path() const
+inline const areg::String & RateRecorder::summary_path() const
+{
+    return mSummaryPath;
+}
+
+inline const areg::String & RateRecorder::samples_path() const
 {
     return mRatePath;
 }
 
-inline const areg::String & RateRecorder::summary_path() const
+inline bool RateRecorder::samples_enabled() const
 {
-    return mSummaryPath;
+    return mSamplesOn;
+}
+
+inline RateRecorder::FileMode RateRecorder::file_mode() const
+{
+    return mFileMode;
+}
+
+inline const areg::String & RateRecorder::base() const
+{
+    return mBase;
+}
+
+inline const areg::String & RateRecorder::failed_path() const
+{
+    return mFailedPath;
 }

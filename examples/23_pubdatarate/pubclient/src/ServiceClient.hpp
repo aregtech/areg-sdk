@@ -43,14 +43,17 @@ struct ClientCommand
     enum Flag : uint32_t
     {
           CmdNothing    = 0u    //!< No command.
-        , CmdFile       = 1u    //!< Start recording into files.
-        , CmdEnd        = 2u    //!< End recording.
+        , CmdFile       = 1u    //!< Start or stop recording into files.
+        , CmdRaw        = 2u    //!< Switch the file with one row per second on or off.
         , CmdQuit       = 4u    //!< Quit the application.
         , CmdHelp       = 8u    //!< Print help.
         , CmdError      = 16u   //!< Unknown command.
     };
 
-    uint32_t    flags   { CmdNothing }; //!< The commands, a combination of Flag bits.
+    uint32_t                flags   { CmdNothing };                     //!< The commands, a combination of Flag bits.
+    RateRecorder::FileMode  mode    { RateRecorder::FileMode::Off };    //!< -f: where the results are written.
+    areg::String            name    { };                                //!< -f=<name>, empty for the default name.
+    bool                    raw     { false };                          //!< -r: true to write a row per second.
 
     [[nodiscard]]
     inline bool has(Flag flag) const;
@@ -152,9 +155,11 @@ private:
     //!< The recording state when it is off.
     static constexpr std::string_view   MSG_RECORD_OFF      { " Recording to file .....: off" };
     //!< The recording state when it is on.
-    static constexpr std::string_view   MSG_RECORD_ON       { " Recording to file .....: on, test [ %u ] %s" };
+    static constexpr std::string_view   MSG_RECORD_ON       { " Recording to file .....: %s, rows per second %s, test [ %u ] %s" };
+    //!< The recording state when a file could not be opened.
+    static constexpr std::string_view   MSG_RECORD_FAIL     { " Recording to file .....: off, could not open %s" };
     //!< The prompt of the command input.
-    static constexpr std::string_view   MSG_INPUT           { " Type '-f' to record into a file, '-e' to end recording, '-q' to quit, '-h' for help: " };
+    static constexpr std::string_view   MSG_INPUT           { " Type '-f' to record, '-f=off' to stop, '-r' for a row per second, '-q' to quit, '-h' for help: " };
 
     /**
      * \brief   Per-channel frame-assembly state. Fixed-size: zero heap allocation in the

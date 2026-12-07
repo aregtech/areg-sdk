@@ -21,6 +21,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <vector>
 
 //////////////////////////////////////////////////////////////////////////
@@ -70,9 +71,14 @@ LatencyConsumer::LatencyConsumer(const areg::ComponentEntry & entry, areg::Compo
     , mPacingIntervalNs( 0u )
     , mPauseMs      ( DEFAULT_PAUSE_MS )
     , mBatchRunsLeft( 0u )
-    , mCsvEnabled   ( false )
-    , mBenchmarkMode( false )
-    , mCsvPath      ( )
+    , mFileMode     ( FileMode::Off )
+    , mRawEnabled   ( false )
+    , mFileBase     ( )
+    , mResultPath   ( )
+    , mSamplesPath  ( )
+    , mResultFile   ( )
+    , mSamplesFile  ( )
+    , mTextBuffer   ( )
 
     , mCurrentSeq   ( 0u )
     , mMeasureStartNs( 0u )
@@ -90,7 +96,6 @@ LatencyConsumer::LatencyConsumer(const areg::ComponentEntry & entry, areg::Compo
     , mBatchTimer   ( static_cast<areg::TimerConsumer &>(*this), TIMER_BATCH )
 
     , mResults      { }
-    , mBenchmarkResults( )
 {
 }
 
@@ -98,17 +103,15 @@ void LatencyConsumer::startup_component(areg::ComponentThread & /* comThread */)
 {
     mQuit.store(false, std::memory_order_relaxed);
     mTestRunning    = false;
-    mCsvEnabled     = false;
+    mFileMode       = FileMode::Off;
+    mRawEnabled     = false;
     mCurrentSeq     = 0u;
     mMeasureStartNs = 0u;
     mPacingIntervalNs = 0u;
     mPauseMs       = DEFAULT_PAUSE_MS;
     mBatchRunsLeft = 0u;
     mTotalRuns      = 0u;
-    mBenchmarkMode  = false;
     mSamples.clear();
-    mBenchmarkResults.clear();
-    mBenchmarkResults.reserve(BENCHMARK_RESERVE);
     mRunMin         = INT64_MAX;
     mRunMax         = 0;
     mRunSum         = 0;
@@ -161,6 +164,8 @@ void LatencyConsumer::shutdown_component(areg::ComponentThread & /* comThread */
 
     if (mHeadless == false)
         mDisplayThread.shutdown(areg::WAIT_INFINITE);
+
+    _close_files();
 }
 
 bool LatencyConsumer::service_connected(areg::ServiceConnectionState status, areg::ProxyBase & proxy)
@@ -441,10 +446,6 @@ void LatencyConsumer::_update_settings() const
         return;
 
     areg::ext::Console & console = areg::ext::Console::instance();
-    const areg::String path = !mCsvEnabled ? areg::String("off")
-                            : mCsvPath.is_empty() ? areg::String("auto")
-                            : mCsvPath;
-    const char * const benchmark_str = mBenchmarkMode ? "on" : "off";
     const uint32_t dur_ms = static_cast<uint32_t>(mDurationNs / 1000000ull);
     const char * const stop_str = (mStopMode == StopMode::ByCount)    ? "count"
                                 : (mStopMode == StopMode::ByDuration) ? "dur"
@@ -457,10 +458,8 @@ void LatencyConsumer::_update_settings() const
                      , dur_ms
                      , mWarmup
                      , mPauseMs
-                     , benchmark_str
                      , is_connected() ? "yes" : "no"
-                     , mTestRunning   ? "yes" : "no"
-                     , path.as_string());
+                     , mTestRunning   ? "yes" : "no");
     console.restore_cursor_position();
     console.refresh_screen();
 }
@@ -474,14 +473,12 @@ bool LatencyConsumer::_parse_command(const areg::String & line, CmdData & data)
         , { "-i", "info",   static_cast<int32_t>(ConsumerCmd::Info),     areg::ext::OptionParser::NO_DATA,          {}, {}, {} }
         , { "-s", "start",  static_cast<int32_t>(ConsumerCmd::Start),    areg::ext::OptionParser::FREESTYLE_DATA,   {}, {}, {} }
         , { "-p", "stop",   static_cast<int32_t>(ConsumerCmd::Stop),     areg::ext::OptionParser::FREESTYLE_DATA,   {}, {}, {} }
-        , { "-b", "begin",  static_cast<int32_t>(ConsumerCmd::Begin),    areg::ext::OptionParser::NO_DATA,          {}, {}, {} }
-        , { "-e", "end",    static_cast<int32_t>(ConsumerCmd::End),      areg::ext::OptionParser::NO_DATA,          {}, {}, {} }
         , { "-m", "mode",   static_cast<int32_t>(ConsumerCmd::Mode),     areg::ext::OptionParser::STRING_IN_RANGE,  {}, {}, { "pp0", "pp8", "pp16", "pp32", "pp64", "pp128", "pp256", "pp512", "pp1024", "pp4096", "pp65536", "bc0", "bc8", "bc16", "bc32", "bc64", "bc128", "bc256", "bc512", "bc1024", "bc4096", "bc65536" } }
         , { "-c", "count",  static_cast<int32_t>(ConsumerCmd::Count),    areg::ext::OptionParser::INTEGER_NO_RANGE, {}, {}, {} }
         , { "-w", "warmup", static_cast<int32_t>(ConsumerCmd::Warmup),   areg::ext::OptionParser::INTEGER_NO_RANGE, {}, {}, {} }
         , { "-d", "dur",    static_cast<int32_t>(ConsumerCmd::Duration), areg::ext::OptionParser::INTEGER_NO_RANGE, {}, {}, {} }
-        , { "-o", "out",    static_cast<int32_t>(ConsumerCmd::Output),   areg::ext::OptionParser::FREESTYLE_DATA,   {}, {}, {} }
         , { "-f", "file",   static_cast<int32_t>(ConsumerCmd::File),     areg::ext::OptionParser::FREESTYLE_DATA,   {}, {}, {} }
+        , { "-r", "raw",    static_cast<int32_t>(ConsumerCmd::Raw),      areg::ext::OptionParser::FREESTYLE_DATA,   {}, {}, {} }
     };
 
     static areg::ext::OptionParser parser(opts, static_cast<uint32_t>(sizeof(opts) / sizeof(opts[0])));
@@ -576,14 +573,6 @@ bool LatencyConsumer::_parse_command(const areg::String & line, CmdData & data)
                 }
                 break;
 
-            case ConsumerCmd::Begin:
-                data.begin_benchmark = true;
-                break;
-
-            case ConsumerCmd::End:
-                data.end_benchmark = true;
-                break;
-
             case ConsumerCmd::Count:
                 if (areg::ext::OptionParser::is_integer(opt.inField))
                 {
@@ -611,19 +600,38 @@ bool LatencyConsumer::_parse_command(const areg::String & line, CmdData & data)
                 else { data.error = true; }
                 break;
 
-            case ConsumerCmd::Output:
+            case ConsumerCmd::File:
+                data.set_file  = true;
+                data.file_mode = FileMode::Single;
+                data.file_name.clear();
                 if (!opt.inString.empty())
                 {
-                    data.csv_path   = opt.inString[0];
-                    data.set_output = true;
+                    areg::String value(opt.inString[0]);
+                    value.trim_all();
+                    areg::String key(value);
+                    key.make_lower();
+                    if (key == "off")
+                        data.file_mode = FileMode::Off;
+                    else if (key == "auto")
+                        data.file_mode = FileMode::PerMode;
+                    else
+                        data.file_name = value;
                 }
-                else { data.error = true; }
                 break;
 
-            case ConsumerCmd::File:
-                data.enable_file = true;
+            case ConsumerCmd::Raw:
+                data.set_raw = true;
+                data.raw_on  = true;
                 if (!opt.inString.empty())
-                    data.csv_file = opt.inString[0];
+                {
+                    areg::String value(opt.inString[0]);
+                    value.trim_all();
+                    value.make_lower();
+                    if (value == "off")
+                        data.raw_on = false;
+                    else if (value != "on")
+                        data.error = true;
+                }
                 break;
 
             default:
@@ -639,8 +647,7 @@ bool LatencyConsumer::_parse_command(const areg::String & line, CmdData & data)
     return data.quit || data.quit_local || data.help || data.info
         || data.start || data.stop || data.set_mode || data.set_count
         || data.set_warmup || data.set_duration || data.set_pause
-        || data.set_output || data.begin_benchmark || data.end_benchmark
-        || data.enable_file || data.error;
+        || data.set_file || data.set_raw || data.error;
 }
 
 void LatencyConsumer::_run_headless_watchdog()
@@ -767,12 +774,41 @@ void LatencyConsumer::_on_cmd_event(const CmdData & data)
 
     if (data.set_warmup)   mWarmup  = data.warmup;
     if (data.set_pause)    mPauseMs = data.pause_ms;
-    if (data.set_output)   mCsvPath = data.csv_path;
-    if (data.enable_file)
+    if (data.set_raw)      mRawEnabled = data.raw_on;
+    if (data.set_file)
     {
-        mCsvEnabled = true;
-        if (!data.csv_file.is_empty())
-            mCsvPath = data.csv_file;
+        mFileMode = data.file_mode;
+        if (mFileMode == FileMode::Off)
+        {
+            mFileBase.clear();
+        }
+        else if (data.file_name.is_empty())
+        {
+            // The default name carries the date only.
+            mFileBase  = areg::File::current_dir();
+            mFileBase += areg::File::PATH_SEPARATOR;
+            mFileBase += areg::DateTime::now().format_time("%Y%m%d");
+            mFileBase += "-";
+            mFileBase += FILE_TAG.data();
+            if (mFileMode == FileMode::PerMode)
+                mFileBase += "-";
+        }
+        else
+        {
+            mFileBase = areg::File::file_full_path(data.file_name);
+            if (mFileBase.ends_with(FILE_EXT.data(), false))
+                mFileBase.substring(0, mFileBase.length() - static_cast<areg::CharCount>(FILE_EXT.size()));
+        }
+    }
+
+    if ((data.set_file || data.set_raw || (data.set_mode && (mFileMode == FileMode::PerMode))) && !_apply_file_settings())
+    {
+        if (mHeadless)
+        {
+            _theFailed.store(true, std::memory_order_relaxed);
+            _quit_all();
+            return;
+        }
     }
 
     if (data.quit)
@@ -783,7 +819,7 @@ void LatencyConsumer::_on_cmd_event(const CmdData & data)
     {
         _cancel_batch();
         mTestRunning = false;
-        _flush_benchmark_on_exit();
+        _close_files();
         areg::Application::signal_quit();
     }
     else if (data.help)
@@ -801,14 +837,6 @@ void LatencyConsumer::_on_cmd_event(const CmdData & data)
     else if (data.info)
     {
         _update_settings();
-    }
-    else if (data.begin_benchmark)
-    {
-        _begin_benchmark_mode();
-    }
-    else if (data.end_benchmark)
-    {
-        _end_benchmark_mode();
     }
     else if (data.stop)
     {
@@ -915,7 +943,7 @@ void LatencyConsumer::_quit_all()
 {
     _cancel_batch();
     mTestRunning = false;
-    _flush_benchmark_on_exit();     // quitting mid-benchmark still dumps the CSV, as if `-e` was typed
+    _close_files();
     if (is_connected())
         request_start_mode(Latency::LatencyMode::QuitApp, 0u, 0u, 0u);
 
@@ -954,13 +982,18 @@ void LatencyConsumer::_print_usage() const
            "  -d=<ms>       run for this many milliseconds instead of a message count\n"
            "  -s[=<runs>]   start; with a number, run that many times in a row\n"
            "  -p=<ms>       pause between the runs of a batch\n"
-           "  -f[=<path>]   write the samples of every run into a CSV file\n"
-           "  -b / -e       begin / end benchmark mode (one CSV for the whole batch)\n"
+           "  -f            append the result of every run to <date>-latency.csv\n"
+           "  -f=<name>     append the results to <name>.csv\n"
+           "  -f=auto       append the results to one file per mode, <date>-latency-<mode>.csv\n"
+           "  -f=off        stop writing the results\n"
+           "  -r[=off]      also write every measured sample, into <file>-samples.csv\n"
            "  -h            print this text\n"
+           "\n"
+           "An existing file is never overwritten, the new runs are appended to it.\n"
            "\n"
            "Example:\n"
            "  30_pubprovider -n &\n"
-           "  30_pubconsumer -m=pp64 -c=20000 -w=2000 -s=3\n");
+           "  30_pubconsumer -m=pp64 -c=20000 -w=2000 -s=3 -f\n");
 }
 
 void LatencyConsumer::_print_result(const ResultEntry & r) const
@@ -988,30 +1021,6 @@ void LatencyConsumer::_start_next_batch_cycle()
     --mBatchRunsLeft;
     if (_start_test() == false)
         _cancel_batch();
-}
-
-void LatencyConsumer::_begin_benchmark_mode()
-{
-    mBenchmarkMode = true;
-    mBenchmarkResults.clear();
-    mBenchmarkResults.reserve(BENCHMARK_RESERVE);
-
-    _status(areg::String("Benchmark mode enabled."));
-    _update_settings();
-}
-
-void LatencyConsumer::_end_benchmark_mode()
-{
-    _save_benchmark_results();
-    mBenchmarkMode = false;
-    mBenchmarkResults.clear();
-    _update_settings();
-}
-
-void LatencyConsumer::_flush_benchmark_on_exit()
-{
-    if (mBenchmarkMode && !mBenchmarkResults.is_empty())
-        _save_benchmark_results();
 }
 
 void LatencyConsumer::_send_next_ping()
@@ -1221,9 +1230,8 @@ void LatencyConsumer::_finish_test()
     const double target_mps = (mStopMode == StopMode::Paced && mDurationNs > 0u)
                             ? (static_cast<double>(mCount) * 1.0e9 / static_cast<double>(mDurationNs))
                             : 0.0;
-    // The timestamp is only consumed by the benchmark export; skip the DateTime formatting
-    // (a syscall plus string build) on the measured thread when benchmark mode is off.
-    const areg::String timestamp = mBenchmarkMode
+    // The timestamp is only written into the files.
+    const areg::String timestamp = mResultFile.is_opened()
                                  ? areg::DateTime::now().format_time("%Y%m%d_%H%M%S")
                                  : areg::String();
 
@@ -1247,18 +1255,10 @@ void LatencyConsumer::_finish_test()
     r.valid       = true;
 
     _draw_result_row(slot);
-    // In benchmark mode every result is buffered in RAM and dumped once on `-e`
-    if (mCsvEnabled && !mBenchmarkMode)
-        _save_csv(r);
-
-    if (mBenchmarkMode)
-    {
-        // Grow the buffer by a fixed block only when it is exactly full
-        if (mBenchmarkResults.size() == mBenchmarkResults.capacity())
-            mBenchmarkResults.reserve(mBenchmarkResults.capacity() + BENCHMARK_RESERVE);
-
-        mBenchmarkResults.add(r);
-    }
+    if (mResultFile.is_opened())
+        _write_result(r);
+    if (mSamplesFile.is_opened())
+        _write_samples(r);
 
     if (mBatchRunsLeft > 0u)
     {
@@ -1308,10 +1308,11 @@ void LatencyConsumer::_redraw_results_table() const
     if (mHeadless)
         return;
 
+    _draw_file_info();
+
     areg::ext::Console & console = areg::ext::Console::instance();
     console.save_cursor_position();
 
-    console.output_txt(COORD_RES_HDR, MSG_RES_HDR);
     console.output_txt(COORD_TBL_TOP, MSG_TBL_SEP);
     console.output_txt(COORD_TBL_HDR, MSG_TBL_HDR);
     console.output_txt(COORD_TBL_SEP, MSG_TBL_SEP);
@@ -1343,129 +1344,200 @@ void LatencyConsumer::_redraw_results_table() const
     console.refresh_screen();
 }
 
-areg::String LatencyConsumer::_default_csv_path() const
+void LatencyConsumer::_draw_file_info() const
 {
-    const areg::String ts = areg::DateTime::now().format_time("%Y%m%d_%H%M%S");
-    areg::String name;
-    name.format("latency_%s_%s.csv", Latency::mode_as_str(mMode), ts.as_string());
-    return areg::File::current_dir() + areg::File::PATH_SEPARATOR + name;
-}
-
-areg::String LatencyConsumer::_default_benchmark_path() const
-{
-    const areg::String ts = areg::DateTime::now().format_time("%Y%m%d_%H%M%S");
-    areg::String name;
-    name.format("latency_benchmark_%s.csv", ts.as_string());
-    return areg::File::current_dir() + areg::File::PATH_SEPARATOR + name;
-}
-
-void LatencyConsumer::_save_csv(const ResultEntry & result) const
-{
-    const uint32_t N = mSamples.size();
-    if (N == 0u)
+    if (mHeadless)
         return;
 
-    const areg::String output_path = mCsvPath.is_empty() ? _default_csv_path() : mCsvPath;
+    const areg::String name = mResultFile.is_opened() ? areg::File::name_with_extension(mResultPath) : areg::String("off");
+    const char * const samples = mSamplesFile.is_opened() ? "on" : (mRawEnabled ? "on, needs -f" : "off");
 
+    areg::ext::Console & console = areg::ext::Console::instance();
+    console.save_cursor_position();
+    console.output_msg(COORD_RES_HDR, "%-120s", "");
+    console.output_msg(COORD_RES_HDR, MSG_RES_HDR.data(), MAX_RESULT_ROWS, name.as_string(), samples);
+    console.restore_cursor_position();
+    console.refresh_screen();
+}
+
+bool LatencyConsumer::_open_append(areg::File & file, const areg::String & path, std::string_view header)
+{
     const uint32_t mode = static_cast<uint32_t>(areg::FileBase::OpenMode::Write)
                         | static_cast<uint32_t>(areg::FileBase::OpenMode::Text)
-                        | static_cast<uint32_t>(areg::FileBase::OpenMode::Create);
+                        | static_cast<uint32_t>(areg::FileBase::OpenMode::OpenAlways);
 
-    areg::File csv;
-    if (!csv.open(output_path, mode))
+    if (!file.open(path, mode))
+        return false;
+
+    if (file.length() == 0u)
     {
-        areg::String note;
-        note.format("WARNING: could not write CSV to '%s'", output_path.as_string());
-        _status(note);
-        return;
+        const uint32_t size = static_cast<uint32_t>(header.size());
+        if (file.write(reinterpret_cast<const uint8_t *>(header.data()), size) != size)
+        {
+            file.close();
+            return false;
+        }
+    }
+    else if (!file.move_to_end())
+    {
+        file.close();
+        return false;
     }
 
-    // Metadata comment block -- lets the user see run parameters and summary in the file header.
-    areg::String line;
-    line.format("# Run #%u: mode=%s, stop=%s, count=%u, warmup=%u, req_dur=%ums, target_rate=%.0f msg/s, actual_dur=%.1fms, throughput=%.0f msg/s"
-              , result.run_no, result.mode.as_string()
-              , result.stop.as_string()
-              , result.count, result.warmup, result.req_dur_ms, result.target_mps, result.dur_ms, result.mps);
-    csv.write_line(line);
+    return true;
+}
 
-    line.format("# Min: %.2f us, P50: %.2f us, P95: %.2f us, P99: %.2f us, Max: %.2f us, Mean: %.2f us"
-              , result.min_us, result.p50_us, result.p95_us, result.p99_us, result.max_us, result.mean_us);
-    csv.write_line(line);
+void LatencyConsumer::_close_files()
+{
+    mResultFile.close();
+    mSamplesFile.close();
+    mResultPath.clear();
+    mSamplesPath.clear();
+}
 
-    csv.write_line("seq,mode,t1_ns,t2_ns,t4_ns,rtt_ns,rtt_us");
-
-    for (uint32_t i = 0u; i < N; ++i)
+bool LatencyConsumer::_apply_file_settings()
+{
+    if (mFileMode == FileMode::Off)
     {
+        if (mResultFile.is_opened())
+            _status(areg::String("Stopped writing the results."));
+
+        _close_files();
+        _draw_file_info();
+        return true;
+    }
+
+    areg::String base(mFileBase);
+    if (mFileMode == FileMode::PerMode)
+        base += Latency::mode_as_str(mMode);
+
+    areg::String note;
+    const areg::String result_path = base + FILE_EXT.data();
+    if ((result_path != mResultPath) || !mResultFile.is_opened())
+    {
+        mResultFile.close();
+        mResultPath = result_path;
+        if (!_open_append(mResultFile, mResultPath, RESULT_HEADER))
+        {
+            note.format("ERROR: could not open '%s', the results are not written.", mResultPath.as_string());
+            mFileMode = FileMode::Off;
+            _close_files();
+            _status(note);
+            _draw_file_info();
+            return false;
+        }
+
+        note.format("Results: %s", mResultPath.as_string());
+    }
+
+    const areg::String samples_path = mRawEnabled ? base + SAMPLES_EXT.data() : areg::String();
+    if ((samples_path != mSamplesPath) || (mRawEnabled && !mSamplesFile.is_opened()))
+    {
+        mSamplesFile.close();
+        mSamplesPath = samples_path;
+        if (mRawEnabled)
+        {
+            if (mTextBuffer.size() < TEXT_BUFFER_SIZE)
+                mTextBuffer.resize(TEXT_BUFFER_SIZE);
+
+            if (!_open_append(mSamplesFile, mSamplesPath, SAMPLES_HEADER))
+            {
+                note.format("ERROR: could not open '%s', the samples are not written.", mSamplesPath.as_string());
+                mRawEnabled = false;
+                mSamplesPath.clear();
+                _status(note);
+                _draw_file_info();
+                return false;
+            }
+
+            if (note.is_empty())
+                note.format("Samples: %s", mSamplesPath.as_string());
+            else
+                note += ", with the samples";
+        }
+    }
+
+    if (!note.is_empty())
+        _status(note);
+
+    _draw_file_info();
+    return true;
+}
+
+void LatencyConsumer::_write_result(const ResultEntry & r)
+{
+    char line[MAX_TEXT_LINE];
+    const int len = std::snprintf(line, sizeof(line), "%u,%s,%s,%s,%u,%u,%u,%.0f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.0f,%.0f\n"
+                                , r.run_no
+                                , r.timestamp.as_string()
+                                , r.mode.as_string()
+                                , r.stop.as_string()
+                                , r.count
+                                , r.warmup
+                                , r.req_dur_ms
+                                , r.target_mps
+                                , r.min_us
+                                , r.p50_us
+                                , r.p95_us
+                                , r.p99_us
+                                , r.max_us
+                                , r.mean_us
+                                , r.dur_ms
+                                , r.mps);
+    if (len <= 0)
+        return;
+
+    const uint32_t size = std::min(static_cast<uint32_t>(len), MAX_TEXT_LINE - 1u);
+    if (mResultFile.write(reinterpret_cast<const uint8_t *>(line), size) != size)
+    {
+        areg::String note;
+        note.format("ERROR: could not write into '%s'.", mResultPath.as_string());
+        _status(note);
+    }
+}
+
+void LatencyConsumer::_write_samples(const ResultEntry & r)
+{
+    const uint32_t count = mSamples.size();
+    char * const buffer  = mTextBuffer.data();
+    const uint32_t space = static_cast<uint32_t>(mTextBuffer.size());
+    const char * const stamp = r.timestamp.as_string();
+    const char * const mode  = r.mode.as_string();
+    uint32_t used  = 0u;
+    bool     error = false;
+
+    for (uint32_t i = 0u; (i < count) && !error; ++i)
+    {
+        if ((space - used) < MAX_TEXT_LINE)
+        {
+            error = (mSamplesFile.write(reinterpret_cast<const uint8_t *>(buffer), used) != used);
+            used  = 0u;
+        }
+
         const LatencySample & s = mSamples.value_at(i);
-        line.format("%u,%s,%llu,%llu,%llu,%lld,%.3f"
-                  , s.seq
-                  , result.mode.as_string()
-                  , static_cast<uint64_t>(s.t1_ns)
-                  , static_cast<uint64_t>(s.t2_ns)
-                  , static_cast<uint64_t>(s.t4_ns)
-                  , static_cast<int64_t>(s.rtt_ns)
-                  , static_cast<double>(s.rtt_ns) / 1000.0);
-        csv.write_line(line);
+        const int len = std::snprintf(buffer + used, MAX_TEXT_LINE, "%u,%s,%s,%u,%llu,%llu,%llu,%lld,%.3f\n"
+                                    , r.run_no
+                                    , stamp
+                                    , mode
+                                    , s.seq
+                                    , static_cast<unsigned long long>(s.t1_ns)
+                                    , static_cast<unsigned long long>(s.t2_ns)
+                                    , static_cast<unsigned long long>(s.t4_ns)
+                                    , static_cast<long long>(s.rtt_ns)
+                                    , static_cast<double>(s.rtt_ns) / 1000.0);
+        if (len > 0)
+            used += std::min(static_cast<uint32_t>(len), MAX_TEXT_LINE - 1u);
     }
 
-    csv.close();
+    if (!error && (used != 0u))
+        error = (mSamplesFile.write(reinterpret_cast<const uint8_t *>(buffer), used) != used);
 
-    areg::String note;
-    note.format("Saved: %s", output_path.as_string());
-    _status(note);
-}
-
-void LatencyConsumer::_save_benchmark_results() const
-{
-    const areg::String output_path = _default_benchmark_path();
-    const uint32_t mode = static_cast<uint32_t>(areg::FileBase::OpenMode::Write)
-                        | static_cast<uint32_t>(areg::FileBase::OpenMode::Text)
-                        | static_cast<uint32_t>(areg::FileBase::OpenMode::Create);
-
-    areg::File csv;
-    if (!csv.open(output_path, mode))
+    if (error)
     {
         areg::String note;
-        note.format("WARNING: could not write benchmark export to '%s'", output_path.as_string());
+        note.format("ERROR: could not write into '%s'.", mSamplesPath.as_string());
         _status(note);
-        return;
     }
-
-    areg::String line;
-    line.format("# benchmark_mode_runs=%u", mBenchmarkResults.size());
-    csv.write_line(line);
-    line.format("# exported_at=%s", areg::DateTime::now().format_time("%Y%m%d_%H%M%S").as_string());
-    csv.write_line(line);
-    csv.write_line("run,timestamp,mode,stop,count,warmup,req_dur_ms,target_msg_s,min_us,p50_us,p95_us,p99_us,max_us,mean_us,dur_ms,msg_s");
-
-    for (uint32_t i = 0u; i < mBenchmarkResults.size(); ++i)
-    {
-        const ResultEntry & r = mBenchmarkResults.value_at(i);
-        line.format("%u,%s,%s,%s,%u,%u,%u,%.0f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.0f,%.0f"
-                  , r.run_no
-                  , r.timestamp.as_string()
-                  , r.mode.as_string()
-                  , r.stop.as_string()
-                  , r.count
-                  , r.warmup
-                  , r.req_dur_ms
-                  , r.target_mps
-                  , r.min_us
-                  , r.p50_us
-                  , r.p95_us
-                  , r.p99_us
-                  , r.max_us
-                  , r.mean_us
-                  , r.dur_ms
-                  , r.mps);
-        csv.write_line(line);
-    }
-
-    csv.close();
-
-    areg::String note;
-    note.format("Benchmark saved: %s", output_path.as_string());
-    _status(note);
 }
 
 void LatencyConsumer::_run_display_thread()
