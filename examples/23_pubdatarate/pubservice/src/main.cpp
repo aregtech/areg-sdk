@@ -58,25 +58,48 @@ DEF_LOG_SCOPE(examples_23_pubservice_main, main);
 int main(int argc, char* argv[])
 {
     areg::ext::Console& console = areg::ext::Console::instance();
-    console.output_below("Testing large data servicing, run as a ultra-small Server...");
 
     // Parse command-line arguments so the benchmark can start unattended.
     // Example: 23_pubservice -t=0 -l=1 -c=10 -s
-    if (argc > 1)
+    // With -n the application runs without the console and needs -s and -d.
+    areg::String cmd;
+    for (int i = 1; i < argc; ++i)
     {
-        areg::String cmd;
-        for (int i = 1; i < argc; ++i)
+        areg::String arg(argv[i]);
+        arg.make_lower();
+        if ((arg == "-n") || (arg == "--headless"))
         {
-            if (i > 1)
-            {
-                cmd += " ";
-            }
-
-            cmd += argv[i];
+            util::g_headless = true;
+            continue;
         }
 
-        cmd.make_lower();
+        if (cmd.is_empty() == false)
+        {
+            cmd += " ";
+        }
+
+        cmd += arg;
+    }
+
+    if (cmd.is_empty() == false)
+    {
         util::g_startup_options.parseCommand(cmd);
+    }
+
+    if (util::g_headless && ((cmd.is_empty()) || util::g_startup_options.hasError() ||
+        (util::g_startup_options.hasStart() == false) || (util::g_startup_options.mDuration == 0u)))
+    {
+        console.print_txt("Usage: 23_pubservice -n [-w=<pixels>] [-h=<pixels>] [-l=<lines>] [-t=<ns>] [-c=<channels>] -d=<seconds> -s\n"
+                          "  -n, --headless   Run without the console: draw nothing and read no key. Starts\n"
+                          "                   generating at once, runs -d seconds after 23_pubclient connects,\n"
+                          "                   then quits. 23_pubclient quits with it. Needs -s and -d.\n"
+                          "  no -n            Run with the full screen console; the options above are optional.\n");
+        return 1;
+    }
+
+    if (util::g_headless == false)
+    {
+        console.output_below("Testing large data servicing, run as a ultra-small Server...");
     }
 
     // force to start logging with default settings
@@ -106,8 +129,12 @@ int main(int argc, char* argv[])
 
     } while (false);
 
-    console.output_below("Completed testing large data servicing component. Check the logs...");
+    if (util::g_headless == false)
+    {
+        console.output_below("Completed testing large data servicing component. Check the logs...");
+    }
+
     console.uninitialize();
 
-	return 0;
+    return (ServicingComponent::has_failed() ? 2 : 0);
 }

@@ -8,6 +8,7 @@
 //               go to the log collector, where 35_logsink receives them.
 //               By default each thread writes as fast as it can; with -p each
 //               thread writes -b messages per period, paced by a timer.
+//               With -f the results are also appended to a CSV file.
 //============================================================================
 
 #include "areg/base/areg_global.h"
@@ -16,6 +17,7 @@
 #include "areg/base/Thread.hpp"
 #include "areg/base/ThreadConsumer.hpp"
 #include "areg/logging/areg_log.h"
+#include "common/result_file.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -42,6 +44,12 @@ namespace
     constexpr uint32_t  MAX_ARGS        { 5u };
     //!< Milliseconds the source waits for the log collector before it gives up.
     constexpr uint32_t  CONNECT_MS      { 5'000u };
+    //!< The header line of the result file.
+    constexpr std::string_view  RESULT_HEADER
+    {
+        "timestamp,label,cookie,threads,strings,numbers,period_ms,burst,count,warmup,written,measured,"
+        "begin_us,end_us,clock_ns,p50_ns,p90_ns,p99_ns,p999_ns,max_ns,mean_ns,rate_msg_s\n"
+    };
 
     //!< The options of a run.
     struct Options
@@ -53,6 +61,10 @@ namespace
         uint32_t    numbers { 3u };         //!< Numbers in one message, 0 to 5.
         uint32_t    period  { 0u };         //!< Milliseconds of one pacing period, 0 for no pause.
         uint32_t    burst   { 1u };         //!< Messages each thread writes per period.
+        uint64_t    startAt { 0u };         //!< Milliseconds since 1 January 1970 when the threads start, 0 to start at once.
+        bool        toFile  { false };      //!< True to append the results to a file.
+        std::string file    { };            //!< Name of the result file, empty for the default name.
+        std::string label   { };            //!< Text written into the label column of the result file.
     };
 
     //!< Reads the value of an option like "-c=1000". Returns false if the argument is another option.
@@ -66,17 +78,43 @@ namespace
         return true;
     }
 
+    //!< Reads the text of an option like "-l=run1". Returns false if the argument is another option.
+    bool read_text(const char * arg, const char * name, std::string & value)
+    {
+        const std::size_t len{ std::strlen(name) };
+        if ((std::strncmp(arg, name, len) != 0) || (arg[len] != '=') || (arg[len + 1] == '\0'))
+            return false;
+
+        value = arg + len + 1;
+        return true;
+    }
+
     bool parse_options(int argc, char ** argv, Options & opt)
     {
         for (int i = 1; i < argc; ++i)
         {
             const char * arg{ argv[i] };
-            if ( !read_option(arg, "-c", opt.count)   && !read_option(arg, "-w", opt.warmup)
-              && !read_option(arg, "-t", opt.threads) && !read_option(arg, "-s", opt.strings)
-              && !read_option(arg, "-n", opt.numbers) && !read_option(arg, "-p", opt.period)
-              && !read_option(arg, "-b", opt.burst) )
+            if (std::strcmp(arg, "-f") == 0)
             {
-                std::printf("Usage: 35_logsource [-c=<count>] [-w=<warmup>] [-t=<threads>] [-s=<strings 0..5>] [-n=<numbers 0..5>] [-p=<period ms>] [-b=<messages per period>]\n");
+                opt.toFile = true;
+            }
+            else if (read_text(arg, "-f", opt.file))
+            {
+                opt.toFile = true;
+            }
+            else if (std::strncmp(arg, "-a=", 3) == 0)
+            {
+                opt.startAt = std::strtoull(arg + 3, nullptr, 10);
+            }
+            else if ( (!read_text(arg, "-l", opt.label) || !loglatency::is_csv_field(opt.label.c_str()))
+                   && !read_option(arg, "-c", opt.count)   && !read_option(arg, "-w", opt.warmup)
+                   && !read_option(arg, "-t", opt.threads) && !read_option(arg, "-s", opt.strings)
+                   && !read_option(arg, "-n", opt.numbers) && !read_option(arg, "-p", opt.period)
+                   && !read_option(arg, "-b", opt.burst) )
+            {
+                std::printf("Usage: 35_logsource [-c=<count>] [-w=<warmup>] [-t=<threads>] [-s=<strings 0..5>] [-n=<numbers 0..5>]\n"
+                            "                    [-p=<period ms>] [-b=<messages per period>] [-a=<start time, ms since 1970>]\n"
+                            "                    [-f[=<result file>]] [-l=<label, no comma or quote>]\n");
                 return false;
             }
         }
@@ -115,6 +153,8 @@ namespace
             , mStep         ( opt.numbers != 0u ? 1u : 0u )
             , mSequence     ( 0u )
             , mDurationNs   ( 0u )
+            , mBeginUs      ( 0u )
+            , mEndUs        ( 0u )
         {
             constexpr uint32_t values[MAX_ARGS]{ 0u, 1024u, 65535u, 7u, 42u };
             for (uint32_t i = 0u; i < MAX_ARGS; ++i)
@@ -131,6 +171,16 @@ namespace
         uint64_t duration_ns() const noexcept
         {
             return mDurationNs;
+        }
+
+        uint64_t begin_us() const noexcept
+        {
+            return mBeginUs;
+        }
+
+        uint64_t end_us() const noexcept
+        {
+            return mEndUs;
         }
 
     protected:
@@ -153,6 +203,8 @@ namespace
         const uint32_t          mStep;              //!< 1 if the message has numbers, otherwise 0.
         uint32_t                mSequence;          //!< The number that changes in every message.
         uint64_t                mDurationNs;        //!< Nanoseconds of the measured part.
+        uint64_t                mBeginUs;           //!< Wall clock time when the measured part began.
+        uint64_t                mEndUs;             //!< Wall clock time when the measured part ended.
     };
 
     //!< A thread that writes the log messages as fast as it can.
@@ -177,6 +229,7 @@ namespace
                 LOG_DBG(format, "alpha", "bravo", "charlie", "delta", "echo", seq, mNumbers[1], mNumbers[2], mNumbers[3], mNumbers[4]);
             }
 
+            mBeginUs = loglatency::now_us();
             const Clock::time_point begin{ Clock::now() };
             for (uint32_t & sample : mSamples)
             {
@@ -187,6 +240,7 @@ namespace
             }
 
             mDurationNs = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - begin).count());
+            mEndUs = loglatency::now_us();
         }
 
     private:
@@ -235,6 +289,11 @@ namespace
                         continue;
                     }
 
+                    if (written == mWarmup)
+                    {
+                        mBeginUs = loglatency::now_us();
+                    }
+
                     const Clock::time_point start{ Clock::now() };
                     if (written == mWarmup)
                     {
@@ -248,6 +307,7 @@ namespace
 
             static_cast<void>(tick.cancel_timer());
             mDurationNs = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - measured).count());
+            mEndUs = loglatency::now_us();
         }
 
     private:
@@ -255,13 +315,6 @@ namespace
         const uint32_t  mWarmup;    //!< Messages written before the measured part.
         const uint32_t  mBurst;     //!< Messages written per period.
     };
-
-    //!< Returns the sample at the given fraction of the sorted samples.
-    double percentile(const std::vector<uint32_t> & sorted, double fraction)
-    {
-        const std::size_t index{ static_cast<std::size_t>(fraction * static_cast<double>(sorted.size() - 1u)) };
-        return static_cast<double>(sorted[index]);
-    }
 
     //!< Measures the cost of one clock reading, which every sample contains.
     double clock_cost_ns()
@@ -291,8 +344,16 @@ namespace
     }
 
     //!< Writes the messages from the given number of threads of type WriterThread.
+    //!< The measured part of all threads together.
+    struct Window
+    {
+        uint64_t    durationNs  { 0u };     //!< Nanoseconds of the longest measured part.
+        uint64_t    beginUs     { 0u };     //!< Wall clock time when the first thread began measuring.
+        uint64_t    endUs       { 0u };     //!< Wall clock time when the last thread ended.
+    };
+
     template<class WriterThread>
-    void run_threads(const Options & opt, const std::string & format, std::vector<uint32_t> & all, uint64_t & durationNs)
+    void run_threads(const Options & opt, const std::string & format, std::vector<uint32_t> & all, Window & window)
     {
         std::vector<std::unique_ptr<WriterThread>> threads;
         for (uint32_t i = 0u; i < opt.threads; ++i)
@@ -309,7 +370,12 @@ namespace
         {
             static_cast<void>(thread->shutdown(areg::WAIT_INFINITE));
             all.insert(all.end(), thread->samples().begin(), thread->samples().end());
-            durationNs = std::max(durationNs, thread->duration_ns());
+            window.durationNs = std::max(window.durationNs, thread->duration_ns());
+            window.endUs      = std::max(window.endUs, thread->end_us());
+            if ((thread->begin_us() != 0u) && ((window.beginUs == 0u) || (thread->begin_us() < window.beginUs)))
+            {
+                window.beginUs = thread->begin_us();
+            }
         }
     }
 }
@@ -328,17 +394,22 @@ int main(int argc, char ** argv)
         return 2;
     }
 
+    if (opt.startAt != 0u)
+    {
+        std::this_thread::sleep_until(std::chrono::system_clock::time_point(std::chrono::milliseconds(opt.startAt)));
+    }
+
     const std::string format{ make_format(opt.strings, opt.numbers) };
     std::vector<uint32_t> all;
     all.reserve(static_cast<std::size_t>(opt.count) * opt.threads);
-    uint64_t durationNs{ 0u };
+    Window window{ };
     if (opt.period != 0u)
     {
-        run_threads<PacedThread>(opt, format, all, durationNs);
+        run_threads<PacedThread>(opt, format, all, window);
     }
     else
     {
-        run_threads<LogThread>(opt, format, all, durationNs);
+        run_threads<LogThread>(opt, format, all, window);
     }
 
     if (all.empty())
@@ -355,14 +426,46 @@ int main(int argc, char ** argv)
         sum += sample;
     }
 
-    const double rate{ durationNs != 0u ? static_cast<double>(all.size()) * 1e9 / static_cast<double>(durationNs) : 0.0 };
-    std::printf("35 logsource | threads %u | strings %u | numbers %u | period %u ms | burst %u | messages %u | clock %.1f ns\n"
-               , opt.threads, opt.strings, opt.numbers, opt.period, opt.burst, static_cast<uint32_t>(all.size()), clock_cost_ns());
+    const uint32_t cookie{ static_cast<uint32_t>(areg::cookie()) };
+    const uint32_t measured{ static_cast<uint32_t>(all.size()) };
+    const uint64_t written{ (static_cast<uint64_t>(opt.count) + opt.warmup) * opt.threads };
+    const double clockNs{ clock_cost_ns() };
+    const double p50{ loglatency::percentile(all, 0.50) };
+    const double p90{ loglatency::percentile(all, 0.90) };
+    const double p99{ loglatency::percentile(all, 0.99) };
+    const double p999{ loglatency::percentile(all, 0.999) };
+    const double maxNs{ static_cast<double>(all.back()) };
+    const double mean{ sum / static_cast<double>(measured) };
+    const double rate{ window.durationNs != 0u ? static_cast<double>(measured) * 1e9 / static_cast<double>(window.durationNs) : 0.0 };
+    std::printf("35 logsource | threads %u | strings %u | numbers %u | period %u ms | burst %u | messages %u | clock %.1f ns | cookie %u\n"
+               , opt.threads, opt.strings, opt.numbers, opt.period, opt.burst, measured, clockNs, cookie);
     std::printf("35 log call  | P50 %.0f ns | P90 %.0f ns | P99 %.0f ns | P99.9 %.0f ns | max %.0f ns | mean %.0f ns | rate %.0f msg/s\n"
-               , percentile(all, 0.50), percentile(all, 0.90), percentile(all, 0.99), percentile(all, 0.999)
-               , static_cast<double>(all.back()), sum / static_cast<double>(all.size()), rate);
-    std::fflush(stdout);
+               , p50, p90, p99, p999, maxNs, mean, rate);
 
+    int result{ 0 };
+    if (opt.toFile)
+    {
+        char line[512]{ };
+        std::snprintf(line, sizeof(line), "%s,%s,%u,%u,%u,%u,%u,%u,%u,%u,%llu,%u,%llu,%llu,%.1f,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f\n"
+                     , loglatency::timestamp().as_string(), opt.label.c_str(), cookie
+                     , opt.threads, opt.strings, opt.numbers, opt.period, opt.burst, opt.count, opt.warmup
+                     , static_cast<unsigned long long>(written), measured
+                     , static_cast<unsigned long long>(window.beginUs), static_cast<unsigned long long>(window.endUs)
+                     , clockNs, p50, p90, p99, p999, maxNs, mean, rate);
+
+        const areg::String path{ loglatency::result_path(opt.file, "logsource") };
+        if (loglatency::append_line(path, RESULT_HEADER, line))
+        {
+            std::printf("35 logsource | results appended to %s\n", path.as_string());
+        }
+        else
+        {
+            std::printf("35_logsource: could not write the results into %s\n", path.as_string());
+            result = 4;
+        }
+    }
+
+    std::fflush(stdout);
     areg::Application::release();
-    return 0;
+    return result;
 }

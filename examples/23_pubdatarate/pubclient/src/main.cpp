@@ -64,19 +64,32 @@ DEF_LOG_SCOPE(examples_23_clientdatarate_main, main);
 int main(int argc, char* argv[])
 {
     areg::ext::Console& console = areg::ext::Console::instance();
-    console.output_below("Testing remote servicing ultra-small client...");
 
     // The commands of the console are accepted on the command line too, for example: 23_pubclient -f
+    // With -n the application runs without the console and quits together with 23_pubservice.
     areg::String & command = ServiceClient::startup_command();
     for (int i = 1; i < argc; ++i)
     {
-        if (i > 1)
+        const areg::String arg(argv[i]);
+        if ((arg == "-n") || (arg == "--headless"))
+        {
+            ServiceClient::headless() = true;
+            continue;
+        }
+
+        if (command.is_empty() == false)
         {
             command += " ";
         }
 
-        command += argv[i];
+        command += arg;
     }
+
+    if (ServiceClient::headless() == false)
+    {
+        console.output_below("Testing remote servicing ultra-small client...");
+    }
+
     // force to start logging with default settings
     LOGGING_CONFIGURE_AND_START( nullptr, false );
     // Initialize application, enable logging, servicing, routing, timer and watchdog.
@@ -104,8 +117,12 @@ int main(int argc, char* argv[])
 
     } while (false);
 
-    console.output_below("Completed testing remote servicing client, check the logs...");
+    if (ServiceClient::headless() == false)
+    {
+        console.output_below("Completed testing remote servicing client, check the logs...");
+    }
+
     console.uninitialize();
 
-	return 0;
+    return ServiceClient::exit_code();
 }

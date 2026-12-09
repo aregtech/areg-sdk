@@ -36,14 +36,12 @@ struct ProviderCmdData
 {
     static constexpr uint32_t F_QUIT  { 1u << 0 };
     static constexpr uint32_t F_HELP  { 1u << 1 };
-    static constexpr uint32_t F_INFO  { 1u << 2 };
     static constexpr uint32_t F_ERROR { 1u << 3 };
 
     uint32_t flags { 0u };
 
     inline bool has_quit()  const noexcept { return (flags & F_QUIT)  != 0u; }
     inline bool has_help()  const noexcept { return (flags & F_HELP)  != 0u; }
-    inline bool has_info()  const noexcept { return (flags & F_INFO)  != 0u; }
     inline bool has_error() const noexcept { return (flags & F_ERROR) != 0u; }
 };
 
@@ -134,7 +132,7 @@ private:
     static constexpr std::string_view MSG_LIVE         { " Mode: %-8s  Status: %-8s  Samples: %-8u  Rate: %8.1f msg/sec" };
     static constexpr std::string_view MSG_LATENCY      { " One-way> Min:%8.3f  P50:%8.3f  P95:%8.3f  P99:%8.3f  Max:%8.3f  Mean:%8.3f  (us)" };
     static constexpr std::string_view MSG_LATENCY_NONE { " One-way> Min:     ---  P50:     ---  P95:     ---  P99:     ---  Max:     ---  Mean:     ---  (us)" };
-    static constexpr std::string_view MSG_PROMPT       { " Type '-q' to quit, '-h' for help, '-i' for info:" };
+    static constexpr std::string_view MSG_PROMPT       { " Type '-q' to quit, '-h' to redraw:" };
 
 //////////////////////////////////////////////////////////////////////////
 // Internal constants

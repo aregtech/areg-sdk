@@ -228,7 +228,7 @@ void loclat::print_usage()
         "  -w, --warmup=<number>      Messages sent before measuring. Default: 10000\n"
         "  -r, --repeat=<number>      How often the whole mode list is measured. Default: 1\n"
         "  -o, --csv=<path>           Append the results to this CSV file. Default: none\n"
-        "  -l, --label=<text>         Free text written into every CSV line.\n"
+        "  -l, --label=<text>         Free text written into every CSV line, no comma or quote.\n"
         "      --list                 Print the accepted mode names and exit.\n"
         "  -q, --quiet                Print only the result table.\n"
         "  -h, --help                 Print this text and exit.\n"
@@ -324,6 +324,13 @@ bool loclat::parse_command_line(int argc, char ** argv, loclat::RunOptions & out
         }
         else if (_matches(arg, "-l", "--label"))
         {
+            if (value.find_first_of(",\"\r\n") != std::string_view::npos)
+            {
+                std::printf("ERROR: the label may not contain a comma, a quote or a line break.\n\n");
+                loclat::print_usage();
+                return false;
+            }
+
             options.mLabel = areg::String(value);
         }
         else

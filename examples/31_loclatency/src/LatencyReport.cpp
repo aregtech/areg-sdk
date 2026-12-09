@@ -115,6 +115,7 @@ loclat::RunResult loclat::LatencyReport::summarize( const loclat::RunOptions & o
     result.mMaxUs  = static_cast<double>(mTotalNs.back()) / NS_PER_US;
     result.mP50Us  = _percentile_us(mTotalNs, 0.50);
     result.mP90Us  = _percentile_us(mTotalNs, 0.90);
+    result.mP95Us  = _percentile_us(mTotalNs, 0.95);
     result.mP99Us  = _percentile_us(mTotalNs, 0.99);
     result.mP999Us = _percentile_us(mTotalNs, 0.999);
 
@@ -187,12 +188,12 @@ bool loclat::append_csv(const areg::String & path, const areg::String & label, c
     {
         std::fprintf(file
                    , "timestamp,label,platform,compiler,build,topology,mode,payload_bytes,repeat,samples,warmup,"
-                     "min_us,p50_us,p90_us,p99_us,p999_us,max_us,mean_us,stddev_us,inleg_p50_us,duration_ms,msg_per_sec,clock_cost_ns\n");
+                     "min_us,p50_us,p90_us,p95_us,p99_us,p999_us,max_us,mean_us,stddev_us,inleg_p50_us,duration_ms,msg_per_sec,clock_cost_ns\n");
     }
 
     std::fprintf(file
-               , "%s,%s,%s,%s,%s,%s,%s,%u,%u,%u,%u,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.0f,%.1f\n"
-               , areg::DateTime::now().format_time("%Y-%m-%d %H:%M:%S").as_string()
+               , "%s,%s,%s,%s,%s,%s,%s,%u,%u,%u,%u,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.0f,%.1f\n"
+               , areg::DateTime::now().format_time("%Y-%m-%d %H:%M:%S.%l").as_string()
                , label.as_string()
                , _platform()
                , _compiler()
@@ -206,6 +207,7 @@ bool loclat::append_csv(const areg::String & path, const areg::String & label, c
                , result.mMinUs
                , result.mP50Us
                , result.mP90Us
+               , result.mP95Us
                , result.mP99Us
                , result.mP999Us
                , result.mMaxUs

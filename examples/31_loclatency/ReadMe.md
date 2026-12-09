@@ -101,9 +101,10 @@ cannot be scripted.
 
    ```
    timestamp,label,platform,compiler,build,topology,mode,payload_bytes,repeat,samples,warmup,
-   min_us,p50_us,p90_us,p99_us,p999_us,max_us,mean_us,stddev_us,inleg_p50_us,duration_ms,msg_per_sec,clock_cost_ns
+   min_us,p50_us,p90_us,p95_us,p99_us,p999_us,max_us,mean_us,stddev_us,inleg_p50_us,duration_ms,msg_per_sec,clock_cost_ns
    ```
 
+   `timestamp` is the local time the line was written, `YYYY-MM-DD HH:MM:SS.mmm`.
    `-l` puts its text in the `label` column, so the runs of a comparison can be told apart.
    `platform`, `compiler` and `build` are filled in by the program.
 
@@ -121,7 +122,7 @@ the file somewhere else.
 | `-w`, `--warmup=<number>` | Messages sent before measuring starts | `10000` |
 | `-r`, `--repeat=<number>` | How often the whole mode list is measured | `1` |
 | `-o`, `--csv=<path>` | Append the results to this CSV file | none |
-| `-l`, `--label=<text>` | Free text written into every CSV line | empty |
+| `-l`, `--label=<text>` | Free text written into every CSV line, no comma or quote | empty |
 | `--list` | Print the accepted mode names and exit | |
 | `-q`, `--quiet` | Print only the result table | off |
 | `-h`, `--help` | Print the usage text and exit | |

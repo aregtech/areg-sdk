@@ -75,6 +75,10 @@ namespace util {
          **/
         , CmdRedraw         = 1024
         /**
+         * \brief   The command to set how many seconds the service runs before it quits
+         **/
+        , CmdDuration       = 2048
+        /**
          * \brief   The command to display help
          **/
         , Error             = static_cast<uint32_t>(0x80000000)
@@ -102,6 +106,7 @@ namespace util {
         , {"-l=", "--lines=",   OptionFlag::CmdLinesPerBlock,  1,                       0} //! Lines per block, maximum is equal to height
         , {"-t=", "--time=" ,   OptionFlag::CmdPixelTime,      0,                 100'000} //! Pixel time in nanoseconds, 0 = full speed
         , {"-c=", "--channels=",OptionFlag::CmdChannels,       1, LargeData::MAX_CHANNELS} //! Number of channels
+        , {"-d=", "--duration=",OptionFlag::CmdDuration,       1,                  86'400} //! Seconds to run, then quit
         , {"-i" , "--info",     OptionFlag::CmdInformation,    0,                       0} //! Display information
         , {"-h" , "--help",     OptionFlag::CmdHelp,           0,                       0} //! Display help
         , {"-s" , "--start",    OptionFlag::CmdStart,          0,                       0} //! Start large data service
@@ -159,6 +164,8 @@ namespace util {
         uint32_t    mPixelTime  { 0 };
         //! The number of channels
         uint32_t    mChannels   { 0 };
+        //! Seconds the service runs once a client receives the data, 0 to run until quit
+        uint32_t    mDuration   { 0 };
 
 //////////////////////////////////////////////////////////////////////////
 // Attributes and operations.
@@ -296,6 +303,9 @@ namespace util {
      *          Example: `23_pubservice -t=0 -l=1 -c=10 -s` starts immediately at full speed.
      **/
     extern OptionValues g_startup_options;
+
+    //! True when the application runs without the console, set from the command line before the model is loaded.
+    extern bool g_headless;
 
 } // namespace util
 
@@ -443,6 +453,12 @@ inline void util::OptionValues::update(const OptionValues& newOption)
         mFlags |= static_cast<uint32_t>(OptionFlag::CmdChannels);
     }
 
+    if ((newOption.mFlags & static_cast<uint32_t>(OptionFlag::CmdDuration)) != 0)
+    {
+        mDuration = newOption.mDuration;
+        mFlags |= static_cast<uint32_t>(OptionFlag::CmdDuration);
+    }
+
     if ((newOption.mFlags & static_cast<uint32_t>(OptionFlag::CmdStart)) != 0)
     {
         mFlags &= ~static_cast<uint32_t>(OptionFlag::CmdStop);
@@ -494,6 +510,8 @@ inline constexpr const char * util::as_string(util::OptionFlag flag) noexcept
         return "util::OptionFlag::CmdQuit";
     case util::OptionFlag::CmdRedraw:
         return "util::OptionFlag::CmdRedraw";
+    case util::OptionFlag::CmdDuration:
+        return "util::OptionFlag::CmdDuration";
     case util::OptionFlag::Error:
         return "util::OptionFlag::Error";
     

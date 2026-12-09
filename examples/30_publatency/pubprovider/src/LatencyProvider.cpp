@@ -384,8 +384,6 @@ void LatencyProvider::_run_input_thread()
                 data.flags |= ProviderCmdData::F_QUIT;
             else if (tok == "-h" || tok == "help" || tok == "--help")
                 data.flags |= ProviderCmdData::F_HELP;
-            else if (tok == "-i" || tok == "info")
-                data.flags |= ProviderCmdData::F_INFO;
             else
                 data.flags |= ProviderCmdData::F_ERROR;
         }
@@ -409,7 +407,7 @@ void LatencyProvider::_on_provider_cmd(const ProviderCmdData & data)
     {
         areg::ext::Console & console = areg::ext::Console::instance();
         console.save_cursor_position();
-        console.output_msg(COORD_LIVE, " ERROR: unknown command. Use -q, -h, -i.%-60s", "");
+        console.output_msg(COORD_LIVE, " ERROR: unknown command. Use -q or -h.%-60s", "");
         console.restore_cursor_position();
         console.refresh_screen();
         return;
@@ -425,10 +423,6 @@ void LatencyProvider::_on_provider_cmd(const ProviderCmdData & data)
     else if (data.has_help())
     {
         _redraw_layout();
-    }
-    else if (data.has_info())
-    {
-        _update_live();
     }
 }
 

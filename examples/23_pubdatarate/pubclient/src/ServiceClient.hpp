@@ -137,6 +137,10 @@ private:
 
     //!< Timer name.
     static constexpr std::string_view   TIMER_NAME      { "DataRateTimer" };
+    //!< Name of the timer that ends a run without the console when the service does not appear.
+    static constexpr std::string_view   TIMER_CONNECT   { "ConnectTimer" };
+    //!< Milliseconds a run without the console waits for the service.
+    static constexpr uint32_t           CONNECT_TIMEOUT_MS  { 30'000u };
     //!< The name of the console input thread.
     static constexpr std::string_view   THREAD_INPUT    { "ClientInputThread" };
 
@@ -200,6 +204,19 @@ public:
      **/
     [[nodiscard]]
     static inline areg::String & startup_command();
+
+    /**
+     * \brief   Returns true when the application runs without the console. Set before the model is loaded.
+     **/
+    [[nodiscard]]
+    static inline bool & headless();
+
+    /**
+     * \brief   Returns the exit code of the application: 0 when the run ended normally, 1 for an
+     *          invalid command, 2 when the service did not appear, 4 when the files could not be opened.
+     **/
+    [[nodiscard]]
+    static int exit_code() noexcept;
 
 protected:
 
@@ -291,6 +308,7 @@ protected:
 //////////////////////////////////////////////////////////////////////////
 private:
     areg::Timer mTimer;                  //!< Timer to output message.
+    areg::Timer mConnectTimer;           //!< Without the console, ends the run when the service does not appear.
     areg::Thread    mInputThread;        //!< The console input thread.
     CommandConsumer mCommandConsumer;    //!< Receives the commands on the component thread.
     RateRecorder    mRecorder;           //!< Records the receive rates into files.
@@ -374,4 +392,10 @@ inline areg::String & ServiceClient::startup_command()
 {
     static areg::String _command;
     return _command;
+}
+
+inline bool & ServiceClient::headless()
+{
+    static bool _headless{ false };
+    return _headless;
 }

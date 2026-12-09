@@ -28,6 +28,10 @@ Two load profiles:
 With `-d=<file>` the sink also saves every message in a database file, the way
 `logobserver` does, so the numbers include the database write of a log observer.
 
+Several sources can write at the same time, each with its own process. The sink
+reports the total and each source separately, so you can see how the sources
+affect each other. With `-f` every program appends its results to a CSV file.
+
 Measured results and the method: [Logging Performance](../../docs/wiki/04f-logging-performance.md).
 
 > [!NOTE]
@@ -89,6 +93,9 @@ expected number of messages arrived, or 3 seconds after the last one.
 | `-n=<n>` | 3 | numbers in a message, 0 to 5 |
 | `-p=<ms>` | 0 | pacing period; 0 writes as fast as possible |
 | `-b=<n>` | 1 | messages each thread writes per period; `-p=1 -b=50` is 50 000 messages per second |
+| `-a=<ms>` | 0 | start writing at this time, in milliseconds since 1 January 1970; 0 starts at once |
+| `-f[=<name>]` | off | append the results to `<name>.csv`, or to `<YYYYmmdd>-logsource.csv` without a name |
+| `-l=<text>` | empty | label written into the result file; no comma or quote |
 
 **35_logsink**
 
@@ -96,22 +103,32 @@ expected number of messages arrived, or 3 seconds after the last one.
 |:-------|:-------:|:--------|
 | `-c=<n>` | 0 | messages that end the run; 0 waits until the messages stop |
 | `-d=<file>` | none | also save every message in this database file, as `logobserver` does; an existing file is replaced |
+| `-f[=<name>]` | off | append the results to `<name>.csv`, or to `<YYYYmmdd>-logsink.csv` without a name |
+| `-l=<text>` | empty | label written into the result file; no comma or quote |
 
 ---
 
 ## Output
 
 ```text
-35 logsource | threads 1 | strings 3 | numbers 3 | period 0 ms | burst 1 | messages 100000 | clock 17.5 ns
+35 logsource | threads 1 | strings 3 | numbers 3 | period 0 ms | burst 1 | messages 100000 | clock 17.5 ns | cookie 257
 35 log call  | P50 ... ns | P90 ... ns | P99 ... ns | P99.9 ... ns | max ... ns | mean ... ns | rate ... msg/s
 ```
 
 ```text
-35 logsink   | received ... | lost ... | rate ... msg/s | database off
+35 logsink   | received ... | lost ... | rate ... msg/s | database off | sources 1
 35 log trip  | P50 ... us | P90 ... us | P99 ... us | P99.9 ... us | max ... us | mean ... us
 ```
 
+With more than one source the sink adds a line per source:
+
+```text
+35 source    | cookie 257 | received ... | rate ... msg/s | P50 ... us | ... | mean ... us
+```
+
 - `clock` is the cost of one clock reading; every call sample contains it.
+- `cookie` is the number the log collector gave the source. The sink names each
+  source by it.
 - `rate` of the source is how fast the threads wrote; `rate` of the sink is how
   fast the messages arrived.
 - `lost` is the expected count minus the received count.
@@ -132,9 +149,11 @@ which is the default configuration.
 
 ## Taking Measurements
 
-This example has **no option to write its numbers to a file**. Both programs print their
-results as plain text lines when they end, so redirecting the output keeps them.
-`-d` of the sink saves the log messages, not the measurement.
+Both programs print their results when they end. With `-f` they also append them to a CSV
+file, one line per run for the source, and for the sink one line for all sources together
+(`source` = `all`) plus one line per source. A new or empty file gets a header line first;
+an existing file is never overwritten. `-d` of the sink saves the log messages, not the
+measurement.
 
 1. Build in `Release`, with logging **on** (the default, logging is what is measured), and
    `cd` into the `bin/` directory of the build.
@@ -143,22 +162,53 @@ results as plain text lines when they end, so redirecting the output keeps them.
 
    ```bash
    ./logcollector.elf --console
-   ./35_logsink.elf -c=202000 > sink.txt
+   ./35_logsink.elf -c=202000 -f=sink -l=run1
    ```
 
-3. When `sink.txt` shows `35_logsink: connected`, start the source within 60 seconds:
+3. When the sink prints `35_logsink: connected`, start the source within 60 seconds:
 
    ```bash
-   ./35_logsource.elf -c=100000 -w=1000 -t=2 > source.txt
+   ./35_logsource.elf -c=100000 -w=1000 -t=2 -f=source -l=run1
    ```
 
-4. Both end by themselves. The numbers are in the last lines of each file:
-
-   - `source.txt`: `35 log call | P50 ... ns | ... | rate ... msg/s`, the time of one log call
-     on the writing thread.
-   - `sink.txt`: `35 logsink | received ... | lost ... | rate ... msg/s` and
-     `35 log trip | P50 ... us | ...`, the trip from the call to the observer.
+4. Both end by themselves and append their lines to `sink.csv` and `source.csv`.
 
 For the trip time of a single message rather than the time spent in queues, pace the source,
 for example `-p=1 -b=10`. A `lost` value above 0 means the logging queue was full; see the
 notes in [Output](#output).
+
+### Several sources at once
+
+Start each source as its own process, with the same `-a` time a few seconds ahead, so that
+they write at the same time and not one after the other. Give each source its own result
+file: two processes appending to one file can overwrite each other's line. The sink expects
+the messages of all sources together:
+
+```bash
+./35_logsink.elf -c=404000 -f=sink -l=two
+./35_logsource.elf -c=100000 -w=1000 -t=2 -a=<now + 3000 ms> -f=source1 -l=two
+./35_logsource.elf -c=100000 -w=1000 -t=2 -a=<now + 3000 ms> -f=source2 -l=two
+```
+
+The `cookie` column of a source line and the `source` column of a sink line name the same
+source, and `label` names the run. A source wrote `written` messages, so its loss is
+`written` minus `received` of its sink line. `begin_us` and `end_us` show how far the
+sources overlapped; `first_us` and `last_us` of the sink are the arrivals, on the same clock.
+
+### Result columns
+
+| File | Column | Meaning |
+|:-----|:-------|:--------|
+| both | `timestamp`, `label` | local time the run ended, `YYYY-MM-DD HH:MM:SS.mmm`, and the text of `-l` |
+| source | `cookie` | number the log collector gave the source |
+| source | `threads` ... `warmup` | the options of the run |
+| source | `written`, `measured` | messages written, warm-up included; messages timed |
+| source | `begin_us`, `end_us` | wall clock of the timed part, microseconds since 1970 |
+| source | `clock_ns` | cost of one clock reading, contained in every sample |
+| source | `p50_ns` ... `mean_ns` | time of one `LOG_DBG` call |
+| source | `rate_msg_s` | messages per second the threads wrote |
+| sink | `source` | `all`, or the cookie of one source |
+| sink | `received`, `expected`, `lost` | messages that arrived, `-c`, and the difference (`all` line only) |
+| sink | `rate_msg_s`, `first_us`, `last_us` | arrival rate between the first and the last arrival |
+| sink | `p50_us` ... `mean_us` | trip time from the call to the arrival |
+| sink | `sources` ... `disconnect_ms` | `all` line only: sources seen, drop notices, dropped messages, lost scope rows, database, and the queue of the database writer when `-d` is on |

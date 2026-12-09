@@ -16,14 +16,19 @@
 
 ## 1. Benchmark Examples
 
-Two examples are used for performance measurement:
+Four examples measure performance. The figures in this page come from the first two; each guide explains how to run it.
 
-| Example            | Purpose                                   | Source                                            |
-|--------------------|-------------------------------------------|---------------------------------------------------|
-| **23_pubdatarate** | Message- and data rate (high-throughput)  | [23_pubdatarate](./../../examples/23_pubdatarate) |
-| **30_publatency**  | OWT and RTT latency across payload sizes  | [30_publatency](./../../examples/30_publatency)   |
+| Example            | Measures                                               | Needs `mtrouter` | Guide                                                         |
+|--------------------|--------------------------------------------------------|------------------|---------------------------------------------------------------|
+| **30_publatency**  | OWT and RTT latency between processes, all payload sizes | yes            | [30_publatency](./../../examples/30_publatency/ReadMe.md)     |
+| **23_pubdatarate** | Message rate and data rate                             | yes              | [23_pubdatarate](./../../examples/23_pubdatarate/ReadMe.md)   |
+| **31_loclatency**  | Latency inside one process: same thread, cross thread  | no               | [31_loclatency](./../../examples/31_loclatency/ReadMe.md)     |
+| **35_loglatency**  | Log call time, log trip time, delivered and lost logs  | no, `logcollector` | [35_loglatency](./../../examples/35_loglatency/ReadMe.md)   |
 
-Both require **mtrouter** to be running, there is no startup order.
+How every published figure is measured: [Benchmark Measurement Rules](./08g-benchmark-measurement-rules.md).
+Results of `35_loglatency`: [Logging Performance](./04f-logging-performance.md).
+
+Examples 30 and 23 require **mtrouter** to be running, there is no startup order.
 Build with logging disabled for clean measurements:
 
 ```bash

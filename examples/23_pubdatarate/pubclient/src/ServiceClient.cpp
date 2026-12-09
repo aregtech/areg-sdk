@@ -29,6 +29,12 @@ DEF_LOG_SCOPE(examples_23_clientdatarate_ServiceClient, broadcast_service_stoppi
 // ServiceClient::CommandConsumer class implementation
 //////////////////////////////////////////////////////////////////////////
 
+namespace
+{
+    //!< The exit code of the application, see ServiceClient::exit_code().
+    std::atomic<int> _theExitCode{ 0 };
+}
+
 void ServiceClient::CommandConsumer::process_event(const ClientCommand & data)
 {
     mClient._on_command(data);
@@ -44,6 +50,7 @@ ServiceClient::ServiceClient(const areg::ComponentEntry & entry, areg::Component
     , areg::TimerConsumer   ( )
     , areg::ThreadConsumer  ( )
     , mTimer                    ( static_cast<areg::TimerConsumer&>(self()), TIMER_NAME, areg::INVALID_TIMEOUT, areg::Timer::IGNORE_TIMER_QUEUE, areg::EventPriority::HighPrio )
+    , mConnectTimer             ( static_cast<areg::TimerConsumer&>(self()), TIMER_CONNECT )
     , mInputThread              ( static_cast<areg::ThreadConsumer&>(self()), THREAD_INPUT )
     , mCommandConsumer          ( self() )
     , mRecorder                 ( )
@@ -60,12 +67,33 @@ ServiceClient::ServiceClient(const areg::ComponentEntry & entry, areg::Component
 {
 }
 
+int ServiceClient::exit_code() noexcept
+{
+    return _theExitCode.load(std::memory_order_relaxed);
+}
+
 void ServiceClient::startup_component(areg::ComponentThread& /* comThread */)
 {
     LOG_SCOPE( examples_23_clientdatarate_ServiceClient, startup_component );
     LOG_WARN("The component [ %s ] has been started", role_name().as_string());
 
     areg::Application::enable_data_rate(true);
+    mFrameStats.clear();
+    mMissStats.clear();
+
+    const areg::String & command{ startup_command() };
+    if (headless())
+    {
+        mConnectTimer.start_timer(CONNECT_TIMEOUT_MS, areg::Timer::ONE_TIME);
+        areg::ext::Console::instance().print_msg("23_pubclient: running without the console, waiting for 23_pubservice.\n");
+        if (command.is_empty() == false)
+        {
+            EventClientCommand::send_event(_parse_command(command), static_cast<ClientCommandConsumerBase &>(mCommandConsumer), master_thread());
+        }
+
+        return;
+    }
+
     areg::DataLiteral dataRate = areg::conv_data_size(0u);
     areg::ext::Console& console = areg::ext::Console::instance();
     console.clear_current_line();
@@ -83,14 +111,10 @@ void ServiceClient::startup_component(areg::ComponentThread& /* comThread */)
     _print_recording();
     console.refresh_screen();
 
-    mFrameStats.clear();
-    mMissStats.clear();
-
     mInputStop.store(false, std::memory_order_relaxed);
     console.enable_console_input(true);
     mInputThread.start(areg::WAIT_INFINITE);
 
-    const areg::String & command{ startup_command() };
     if (command.is_empty() == false)
     {
         EventClientCommand::send_event(_parse_command(command), static_cast<ClientCommandConsumerBase &>(mCommandConsumer), master_thread());
@@ -102,15 +126,23 @@ void ServiceClient::shutdown_component(areg::ComponentThread & comThread)
     LOG_SCOPE( examples_23_clientdatarate_ServiceClient, shutdown_component );
 
     mTimer.stop_timer();
+    mConnectTimer.stop_timer();
     if (mRecorder.is_recording())
     {
         mRecorder.stop(_take_tick());
         LOG_INFO("Saved the receive rates into [ %s ]", mRecorder.summary_path().as_string());
+        if (headless())
+        {
+            areg::ext::Console::instance().print_msg("23_pubclient: saved %s\n", mRecorder.summary_path().as_string());
+        }
     }
 
-    mInputStop.store(true, std::memory_order_relaxed);
-    areg::ext::Console::instance().enable_console_input(false);
-    mInputThread.shutdown(areg::WAIT_INFINITE);
+    if (headless() == false)
+    {
+        mInputStop.store(true, std::memory_order_relaxed);
+        areg::ext::Console::instance().enable_console_input(false);
+        mInputThread.shutdown(areg::WAIT_INFINITE);
+    }
 
     areg::Component::shutdown_component(comThread);
 }
@@ -214,6 +246,14 @@ void ServiceClient::_on_command(const ClientCommand & data)
 {
     if (data.has(ClientCommand::CmdError))
     {
+        if (headless())
+        {
+            _print_message(areg::String(" invalid command. Usage: 23_pubclient -n [-f[=<name>|auto]] [-r]"));
+            _theExitCode.store(1, std::memory_order_relaxed);
+            areg::Application::signal_quit();
+            return;
+        }
+
         _print_message(areg::String(" Invalid command, type '-h' or '--help' for the commands."));
         return;
     }
@@ -224,9 +264,11 @@ void ServiceClient::_on_command(const ClientCommand & data)
     }
 
     areg::String text;
+    bool failed{ false };
     if (data.has(ClientCommand::CmdRaw))
     {
-        if (mRecorder.set_samples(data.raw) == false)
+        failed = (mRecorder.set_samples(data.raw) == false);
+        if (failed)
             text.format(" Could not open %s", mRecorder.failed_path().as_string());
         else if (data.raw && (mRecorder.samples_path().is_empty() == false))
             text.format(" Rows per second into %s", mRecorder.samples_path().as_string());
@@ -271,6 +313,7 @@ void ServiceClient::_on_command(const ClientCommand & data)
                 }
                 else
                 {
+                    failed = true;
                     text.format(" Could not open %s", mRecorder.failed_path().as_string());
                 }
             }
@@ -286,6 +329,11 @@ void ServiceClient::_on_command(const ClientCommand & data)
 
     if (data.has(ClientCommand::CmdQuit))
     {
+        areg::Application::signal_quit();
+    }
+    else if (failed && headless())
+    {
+        _theExitCode.store(4, std::memory_order_relaxed);
         areg::Application::signal_quit();
     }
 }
@@ -311,6 +359,9 @@ RateRecorder::Tick ServiceClient::_take_tick()
 
 void ServiceClient::_print_recording() const
 {
+    if (headless())
+        return;
+
     areg::ext::Console & console = areg::ext::Console::instance();
     console.save_cursor_position();
     console.clear_line(COORD_RECORD);
@@ -340,6 +391,12 @@ void ServiceClient::_print_recording() const
 void ServiceClient::_print_message(const areg::String & text) const
 {
     areg::ext::Console & console = areg::ext::Console::instance();
+    if (headless())
+    {
+        console.print_msg("23_pubclient:%s\n", text.as_string());
+        return;
+    }
+
     console.save_cursor_position();
     _clear_info();
     console.output_str(COORD_INFO, text);
@@ -349,6 +406,9 @@ void ServiceClient::_print_message(const areg::String & text) const
 
 void ServiceClient::_print_help() const
 {
+    if (headless())
+        return;
+
     areg::ext::Console & console = areg::ext::Console::instance();
     console.save_cursor_position();
     _clear_info();
@@ -369,6 +429,9 @@ void ServiceClient::_print_help() const
 
 void ServiceClient::_clear_info() const
 {
+    if (headless())
+        return;
+
     areg::ext::Console & console = areg::ext::Console::instance();
     for (int32_t i = 0; i < INFO_LINES; ++i)
     {
@@ -555,6 +618,11 @@ bool ServiceClient::service_connected( areg::ServiceConnectionState status, areg
         mMissStats.clear();
         static_cast<void>(_take_tick());
         mTimer.start_timer(LargeData::TIMER_TIMEOUT, areg::Timer::CONTINUOUSLY);
+        if (headless() && (mConnectTimer.is_stopped() == false))
+        {
+            mConnectTimer.stop_timer();
+            areg::ext::Console::instance().print_msg("23_pubclient: connected to 23_pubservice.\n");
+        }
     }
     else
     {
@@ -566,9 +634,18 @@ bool ServiceClient::service_connected( areg::ServiceConnectionState status, areg
 }
 
 DEBUG_DEF_LOG_SCOPE(examples_23_clientdatarate_ServiceClient, process_timer);
-void ServiceClient::process_timer(areg::Timer& /* timer */)
+void ServiceClient::process_timer(areg::Timer& timer)
 {
     DEBUG_LOG_SCOPE(examples_23_clientdatarate_ServiceClient, process_timer);
+
+    if (&timer == &mConnectTimer)
+    {
+        areg::ext::Console::instance().print_msg("23_pubclient: 23_pubservice did not appear within %u seconds. Is the message router running, and is 23_pubservice started?\n"
+                                               , CONNECT_TIMEOUT_MS / 1000u);
+        _theExitCode.store(2, std::memory_order_relaxed);
+        areg::Application::signal_quit();
+        return;
+    }
 
     const RateRecorder::Tick tick{ _take_tick() };
     const uint32_t totalRecv = mReceivedBlocks;
@@ -592,6 +669,9 @@ void ServiceClient::process_timer(areg::Timer& /* timer */)
                             snapMs.seqErrors, snapMs.lineErrors);
     }
 #endif  // DO_STATS
+
+    if (headless())
+        return;
 
     areg::ext::Console& console = areg::ext::Console::instance();
     areg::DataLiteral dataRate = areg::conv_data_size( tick.netBytes );

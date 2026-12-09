@@ -241,6 +241,7 @@ Published figures follow the [Benchmark Measurement Rules](../../docs/wiki/08g-b
 | `-f=auto` | `<YYYYmmdd>-latency-<mode>.csv` | One file per mode; `-m` switches to the file of the new mode |
 | `-f=off` | – | Stops writing; the settings stay as they are |
 | `-r` / `-r=off` | `<file>-samples.csv` | Also writes every measured sample, beside the result file |
+| `-l=<label>` | the `label` column | Tags the following runs, for example with the machine or the build; `-l` alone clears it |
 
 - 📌 **A file is never overwritten.** An existing file gets the new runs appended; a new file gets
   the header line first. The date in the default name keeps one file per day, across restarts.
@@ -254,11 +255,16 @@ Published figures follow the [Benchmark Measurement Rules](../../docs/wiki/08g-b
   and written after it ends, in blocks of 256 KB.
 
 **Result file**, one line per run:
-`run,timestamp,mode,stop,count,warmup,req_dur_ms,target_msg_s,min_us,p50_us,p95_us,p99_us,max_us,mean_us,dur_ms,msg_s`
+`timestamp,label,run,mode,stop,samples,warmup,req_dur_ms,target_msg_s,min_us,p50_us,p90_us,p95_us,p99_us,p999_us,max_us,mean_us,duration_ms,msg_per_sec`
 
 **Sample file** (`-r`), one line per measured sample:
-`run,timestamp,mode,seq,t1_ns,t2_ns,t4_ns,rtt_ns,rtt_us`. `rtt_ns` is `t4_ns - t1_ns`. A sample
+`timestamp,label,run,mode,seq,t1_ns,t2_ns,t4_ns,rtt_ns,rtt_us`. `rtt_ns` is `t4_ns - t1_ns`. A sample
 belongs to the run of the result file with the same `run` and `timestamp`.
+
+- 🕒 `timestamp` is the local time the run ended, `YYYY-MM-DD HH:MM:SS.mmm`.
+- 🏷️ `label` is the text of `-l`, at most 32 characters, no comma or quote; empty without `-l`.
+- 🔗 The latency columns have the same names as in
+  [31_loclatency](../31_loclatency/ReadMe.md), so the files of both can be read by one script.
 
 ---
 
@@ -305,12 +311,12 @@ is measured in every RTT sample.
 | `-s[=N]`       | `N > 0`          | Start test with current settings (`-s` == `-s=1`, `-s=0` == `-s=1`) |
 | `-p=<ms>`      | `ms >= 0`        | Pause between batch cycles (`-s=N`)                      |
 | `-p`           | --               | Stop running test                                        |
-| `-i`           | --               | Show current settings                                    |
 | `-f[=<name>]`  | name (optional)  | Append every run to `<YYYYmmdd>-latency.csv`, or to `<name>.csv` |
 | `-f=auto`      | --               | Append every run to the file of its mode                 |
 | `-f=off`       | --               | Stop writing the results                                 |
 | `-r[=off]`     | --               | Also write every sample into `<file>-samples.csv`        |
-| `-h`           | --               | Show help / redraw the console layout                    |
+| `-l=<label>`   | ≤ 32 characters  | Text of the `label` column in the files; `-l` alone clears it |
+| `-h`           | --               | Redraw the console layout; headless: print the usage     |
 | `-q`           | --               | Quit consumer and provider                               |
 | `-q=1`         | --               | Quit consumer only                                       |
 
