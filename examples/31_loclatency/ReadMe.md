@@ -112,6 +112,17 @@ cannot be scripted.
 shell, because the application changes its working directory at start. Pass an absolute path to put
 the file somewhere else.
 
+**With the script**, from the `bin/` directory, both topologies and every mode, with the median of
+the repeats per mode:
+
+```bash
+python3 <areg-sdk>/tools/intern/run-benchmarks.py 31
+python3 <areg-sdk>/tools/intern/run-benchmarks.py 31 --topologies same --modes pp0,bc0
+```
+
+All options and the result files:
+[Running the Benchmarks with a Script](../README.md#running-the-benchmarks-with-a-script).
+
 ### Options
 
 | Option | Meaning | Default |

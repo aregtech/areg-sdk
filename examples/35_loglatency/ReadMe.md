@@ -195,6 +195,19 @@ source, and `label` names the run. A source wrote `written` messages, so its los
 `written` minus `received` of its sink line. `begin_us` and `end_us` show how far the
 sources overlapped; `first_us` and `last_us` of the sink are the arrivals, on the same clock.
 
+### Running Several Sources with the Script
+
+`run-benchmarks.py` starts the collector, the sink and N sources with the same start time, works
+out the sink's total, and summarizes the lines of all of them. Start it in the `bin/` directory:
+
+```bash
+python3 <areg-sdk>/tools/intern/run-benchmarks.py 35                         # 1, 2 and 4 sources
+python3 <areg-sdk>/tools/intern/run-benchmarks.py 35 --sources 5 --database  # 5 sources, messages saved
+```
+
+Each source writes 1.5 million messages at about 50 000 per second. All options and the result
+files: [Running the Benchmarks with a Script](../README.md#running-the-benchmarks-with-a-script).
+
 ### Result columns
 
 | File | Column | Meaning |

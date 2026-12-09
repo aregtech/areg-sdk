@@ -609,6 +609,22 @@ second to connect, so the length of a whole series is known before it starts.
 > `mtrouter` quits when its input closes. In a script, keep its input open, for example
 > `sleep 3600 | ./mtrouter.elf &`.
 
+### Running a Series with the Script
+
+`run-benchmarks.py` runs a whole series headless: it starts high, lowers the asked rate step by
+step, and confirms the first setting that keeps up with a long test. Start it in the `bin/`
+directory:
+
+```bash
+python3 <areg-sdk>/tools/intern/run-benchmarks.py 23 --series data --plan   # show the steps
+python3 <areg-sdk>/tools/intern/run-benchmarks.py 23 --series data          # data rate, GB/s
+python3 <areg-sdk>/tools/intern/run-benchmarks.py 23 --series msg           # message rate, M msg/s
+python3 <areg-sdk>/tools/intern/run-benchmarks.py 23 --series data --start 2.4 --lowest 2.4 --probe 180
+```
+
+The last line runs one setting (`-t=25 -c=20`, 2.4 GB/s) for 180 s. All options and the result
+files: [Running the Benchmarks with a Script](../README.md#running-the-benchmarks-with-a-script).
+
 ---
 
 ## Interpreting Results

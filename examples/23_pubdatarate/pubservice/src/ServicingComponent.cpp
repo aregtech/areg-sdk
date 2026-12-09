@@ -233,6 +233,7 @@ void ServicingComponent::shutdown_service_interface(areg::Component& holder) noe
     // The worker threads are joined first to release memory.
     if (util::g_headless == false)
     {
+        areg::ext::Console::instance().enable_console_input(false);
         mInputThread.shutdown(areg::WAIT_INFINITE);
     }
 

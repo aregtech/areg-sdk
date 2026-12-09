@@ -266,6 +266,19 @@ belongs to the run of the result file with the same `run` and `timestamp`.
 - 🔗 The latency columns have the same names as in
   [31_loclatency](../31_loclatency/ReadMe.md), so the files of both can be read by one script.
 
+### Running All Modes with the Script
+
+`run-benchmarks.py` runs every mode with fresh processes and reports the median of the runs per
+mode next to the published figures. Start it in the `bin/` directory:
+
+```bash
+python3 <areg-sdk>/tools/intern/run-benchmarks.py 30                          # all 22 modes
+python3 <areg-sdk>/tools/intern/run-benchmarks.py 30 --modes bc0,bc64,pp0,pp64
+```
+
+All options and the result files:
+[Running the Benchmarks with a Script](../README.md#running-the-benchmarks-with-a-script).
+
 ---
 
 ## How It Works
