@@ -208,15 +208,20 @@ small share, so subtract it when you compare very small numbers.
    process is asked to give memory back to the system after every 100000 dispatched
    events. A run that crosses this border and a run that does not are not comparable.
 
+5. **On Windows the clock counts in steps of 100 ns.** Every sample is a multiple of
+   0.1 μs, so on the `same` topology `min` and `p50` show only a few steps. Look at `mean`
+   there, which averages over the steps.
+
 ## Benchmark Results
 
 > Source: [areg-sdk Performance Benchmarks §6](../../docs/wiki/08b-areg-sdk-performance-benchmarks.md#6-latency-inside-one-process-31_loclatency).
 > How every figure is measured: [Benchmark Measurement Rules](../../docs/wiki/08g-benchmark-measurement-rules.md).
-> Raw data: [areg-local-benchmark-linux-20261210.csv](../../docs/wiki/areg-local-benchmark-linux-20261210.csv).
+> Raw data: [areg-local-benchmark-linux-20261210.csv](../../docs/wiki/areg-local-benchmark-linux-20261210.csv),
+> [areg-local-benchmark-win-20261210.csv](../../docs/wiki/areg-local-benchmark-win-20261210.csv).
 
 ### Linux – Ubuntu 26.04, Intel i7-13700H (mobile), 32 GB DDR5-5200
 
-> Measured on 10 December 2026, **Performance** power mode, from a text console, cores not
+> Measured on 10 December 2026, **Performance** power mode, from a bare TTY, cores not
 > pinned. `-c=5000 -w=1000 -r=10`; each value is the median of the 10 repeats, in **μs**.
 
 | Mode    | Payload  | Same Min | Same P50 | Same P99 | Cross Min | Cross P50 | Cross P99 |
@@ -248,7 +253,44 @@ small share, so subtract it when you compare very small numbers.
 - **Leaving the process costs ~6 μs one way:** the same `bc0` message takes 7.7 μs between two
   processes ([example 30](../30_publatency/ReadMe.md)) against 1.53 μs between two threads.
 
-Windows and macOS: not measured yet.
+### Windows 11 – Intel i7-13700H (mobile), 32 GB DDR5-5200
+
+> Measured on 10 December 2026 on the same machine, AC power, **Best performance** power mode,
+> from PowerShell, cores not pinned. `-c=5000 -w=1000 -r=10`; each value is the median of the
+> 10 repeats, in **μs**.
+> Every sample is a multiple of 0.1 μs, the step of the Windows clock.
+
+| Mode    | Payload  | Same Min | Same P50 | Same P99 | Cross Min | Cross P50 | Cross P99 |
+|---------|----------|----------|----------|----------|-----------|-----------|-----------|
+| bc0     | 0 B      | 0.10     | 0.20     | 0.20     | 0.30      | 0.40      | 0.50      |
+| bc8     | 8 B      | 0.10     | 0.20     | 0.20     | 0.30      | 0.40      | 0.50      |
+| bc16    | 16 B     | 0.10     | 0.20     | 0.20     | 0.30      | 0.40      | 0.50      |
+| bc32    | 32 B     | 0.10     | 0.20     | 0.20     | 0.30      | 0.40      | 0.50      |
+| bc64    | 64 B     | 0.20     | 0.20     | 0.30     | 0.30      | 0.40      | 0.60      |
+| bc128   | 128 B    | 0.20     | 0.20     | 0.30     | 0.30      | 0.50      | 0.60      |
+| bc256   | 256 B    | 0.20     | 0.30     | 0.30     | 0.40      | 0.50      | 0.70      |
+| bc512   | 512 B    | 0.30     | 0.40     | 0.50     | 0.55      | 0.70      | 0.85      |
+| bc1024  | 1 024 B  | 0.20     | 0.30     | 0.40     | 0.50      | 0.60      | 0.80      |
+| bc4096  | 4 096 B  | 0.30     | 0.40     | 0.50     | 0.90      | 1.00      | 1.20      |
+| bc65536 | 65 536 B | 2.20     | 2.30     | 2.80     | 5.30      | 6.10      | 7.30      |
+| pp0     | 0 B      | 0.30     | 0.40     | 0.40     | 0.60      | 0.70      | 0.80      |
+| pp8     | 8 B      | 0.30     | 0.40     | 0.40     | 0.60      | 0.70      | 0.80      |
+| pp16    | 16 B     | 0.30     | 0.40     | 0.40     | 0.60      | 0.70      | 0.80      |
+| pp32    | 32 B     | 0.30     | 0.40     | 0.50     | 0.70      | 0.80      | 0.80      |
+| pp64    | 64 B     | 0.40     | 0.40     | 0.50     | 0.70      | 0.80      | 0.90      |
+| pp128   | 128 B    | 0.50     | 0.50     | 0.60     | 0.75      | 0.90      | 0.95      |
+| pp256   | 256 B    | 0.60     | 0.70     | 0.80     | 0.90      | 1.05      | 1.20      |
+| pp512   | 512 B    | 1.00     | 1.10     | 1.10     | 1.20      | 1.40      | 1.50      |
+| pp1024  | 1 024 B  | 0.70     | 0.70     | 0.80     | 1.05      | 1.10      | 1.20      |
+| pp4096  | 4 096 B  | 0.80     | 1.00     | 1.10     | 1.90      | 2.10      | 2.40      |
+| pp65536 | 65 536 B | 5.70     | 5.90     | 42.30    | 9.50      | 20.55     | 80.35     |
+
+- **Crossing to another thread costs ~0.2 μs one way:** `cross` minus `same`, bc0 P50
+  0.40 − 0.20 μs, much less than the ~1.4 μs on Linux.
+- **Leaving the process costs ~27 μs one way:** the same `bc0` message takes 27.3 μs between two
+  processes ([example 30](../30_publatency/ReadMe.md)) against 0.40 μs between two threads.
+
+macOS: not measured yet.
 
 ## Running it as part of the test suite
 

@@ -39,7 +39,7 @@ No cross-machine or real-network numbers appear anywhere in this document.
 | Hardware | Lenovo ThinkBook 16 G6, i7-13700H mobile (14C/20T, ~4.8 GHz P-core boost measured, 5.0 GHz rated), 32 GB DDR5-5200 |
 | OS tested | Ubuntu 26.04 LTS (`Performance` power mode) / Windows 11 (native SSD) / macOS M3 Pro (native) |
 | Core isolation | None: cores not pinned, no `taskset`, no kernel isolation |
-| Terminal | Bare TTY, no desktop session – see [08b §2.1](./08b-areg-sdk-performance-benchmarks.md#21-measurement-environment) |
+| Terminal | Bare TTY – see [08b §2.1](./08b-areg-sdk-performance-benchmarks.md#21-measurement-environment) |
 | Transport | TCP loopback (127.0.0.1), through centralized mtrouter broker (2 hops) |
 | Send mode | Closed-loop sequential pipeline – 1 message in flight at all times |
 | Artificial spacing | None – next message fires immediately on receipt; component thread idle during transit |

@@ -11,7 +11,8 @@
 > latency inside one process [`areg-local-benchmark-linux-20261210.csv`](./areg-local-benchmark-linux-20261210.csv).
 > Windows raw data (December 2026): latency [`areg-latency-benchmark-win-20261207.csv`](./areg-latency-benchmark-win-20261207.csv),
 > data rate [`areg-datarate-benchmark-win-20261207.csv`](./areg-datarate-benchmark-win-20261207.csv),
-> message rate [`areg-msgrate-benchmark-win-20261207.csv`](./areg-msgrate-benchmark-win-20261207.csv).
+> message rate [`areg-msgrate-benchmark-win-20261207.csv`](./areg-msgrate-benchmark-win-20261207.csv),
+> latency inside one process [`areg-local-benchmark-win-20261210.csv`](./areg-local-benchmark-win-20261210.csv).
 > How every figure is measured, on all platforms: [Benchmark Measurement Rules](./08g-benchmark-measurement-rules.md).
 
 ---
@@ -62,10 +63,10 @@ the same settings, the same procedure and the same statistics on every platform.
 
 | Condition | Linux | Windows |
 |-----------|-------|---------|
-| 🖥️ Session | Bare TTY (for example `Ctrl+Alt+F3`), no desktop session running | Normal desktop session |
+| 🖥️ Session | Bare TTY (for example `Ctrl+Alt+F3`) | PowerShell |
 | 🧵 Core pinning | None | None |
 | 🌐 Network tuning | None, default kernel settings | None, default Windows settings |
-| 🔌 Power | AC power, power profile **Performance** | Not recorded |
+| 🔌 Power | AC power, power profile **Performance** | AC power, power mode **Best performance** |
 | 🔁 Latency runs | 10 runs per mode; all modes in one session, `mtrouter`, provider and consumer not restarted between modes | same |
 | 📊 Published latency value | Median of the 10 runs, per column | same |
 | 📦 Published rates | Sustained and peak, from the consumer's CSV files | same |
@@ -330,7 +331,8 @@ Configuration: `count=5000`, `warmup=1000`, 10 repeats per mode and topology; ea
 median of the 10 repeats. `same`: provider and consumer in **one** component thread, no thread
 wake-up. `cross`: provider and consumer in **two** component threads, one wake-up per message
 (two per round trip). No router, no socket. All values in **μs**. Each sample contains two
-clock readings of ~18 ns; on the `same` topology that is a visible share.
+clock readings, ~18 ns each on Linux and ~13 ns on Windows; on the `same` topology that is a
+visible share.
 
 ### 6.1 Linux – Ubuntu 26.04 LTS (Performance mode, i7-13700H, 32 GB DDR5-5200)
 
@@ -359,9 +361,8 @@ clock readings of ~18 ns; on the `same` topology that is a visible share.
 | pp4096  | 4 096 B  | 0.77     | 0.80     | 0.87     | 3.85      | 4.18      | 5.39      |
 | pp65536 | 65 536 B | 5.35     | 5.47     | 6.48     | 11.56     | 13.88     | 17.09     |
 
-> Measured on 10 December 2026 on Ubuntu 26.04 from a text console, **Performance** power
-> profile, cores not pinned; the desktop session stayed logged in on another console. Started
-> with `tools/intern/run-benchmarks.py 31`.
+> Measured on 10 December 2026 on Ubuntu 26.04 from a bare TTY, **Performance** power
+> profile, cores not pinned. Started with `tools/intern/run-benchmarks.py 31`.
 > Raw data: [`areg-local-benchmark-linux-20261210.csv`](./areg-local-benchmark-linux-20261210.csv).
 > - **One thread wake-up costs ~1.4 μs:** `cross` minus `same`, for example bc0 P50 1.53 − 0.16 μs.
 > - **Leaving the process costs ~6 μs one way and ~12 μs per round trip:** bc0 P50 7.7 μs between
@@ -370,7 +371,51 @@ clock readings of ~18 ns; on the `same` topology that is a visible share.
 >   nested structures with text, from 1024 bytes one block of memory
 >   ([example ReadMe](./../../examples/31_loclatency/ReadMe.md#things-to-keep-in-mind-when-you-compare-numbers)).
 
-### 6.2 Windows and macOS
+### 6.2 Windows 11 – same i7-13700H, 32 GB DDR5-5200
+
+| Mode    | Payload  | Same Min | Same P50 | Same P99 | Cross Min | Cross P50 | Cross P99 |
+|---------|----------|----------|----------|----------|-----------|-----------|-----------|
+| bc0     | 0 B      | 0.10     | 0.20     | 0.20     | 0.30      | 0.40      | 0.50      |
+| bc8     | 8 B      | 0.10     | 0.20     | 0.20     | 0.30      | 0.40      | 0.50      |
+| bc16    | 16 B     | 0.10     | 0.20     | 0.20     | 0.30      | 0.40      | 0.50      |
+| bc32    | 32 B     | 0.10     | 0.20     | 0.20     | 0.30      | 0.40      | 0.50      |
+| bc64    | 64 B     | 0.20     | 0.20     | 0.30     | 0.30      | 0.40      | 0.60      |
+| bc128   | 128 B    | 0.20     | 0.20     | 0.30     | 0.30      | 0.50      | 0.60      |
+| bc256   | 256 B    | 0.20     | 0.30     | 0.30     | 0.40      | 0.50      | 0.70      |
+| bc512   | 512 B    | 0.30     | 0.40     | 0.50     | 0.55      | 0.70      | 0.85      |
+| bc1024  | 1 024 B  | 0.20     | 0.30     | 0.40     | 0.50      | 0.60      | 0.80      |
+| bc4096  | 4 096 B  | 0.30     | 0.40     | 0.50     | 0.90      | 1.00      | 1.20      |
+| bc65536 | 65 536 B | 2.20     | 2.30     | 2.80     | 5.30      | 6.10      | 7.30      |
+| pp0     | 0 B      | 0.30     | 0.40     | 0.40     | 0.60      | 0.70      | 0.80      |
+| pp8     | 8 B      | 0.30     | 0.40     | 0.40     | 0.60      | 0.70      | 0.80      |
+| pp16    | 16 B     | 0.30     | 0.40     | 0.40     | 0.60      | 0.70      | 0.80      |
+| pp32    | 32 B     | 0.30     | 0.40     | 0.50     | 0.70      | 0.80      | 0.80      |
+| pp64    | 64 B     | 0.40     | 0.40     | 0.50     | 0.70      | 0.80      | 0.90      |
+| pp128   | 128 B    | 0.50     | 0.50     | 0.60     | 0.75      | 0.90      | 0.95      |
+| pp256   | 256 B    | 0.60     | 0.70     | 0.80     | 0.90      | 1.05      | 1.20      |
+| pp512   | 512 B    | 1.00     | 1.10     | 1.10     | 1.20      | 1.40      | 1.50      |
+| pp1024  | 1 024 B  | 0.70     | 0.70     | 0.80     | 1.05      | 1.10      | 1.20      |
+| pp4096  | 4 096 B  | 0.80     | 1.00     | 1.10     | 1.90      | 2.10      | 2.40      |
+| pp65536 | 65 536 B | 5.70     | 5.90     | 42.30    | 9.50      | 20.55     | 80.35     |
+
+> Measured on 10 December 2026 on Windows 11 Pro from PowerShell, AC power, power mode
+> **Best performance**, cores not pinned. Started with `tools/intern/run-benchmarks.py 31`.
+> Raw data: [`areg-local-benchmark-win-20261210.csv`](./areg-local-benchmark-win-20261210.csv).
+> - **The Windows clock counts in steps of 100 ns:** every single sample is a multiple of
+>   0.1 μs, so values below ~0.5 μs show how many steps a message took, not more. A median of
+>   ten repeats can fall between two steps (0.55). The `mean_us` column of the raw data is finer:
+>   bc0 `same` 0.17 μs, `cross` 0.40 μs.
+> - **Crossing to another thread costs ~0.2 μs one way and ~0.3 μs per round trip:** `cross`
+>   minus `same`, bc0 P50 0.40 − 0.20 μs, pp0 P50 0.70 − 0.40 μs. On Linux the same machine
+>   needs ~1.4 μs one way (§6.1).
+> - **Leaving the process costs ~27 μs one way and ~53 μs per round trip:** bc0 P50 27.3 μs
+>   between two processes (§4.3) against 0.40 μs between two threads; pp0 54.0 μs (§5.3)
+>   against 0.70 μs.
+> - **The 64 KB modes have a wide tail:** in four sessions of the same day, `pp65536` `cross`
+>   read P99 27–80 μs while its P50 stayed at 20.1–20.6 μs. Every other P50 moved by at most
+>   two clock steps (0.2 μs).
+
+### 6.3 macOS
 
 Not measured yet.
 
@@ -893,14 +938,20 @@ Each published value is the median of the ten runs of its mode.
 
 ### 31_loclatency – Latency Inside One Process
 
-Raw dataset (December 2026):
+Raw datasets (December 2026, same machine):
 → **[areg-local-benchmark-linux-20261210.csv](./areg-local-benchmark-linux-20261210.csv)** (Ubuntu 26.04)
+→ **[areg-local-benchmark-win-20261210.csv](./areg-local-benchmark-win-20261210.csv)** (Windows 11)
 
 No router is needed. Both topologies, every mode, ten repeats, appended to one CSV file:
 
 ```bash
 ./31_loclatency.elf -t=same  -m=all -c=5000 -w=1000 -r=10 -o=/tmp/local.csv
 ./31_loclatency.elf -t=cross -m=all -c=5000 -w=1000 -r=10 -o=/tmp/local.csv
+```
+
+```powershell
+.\31_loclatency.exe -t=same  -m=all -c=5000 -w=1000 -r=10 -o=C:\temp\local.csv
+.\31_loclatency.exe -t=cross -m=all -c=5000 -w=1000 -r=10 -o=C:\temp\local.csv
 ```
 
 Each published value is the median of the ten repeats of its mode.
@@ -948,7 +999,8 @@ The published sustained and peak rates are computed from the consumer's CSV file
 ---
 
 *Linux latency, data rate and message rate measured December 2026 on Ubuntu 26.04 from a bare TTY, cores not pinned.*
-*Linux latency inside one process measured December 2026 on Ubuntu 26.04 from a text console, cores not pinned.*
+*Linux latency inside one process measured December 2026 on Ubuntu 26.04 from a bare TTY, cores not pinned.*
 *Windows latency, data rate and message rate measured December 2026, default settings.*
+*Windows latency inside one process measured December 2026 on Windows 11 from PowerShell, cores not pinned.*
 *areg-sdk build: Release, `AREG_LOGGING=OFF`.*
 *All latency values: TCP loopback (127.0.0.1) only. No cross-machine data.*

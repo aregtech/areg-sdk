@@ -1,7 +1,7 @@
 # benchmark_runs=10 per mode (pp8: 20);;;;;;;;;;;;;;;
 # benchmark_hardware=CPU: 13th Gen i7-13700H 2400 Mhz 14 Core(s) 20 Logical Processor(s) RAM: 32 GB DDR5-5200;;;;;;;;;;;;;;;
-# benchmark_os=Windows 11 Pro;;;;;;;;;;;;;;;
-# benchmark_power=not recorded;;;;;;;;;;;;;;;
+# benchmark_os=Windows 11 Pro, PowerShell;;;;;;;;;;;;;;;
+# benchmark_power=AC power, power mode Best performance;;;;;;;;;;;;;;;
 # benchmark_tuning=none: default Windows network and TCP/IP settings, no core pinning, no priority change;;;;;;;;;;;;;;;
 # benchmark_remeasured=bc16 bc32 bc64 bc512 bc1024 bc65536 pp16 pp32 pp64 measured again on 20261207 13:12-13:15; the better batch of ten runs is kept: the new one for bc16 bc32 bc64 bc1024 pp32 pp64, the first one for bc512 bc65536 pp16;;;;;;;;;;;;;;;
 # mtrouter_run=mtrouter.exe;;;;;;;;;;;;;;;

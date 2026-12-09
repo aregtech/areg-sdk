@@ -37,7 +37,7 @@ The same rules hold on all three platforms. Only the way to set them differs.
 | 🛠️ Build | `Release`, `AREG_LOGGING=OFF` | same | same |
 | 🔌 Power | AC power, power profile **Performance** | AC power, power mode **Best performance** | AC power, **Low Power Mode** off |
 | 🧵 Core pinning | **none**: no `taskset`, no affinity, no priority change | **none**: no `start /affinity`, no priority change | none (not possible) |
-| 🖥️ Session | a **bare TTY** (for example `Ctrl+Alt+F3`), no desktop session running | the normal desktop session | the normal desktop session |
+| 🖥️ Session | a **bare TTY** (for example `Ctrl+Alt+F3`) | PowerShell | the normal desktop session |
 | 🌐 Transport | TCP loopback `127.0.0.1`, default `areg.init` | same | same |
 | 📍 Placement | `mtrouter`, provider and consumer on the same machine | same | same |
 

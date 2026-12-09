@@ -1,6 +1,6 @@
 # benchmark_runs=1 test per setting, 2 tests for -c=57 and -c=58; 22 settings, 24 tests; channels 49..70, all other settings fixed
 # benchmark_hardware=CPU: 13th Gen i7-13700H 2400 Mhz 14 Core(s) 20 Logical Processor(s) RAM: 32 GB DDR5-5200
-# benchmark_os=Ubuntu 26.04 native on the same machine, bare TTY session (no desktop session running)
+# benchmark_os=Ubuntu 26.04 native on the same machine, bare TTY session
 # benchmark_power=AC power, power profile Performance
 # benchmark_tuning=none: default Linux network and TCP/IP settings, no core pinning, no priority change
 # measured_at=23_pubclient (delivered image blocks; bytes_s counts block_bytes per message)

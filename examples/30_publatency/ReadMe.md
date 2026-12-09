@@ -381,7 +381,7 @@ is measured in every RTT sample.
 | **Windows 11** ² | 25.2 μs | 27.1 μs | 52.4 μs | 54.3 μs | 69.1 μs |
 
 > ¹ Measured in December 2026 on the same i7-13700H / 32 GB DDR5-5200 laptop as Windows,
-> Ubuntu 26.04, **Performance** power mode, from a bare TTY (no desktop session), cores not pinned.
+> Ubuntu 26.04, **Performance** power mode, from a bare TTY, cores not pinned.
 > ² Measured in December 2026, Windows 11 Pro with default settings, same i7-13700H / 32 GB DDR5-5200 laptop.
 > macOS: Apple M3 Pro, 32 GB LPDDR5. All three platforms tested on native SSD.
 >
@@ -395,7 +395,7 @@ is measured in every RTT sample.
 
 ### Linux – Ubuntu 26.04, Intel i7-13700H (mobile), 32 GB DDR5-5200
 
-> Measured in December 2026. **Performance** power mode, bare TTY (no desktop session), cores
+> Measured in December 2026. **Performance** power mode, bare TTY, cores
 > not pinned, no network tuning. Values are the median of 10 runs per mode. `pp256` and `bc256`
 > were not measured. A few single runs read up to twice the median; the median of ten keeps
 > them from moving the published value. Raw data:

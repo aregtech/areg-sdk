@@ -1,7 +1,7 @@
 # benchmark_runs=10 repeats per mode and topology
 # benchmark_modes=bc0 bc8 bc16 bc32 bc64 bc128 bc256 bc512 bc1024 bc4096 bc65536 pp0 pp8 pp16 pp32 pp64 pp128 pp256 pp512 pp1024 pp4096 pp65536; topologies same and cross
 # benchmark_hardware=CPU: 13th Gen i7-13700H 14 Core(s) 20 Logical Processor(s) RAM: 32 GB DDR5-5200
-# benchmark_os=Ubuntu 26.04.1 LTS native on the same machine, kernel 7.0.0-48-generic, GCC 15.2; text console, the desktop session logged in on another console
+# benchmark_os=Ubuntu 26.04.1 LTS native on the same machine, kernel 7.0.0-48-generic, GCC 15.2; bare TTY
 # benchmark_power=AC power, power profile Performance
 # benchmark_tuning=none: no core pinning, no priority change
 # 31_loclatency_same_run=./31_loclatency.elf -t=same -m=all -c=5000 -w=1000 -r=10 -o=local.csv -l=linux

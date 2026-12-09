@@ -44,8 +44,7 @@ production service call costs end-to-end – not a synthetic transport floor.
 ### 1.2 Measurement Environment
 
 areg-sdk's Linux figures in this document (latency, message rate and data rate) were measured
-in December 2026 in one configuration: Ubuntu 26.04 from a bare TTY session (no desktop
-session running), **Performance** power profile, cores not pinned, no network tuning, all
+in December 2026 in one configuration: Ubuntu 26.04 from a bare TTY session, **Performance** power profile, cores not pinned, no network tuning, all
 latency modes in one session, without restarting `mtrouter`, provider and consumer. Each latency value is
 the median of 10 runs. Full method:
 [08b §2.1](./08b-areg-sdk-performance-benchmarks.md#21-measurement-environment) and the

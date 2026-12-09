@@ -201,7 +201,7 @@ For more load, start several sources at once and give the sink their sum. All op
 
 - **Machine:** laptop, Intel i7-13700H, 20 threads, 32 GB, otherwise idle (about 1% CPU), on mains power, the same machine for both systems, measured on 9 December 2026. Runs in WSL are slower than native Linux and are not included.
   - Windows 11 (build 26300), MSVC x64.
-  - Ubuntu 26.04.1 LTS, native (kernel 7.0.0-48-generic), GCC 15.2, power profile Performance; started from a text console, the desktop session idle on another console.
+  - Ubuntu 26.04.1 LTS, native (kernel 7.0.0-48-generic), GCC 15.2, power profile Performance; started from a bare TTY.
 - **Build:** Release, examples on, logging on, default `areg.init`.
 - **Processes:** `logcollector`, `35_logsink` and N × `35_logsource` on one machine over TCP `localhost`, one writing thread per application, started by `tools/intern/run-benchmarks.py` with their output in files. The sink runs on the performance cores (CPUs 0-11); the sources start at the same moment. A real network adds its own delay: at ~350 bytes per message, 100 Mbit/s carries at most ~35 000 messages per second, 1 Gbit/s ~357 000.
 - **Message:** `msg alpha bravo charlie <counter> 1024 65535`, the default of `35_logsource` (`-s=3 -n=3`); 1 500 000 messages per application, no warm-up, `-p=10 -b=500` on Windows and `-p=16 -b=800` on Linux.

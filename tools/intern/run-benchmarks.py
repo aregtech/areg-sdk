@@ -14,7 +14,7 @@ Scenarios, named by the example number or by a word:
 
 The binaries are taken from the current directory, or from --bin. Every option has a default;
 pass only the ones to change. Each scenario writes into its own result directory: the files of
-the examples, the output of every process (logs/), summary.md and summary.csv. 23 and 30 also
+the examples, the output of every process (logs/), summary.md and summary.csv. 23, 30 and 31 also
 write the raw data file in the format of docs/wiki/08g-benchmark-measurement-rules.md. --plan
 prints the steps and the time they take, and runs nothing.
 
@@ -622,13 +622,14 @@ def cmd_local(args, session):
         process = session.start(topology, '31_loclatency', ['-t=%s' % topology, '-m=%s' % modes, '-c=%d' % args.count,
                                                             '-w=%d' % args.warmup, '-r=%d' % args.repeat,
                                                             '-o=%s' % merged, '-l=%s' % args.label])
+        session.commands['31_loclatency_%s' % topology] = session.commands.pop('31_loclatency')
         code = session.wait(process, args.timeout)
         session.note('%s: exit code %s' % (topology, code))
         if code != 0:
             failed.append(topology)
 
     rows = read_rows(merged)
-    reference = None if args.reference in ('auto', 'none') else os.path.abspath(args.reference)
+    reference = _reference(args, 'local')
     ref_rows = read_rows(reference) if reference else []
     header = ['topology', 'mode', 'repeats'] + LOCAL_COLUMNS
     if ref_rows:
@@ -652,9 +653,12 @@ def cmd_local(args, session):
              'Each repeat: %d samples after %d warm-up messages (-c, -w and -r of the example).'
              % (args.count, args.warmup)]
     if ref_rows:
-        notes.append('Reference: `%s`.' % reference)
+        notes.append('Reference: `%s`, median of its repeats per mode.' % os.path.relpath(reference, ROOT))
     if failed:
         notes.append('Failed: %s' % ' '.join(failed))
+    if rows:
+        raw = session.write_raw('local', '%d repeats per mode and topology' % args.repeat, merged)
+        notes.append('Raw data file: `%s`' % os.path.basename(raw))
     session.write_summary('Latency inside one process, 31_loclatency', header, table, notes)
     return EXIT_STEP_FAILED if failed else 0
 
