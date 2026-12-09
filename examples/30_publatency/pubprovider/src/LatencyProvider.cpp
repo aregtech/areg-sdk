@@ -517,16 +517,17 @@ void LatencyProvider::_finalize_request_stats()
         int64_t sum = 0;
         for (int64_t v : mOneWayLatencies) sum += v;
 
-        auto percentile = [&](double pct) -> int64_t
+        // Nearest rank: the smallest sample that at least permille / 1000 of the samples do not exceed.
+        auto percentile = [&](size_t permille) -> int64_t
         {
-            const size_t idx = static_cast<size_t>(pct * static_cast<double>(N - 1u) / 100.0 + 0.5);
-            return mOneWayLatencies[idx < N ? idx : N - 1u];
+            const size_t rank = (permille * N + 999u) / 1000u;
+            return mOneWayLatencies[rank > 0u ? rank - 1u : 0u];
         };
 
         mLastStats.min_us  = static_cast<double>(mOneWayLatencies.front()) / 1000.0;
-        mLastStats.p50_us  = static_cast<double>(percentile(50.0)) / 1000.0;
-        mLastStats.p95_us  = static_cast<double>(percentile(95.0)) / 1000.0;
-        mLastStats.p99_us  = static_cast<double>(percentile(99.0)) / 1000.0;
+        mLastStats.p50_us  = static_cast<double>(percentile(500u)) / 1000.0;
+        mLastStats.p95_us  = static_cast<double>(percentile(950u)) / 1000.0;
+        mLastStats.p99_us  = static_cast<double>(percentile(990u)) / 1000.0;
         mLastStats.max_us  = static_cast<double>(mOneWayLatencies.back()) / 1000.0;
         mLastStats.mean_us = static_cast<double>(sum) / static_cast<double>(N) / 1000.0;
         mLastStats.valid   = true;

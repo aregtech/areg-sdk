@@ -1244,18 +1244,19 @@ void LatencyConsumer::_finish_test()
     for (int64_t v : mSortBuffer) sum += v;
     const double mean_ns = static_cast<double>(sum) / static_cast<double>(N);
 
-    auto percentile = [&](double pct) -> int64_t
+    // Nearest rank: the smallest sample that at least permille / 1000 of the samples do not exceed.
+    auto percentile = [&](uint64_t permille) -> int64_t
     {
-        const size_t idx = static_cast<size_t>(pct * static_cast<double>(N - 1u) / 100.0 + 0.5);
-        return mSortBuffer[idx < static_cast<size_t>(N) ? idx : static_cast<size_t>(N) - 1u];
+        const uint64_t rank = (permille * N + 999u) / 1000u;
+        return mSortBuffer[static_cast<size_t>(rank > 0u ? rank - 1u : 0u)];
     };
 
     const double min_us  = static_cast<double>(mSortBuffer.front()) / 1000.0;
-    const double p50_us  = static_cast<double>(percentile(50.0)) / 1000.0;
-    const double p90_us  = static_cast<double>(percentile(90.0)) / 1000.0;
-    const double p95_us  = static_cast<double>(percentile(95.0)) / 1000.0;
-    const double p99_us  = static_cast<double>(percentile(99.0)) / 1000.0;
-    const double p999_us = static_cast<double>(percentile(99.9)) / 1000.0;
+    const double p50_us  = static_cast<double>(percentile(500u)) / 1000.0;
+    const double p90_us  = static_cast<double>(percentile(900u)) / 1000.0;
+    const double p95_us  = static_cast<double>(percentile(950u)) / 1000.0;
+    const double p99_us  = static_cast<double>(percentile(990u)) / 1000.0;
+    const double p999_us = static_cast<double>(percentile(999u)) / 1000.0;
     const double max_us  = static_cast<double>(mSortBuffer.back())  / 1000.0;
     const double mean_us = mean_ns / 1000.0;
 

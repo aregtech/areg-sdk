@@ -273,10 +273,10 @@ namespace
         }
 
         result.count = static_cast<uint32_t>(latencies.size());
-        result.p50   = loglatency::percentile(latencies, 0.50);
-        result.p90   = loglatency::percentile(latencies, 0.90);
-        result.p99   = loglatency::percentile(latencies, 0.99);
-        result.p999  = loglatency::percentile(latencies, 0.999);
+        result.p50   = loglatency::percentile(latencies, 500u);
+        result.p90   = loglatency::percentile(latencies, 900u);
+        result.p99   = loglatency::percentile(latencies, 990u);
+        result.p999  = loglatency::percentile(latencies, 999u);
         result.max   = static_cast<double>(latencies.back());
         result.mean  = sum / static_cast<double>(latencies.size());
         return result;

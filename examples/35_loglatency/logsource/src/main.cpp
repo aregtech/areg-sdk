@@ -430,10 +430,10 @@ int main(int argc, char ** argv)
     const uint32_t measured{ static_cast<uint32_t>(all.size()) };
     const uint64_t written{ (static_cast<uint64_t>(opt.count) + opt.warmup) * opt.threads };
     const double clockNs{ clock_cost_ns() };
-    const double p50{ loglatency::percentile(all, 0.50) };
-    const double p90{ loglatency::percentile(all, 0.90) };
-    const double p99{ loglatency::percentile(all, 0.99) };
-    const double p999{ loglatency::percentile(all, 0.999) };
+    const double p50{ loglatency::percentile(all, 500u) };
+    const double p90{ loglatency::percentile(all, 900u) };
+    const double p99{ loglatency::percentile(all, 990u) };
+    const double p999{ loglatency::percentile(all, 999u) };
     const double maxNs{ static_cast<double>(all.back()) };
     const double mean{ sum / static_cast<double>(measured) };
     const double rate{ window.durationNs != 0u ? static_cast<double>(measured) * 1e9 / static_cast<double>(window.durationNs) : 0.0 };

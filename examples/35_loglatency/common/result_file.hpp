@@ -92,11 +92,14 @@ namespace loglatency
         return (std::strpbrk(text, ",\"\r\n") == nullptr);
     }
 
-    //!< Returns the sample at the given fraction of the sorted samples.
-    inline double percentile(const std::vector<uint32_t> & sorted, double fraction)
+    //!< Nearest rank: the smallest sample that at least permille / 1000 of the samples do not exceed.
+    inline double percentile(const std::vector<uint32_t> & sorted, uint64_t permille)
     {
-        const std::size_t index{ static_cast<std::size_t>(fraction * static_cast<double>(sorted.size() - 1u)) };
-        return static_cast<double>(sorted[index]);
+        if (sorted.empty())
+            return 0.0;
+
+        const uint64_t rank{ (permille * static_cast<uint64_t>(sorted.size()) + 999u) / 1000u };
+        return static_cast<double>(sorted[static_cast<std::size_t>(rank > 0u ? rank - 1u : 0u)]);
     }
 
     //!< Returns the local date and time for the timestamp column, YYYY-MM-DD HH:MM:SS.mmm.

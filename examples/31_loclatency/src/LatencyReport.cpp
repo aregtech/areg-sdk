@@ -20,16 +20,14 @@ namespace
 {
     constexpr double NS_PER_US{ 1000.0 };
 
-    double _percentile_us(const std::vector<int64_t> & sorted, double fraction)
+    //!< Nearest rank: the smallest sample that at least permille / 1000 of the samples do not exceed.
+    double _percentile_us(const std::vector<int64_t> & sorted, uint64_t permille)
     {
         if (sorted.empty())
             return 0.0;
 
-        size_t index{ static_cast<size_t>(fraction * static_cast<double>(sorted.size())) };
-        if (index >= sorted.size())
-            index = sorted.size() - 1u;
-
-        return static_cast<double>(sorted[index]) / NS_PER_US;
+        const uint64_t rank{ (permille * static_cast<uint64_t>(sorted.size()) + 999u) / 1000u };
+        return static_cast<double>(sorted[static_cast<size_t>(rank > 0u ? rank - 1u : 0u)]) / NS_PER_US;
     }
 
     const char * _build_type()
@@ -113,16 +111,16 @@ loclat::RunResult loclat::LatencyReport::summarize( const loclat::RunOptions & o
     std::sort(mTotalNs.begin(), mTotalNs.end());
     result.mMinUs  = static_cast<double>(mTotalNs.front()) / NS_PER_US;
     result.mMaxUs  = static_cast<double>(mTotalNs.back()) / NS_PER_US;
-    result.mP50Us  = _percentile_us(mTotalNs, 0.50);
-    result.mP90Us  = _percentile_us(mTotalNs, 0.90);
-    result.mP95Us  = _percentile_us(mTotalNs, 0.95);
-    result.mP99Us  = _percentile_us(mTotalNs, 0.99);
-    result.mP999Us = _percentile_us(mTotalNs, 0.999);
+    result.mP50Us  = _percentile_us(mTotalNs, 500u);
+    result.mP90Us  = _percentile_us(mTotalNs, 900u);
+    result.mP95Us  = _percentile_us(mTotalNs, 950u);
+    result.mP99Us  = _percentile_us(mTotalNs, 990u);
+    result.mP999Us = _percentile_us(mTotalNs, 999u);
 
     if (loclat::is_round_trip(mode))
     {
         std::sort(mInLegNs.begin(), mInLegNs.end());
-        result.mInLegP50Us = _percentile_us(mInLegNs, 0.50);
+        result.mInLegP50Us = _percentile_us(mInLegNs, 500u);
     }
 
     if (result.mDurationMs > 0.0)
