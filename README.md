@@ -24,9 +24,9 @@ C++17 · Linux · macOS · Windows · embedded Linux
 
 <div align="center">
 
-| **~9.9 µs** | **~6.3 GB/s** | **288 KB** | **28 of 28** |
+| **~7.6 µs** | **~5.9 GB/s** | **288 KB** | **106 of 106** |
 |:---:|:---:|:---:|:---:|
-| one-way latency, P50 | sustained throughput | code of a static service on ARMv7 | AI-agent runs passed every hidden test (gRPC: 12 of 15) |
+| one-way latency, P50 | sustained throughput | code of a static service on ARMv7 | AI-agent runs passed every hidden test: 3 agents, 12 applications |
 
 <sub>Latency and throughput: full API call over TCP loopback, laptop Core i7, Linux; 204-byte messages for latency, ~3 MB for throughput.
 [Performance](#performance) · [Embedded ready](#embedded-ready) · [Agentic coding](#agentic-coding)</sub>
@@ -201,6 +201,7 @@ Also: [industrial automation and robotics](./docs/USECASES.md#industrial-automat
 - **No startup-order logic:** start the processes in any order, with no retry loops.
 - **Recovery built in:** the watchdog restarts a stuck component thread; consumers are notified when a service disappears and reconnect when it returns.
 - **Debug many processes as one:** `logcollector` gathers the logs of every thread, process and device; [Lusan](./docs/wiki/06f-lusan-live-logging.md) shows them live in one view and changes log priorities in the running applications, with no restart.
+- **Built for AI coding agents:** against gRPC, with the same agent, model and prompts and at the same price, the agent wrote half the C++ and no locking code, and every Areg program passed every check *([measured](#agentic-coding))*.
 - **Test before hardware exists:** register a simulation under the same service name and the rest of the system never notices. No conditional compilation, no mock frameworks.
 
 <div align="right"><a href="#table-of-contents">Contents</a> · <a href="#top">Back to top ↑</a></div>
@@ -240,14 +241,14 @@ Details: [Service interface guide](./docs/wiki/06e-lusan-service-interface.md) �
 **Microsecond latency and gigabytes per second, with the full stack on a laptop.**
 
 Measured on **mobile-class consumer hardware** with the full stack active: serialization, event dispatching and multithreading.
-These are not raw socket numbers. Raw data is published: [Linux latency dataset](./docs/wiki/areg-latency-benchmark-20260705.csv), [Windows latency dataset](./docs/wiki/areg-latency-benchmark-win-20261207.csv) (December 2026).
+These are not raw socket numbers. Raw data is published: [Linux latency dataset](./docs/wiki/areg-latency-benchmark-linux-20261207.csv), [Windows latency dataset](./docs/wiki/areg-latency-benchmark-win-20261207.csv) (December 2026).
 
 <a id="latency-tcp-localhost-full-stack-204-byte-messages"></a>
 **Latency:** TCP `localhost`, full API call, 204-byte messages. OWT = one-way (2 hops); RTT = round trip through `mtrouter` (4 hops).
 
 | Platform       | CPU               | OWT Min    | OWT P50     | RTT Min     | RTT P50      |
 |----------------|-------------------|------------|-------------|-------------|--------------|
-| Linux Ubuntu   | i7-13700H (DDR5-5200)  | **9.6 µs** | **~9.9 µs** | **19.1 µs** | **~19.5 µs** |
+| Linux Ubuntu   | i7-13700H (DDR5-5200)  | **7.3 µs** | **~7.6 µs** | **14.4 µs** | **~15.0 µs** |
 | macOS          | M3 Pro (LPDDR5)   | 21.6 µs    | 31.4 µs     | 46.0 µs     | 62.5 µs      |
 | Windows 11     | i7-13700H (DDR5-5200)  | 25.2 µs    | ~27.1 µs    | 52.4 µs     | ~54.3 µs     |
 
@@ -256,17 +257,20 @@ These are not raw socket numbers. Raw data is published: [Linux latency dataset]
 
 | Platform       | CPU              | ~3 MB, GB/s                | ~0.5 KB, msg/s            |
 |----------------|------------------|----------------------------|---------------------------|
-| Linux Ubuntu   | i7-13700H (DDR5-5200) | ~6.3-6.8 sust. / ~8.4 peak | ~2.0M sust. / ~2.5M peak  |
+| Linux Ubuntu ¹ | i7-13700H (DDR5-5200) | ~5.9 sust. / ~8.3 peak     | ~3.8M sust. / ~5.0M peak  |
 | macOS          | M3 Pro (LPDDR5)  | ~7.0-7.3 sust.             | ~2.5M sust.               |
-| Windows 11 ¹   | i7-13700H (DDR5-5200) | ~2.4 sust. / ~3.2 peak     | ~2.4M sust. / ~3.7M peak  |
+| Windows 11 ²   | i7-13700H (DDR5-5200) | ~2.4 sust. / ~3.2 peak     | ~2.4M sust. / ~3.7M peak  |
 
 1 GB = 10⁹ bytes; figures measured before December 2026 were read in 2²⁰-byte megabytes and are converted (× 1.048576).
-¹ Measured in December 2026 at the consumer, default Windows settings: 2.39 GB/s stable for 180 s and 2.44M msg/s stable for 240 s,
+¹ Measured in December 2026 on Ubuntu 26.04 from a bare TTY, cores not pinned: 5.88 GB/s stable for 240 s and 3.76M msg/s
+stable for 180 s, peak = best one-second reading. Linux datasets: [data rate](./docs/wiki/areg-datarate-benchmark-linux-20261207.csv),
+[message rate](./docs/wiki/areg-msgrate-benchmark-linux-20261207.csv).
+² Measured in December 2026 at the consumer, default Windows settings: 2.39 GB/s stable for 180 s and 2.44M msg/s stable for 240 s,
 peak = best one-second reading. Windows datasets: [data rate](./docs/wiki/areg-datarate-benchmark-win-20261207.csv),
 [message rate](./docs/wiki/areg-msgrate-benchmark-win-20261207.csv).
 
-Latency is payload-insensitive up to 4 KB: Min rises 1.0 µs across a 20× size increase. Linux latency is measured with pinned cores,
-throughput unpinned: two configurations, not one. For context only (third-party, 2021, different hardware): gRPC C++ sequential
+Latency is payload-insensitive up to 4 KB: Min rises 1.4 µs across a 20× size increase. On Linux, latency and throughput are
+measured in the same configuration, with no core pinning. For context only (third-party, 2021, different hardware): gRPC C++ sequential
 RTT ~116–167 µs over a Unix domain socket ([MPI-HD, F. Werner](https://www.mpi-hd.mpg.de/personalhomes/fwerner/research/2021/09/grpc-for-ipc/)).
 
 **Logging:** a log call takes ~0.3 µs in the application; 150K logs/s reach a log observer over TCP and are saved to SQLite
@@ -304,56 +308,61 @@ More recipes, small messages included, are in each example's guide; [`35_loglate
 
 **Share your numbers:** [post them in this discussion](https://github.com/aregtech/areg-sdk/discussions/885), with your CPU, OS and compiler. ARM boards and servers are the most wanted.
 
-📈 [Full data and methodology](./docs/wiki/08b-areg-sdk-performance-benchmarks.md) · [vs ZMQ/NanoMsg/NNG](./docs/wiki/08c-areg-vs-hitachi-benchmark.md) · [Framework rankings](./docs/wiki/08d-areg-framework-rankings.md) · [Windows comparison](./docs/wiki/08h-areg-windows-comparison.md)
+📈 [Full data and methodology](./docs/wiki/08b-areg-sdk-performance-benchmarks.md) · [vs ZMQ/NanoMsg/NNG](./docs/wiki/08c-areg-vs-hitachi-benchmark.md) · [Framework rankings](./docs/wiki/08d-areg-framework-rankings.md) · [Linux comparison](./docs/wiki/08i-areg-linux-comparison.md) · [Windows comparison](./docs/wiki/08h-areg-windows-comparison.md)
 
 <div align="right"><a href="#table-of-contents">Contents</a> · <a href="#top">Back to top ↑</a></div>
 
 ## Agentic coding[![](./docs/img/pin.svg)](#agentic-coding)
 
-**Areg ships what a coding agent needs to build a working C++ application: the guide, the generators and the checks.**
+**A coding agent that has never seen Areg builds a working multi-process C++ application on it, with a third of the fixes
+and half the code it writes for gRPC, at the same price.**
 
 Coding agents barely know Areg from training, and don't need to. [`AGENTS.md`](./AGENTS.md) routes the agent to the one page its task needs;
 it declares services, state machines and data types, generators write the plumbing, a checker rejects invented API names,
 and one command builds, runs and proves the application.
 
-**Measured against gRPC**, which every model knows: same task, agent and model, scored by hidden tests the agent never sees
-(peer loss, either start order, no busy-wait, repeats).
+**Every run is scored by hidden tests the agent never sees:** the scenario ten times in a row, either start order,
+a peer left alone or killed mid-run, no busy-wait, and every step line the task asks for. On the current guide, Claude Code
+and Copilot CLI with Sonnet 5.5 and GPT-6.1 Terra built all twelve benchmark applications, and **106 of 106 runs passed every
+hidden test** ([per agent](./docs/wiki/09a-agentic-coding.md#every-current-agent-every-task)).
 
-|                                | Areg                                 | gRPC           |
-|--------------------------------|--------------------------------------|----------------|
-| runs passing every hidden test | **100% (28 of 28)**                  | 80% (12 of 15) |
-| C++ written by hand            | **50-75% less**                      | reference      |
-| agent requests                 | **35% fewer**                        | reference      |
-| fix cycles per run             | **over 80% fewer**                   | reference      |
-| price                          | **same**, with more requirements met | reference      |
+**Against the framework the model was trained on.** Copilot CLI with GPT-6.1 Terra built the same twelve applications on Areg
+and on gRPC from the same prompts, the last three runs of every task on each side. Every program was then rebuilt under
+sanitizers and run ten more times with every CPU core busy.
 
-<sub>8 tasks in 9 task-and-model pairs, two baselines merged ([Claude Code, Sonnet 5.5](./examples/ai-benchmark/baseline-2026-10-17.md), [Copilot CLI, GPT-5.6 Terra](./examples/ai-benchmark/baseline-2026-10-18.md)).
-With Terra, the Areg tasks also required exact output lines and a declared state machine.</sub>
+|                                                       | Areg + guide                         | gRPC + training data |
+|-------------------------------------------------------|--------------------------------------|----------------------|
+| compiled on the first build                           | **30 of 36 runs**                    | 0 of 36 runs         |
+| fix cycles per run                                    | **1.6**                              | 5.4                  |
+| C++ written by hand, median                           | **290 lines**                        | 579 lines            |
+| locks and condition variables the agent wrote         | **none**                             | in every run         |
+| state machine, where the prompt asks for one          | **declared and generated, 21 of 21** | hand-written, 21 of 21 |
+| did all its prompt asks, sanitizers and full load too | **36 of 36**                         | 34 of 36             |
+| cost of all twelve tasks                              | $2.03                                | $2.01                |
 
-**Any agent, the same guide:** in the round of 2026-11-27, Copilot CLI with Claude Sonnet 5.5 and with GPT-6.1 Terra, and Claude Code
-with Sonnet 5.5, built four multi-process applications twice each: 100% of the 24 runs passed every hidden test ([results](./docs/wiki/09b-agentic-coding-results.md)).
-
-**The guide makes the difference:** without it, the coffee-machine task cost 5x and did not work ([details](./examples/ai-benchmark/README.md#without-the-agent-layer)).
+**Same price. Half the hand-written code, a third of the fix cycles, no hand-written locking.** The generated code compiles
+on the first build; the gRPC agent fixed its own code in every run, and both gRPC programs that failed did so in threads and
+connection waits it wrote by hand. gRPC finished sooner, 5 minutes against 7.6: the Areg runs also compile the framework from
+source. [Details](./docs/wiki/09a-agentic-coding.md#4-measured-against-grpc),
+[the full check](./docs/wiki/09b-agentic-coding-results.md#round-of-2026-12-08-areg-against-grpc-all-twelve-applications-checked-down-to-the-threads).
 
 **An AI agent drew this state machine.** Lusan opened it unedited, valid and ready for the generator. Only the layout is rough.
 
 <div align="center"><a href="./docs/img/screenshot-fsm-ai.png"><img src="./docs/img/screenshot-fsm-ai-readme.png" alt="A state machine an agent wrote for the coffee-machine task, opened unedited in Lusan: grinding, heating, brewing, frothing and dispensing" width="560"/></a></div>
 
-**Try it** with Claude Code, Copilot CLI, Codex or Gemini on [twelve ready prompts](./examples/ai-benchmark/), from a temperature monitor
-to a three-program charging station. Each run is cold, isolated and scored by the hidden tests:
+**Try it** with Claude Code, Copilot CLI, Codex or Gemini on [twelve ready prompts](./examples/ai-benchmark/), from a temperature
+monitor to a three-program charging station:
 
 ```bash
 mkdir -p ~/runs && cd ~/runs
 /path/to/areg-sdk/examples/ai-benchmark/run-benchmark.sh --task examples/ai-benchmark/prompt-elevator.md --dry-run
 ```
 
-`--dry-run` stages the run and prints the prompt at no cost; remove it to start the agent on your own account.
-Add `--framework grpc` for the same task on gRPC, and apply the method to your own project:
-[how the benchmark works](./examples/ai-benchmark/README.md).
-
-**Build your own application:** start your agent in an empty folder, point it to [`AGENTS.md`](./AGENTS.md) and describe what you need
-([workflow](./docs/wiki/09a-agentic-coding.md)). **Share your runs**, passed or failed,
-[in this discussion](https://github.com/aregtech/areg-sdk/discussions/800); a failed run helps the most.
+`--dry-run` prints the prompt at no cost; without it the agent runs on your own account, and `--framework grpc` runs the same
+task on gRPC ([how the benchmark works](./examples/ai-benchmark/README.md)). **Build your own application:** start your agent in
+an empty folder, point it to [`AGENTS.md`](./AGENTS.md) and describe what you need ([workflow](./docs/wiki/09a-agentic-coding.md)).
+**Share your runs**, passed or failed, [in this discussion](https://github.com/aregtech/areg-sdk/discussions/800); a failed run
+helps the most.
 
 <div align="right"><a href="#table-of-contents">Contents</a> · <a href="#top">Back to top ↑</a></div>
 
@@ -391,6 +400,8 @@ RAM on `x86_64`: a service holds **5.6 MB** resident, and each client connected 
 | **Thread, process, network**  | same classes; the model decides   | same stubs; you pick the channel  | same API                  |
 | **Fault recovery**            | watchdog restart, reconnect       | retries, health checks            | liveliness QoS            |
 | **Logging and tracing**       | distributed logs, viewer          | OpenTelemetry plugin              | vendor tools              |
+| **State machines**            | declared in `.fsml`, generated    | written by hand                   | written by hand           |
+| **AI coding agents**          | guide, generators, API checker    | training data and the web         | training data and the web |
 
 **Choose something else when** you need RPC across languages or over the public internet (gRPC), interoperability with DDS systems
 and their QoS model (DDS), or only a messaging transport under an architecture of your own (ZeroMQ, NNG:

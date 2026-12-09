@@ -2794,6 +2794,7 @@ def run():
     check_shipped_tools(report)
     check_example_type_placement(report)
     check_spec_value_prefixes(report)
+    check_guard_text_literals(report)
     check_step_enum_values(report)
     check_worksheet_names_update_order(report)
     check_spec_refuses_a_nested_response(report)
@@ -3077,6 +3078,61 @@ def check_spec_value_prefixes(report):
     report.ok('spec-prefixes',
               '"lit:" is the empty value; an empty param/attr/const/raw/expr is refused; '
               'raw: and expr: are verbatim C++ in a set value')
+
+
+def check_guard_text_literals(report):
+    """A text literal in a guard is quoted when it meets a String.
+
+    docs/agent/22-state-machine.md says the text of a String is quoted for you. A guard
+    comparison or a condition argument used to pass the text through as it was, so
+    `programme == quick` reached the compiler and the build failed in generated code.
+    """
+    sys.path.insert(0, os.path.join(ROOT, 'tools', 'agent'))
+    try:
+        import gen_docs
+    except Exception as failure:                    # noqa: BLE001 - reported, not raised
+        report.fail('guard-text', 'gen_docs.py does not import: {}'.format(failure))
+        return
+
+    cases = [
+        (['programme', 'eq', 'lit:quick'], '"quick"'),
+        (['lit:heavy', 'eq', 'programme'], '"heavy"'),
+        (['Mode', 'ne', 'normal'], '"normal"'),
+        (['programme', 'eq', 'lit:"spin"'], '"spin"'),
+        (['Count', 'eq', 'lit:1'], '1'),
+        ({'call': 'is_mode', 'args': ['lit:eco']}, '"eco"'),
+        ({'call': 'is_mode', 'args': {'m': 'Mode'}}, None),
+        (['programme', 'eq', 'Fast'], None),
+    ]
+    spec = {
+        'name': 'Q', 'initial': 'IDLE',
+        'attributes': [{'name': 'Mode', 'type': 'String'},
+                       {'name': 'Count', 'type': 'int32'}],
+        'constants': [{'name': 'Fast', 'type': 'String', 'value': 'fast'}],
+        'triggers': [{'name': 'start',
+                      'params': [{'name': 'programme', 'type': 'String'}]}],
+        'actions': [{'name': 'act'}],
+        'conditions': [{'name': 'is_mode', 'params': [{'name': 'm', 'type': 'String'}]}],
+        'states': [{'name': 'IDLE', 'transitions': [
+            {'on': 'start', 'guard': guard, 'do': ['act']} for guard, _ in cases]}],
+    }
+    quiet, sys.stderr = sys.stderr, io.StringIO()
+    try:
+        text = gen_docs.build_fsml(spec, None, set(), '')
+    except SystemExit:
+        report.fail('guard-text', 'gen_docs.py refused the test machine: {}'
+                    .format(sys.stderr.getvalue().strip()[-300:]))
+        return
+    finally:
+        sys.stderr = quiet
+    found = re.findall(r'<Lit>(.*?)</Lit>', text)
+    wanted = [gen_docs.esc_text(lit) for _, lit in cases if lit is not None]
+    if found != wanted:
+        report.fail('guard-text', 'a guard writes the literals {}, not {}: the text of a '
+                    'String reaches C++ unquoted'.format(found, wanted))
+        return
+    report.ok('guard-text', 'a guard quotes text compared with or passed to a String; '
+                            'numbers, quoted text and declared names stay as written')
 
 
 def check_step_enum_values(report):

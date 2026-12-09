@@ -203,6 +203,7 @@ Areg SDK is built on a performance mandate: **latency, throughput, stability, an
 - **[Embedded Ready](./08e-embedded-ready.md)** – What "embedded ready" means for areg-sdk: measured flash and RAM footprint, the supported Embedded Linux target classes, and where the line is.
 - **[Coverage exclusions](./08f-coverage-exclusions.md)** – The few framework lines left out of the coverage count, and why.
 - **[areg-sdk on Windows](./08h-areg-windows-comparison.md)** – Windows-only comparison with Cyclone DDS, ZeroMQ, NNG and gRPC over network transports, with the test machine and estimates for other PCs.
+- **[areg-sdk on Linux](./08i-areg-linux-comparison.md)** – Linux-only comparison with ZeroMQ, NanoMsg, NNG, Zenoh, Cyclone DDS, MQTT, Kafka and gRPC over network transports, with the test machine and estimates for other PCs.
 - **[Benchmark Measurement Rules](./08g-benchmark-measurement-rules.md)** – One method for latency, message rate and data rate on every platform: settings, procedure, statistics, units and raw data files.
 
 > 📁 *Prefix note:* These files use the `08` prefix alongside examples, since benchmarks run via examples 23 and 30. If additional benchmark documents are added, a dedicated `10` prefix is recommended (`09` is agentic coding).
@@ -216,7 +217,7 @@ Areg SDK is built on a performance mandate: **latency, throughput, stability, an
 ### 🤖 Agentic Coding
 
 - **[Agentic Coding](./09a-agentic-coding.md)** – How a coding agent builds correctly on Areg without having seen it: the agent layer, the golden path, and results measured against gRPC.
-- **[Agentic Coding: Measured Results](./09b-agentic-coding-results.md)** – Dated benchmark rounds: which agents and models built which applications, what passed the hidden checks, and what each application cost.
+- **[Agentic Coding: Measured Results](./09b-agentic-coding-results.md)** – Dated benchmark rounds: which agents and models built which applications on Areg and on gRPC, what passed the hidden checks and the sanitizer and full-load checks, and what each application cost.
 - **[AI benchmark](../../examples/ai-benchmark/)** – Ready task prompts and the harness that runs an agent on Areg or gRPC and scores the result with hidden probes.
 
 ---

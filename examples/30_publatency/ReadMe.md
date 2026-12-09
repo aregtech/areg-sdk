@@ -334,19 +334,14 @@ is measured in every RTT sample.
 
 ## Benchmark Results
 
-> Test configuration: `count=10000 warmup=1000` for RTT (`ppX`); `count=5000 warmup=1000` for OWT (`bcX`).
+> Test configuration: `count=5000 warmup=1000`, 10 runs per mode, `mtrouter`, provider and
+> consumer started fresh for every mode. Each value is the median of the 10 runs.
 > Values in **μs** (microseconds). Build: `Release`, `AREG_LOGGING=OFF`.
+> How every figure is measured: [Benchmark Measurement Rules](../../docs/wiki/08g-benchmark-measurement-rules.md).
 >
-> **Current reference (Linux):** bare TTY (no desktop GUI), `mtrouter`/provider/consumer each
-> pinned to a dedicated physical core via `taskset`, all three processes restarted before
-> switching test modes, 10 cycles per mode averaged. See
-> [08b §2.1](../../docs/wiki/08b-areg-sdk-performance-benchmarks.md#21-measurement-environment-terminal-restart-protocol-and-absolute-floor)
-> for why a desktop terminal session or unpinned cores read measurably higher.
->
-> Raw data behind these numbers:
-> → **[areg-latency-benchmark-20260705.csv](../../docs/wiki/areg-latency-benchmark-20260705.csv)** (bare TTY, current reference)
-> → **[areg-latency-benchmark-20260629.txt](../../docs/wiki/areg-latency-benchmark-20260629.txt)** (`gnome-terminal`, earlier round, 8 runs, no restart between runs)
-> → **[areg-latency-benchmark-win-20261207.csv](../../docs/wiki/areg-latency-benchmark-win-20261207.csv)** (Windows 11, December 2026)
+> Raw data behind these numbers (December 2026, same laptop):
+> → **[areg-latency-benchmark-linux-20261207.csv](../../docs/wiki/areg-latency-benchmark-linux-20261207.csv)** (Ubuntu 26.04, bare TTY)
+> → **[areg-latency-benchmark-win-20261207.csv](../../docs/wiki/areg-latency-benchmark-win-20261207.csv)** (Windows 11)
 >
 > Full methodology, timestamp placement, and interpretation:
 > → **[areg-sdk Performance Benchmarks](../../docs/wiki/08b-areg-sdk-performance-benchmarks.md)**
@@ -359,18 +354,16 @@ is measured in every RTT sample.
 
 | Platform | OWT Min | OWT P50 | RTT Min | RTT P50 | RTT P99 |
 |:---------|:-------:|:-------:|:-------:|:-------:|:-------:|
-| **Linux** ¹ | **9.6 μs** | **~9.9 μs** | **19.1 μs** | **~19.6 μs** | ~20.9 μs |
+| **Linux** ¹ | **7.3 μs** | **~7.6 μs** | **14.4 μs** | **~15.0 μs** | **~18.3 μs** |
 | **macOS M3 Pro** | 21.6 μs | 31.4 μs | 46.0 μs | 62.5 μs | 78.3 μs |
 | **Windows 11** ² | 25.2 μs | 27.1 μs | 52.4 μs | 54.3 μs | 69.1 μs |
 
-> ¹ Same i7-13700H / 32 GB DDR5-5200 laptop as Windows, Ubuntu 26.04, **Performance** power mode,
-> bare TTY, cores pinned via `taskset`. The single lowest sample observed to date is 9.14 μs
-> (OWT) / 18.34 μs (RTT). A `gnome-terminal` desktop session reads ~0.9–1.4 μs higher; not
-> pinning cores at all adds a further ~2–4 μs on top of either dataset.
+> ¹ Measured in December 2026 on the same i7-13700H / 32 GB DDR5-5200 laptop as Windows,
+> Ubuntu 26.04, **Performance** power mode, from a bare TTY (no desktop session), cores not pinned.
 > ² Measured in December 2026, Windows 11 Pro with default settings, same i7-13700H / 32 GB DDR5-5200 laptop.
 > macOS: Apple M3 Pro, 32 GB LPDDR5. All three platforms tested on native SSD.
 >
-> Latency is **payload-insensitive up to 4 KB**: Linux Min increases only 1.0 μs over a
+> Latency is **payload-insensitive up to 4 KB**: Linux Min increases 1.4 μs over a
 > 20× size range (bc64 to bc4096).
 >
 > For comparison: gRPC C++ sequential RTT **~116–167 μs** over Unix domain socket (no service dispatch).
@@ -380,46 +373,41 @@ is measured in every RTT sample.
 
 ### Linux – Ubuntu 26.04, Intel i7-13700H (mobile), 32 GB DDR5-5200
 
-> **Performance** power mode, bare TTY (no desktop GUI), cores pinned via `taskset`, all
-> three processes restarted before each mode switch. Values are averages across 10
-> consecutive cycles per mode. Min and P50 are tight and stable across cycles.
+> Measured in December 2026. **Performance** power mode, bare TTY (no desktop session), cores
+> not pinned, no network tuning. Values are the median of 10 runs per mode. `pp256` and `bc256`
+> were not measured. A few single runs read up to twice the median; the median of ten keeps
+> them from moving the published value. Raw data:
+> [areg-latency-benchmark-linux-20261207.csv](../../docs/wiki/areg-latency-benchmark-linux-20261207.csv).
 
 #### Ping-Pong RTT (μs)
 
 | Mode    | Total msg size       | Min    | P50    | P95    | P99    | Mean   |
 |:--------|:--------------------:|:------:|:------:|:------:|:------:|:------:|
-| `pp0`   | 140 / 148 B          | 18.7   | 19.2   | 19.6   | 20.6   | 19.3   |
-| `pp8`   | 148 / 156 B          | 18.9   | 19.2   | 19.7   | 20.7   | 19.3   |
-| `pp16`  | 156 / 164 B          | 18.8   | 19.2   | 19.7   | 20.6   | 19.3   |
-| `pp32`  | 172 / 180 B          | 19.0   | 19.3   | 19.8   | 20.7   | 19.4   |
-| `pp64`  | 204 / 212 B          | 19.1   | 19.5   | 20.1   | 20.9   | 19.6   |
-| `pp128` | 268 / 276 B          | 19.2   | 19.6   | 20.5   | 21.1   | 19.7   |
-| `pp256` | 396 / 404 B          | 19.6   | 20.0   | 21.0   | 21.5   | 20.1   |
-| `pp512` | 652 / 660 B          | 20.2   | 20.6   | 21.8   | 22.3   | 20.8   |
-| `pp1024`| 1 164 / 1 172 B      | 19.8   | 20.6   | 21.8   | 22.5   | 20.8   |
-| `pp4096`| 4 236 / 4 244 B      | 21.3   | 22.2   | 24.0   | 24.6   | 22.5   |
-| `pp65536`| 65 676 / 65 684 B   | 60.7   | 63.4   | 65.0   | 67.3   | 62.9   |
+| `pp0`   | 140 / 148 B          | 14.4   | 15.0   | 15.7   | 17.8   | 15.2   |
+| `pp8`   | 148 / 156 B          | 14.4   | 14.8   | 15.6   | 17.4   | 15.3   |
+| `pp16`  | 156 / 164 B          | 14.4   | 15.3   | 16.2   | 18.2   | 15.5   |
+| `pp32`  | 172 / 180 B          | 14.5   | 15.1   | 16.0   | 18.1   | 15.2   |
+| `pp64`  | 204 / 212 B          | 14.4   | 15.0   | 15.9   | 18.3   | 15.2   |
+| `pp128` | 268 / 276 B          | 15.4   | 16.0   | 17.3   | 18.4   | 16.4   |
+| `pp512` | 652 / 660 B          | 15.7   | 17.2   | 20.8   | 25.9   | 17.5   |
+| `pp1024`| 1 164 / 1 172 B      | 15.9   | 16.7   | 18.2   | 21.5   | 17.2   |
+| `pp4096`| 4 236 / 4 244 B      | 17.8   | 18.9   | 20.9   | 22.7   | 19.4   |
+| `pp65536`| 65 676 / 65 684 B   | 64.6   | 67.1   | 69.0   | 73.2   | 67.5   |
 
 #### Broadcast One-Way (μs)
 
 | Mode      | Total msg size | Min    | P50   | P95   | P99   | Mean  |
 |:----------|:--------------:|:------:|:-----:|:-----:|:-----:|:-----:|
-| `bc0`     | 140 B          | 9.4    | 9.7   | 9.8   | 10.8  | 9.7   |
-| `bc8`     | 148 B          | 9.4    | 9.7   | 9.9   | 10.9  | 9.8   |
-| `bc16`    | 156 B          | 9.4    | 9.7   | 9.9   | 10.8  | 9.8   |
-| `bc32`    | 172 B          | 9.4    | 9.7   | 9.9   | 10.8  | 9.8   |
-| `bc64`    | 204 B          | 9.6    | 9.9   | 10.1  | 11.0  | 9.9   |
-| `bc128`   | 268 B          | 9.6    | 9.9   | 10.1  | 11.0  | 9.9   |
-| `bc256`   | 396 B          | 9.8    | 10.1  | 10.4  | 11.2  | 10.1  |
-| `bc512`   | 652 B          | 10.1   | 10.4  | 11.1  | 11.6  | 10.5  |
-| `bc1024`  | 1 164 B        | 10.0   | 10.4  | 11.4  | 11.6  | 10.5  |
-| `bc4096`  | 4 236 B        | 10.6   | 11.0  | 12.3  | 13.0  | 11.2  |
-| `bc65536` | 65 676 B       | 26.0   | 26.7  | 28.2  | 31.0  | 26.9  |
-
-> Earlier `gnome-terminal` desktop-session dataset (8 runs, no restart between runs) reads
-> ~0.9–1.4 μs higher at every mode – see
-> [areg-latency-benchmark-20260629.txt](../../docs/wiki/areg-latency-benchmark-20260629.txt) and
-> [08b §2.1](../../docs/wiki/08b-areg-sdk-performance-benchmarks.md#21-measurement-environment-terminal-restart-protocol-and-absolute-floor).
+| `bc0`     | 140 B          | 7.2    | 7.7   | 8.1   | 9.6   | 7.8   |
+| `bc8`     | 148 B          | 7.3    | 7.8   | 8.6   | 9.4   | 7.9   |
+| `bc16`    | 156 B          | 7.3    | 7.7   | 8.3   | 9.4   | 7.9   |
+| `bc32`    | 172 B          | 7.3    | 7.6   | 7.8   | 9.6   | 7.7   |
+| `bc64`    | 204 B          | 7.3    | 7.6   | 7.8   | 9.0   | 7.6   |
+| `bc128`   | 268 B          | 7.4    | 7.7   | 8.0   | 8.9   | 7.7   |
+| `bc512`   | 652 B          | 7.7    | 8.0   | 8.9   | 11.1  | 8.3   |
+| `bc1024`  | 1 164 B        | 7.7    | 8.2   | 9.1   | 9.7   | 8.3   |
+| `bc4096`  | 4 236 B        | 8.7    | 9.4   | 10.6  | 13.2  | 9.7   |
+| `bc65536` | 65 676 B       | 32.1   | 32.9  | 34.5  | 36.7  | 33.4  |
 
 ---
 
@@ -532,8 +520,8 @@ Timestamps are taken **before serialization** (sender) and **after deserializati
 
 | Framework | Transport | OWT / RTT | Metric | Source |
 |:----------|:---------:|:---------:|:------:|:-------|
-| **areg-sdk** | TCP, 2-hop broker (Linux, bare TTY, pinned) | OWT **9.6 μs** Min / **~9.9 μs** P50 | Full: serialization + routing + dispatch | Measured – this example |
-| **areg-sdk** | TCP, 2-hop broker (Linux, bare TTY, pinned) | RTT **19.1 μs** Min / **~19.6 μs** P50 | Full: broker + dispatch + thread affinity | Measured – this example |
+| **areg-sdk** | TCP, 2-hop broker (Linux, bare TTY, not pinned) | OWT **7.3 μs** Min / **~7.6 μs** P50 | Full: serialization + routing + dispatch | Measured – this example |
+| **areg-sdk** | TCP, 2-hop broker (Linux, bare TTY, not pinned) | RTT **14.4 μs** Min / **~15.0 μs** P50 | Full: broker + dispatch + thread affinity | Measured – this example |
 | **areg-sdk** | TCP, 2-hop broker (Windows) | RTT **54.3 μs** P50 | Full: broker + dispatch + thread affinity | Measured – this example |
 | **areg-sdk** | TCP, 2-hop broker (macOS M3) | RTT **62.5 μs** P50 | Full: broker + dispatch + thread affinity | Measured – this example |
 | NanoMsg | TCP, direct (Linux) | OWT **18.0 μs** Min / **21.9 μs** Avg | Raw transport, no dispatch | [Hitachi Energy, arXiv:2508.07934v1](https://arxiv.org/abs/2508.07934) |
@@ -541,19 +529,18 @@ Timestamps are taken **before serialization** (sender) and **after deserializati
 | NNG | TCP, direct (Linux) | OWT **24.3 μs** Min / **34.9 μs** Avg | Raw transport, no dispatch | [Hitachi Energy, arXiv:2508.07934v1](https://arxiv.org/abs/2508.07934) |
 | gRPC C++ | UDS, direct (Linux) | RTT **116 μs** median (other core) | Full RPC, HTTP/2 + protobuf | [MPI-HD, F. Werner, 2021](https://www.mpi-hd.mpg.de/personalhomes/fwerner/research/2021/09/grpc-for-ipc/) |
 
-> **areg-sdk on Linux (OWT, TCP, 2-hop, bare TTY, pinned cores)** achieves lower Min, Mean,
+> **areg-sdk on Linux (OWT, TCP, 2-hop, bare TTY, cores not pinned)** achieves lower Min, Mean,
 > *and* tail latency than NanoMsg, ZMQ, and NNG (raw TCP, direct, isolated cores, low load) –
 > while routing through a centralized broker and including full typed serialization and
-> dispatch on both sides. No metric – Min, Avg, or tail – favors the raw competitors at
-> this dataset; see [08c](../../docs/wiki/08c-areg-vs-hitachi-benchmark.md) for the full
-> per-payload-size breakdown.
+> dispatch on both sides. No metric favors the raw competitors; the one tie is the Min at
+> 64 KB, equal to NanoMsg's. See [08c](../../docs/wiki/08c-areg-vs-hitachi-benchmark.md) for the
+> full per-payload-size breakdown.
 >
-> **RTT floor claim:** areg-sdk pp64 RTT Min (19.1 μs) < 2 × NanoMsg direct OWT Min (18.0 × 2 = 36 μs).
+> **RTT floor claim:** areg-sdk pp64 RTT Min (14.4 μs) < 2 × NanoMsg direct OWT Min (18.0 × 2 = 36 μs).
 > The complete service framework adds less overhead than a second raw TCP hop.
 >
 > Raw output of these exact runs:
-> [areg-latency-benchmark-20260705.csv](../../docs/wiki/areg-latency-benchmark-20260705.csv) (bare TTY, current) ·
-> [areg-latency-benchmark-20260629.txt](../../docs/wiki/areg-latency-benchmark-20260629.txt) (`gnome-terminal`, earlier round) ·
+> [areg-latency-benchmark-linux-20261207.csv](../../docs/wiki/areg-latency-benchmark-linux-20261207.csv) (Linux) ·
 > [areg-latency-benchmark-win-20261207.csv](../../docs/wiki/areg-latency-benchmark-win-20261207.csv) (Windows)
 >
 > For the full competitive analysis, see:

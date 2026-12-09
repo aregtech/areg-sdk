@@ -857,9 +857,17 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "wiki", "wiki", "{C33D0DF1-A
 		docs\wiki\08d-areg-framework-rankings.md = docs\wiki\08d-areg-framework-rankings.md
 		docs\wiki\08e-embedded-ready.md = docs\wiki\08e-embedded-ready.md
 		docs\wiki\08f-coverage-exclusions.md = docs\wiki\08f-coverage-exclusions.md
+		docs\wiki\08g-benchmark-measurement-rules.md = docs\wiki\08g-benchmark-measurement-rules.md
+		docs\wiki\08h-areg-windows-comparison.md = docs\wiki\08h-areg-windows-comparison.md
+		docs\wiki\08i-areg-linux-comparison.md = docs\wiki\08i-areg-linux-comparison.md
 		docs\wiki\09a-agentic-coding.md = docs\wiki\09a-agentic-coding.md
-		docs\wiki\areg-latency-benchmark-20260629.txt = docs\wiki\areg-latency-benchmark-20260629.txt
-		docs\wiki\areg-latency-benchmark-20260705.csv = docs\wiki\areg-latency-benchmark-20260705.csv
+		docs\wiki\09b-agentic-coding-results.md = docs\wiki\09b-agentic-coding-results.md
+		docs\wiki\areg-datarate-benchmark-linux-20261207.csv = docs\wiki\areg-datarate-benchmark-linux-20261207.csv
+		docs\wiki\areg-datarate-benchmark-win-20261207.csv = docs\wiki\areg-datarate-benchmark-win-20261207.csv
+		docs\wiki\areg-latency-benchmark-linux-20261207.csv = docs\wiki\areg-latency-benchmark-linux-20261207.csv
+		docs\wiki\areg-latency-benchmark-win-20261207.csv = docs\wiki\areg-latency-benchmark-win-20261207.csv
+		docs\wiki\areg-msgrate-benchmark-linux-20261207.csv = docs\wiki\areg-msgrate-benchmark-linux-20261207.csv
+		docs\wiki\areg-msgrate-benchmark-win-20261207.csv = docs\wiki\areg-msgrate-benchmark-win-20261207.csv
 		docs\wiki\README.md = docs\wiki\README.md
 	EndProjectSection
 EndProject
@@ -943,8 +951,7 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "toolchains", "toolchains", 
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "30_publatency", "30_publatency", "{F8205CA0-E4C7-4043-A35E-7A137B11A6E9}"
 	ProjectSection(SolutionItems) = preProject
-		docs\wiki\areg-latency-benchmark-20260629.txt = docs\wiki\areg-latency-benchmark-20260629.txt
-		docs\wiki\areg-latency-benchmark-20260705.csv = docs\wiki\areg-latency-benchmark-20260705.csv
+		docs\wiki\areg-latency-benchmark-linux-20261207.csv = docs\wiki\areg-latency-benchmark-linux-20261207.csv
 		examples\30_publatency\CMakeLists.txt = examples\30_publatency\CMakeLists.txt
 		examples\30_publatency\ReadMe.md = examples\30_publatency\ReadMe.md
 	EndProjectSection

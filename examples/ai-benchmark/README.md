@@ -8,13 +8,11 @@ application from that framework's own documentation, and what does it cost?** ar
 against a framework the model already knows from training (gRPC): the same requirements, the same
 agent, the same model and the same effort.
 
-**Results:** [Agentic Coding: Measured Results](../../docs/wiki/09b-agentic-coding-results.md) (dated
-rounds, newest first: 2026-11-27, three agents on four tasks, 24 of 24 runs passed every hidden probe),
-[`baseline-2026-10-18.md`](baseline-2026-10-18.md) (GPT-5.6 Terra, six tasks),
-[`baseline-2026-10-17.md`](baseline-2026-10-17.md) (Claude Sonnet 5.5, low effort, three tasks),
-[`baseline-2026-10-05.md`](baseline-2026-10-05.md) (GPT-5.6 Terra, four tasks),
-[`baseline-2026-09-29.md`](baseline-2026-09-29.md) (Claude Sonnet 5.5, coffee machine),
-[`baseline-2026-09-13.md`](baseline-2026-09-13.md) (the first pair, Sonnet 5).
+**Results:** [Agentic Coding: Measured Results](../../docs/wiki/09b-agentic-coding-results.md), newest
+round first: 2026-12-08, Areg against gRPC on all twelve tasks, the last three runs of each on both
+sides, 36 of 36 Areg runs and 34 of 36 gRPC runs passed every hidden probe. Earlier rounds and the
+`baseline-*.md` files here were made on earlier versions of the agent layer and are kept as dated
+records only.
 
 - [Quick start](#quick-start)
 - [The task prompts](#the-task-prompts)
@@ -114,7 +112,8 @@ run-benchmark.sh --agent copilot --model gpt-5.6-terra --effort medium --attempt
 run-benchmark.sh --model opus --effort high --repeat 3 --attempts 15
 ```
 
-**One run measures the draw, not the tree:** the same tree has come out 51% apart over 31 runs.
+**One run measures the draw, not the tree:** three runs of one task have come out up to 38% apart in cost on
+areg and up to 43% on gRPC.
 `--repeat N` runs the same arm N times, prints the spend after each, and the band at the end; 2 or 3
 settles most questions, 4 is the ceiling.
 

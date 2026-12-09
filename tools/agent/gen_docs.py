@@ -371,6 +371,8 @@ class Machine:
         self.attribute_types = dict((a['name'], a.get('type'))
                                     for a in self.attributes if isinstance(a, dict))
         self.constant_names = unique(self.constants, self.where)
+        self.constant_types = dict((c['name'], c.get('type'))
+                                   for c in self.constants if isinstance(c, dict))
         self.timer_names = unique(self.timers, self.where)
         self.event_names = unique(self.events, self.where)
         self.trigger_names = unique(self.triggers, self.where)
@@ -719,8 +721,31 @@ def guard_call_arguments(machine, name, args, where):
     return [(param, given[param]) for param, _ in declared if param in given]
 
 
-def write_guard_node(machine, writer, depth, node, stimulus, where):
-    """One node of the guard tree: a group, a negation, a comparison or a call."""
+def guard_operand_type(machine, value, stimulus, where):
+    """The declared type of a guard operand that names a parameter, attribute or constant.
+
+    None for a literal or verbatim C++, which carry no type of their own.
+    """
+    text = spell(value)
+    prefix, sep, rest = text.partition(':')
+    if prefix in ('raw', 'expr', 'lambda') and sep and rest:
+        return None
+    kind, name = source_of(machine, value, stimulus, where)
+    if kind == 'Param':
+        return machine.types_of.get(stimulus, {}).get(name)
+    if kind == 'Attribute':
+        return machine.attribute_types.get(name)
+    if kind == 'Constant':
+        return machine.constant_types.get(name)
+    return None
+
+
+def write_guard_node(machine, writer, depth, node, stimulus, where, type_name=None):
+    """One node of the guard tree: a group, a negation, a comparison or a call.
+
+    type_name is the type a literal leaf is written as: the other side of its comparison,
+    or the parameter of the condition it is passed to.
+    """
     if isinstance(node, dict):
         for key, tag in (('all', 'And'), ('any', 'Or')):
             if key in node:
@@ -748,10 +773,12 @@ def write_guard_node(machine, writer, depth, node, stimulus, where):
                 writer.add(depth, head + '/>')
                 return
             writer.add(depth, head + '>')
+            types = machine.types_of.get(('Condition', name), {})
             for param, value in pairs:
                 writer.add(depth + 1, '<Arg id="{}">'.format(
                     writer.of(('param', 'Condition', name, param))))
-                write_guard_node(machine, writer, depth + 2, value, stimulus, where)
+                write_guard_node(machine, writer, depth + 2, value, stimulus, where,
+                                 types.get(param))
                 writer.add(depth + 1, '</Arg>')
             writer.add(depth, '</Call>')
             return
@@ -765,23 +792,28 @@ def write_guard_node(machine, writer, depth, node, stimulus, where):
         if operator not in GUARD_OPS:
             fail('{}: an operator is one of {}; got "{}"'
                  .format(where, ', '.join(GUARD_OPS), operator))
+        left_type = guard_operand_type(machine, left, stimulus, where)
+        right_type = guard_operand_type(machine, right, stimulus, where)
         writer.add(depth, '<Cmp op="{}">'.format(operator))
-        write_guard_operand(machine, writer, depth + 1, left, stimulus, where)
-        write_guard_operand(machine, writer, depth + 1, right, stimulus, where)
+        write_guard_operand(machine, writer, depth + 1, left, stimulus, where, right_type)
+        write_guard_operand(machine, writer, depth + 1, right, stimulus, where, left_type)
         writer.add(depth, '</Cmp>')
         return
-    write_guard_operand(machine, writer, depth, node, stimulus, where)
+    write_guard_operand(machine, writer, depth, node, stimulus, where, type_name)
 
 
-def write_guard_operand(machine, writer, depth, value, stimulus, where):
-    """A leaf of the guard tree. A guard names a declaration by ID, never by name."""
+def write_guard_operand(machine, writer, depth, value, stimulus, where, type_name=None):
+    """A leaf of the guard tree. A guard names a declaration by ID, never by name.
+
+    A literal is spelt as type_name spells it, so the text of a String is quoted.
+    """
     text = spell(value)
     prefix, _, rest = text.partition(':')
     if prefix in ('raw', 'expr', 'lambda') and rest:
         writer.add(depth, '<{0}><![CDATA[{1}]]></{0}>'
                    .format('Lambda' if prefix == 'lambda' else 'Raw', rest))
         return
-    kind, name = source_of(machine, value, stimulus, where)
+    kind, name = source_of(machine, value, stimulus, where, type_name)
     if kind == 'Attribute':
         writer.add(depth, '<Attr id="{}" name="{}"/>'
                    .format(writer.of(('attr', name)), esc(name)))

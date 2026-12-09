@@ -8,6 +8,8 @@ This document provides step-by-step instructions to configure Windows and Native
 
 Linux handles local loopback (localhost) exceptionally well, but its default configurations restrict high-frequency physical network card performance.
 
+The steps below are not needed for the published Linux figures: 5.9 GB/s with ~3 MB messages and 3.8M messages/second with 428-byte messages were measured on Ubuntu 26.04 with default kernel settings, none of these steps applied ([Performance Benchmarks](./08b-areg-sdk-performance-benchmarks.md#71-linux--ubuntu-2604-lts-performance-mode-i7-13700h-32-gb-ddr5-5200-bare-tty)).
+
 ### Step 1: Open the System Configuration File
 
    1. Open a terminal window.

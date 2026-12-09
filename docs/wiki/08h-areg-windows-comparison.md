@@ -9,8 +9,8 @@ Only transports that go through the operating system's network or IPC stack are 
 TCP, UDP and named pipes. Shared memory is left out (see [§7](#7-not-compared)), because
 areg-sdk uses TCP on every topology and a shared-memory figure measures a different thing.
 
-Linux and macOS figures are in [Performance Benchmarks](./08b-areg-sdk-performance-benchmarks.md)
-and [Framework Rankings](./08d-areg-framework-rankings.md).
+Linux figures are in [areg-sdk on Linux](./08i-areg-linux-comparison.md), macOS figures in
+[Performance Benchmarks](./08b-areg-sdk-performance-benchmarks.md) and [Framework Rankings](./08d-areg-framework-rankings.md).
 
 ---
 
@@ -147,7 +147,7 @@ Expect about **±30 %** around the estimate. These things move it:
 
 | Factor | Effect |
 |--------|--------|
-| 🐧 Operating system | On Linux, the same laptop measures **9.9 µs** one way instead of 27.9 µs ([Performance Benchmarks §4.1](./08b-areg-sdk-performance-benchmarks.md)). This section is for Windows only |
+| 🐧 Operating system | On Linux, the same laptop measures **7.7 µs** one way instead of 27.9 µs ([Performance Benchmarks §4.1](./08b-areg-sdk-performance-benchmarks.md)). This section is for Windows only |
 | 🔋 Power | Battery or a power-saving mode can halve every rate and double every latency |
 | 🧵 Fewer than 4 cores | The broker, the provider and the consumer each need their own core: rates drop more than the table shows |
 | 🧮 Memory | The data rate copies large blocks: older DDR3 and DDR4 machines, and single-channel memory, fall below the table |

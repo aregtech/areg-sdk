@@ -1,2 +1,0 @@
-test,timestamp,start_s,end_s,seconds,width,height,lines,pixel_ns,channels,block_bytes,exp_msg_s,exp_bytes_s,msg_s_mean,msg_s_min,msg_s_max,msg_s_stddev,msg_cv_pct,bytes_s_mean,bytes_s_min,bytes_s_max,bytes_s_stddev,bytes_cv_pct,worst_pct,msg_pct,bytes_pct,stall_s,stability
-1,20261208_000908,3.001,72.366,67,1024,1024,1024,25,61,3145772,2327.0,7320102386,1874.3,1740.4,2337.9,164.8,8.79,5896235556,5474992953,7354490154,518413629,8.79,92.86,80.55,80.55,0,variable

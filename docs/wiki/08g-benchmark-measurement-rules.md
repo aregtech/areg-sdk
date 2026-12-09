@@ -37,10 +37,14 @@ The same rules hold on all three platforms. Only the way to set them differs.
 | 🛠️ Build | `Release`, `AREG_LOGGING=OFF` | same | same |
 | 🔌 Power | AC power, power profile **Performance** | AC power, power mode **Best performance** | AC power, **Low Power Mode** off |
 | 🧵 Core pinning | **none**: no `taskset`, no affinity, no priority change | **none**: no `start /affinity`, no priority change | none (not possible) |
-| 🖥️ Session | the normal desktop session | the normal desktop session | the normal desktop session |
+| 🖥️ Session | a **bare TTY** (for example `Ctrl+Alt+F3`), no desktop session running | the normal desktop session | the normal desktop session |
 | 🌐 Transport | TCP loopback `127.0.0.1`, default `areg.init` | same | same |
 | 📍 Placement | `mtrouter`, provider and consumer on the same machine | same | same |
 
+- 🖥️ **Linux runs from a bare TTY**, not from a terminal emulator in a desktop session: log out
+  of the desktop or switch to a TTY on which no desktop session runs, log in and start the
+  processes there. The published Linux figures have no desktop compositor, window manager or
+  terminal emulator running next to the benchmark.
 - 🔋 **AC power for the whole series.** A series of which any part ran on battery is
   discarded and measured again.
 - 🧹 **Nothing else under load.** Close browsers, IDEs, virtual machines, video calls and
@@ -270,6 +274,7 @@ Every published dataset has its raw data file in `docs/wiki/`.
   | [vs ZMQ / NanoMsg / NNG](./08c-areg-vs-hitachi-benchmark.md) | areg-sdk rows, comparisons computed from them, sources |
   | [Framework Rankings](./08d-areg-framework-rankings.md) | areg-sdk rows, ratios computed from them, sources |
   | [areg-sdk on Windows](./08h-areg-windows-comparison.md) | Windows only: areg-sdk rows and the ratios computed from them |
+  | [areg-sdk on Linux](./08i-areg-linux-comparison.md) | Linux only: areg-sdk rows and the ratios computed from them |
   | [`30_publatency`](../../examples/30_publatency/ReadMe.md) | latency tables |
   | [`23_pubdatarate`](../../examples/23_pubdatarate/ReadMe.md) | rate tables and their footnotes |
   | [Network Tuning](./07d-troubleshooting-network-tunning.md) | figures quoted for the platform |

@@ -21,7 +21,7 @@ without a dedicated networking library underneath.
 
 | Platform       | Peak          | Sustained      |
 |----------------|---------------|----------------|
-| Linux ¹        | **~8.4 GB/s** | ~6.3–6.8 GB/s  |
+| Linux ¹        | **~8.3 GB/s** | ~5.9 GB/s      |
 | macOS M3 Pro   | ~7.3 GB/s     | ~6.8 GB/s      |
 | Windows 11 ²   | **~3.2 GB/s** | ~2.4 GB/s      |
 
@@ -31,7 +31,7 @@ without a dedicated networking library underneath.
 
 | Platform     | Peak            | Sustained     |
 |--------------|-----------------|---------------|
-| Linux ¹      | **~2.5M msg/s** | ~2.0M msg/s   |
+| Linux ¹      | **~5.0M msg/s** | ~3.8M msg/s   |
 | macOS M3 Pro | **~3.0M msg/s** | ~2.5M msg/s   |
 | Windows 11 ² | **~3.7M msg/s** | ~2.4M msg/s   |
 
@@ -39,7 +39,11 @@ All x86 rows: same physical machine, Intel i7-13700H, 32 GB DDR5-5200. macOS: Ap
 Decimal units, 1 GB = 10⁹ bytes. Figures measured before December 2026 were read in 2²⁰-byte
 megabytes and are converted (× 1.048576).
 
-¹ Ubuntu 26.04, **Performance** power mode.  
+¹ Measured in December 2026 at the consumer with `-f=auto`, Ubuntu 26.04 from a bare TTY, **Performance** power mode,
+cores not pinned, no network tuning: data rate 5.88 GB/s stable for 240 s (`-w=1024 -h=1024 -l=1024 -t=25 -c=49`),
+message rate 3.76M msg/s stable for 180 s (`-w=128 -h=128 -l=1 -t=25 -c=12`); peak = best one-second reading.
+Raw data: [data rate](../../docs/wiki/areg-datarate-benchmark-linux-20261207.csv), [message rate](../../docs/wiki/areg-msgrate-benchmark-linux-20261207.csv);
+[per-setting tables](../../docs/wiki/08b-areg-sdk-performance-benchmarks.md#71-linux--ubuntu-2604-lts-performance-mode-i7-13700h-32-gb-ddr5-5200-bare-tty).  
 ² Measured in December 2026 at the consumer with `-f=auto`, default Windows settings (no network tuning):
 data rate 2.39 GB/s stable for 180 s (`-w=1024 -h=1024 -l=1024 -t=25 -c=20`), message rate 2.44M msg/s
 stable for 240 s (`-w=128 -h=128 -l=1 -t=25 -c=8`); peak = best one-second reading.
@@ -49,8 +53,8 @@ Raw data: [data rate](../../docs/wiki/areg-datarate-benchmark-win-20261207.csv),
 **Methodology:**
 - TCP `localhost`, 1:1 connection (single provider → single consumer) via `mtrouter`.
 - All tests use Areg SDK with full service dispatch, built-in threading, and automatic framing.
-- Linux and macOS measured at `mtrouter` – the highest-accuracy measurement point (see [Interpreting Results](#interpreting-results));
-  Windows measured at `23_pubclient`, recorded with `-f=auto` (footnote ²).
+- macOS measured at `mtrouter` – the highest-accuracy measurement point (see [Interpreting Results](#interpreting-results));
+  Linux and Windows measured at `23_pubclient`, recorded with `-f=auto` (footnotes ¹ and ²).
 - Reported ranges reflect the most frequently observed values; occasional peak readings may exceed the upper bound.
 
 These numbers come from a full-stack, service-oriented pipeline – location-transparent
@@ -276,7 +280,7 @@ jitter and socket buffer behavior.
 
 > [!IMPORTANT]
 > **Monitor `23_pubclient` memory usage during high-rate tests.** When message rate
-> exceeds the stable dispatch ceiling (~2.4M msg/s on Windows, ~500–600K on macOS),
+> exceeds the stable dispatch ceiling (~3.8M msg/s on Linux, ~2.4M msg/s on Windows, ~500–600K on macOS),
 > the consumer queue grows unbounded and memory climbs until the OS terminates the process.
 > **Before this happens, type `-p` (pause) or `-q` (quit) in the `23_pubservice` console.**
 > Read `mtrouter` output just before stopping – that is your hardware's throughput ceiling.
@@ -587,12 +591,13 @@ plt.show()
 
 ### Network Layer vs Application Layer
 
-The tables in this README report **network-layer throughput** measured at `mtrouter`.
+The macOS figures in this README report **network-layer throughput** measured at `mtrouter`;
+the Linux and Windows figures are measured at the consumer.
 The consumer process receives data at this rate at the socket level, but the
 **dispatch thread** – which deserializes and executes the RPC call – has a lower
 stable throughput ceiling.
 
-**Stable dispatch ceiling: ~2.0M msg/s on Linux (i7-13700H), ~2.0M msg/s on macOS (M3 pro) and ~2.4M on Windows (i7-13700H).**
+**Stable dispatch ceiling: ~3.8M msg/s on Linux (i7-13700H), ~2.0M msg/s on macOS (M3 pro) and ~2.4M on Windows (i7-13700H).**
 
 Above this rate, the consumer's internal queue between the socket pump and the
 dispatch thread grows faster than it drains. Memory climbs steadily and the OS
@@ -641,15 +646,15 @@ separate timestamped test.
 
 | Platform     | ~3 MB peak/sustained | ~0.5 KB peak/sustained |
 |--------------|----------------------|------------------------|
-| Linux        | ~8.4 / ~6.3–6.8 GB/s | ~2.5M / ~2.0M msg/s    |
+| Linux ¹      | ~8.3 / ~5.9 GB/s     | ~5.0M / ~3.8M msg/s    |
 | macOS M3 Pro | ~7.3 / ~6.8 GB/s     | ~3.0M / ~2.5M msg/s    |
 | Windows 11 ¹ | ~3.2 / ~2.4 GB/s     | ~3.7M / ~2.4M msg/s    |
 
-¹ Windows: measured at `23_pubclient`, see the footnote of the tables at the top.
+¹ Linux and Windows: measured at `23_pubclient`, see the footnotes of the tables at the top.
 
 **Stable end-to-end consumer dispatch (minutes of run):**
 
-- Linux (i7-13700H): **~2.0M msg/s**
+- Linux (i7-13700H): **~3.8M msg/s**
 - macOS (M3 Pro): **~2.0M msg/s**
 - Windows (i7-13700H): **~2.4M msg/s**
 
