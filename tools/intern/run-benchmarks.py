@@ -156,6 +156,37 @@ def physical_memory():
     return 0
 
 
+def parse_cpus(text):
+    """Returns the CPU numbers of a list such as '0-11' or '0,2,4-7'."""
+    cpus = set()
+    for part in text.split(','):
+        first, _, last = part.strip().partition('-')
+        cpus.update(range(int(first), int(last or first) + 1))
+    return sorted(cpus)
+
+
+def pin_process(pid, cpus):
+    """Restricts a process to the given CPUs. Returns False when the system does not allow it."""
+    try:
+        if sys.platform == 'win32':
+            kernel = ctypes.windll.kernel32
+            kernel.OpenProcess.restype = ctypes.c_void_p
+            handle = kernel.OpenProcess(0x0200 | 0x0400, False, pid)
+            if not handle:
+                return False
+            try:
+                mask = sum(1 << cpu for cpu in cpus)
+                return bool(kernel.SetProcessAffinityMask(ctypes.c_void_p(handle), ctypes.c_size_t(mask)))
+            finally:
+                kernel.CloseHandle(ctypes.c_void_p(handle))
+        if hasattr(os, 'sched_setaffinity'):
+            os.sched_setaffinity(pid, cpus)
+            return True
+    except (OSError, ValueError):
+        pass
+    return False
+
+
 def process_memory(pid):
     """Returns the private memory of a process in bytes, 0 if unknown."""
     try:
@@ -821,7 +852,7 @@ def cmd_logging(args, session):
             cases.append(_log_case(args, session, n, round_no, period, burst, run_seconds))
 
     header = ['sources', 'round', 'offered_msg_s', 'arrived_msg_s', 'received', 'expected', 'lost', 'dropped',
-              'trip_p50_us', 'trip_p99_us', 'call_p50_ns', 'call_p99_ns', 'database']
+              'db_dropped', 'db_queue_mb', 'trip_p50_us', 'trip_p99_us', 'call_p50_ns', 'call_p99_ns', 'database']
     table = []
     failed = False
     for n, round_no, sink, source_rows, code in cases:
@@ -829,12 +860,17 @@ def cmd_logging(args, session):
         offered = sum(number(row, 'rate_msg_s') for row in source_rows)
         table.append([n, round_no, fmt(offered, 0), fmt(number(sink, 'rate_msg_s'), 0), sink.get('received', ''),
                       sink.get('expected', ''), sink.get('lost', ''), sink.get('dropped_msgs', ''),
+                      sink.get('queue_dropped', ''), sink.get('queue_peak_mb', ''),
                       sink.get('p50_us', ''), sink.get('p99_us', ''),
                       fmt(median([number(row, 'p50_ns') for row in source_rows]), 0),
                       fmt(max([number(row, 'p99_ns') for row in source_rows] or [float('nan')]), 0),
                       'on' if args.database else 'off'])
     notes = ['offered: the sum of the source rates; arrived: the rate at the sink between its first and last message.',
+             'dropped: messages the log collector reported as dropped; db_dropped: rows the database writer '
+             'refused; db_queue_mb: the peak of its queue.',
              'trip: from the log call to the sink; call: the time of one log call in the source thread.']
+    if args.sink_cpus:
+        notes.append('The sink ran on CPUs %s.' % args.sink_cpus)
     session.write_summary('Logging, 35_loglatency', header, table, notes)
     return EXIT_STEP_FAILED if failed else 0
 
@@ -848,6 +884,8 @@ def _log_case(args, session, n, round_no, period, burst, run_seconds):
     database = base + '.sqlog'
     sink = session.start(tag, '35_logsink', ['-c=%d' % expected, '-f=%s-sink' % base, '-l=%s' % args.label]
                          + (['-d=%s' % database] if args.database else []))
+    if args.sink_cpus and not pin_process(sink.pid, parse_cpus(args.sink_cpus)):
+        session.note('the sink could not be pinned to CPUs %s' % args.sink_cpus)
     time.sleep(3.0)
     start_at = int(time.time() * 1000) + 2000
     sources = [session.start('%s-s%d' % (tag, index), '35_logsource',
@@ -943,6 +981,7 @@ def main():
     logging_cmd.add_argument('--burst', type=int, help='messages per burst (default per OS)')
     logging_cmd.add_argument('--database', action='store_true', help='the sink saves the messages in a .sqlog file')
     logging_cmd.add_argument('--keep-db', action='store_true', help='keep the .sqlog files')
+    logging_cmd.add_argument('--sink-cpus', help="CPUs the sink may run on, for example '0-11' (default: any)")
 
     args = parser.parse_args()
     if any(ch in args.label for ch in ',"\r\n') or len(args.label) > 32:

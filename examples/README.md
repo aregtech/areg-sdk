@@ -190,6 +190,7 @@ On Windows call `python` or `py`. Every option has a default, so pass only the o
 | `--rounds <n>` | 1 | repeat each case |
 | `--database` | off | the sink also saves the messages in a `.sqlog` file |
 | `--keep-db` | off | keep the `.sqlog` files; they are deleted otherwise |
+| `--sink-cpus <list>` | any | CPUs the sink may run on, for example `0-11` for the performance cores of a hybrid CPU |
 
 **Results.** The result directory holds `summary.md` and `summary.csv` (the table the script prints at the end), `raw/` with the files the examples wrote, `logs/` with the output of every process, and `run.log` with every command line and process id. `23` and `30` also write the raw data file `areg-<kind>-benchmark-<os>-<date>.csv` in the format of [the measurement rules](../docs/wiki/08g-benchmark-measurement-rules.md), and their summary compares with the published figures.
 
