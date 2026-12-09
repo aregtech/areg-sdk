@@ -737,7 +737,7 @@ TEST(ConfigManagerTest, getters_return_shared_values)
     EXPECT_EQ(config.network_drain_limit(areg::String(), tcpip), 5u);
     EXPECT_EQ(config.network_pool_pairs(areg::String(), tcpip), 3u);
     EXPECT_EQ(config.network_timeout(areg::String(), tcpip), 1500u);
-    EXPECT_EQ(config.network_cache(areg::String(), tcpip), 8u * areg::ONE_KILOBYTE);
+    EXPECT_EQ(config.network_cache(areg::String(), tcpip), 8u * areg::ONE_KIB);
     EXPECT_EQ(config.network_keepalive(areg::String(), tcpip), 40u);
     EXPECT_EQ(config.network_sndbuf(areg::String(), areg::String("udp")), areg::SOCKET_SEND_BUFFER_SIZE);
     EXPECT_EQ(config.network_keepalive(areg::String(), areg::String("udp")), areg::SOCKET_KEEPALIVE_SEC);
@@ -769,7 +769,7 @@ TEST(ConfigManagerTest, module_value_wins_over_shared_value)
     EXPECT_EQ(config.network_drain_limit(areg::String(), tcpip), 3u);
     EXPECT_EQ(config.network_pool_pairs(areg::String(), tcpip), 3u);
     EXPECT_EQ(config.network_timeout(areg::String(), tcpip), 3u);
-    EXPECT_EQ(config.network_cache(areg::String(), tcpip), 3u * areg::ONE_KILOBYTE);
+    EXPECT_EQ(config.network_cache(areg::String(), tcpip), 3u * areg::ONE_KIB);
     EXPECT_EQ(config.network_keepalive(areg::String(), tcpip), 3u);
     EXPECT_FALSE(config.queue_drop_on_full());
     EXPECT_TRUE(config.queue_drop_on_full(areg::String("not-the-process")));
@@ -804,13 +804,13 @@ TEST(ConfigManagerTest, network_values_of_a_named_module)
     EXPECT_EQ(config.network_drain_limit(modx, tcpip), 11u);
     EXPECT_EQ(config.network_pool_pairs(modx, tcpip), 11u);
     EXPECT_EQ(config.network_timeout(modx, tcpip), 11u);
-    EXPECT_EQ(config.network_cache(modx, tcpip), 11u * areg::ONE_KILOBYTE);
+    EXPECT_EQ(config.network_cache(modx, tcpip), 11u * areg::ONE_KIB);
     EXPECT_EQ(config.network_keepalive(modx, tcpip), 11u);
 
     EXPECT_EQ(config.network_drain_limit(), 5u);
     EXPECT_EQ(config.network_keepalive(), 5u);
     EXPECT_EQ(config.network_pool_pairs(modx), 5u);
-    EXPECT_EQ(config.network_cache(modx), 5u * areg::ONE_KILOBYTE);
+    EXPECT_EQ(config.network_cache(modx), 5u * areg::ONE_KIB);
 }
 
 /**
@@ -840,7 +840,7 @@ TEST(ConfigManagerTest, zero_module_value_falls_through)
     ASSERT_TRUE(config.read_config(text));
     const areg::String tcpip("tcpip");
     EXPECT_EQ(config.network_timeout(areg::String(), tcpip), 7u);
-    EXPECT_EQ(config.network_cache(areg::String(), tcpip), 9u * areg::ONE_KILOBYTE);
+    EXPECT_EQ(config.network_cache(areg::String(), tcpip), 9u * areg::ONE_KIB);
     EXPECT_EQ(config.network_keepalive(areg::String(), tcpip), areg::SOCKET_KEEPALIVE_SEC);
     EXPECT_EQ(config.network_timeout(areg::String("foreign"), tcpip), 7u);
 

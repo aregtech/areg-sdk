@@ -25,7 +25,7 @@ and a summary at the end.
 Start `mtrouter`, then:
 
 ```
-32_pubservice -b=262144 -p=4 -g=2000      # 4 threads, 256 KB blocks, 2 ms apart
+32_pubservice -b=262144 -p=4 -g=2000      # 4 threads, 262 144-byte blocks, 2 ms apart
 32_pubclient  -i=5000 -r=30               # ping every 5 ms, stop after 30 s
 ```
 
@@ -61,7 +61,7 @@ The provider runs until a line `-q` or `--quit` is typed on its console.
 Measured on one development machine - relative numbers only, never publish them as the
 performance of areg-sdk.
 
-**A moderate bulk stream already costs the tail.** 4 threads, 256 KB blocks, about 457 MB/s:
+**A moderate bulk stream already costs the tail.** 4 threads, 262 144-byte blocks, about 479 MB/s:
 
 | | p50 us | p95 us | p99 us | max us |
 |---|---|---|---|---|
@@ -71,16 +71,16 @@ performance of areg-sdk.
 The median is not the story. The 99th percentile nearly doubles and the maximum nearly triples.
 
 **A heavy bulk stream destroys it, and the queue capacity is the reason.**
-8 threads, 1 MB blocks, no gap:
+8 threads, 1 048 576-byte blocks, no gap:
 
 | `config::*::queue::capacity` | ring holds | bulk | ping p50 |
 |---|---|---|---|
-| 1024 (default) | 1024 x 1 MB = 1 GB | 3859 MB/s | **258 ms** |
-| 64 | 64 x 1 MB = 64 MB | 3555 MB/s | **39 ms** |
+| 1024 (default) | 1024 x 1 048 576 B = 1.07 GB | 4046 MB/s | **258 ms** |
+| 64 | 64 x 1 048 576 B = 67 MB | 3728 MB/s | **39 ms** |
 
 A small message waits for everything already in the ring to reach the socket. With 1024 slots of
-1 MB that is a gigabyte ahead of it - and 0.93 GB is exactly what 258 ms at 3859 MB/s works out
-to. Cutting the ring to 64 slots cuts the wait by 6.6x and costs 7.9 % of the bulk rate.
+1 048 576 bytes that is 1.07 GB ahead of it - and 258 ms at 4046 MB/s is 1.04 GB, nearly all
+of it. Cutting the ring to 64 slots cuts the wait by 6.6x and costs 7.9 % of the bulk rate.
 
 **The tuning rule this gives you:** for a service that sends large messages on a connection that
 also carries small ones, the worst-case delay of a small message is about

@@ -85,42 +85,49 @@ TEST(ServiceCommDefsTest, held_socket_is_listed_once_and_found_by_its_handle)
     EXPECT_EQ(areg::ext::find_hold(unknown, holds, count), nullptr);
 }
 
-// Below a kilobyte the rate is in bytes, from a kilobyte in kilobytes, from a megabyte in
-// megabytes, and the value is the size in that unit.
+// Below 1000 bytes the rate is in bytes, from 1000 in kilobytes, from 10^6 in megabytes,
+// from 10^9 in gigabytes, and the value is the rate in that decimal unit.
 TEST(ServiceCommDefsTest, data_rate_literals_pick_the_unit_by_size)
 {
     DataRateHelper::DataRate rate{ DataRateHelper::convert_data_rate_literals(0u) };
     EXPECT_FLOAT_EQ(rate.first, 0.0f);
     EXPECT_EQ(rate.second, std::string(DataRateHelper::MSG_BYTES));
 
-    rate = DataRateHelper::convert_data_rate_literals(DataRateHelper::ONE_KILOBYTE - 1u);
-    EXPECT_FLOAT_EQ(rate.first, static_cast<float>(DataRateHelper::ONE_KILOBYTE - 1u));
+    rate = DataRateHelper::convert_data_rate_literals(999u);
+    EXPECT_FLOAT_EQ(rate.first, 999.0f);
     EXPECT_EQ(rate.second, std::string(DataRateHelper::MSG_BYTES));
 
-    rate = DataRateHelper::convert_data_rate_literals(DataRateHelper::ONE_KILOBYTE);
+    rate = DataRateHelper::convert_data_rate_literals(1'000u);
     EXPECT_FLOAT_EQ(rate.first, 1.0f);
     EXPECT_EQ(rate.second, std::string(DataRateHelper::MSG_KILOBYTES));
 
-    rate = DataRateHelper::convert_data_rate_literals(DataRateHelper::ONE_KILOBYTE + DataRateHelper::ONE_KILOBYTE / 2u);
+    rate = DataRateHelper::convert_data_rate_literals(1'500u);
     EXPECT_FLOAT_EQ(rate.first, 1.5f);
     EXPECT_EQ(rate.second, std::string(DataRateHelper::MSG_KILOBYTES));
 
-    rate = DataRateHelper::convert_data_rate_literals(DataRateHelper::ONE_MEGABYTE - 1u);
+    rate = DataRateHelper::convert_data_rate_literals(999'999u);
     EXPECT_EQ(rate.second, std::string(DataRateHelper::MSG_KILOBYTES));
 
-    rate = DataRateHelper::convert_data_rate_literals(DataRateHelper::ONE_MEGABYTE);
+    rate = DataRateHelper::convert_data_rate_literals(1'000'000u);
     EXPECT_FLOAT_EQ(rate.first, 1.0f);
     EXPECT_EQ(rate.second, std::string(DataRateHelper::MSG_MEGABYTES));
 
-    rate = DataRateHelper::convert_data_rate_literals(static_cast<uint64_t>(DataRateHelper::ONE_MEGABYTE) * 5u / 2u);
+    rate = DataRateHelper::convert_data_rate_literals(2'500'000u);
     EXPECT_FLOAT_EQ(rate.first, 2.5f);
+    EXPECT_EQ(rate.second, std::string(DataRateHelper::MSG_MEGABYTES));
+
+    rate = DataRateHelper::convert_data_rate_literals(999'999'999u);
     EXPECT_EQ(rate.second, std::string(DataRateHelper::MSG_MEGABYTES));
 }
 
-// A rate far above the megabyte stays in megabytes.
-TEST(ServiceCommDefsTest, data_rate_literals_of_a_gigabyte_stay_in_megabytes)
+// A rate of 10^9 bytes per second and more is in gigabytes.
+TEST(ServiceCommDefsTest, data_rate_literals_of_a_gigabyte_are_in_gigabytes)
 {
-    const DataRateHelper::DataRate rate{ DataRateHelper::convert_data_rate_literals(static_cast<uint64_t>(DataRateHelper::ONE_MEGABYTE) * 1024u) };
-    EXPECT_FLOAT_EQ(rate.first, 1024.0f);
-    EXPECT_EQ(rate.second, std::string(DataRateHelper::MSG_MEGABYTES));
+    DataRateHelper::DataRate rate{ DataRateHelper::convert_data_rate_literals(1'000'000'000u) };
+    EXPECT_FLOAT_EQ(rate.first, 1.0f);
+    EXPECT_EQ(rate.second, std::string(DataRateHelper::MSG_GIGABYTES));
+
+    rate = DataRateHelper::convert_data_rate_literals(2'400'033'569ULL);
+    EXPECT_FLOAT_EQ(rate.first, 2.400033569f);
+    EXPECT_EQ(rate.second, std::string(DataRateHelper::MSG_GIGABYTES));
 }

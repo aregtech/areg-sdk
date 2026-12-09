@@ -178,13 +178,13 @@ small message queued behind N large ones waits for all of them to reach the sock
 worst-case delay of a small message  ~  capacity x message size / throughput
 ```
 
-Measured with example 32 (`32_pubmixed`), a bulk stream of 1 MB blocks and small ping/pong on the
+Measured with example 32 (`32_pubmixed`), a bulk stream of 1 048 576-byte blocks and small ping/pong on the
 same connection:
 
 | capacity | data queued ahead | bulk rate | ping p50 |
 |---|---|---|---|
-| 1024 (default) | 1 GB | 3859 MB/s | **258 ms** |
-| 64 | 64 MB | 3555 MB/s | **39 ms** |
+| 1024 (default) | 1.07 GB | 4046 MB/s | **258 ms** |
+| 64 | 67 MB | 3728 MB/s | **39 ms** |
 
 Lowering the ring 16x cut the small-message delay 6.6x and cost 7.9 % of the bulk rate.
 

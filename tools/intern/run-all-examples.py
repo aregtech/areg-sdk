@@ -1664,8 +1664,8 @@ def run_router_coverage(scenario, path, scenario_dir, timeout, use_pty):
                     result.notes.append('--save is not supported; help and no file asserted')
             else:
                 expect(r"Type '-q' or '--quit' to quit the application")
-                for pattern in (r'Send data rate \.+:\s+0\.00\s+Bytes / sec\.',
-                                r'Recv data rate \.+:\s+0\.00\s+Bytes / sec\.',
+                for pattern in (r'Send data rate \.+:\s+0\.00\s+B / sec\.',
+                                r'Recv data rate \.+:\s+0\.00\s+B / sec\.',
                                 r'Send messages \.+:\s+0 msgs/sec',
                                 r'Recv messages \.+:\s+0 msgs/sec'):
                     expect(pattern)

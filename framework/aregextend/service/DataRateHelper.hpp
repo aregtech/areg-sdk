@@ -46,16 +46,20 @@ class DataRateHelper
 // Internal types and constants.
 //////////////////////////////////////////////////////////////////////////
 public:
-    //!< Bytes in 1 Kilobyte.
-    static constexpr uint32_t           ONE_KILOBYTE    { areg::ONE_KILOBYTE };
-    //!< Bytes in 1 megabyte.
-    static constexpr uint32_t           ONE_MEGABYTE    { areg::ONE_MEGABYTE };
+    //!< Bytes in 1 kilobyte, decimal.
+    static constexpr uint32_t           ONE_KB          { areg::ONE_KB };
+    //!< Bytes in 1 megabyte, decimal.
+    static constexpr uint32_t           ONE_MB          { areg::ONE_MB };
+    //!< Bytes in 1 gigabyte, decimal.
+    static constexpr uint32_t           ONE_GB          { areg::ONE_GB };
     //!< String kilobytes per second
-    static constexpr std::string_view   MSG_KILOBYTES   { "KBytes / sec." };
+    static constexpr std::string_view   MSG_KILOBYTES   { "KB / sec." };
     //!< String megabytes per second
-    static constexpr std::string_view   MSG_MEGABYTES   { "MBytes / sec." };
+    static constexpr std::string_view   MSG_MEGABYTES   { "MB / sec." };
+    //!< String gigabytes per second
+    static constexpr std::string_view   MSG_GIGABYTES   { "GB / sec." };
     //!< String bytes per second
-    static constexpr std::string_view   MSG_BYTES       { " Bytes / sec." };
+    static constexpr std::string_view   MSG_BYTES       { " B / sec." };
 
     //!< The type of data rate. Contains value and the associated literal.
     using DataRate  = std::pair<float, std::string>;
@@ -108,7 +112,8 @@ public:
     bool output_data_rate();
 
     /**
-     * \brief   Converts byte size to a formatted DataRate with appropriate units.
+     * \brief   Converts byte size to a formatted DataRate with appropriate units, in decimal
+     *          units: 1 KB is 1000 bytes, 1 MB is 1000 KB, 1 GB is 1000 MB.
      *
      * \param   sizeBytes       The size in bytes to convert.
      * \return  Returns a DataRate object with the converted value and appropriate unit.

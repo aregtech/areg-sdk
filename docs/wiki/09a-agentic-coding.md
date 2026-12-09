@@ -46,89 +46,133 @@ The golden path, in [`docs/agent/01-runbook.md`](./../agent/01-runbook.md):
 
 ## 3. What a developer gets
 
-**In one line: for the same money as gRPC, the agent on Areg delivers more.** In the six-task
-GPT-5.6 Terra comparison the cost summed to $2.63 against gRPC's $2.66, while the Areg runs had
-the stricter task (every step's exact output line, a declared state machine with nested pieces),
-ran a generated state machine instead of hand-written `switch` tables and threads, passed every
-hidden check (14 of 14 runs, gRPC 9 of 11) and needed 40% fewer agent requests.
+**In one line: for the same money as gRPC, the agent on Areg delivers more.** In the current
+comparison, GitHub Copilot CLI with GPT-6.1 Terra built all twelve benchmark
+applications on both frameworks from the same prompts, the last three runs of every task on
+each side, 72 cold runs (December 2026). The cost was the same, $2.03 against gRPC's $2.01 for
+the twelve tasks. For that money the Areg agent **passed every hidden check in every run (36 of
+36, gRPC 34 of 36)**, sent **38% fewer requests**, went through **3x fewer fix cycles**, wrote **half the C++ by hand**, and
+**ran a generated state machine** where the gRPC agent hand-wrote enums, threads and condition
+variables. A deeper check rebuilt every program under sanitizers and ran it ten more times on a
+fully loaded CPU: **every Areg program did what its prompt asks, in every check; two gRPC programs
+did not**, both failing in threading and connection code the gRPC agent wrote by hand ([the full check](./09b-agentic-coding-results.md#round-of-2026-12-08-areg-against-grpc-all-twelve-applications-checked-down-to-the-threads)).
 
-- **Correct on the first build.** Since 2026-09-29 every Areg run in the published
-  baselines passed every hidden probe: repeated runs, either start order, a lost peer, no
-  peer at all, no busy-waiting. Most Areg runs needed no build-and-fix or run-and-fix
-  cycle; the gRPC runs in the Claude Code baselines needed 1-19. With GPT-5.6 Terra on six
-  tasks: 1.9 fix cycles per Areg run, 7.3 per gRPC run.
+- **Correct with any current agent.** Claude Code with Sonnet 5.5, GitHub Copilot CLI with
+  Sonnet 5.5 and with GPT-6.1 Terra built all twelve applications: in the last three runs of
+  every task, **106 of 106 runs passed every hidden check**
+  ([per agent](#every-current-agent-every-task)).
+- **Correct on the first build.** With GPT-6.1 Terra on twelve tasks, the last three runs of
+  each: **1.6 fix cycles per Areg run, 5.4 per gRPC run. 30 of 36 Areg runs compiled
+  on the first build; every gRPC run needed 1-6 build fixes.** Every fix to hand-written code
+  is one more place for a new mistake.
 - **Predictable.** An Areg run takes the same steps every time: declare, generate, write
-  the bodies, prove. With Claude models, the cost of one task on one revision stayed
-  within 1.6x across runs, and in some sets within 5%. The cost of one gRPC task varied up to
-  2.5x: $1.37-3.36 on the coffee machine with Sonnet 5, and about 2.4x on the charge point
-  with GPT-5.4 (from its token counts; Copilot recorded no credits for those runs),
-  because the length of its fix loop varies. On the charge point with
-  Sonnet 5.5, two gRPC runs were 32% apart, seven Areg runs 15%. With GPT-5.6 Terra both
-  frameworks varied about equally: 9-48% per task for Areg, 16-70% for gRPC.
+  the bodies, prove. With GPT-6.1 Terra an Areg run took **7-12 agent requests, a gRPC run
+  6-24**, and the runs of one task were a median of **11% apart in cost on Areg, 20% on
+  gRPC**: a gRPC run costs what its fix loop happens to cost.
 - **Sturdier programs.** Threading, reconnection, start-order independence and
-  distributed logging come from the framework, not from code the agent writes. Areg
-  programs used 0.01-0.03 CPU cores over a normal run, the gRPC programs of the same tasks
-  0.02-0.11 (measured side by side), two of them polling on a 200-250 ms timer. One gRPC
-  charge-point run left its manager running forever after the driver was killed; with
-  GPT-5.6 Terra, one gRPC coffee machine charged a cancelled drink when it started after
-  the user, and one gRPC elevator reported a wrong floor once in ten runs. In
-  development runs with GPT-5.4 on the same task (not a published baseline), none of 3
-  gRPC runs passed every probe both arms share, against 9 of 11 Areg runs.
+  distributed logging come from the framework, not from code the agent writes. One gRPC
+  coffee-machine user gave up after 3 seconds when the machine started late, where the task
+  allows 20, and the agent's own report still claimed every item passed: **the hidden checks
+  caught what the agent's report missed.** The deeper check found more: rebuilt under
+  AddressSanitizer, UndefinedBehaviorSanitizer and ThreadSanitizer, and run ten times with every CPU core busy, **all 36 Areg programs stayed
+  clean: ThreadSanitizer reported no data race in the framework or the agent's code, and they
+  passed 360 of 360 loaded runs.** Under load, a gRPC charge-point driver failed its task: it
+  sent its requests before its event stream was ready and missed the events. Two other gRPC
+  programs printed from two threads without a common lock and merged console lines.
 - **A real state machine, not a hand-rolled one.** The agent declares states and
   transitions in `.fsml` and runs the generated machine: an elevator's door sequence as a
   composite state with deep history, a printer's print and scan as nested pieces entered
   from two places. Lusan draws it, so a reviewer checks the logic as a diagram. The gRPC
   agents wrote enum tables, worker threads and condition variables for the same behaviour.
-- **Less code to review.** The generator writes the plumbing; the agent writes 2-4x fewer
-  lines of C++ by hand than on gRPC.
+  With GPT-6.1 Terra, seven of the twelve prompts asked for a state machine, in the same
+  words on both sides. **In all 21 Areg runs of those tasks the agent declared it and ran the
+  generated machine.** In all 21 gRPC runs the agent wrote the state enum, the transitions and
+  the dispatch by hand, and around them a mutex in 21 runs, condition variables in 20 and
+  threads of its own in 18: the same logic, by hand, in every run, checked by no generator.
+  `.proto` describes messages and calls, nothing about behaviour.
+- **Less code to review.** The generator writes the plumbing; the agent writes **about half
+  the C++ by hand**: with GPT-6.1 Terra a median of 290 lines against gRPC's 579, 1.5-2.1x
+  less per task.
 - **Fewer scans of the code.** The pages and the generated worksheet carry what a task
-  needs, so the agent does not search the framework to learn it: across the Claude Code
-  runs of these comparisons, Areg agents opened no framework or example source file and
-  made 0-3 searches per task (0-1 with Sonnet 5.5). With Sonnet 5, gRPC agents made 2-12.
-  A real project still needs searches in its own code; the framework's part no longer does.
-- **Faster, with Claude Code.** Less wall time on every task measured: 10-17% on the
-  camera, charge point and sensor gateway, about 20-35% on the coffee machine, about half on
-  the temperature alarm. With GPT-5.6 Terra the model's own time was lower or equal on all 6
-  tasks measured (23% less in sum), but the wall time was longer on 4 of them: the
-  difference lies outside the model, where the Areg arm also compiles the framework
-  from source inside the run. With GPT-5.4 the times were about equal.
+  needs, so the agent does not search the framework to learn it. **Everything the Areg
+  agents needed was in the checkout**: they ran without web access and needed none, while the gRPC agents, with web access, fetched 2-6
+  pages per run. A real project still needs searches in its own code; the framework's
+  part no longer does.
+- **Time: longer, because each run compiles the framework.** The Areg runs took a median of
+  7.6 minutes against 5.0. Nearly all of the difference lies outside the model, where the
+  Areg arm compiles the framework from source inside every run (3.5 minutes against 1.6); the model's own time was about the same (+3%), in fewer but
+  larger requests.
 - **The current API, not a remembered one.** The guide, the API contract and the tools
   ship with each release, and CI keeps them equal to the code.
 - **Any agent, no server.** Plain pages and Python tools in the repository: Claude Code,
   GitHub Copilot CLI and other agents with a shell use the same files, offline too.
 
+### Every current agent, every task
+
+Three agent-and-model pairs built all twelve benchmark applications on the current guide. The
+last three runs of each task per pair:
+
+| Agent | Model | Runs | Passed every hidden check |
+|---|---|---:|---:|
+| Claude Code | Sonnet 5.5 | 36 | **36** |
+| GitHub Copilot CLI | Sonnet 5.5 | 34 | **34** |
+| GitHub Copilot CLI | GPT-6.1 Terra | 36 | **36** |
+| **all** | | **106** | **106** |
+
+Runs of 27 November to 8 December 2026, all at medium effort; Copilot with Sonnet 5.5 ran the
+ATM and the greenhouse twice. Each run was scored by the same hidden probes for its task.
+Earlier runs were made on earlier versions of the guide and are not counted. The GPT-6.1 Terra
+runs were also rebuilt under sanitizers and run under full load (section 4).
+
 ## 4. Measured against gRPC
 
-gRPC is the comparison because the models already know it from training. Same task,
-agent, model and effort for both arms; each run is scored afterwards by hidden probes the
-agent never sees.
+gRPC is the comparison because the models already know it from training. **The question
+is whether a guide shipped with the framework beats what the model learned in training.**
+Same task, agent, model and effort for both arms; each run is scored afterwards by hidden
+probes the agent never sees.
 
-| Agent, model | Tasks | Hidden probes, Areg / gRPC | C++ written by hand | Cost, Areg vs gRPC |
-|---|---|---|---|---|
-| Claude Code, Sonnet 5 | coffee machine | 4 of 5 / 5 of 5 | 449 vs 1,257 lines | -26% |
-| Claude Code, Sonnet 5.5 | coffee machine, temperature alarm | all, every run / all, every run | about 3x less | -10%, -26% |
-| Copilot CLI, GPT-5.6 Terra | 4 tasks | 12 of 12 runs / 7 of 8 runs | 2-4x less | parity to -22% |
-| Claude Code, Sonnet 5.5, low effort | camera, charge point, sensor gateway | all, every run / 3 of 4 runs | 2.3-4x less | +1%, -6%, +0.5% |
-| Copilot CLI, GPT-5.6 Terra, current tree | 6 tasks, the Areg task stricter | 14 of 14 runs / 9 of 11 runs | 2-3.5x less | -1% in sum; -18% to +26% per task |
+GitHub Copilot CLI with GPT-6.1 Terra at medium effort, all twelve tasks, the last three runs
+of each on both sides: **the same agent and model, a framework it barely knows plus the guide,
+against the framework it was trained on.**
 
-- **What holds:** the code an agent does not have to write, in every comparison;
-  correctness, in every comparison since Sonnet 5.5 (the one Sonnet 5 run missed a probe).
-- **What does not hold is a fixed cost ratio.** It ranges from 26% below gRPC to 2%
-  above, depending on the task and the model (to 26% above on one task with Terra, where
-  the Areg prompt had grown since the gRPC runs). One task on one tree has varied by 12-50%
-  between runs, so none of the cost differences is significant yet.
+| | Areg + agent layer | gRPC + training data | What it means |
+|---|---|---|---|
+| runs that do everything their prompt asks, every check | **36 of 36** | 34 of 36 | the program works, not only the demo |
+| 10 runs each on a fully loaded CPU | **360 of 360** | 357 of 360 | no timing race waiting for a slow day |
+| data races (ThreadSanitizer) | **none, the whole program checked, framework included** | not checkable: 137-2,367 unactionable warnings per run from the packaged library | the race you cannot see is the one that ships |
+| memory errors, undefined behaviour | **none** | none | |
+| state machine, where the prompt asks for one | **declared and generated, 21 of 21 runs**; Lusan draws it | hand-written, 21 of 21 runs | a reviewer reads a diagram, not a `switch` |
+| locks and condition variables the agent wrote | **none** | every run | the code where long-lived bugs come from |
+| C++ written by hand, median | **290 lines** | 579 lines, plus 33 of `.proto` | half the code to review and maintain |
+| build-and-fix + run-and-fix cycles, mean | **0.3 + 1.3** | 2.9 + 2.4 | every fix is a new chance for a mistake |
+| runs that compiled on the first build | **30 of 36** | 0 of 36 | the generated code is right the first time |
+| agent requests, median (range) | **8 (7-12)** | 13 (6-24) | the same steps every time: predictable |
+| web pages fetched | 0, web off: the guide is in the checkout | 2-6 per run, web on | works offline and on a closed network |
+| cost, mean | $0.17 | $0.17 | the same price |
+| wall time, median | 7.6 min | **5.0 min** | the Areg runs compile the framework inside each run |
+
+- **What does not hold is a fixed cost ratio.** It ranges from 26% below gRPC to 32%
+  above per task and evens out over the twelve: +1%. The three runs of one task were 4-38%
+  apart in cost on Areg and 8-43% on gRPC, so no single task's difference is significant.
 - **Where the money goes is opposite in the two arms.** Areg pays to load its knowledge
-  into the context (on the charge point, 50-67K more tokens written to the cache);
-  gRPC pays in code written by hand and in fix cycles.
+  into the context (a median of 58K tokens written to the cache against 35K); gRPC pays in
+  more requests, more tokens read (448K against 344K), code written by hand and fix cycles.
 
-Ranges, setup and method for each row:
-[Sonnet 5](./../../examples/ai-benchmark/baseline-2026-09-13.md),
-[Sonnet 5.5](./../../examples/ai-benchmark/baseline-2026-09-29.md),
-[GPT-5.6 Terra](./../../examples/ai-benchmark/baseline-2026-10-05.md),
-[Sonnet 5.5 at low effort](./../../examples/ai-benchmark/baseline-2026-10-17.md),
-[GPT-5.6 Terra, six tasks](./../../examples/ai-benchmark/baseline-2026-10-18.md).
-Areg alone, three agents and two model families on four tasks (2026-11-27):
-[Measured Results](./09b-agentic-coding-results.md).
+How it was counted: cost is Copilot's billed AI credits (1 credit =
+$0.01); a fix cycle is the agent's own count; C++ written by hand is, for Areg, every line
+of the project's sources that a regeneration of its own documents does not produce, and for
+gRPC every non-blank C++ line outside the build directory. Both arms ran with
+`--attempts 8 --debrief`, the gRPC runs on 2026-12-08, the Areg runs between 2026-12-01 and
+2026-12-08; each framework's documentation where it lives, so web access was off for Areg and on
+for gRPC. Afterwards every program was rebuilt under AddressSanitizer with
+UndefinedBehaviorSanitizer and under ThreadSanitizer, and run 10 more times with a busy loop on
+each of the 20 hardware threads; the Areg builds compile the framework, so the sanitizers saw
+inside it too. Details, every defect and the per-task table:
+[the round of 2026-12-08](./09b-agentic-coding-results.md#round-of-2026-12-08-areg-against-grpc-all-twelve-applications-checked-down-to-the-threads).
+
+Earlier rounds were made on earlier versions of the agent layer and are kept as dated
+records only: [Measured Results](./09b-agentic-coding-results.md) and the `baseline-*.md`
+files in [`examples/ai-benchmark/`](./../../examples/ai-benchmark/).
 
 ## 5. Try it, or reproduce it
 
@@ -177,10 +221,19 @@ the prompts name no framework, so the same task runs on Areg and on gRPC.
 
 - The tasks were written by the Areg side: multi-process services, several with a state
   machine. That is Areg's target domain, not every gRPC user's.
-- gRPC has 1-4 runs per task in these baselines, Areg 1-7. Differences smaller than the
-  ranges are not results.
-- In the six-task Terra comparison the gRPC runs are older and their prompts asked less;
-  that favours gRPC on cost and cannot favour it on correctness.
+- Three runs per task on each side. Differences smaller than the ranges are not results.
+- The prompts are identical; 25 of the Areg runs are from the same day as the gRPC runs, 11
+  from 5 or 7 days before.
+- A failure counts as a defect only when the program does not do what its prompt asks. One gRPC
+  camera run failed a hidden check that also judged a helper program the agent added, and two
+  gRPC programs merged console lines under load where the prompt accepts the result: none of
+  them is counted. Zero defects in 36 runs against two in 36 is not proof on its own (a gap
+  that size comes from luck about one time in two); the weight is in where the gRPC failures
+  sit, in hand-written threading code the Areg agents did not write.
+- The ThreadSanitizer result covers Areg built from source, as the generated project does. An
+  Areg installed as a prebuilt package is as opaque to the sanitizer as the packaged gRPC: build
+  it from source with the same flag to check a program completely. The gRPC data-race reports
+  are not counted either way.
 - Without the agent layer, Areg was measured on two tasks only, one run each (section 5);
   the larger tasks were not run without it.
 - Results are per model and per agent harness, and both change every few months.

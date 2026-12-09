@@ -8,6 +8,8 @@ This document provides step-by-step instructions to configure Windows and Native
 
 Linux handles local loopback (localhost) exceptionally well, but its default configurations restrict high-frequency physical network card performance.
 
+The steps below are not needed for the published Linux figures: 5.9 GB/s with ~3 MB messages and 3.8M messages/second with 428-byte messages were measured on Ubuntu 26.04 with default kernel settings, none of these steps applied ([Performance Benchmarks](./08b-areg-sdk-performance-benchmarks.md#71-linux--ubuntu-2604-lts-performance-mode-i7-13700h-32-gb-ddr5-5200-bare-tty)).
+
 ### Step 1: Open the System Configuration File
 
    1. Open a terminal window.
@@ -95,7 +97,7 @@ sudo sysctl -p
 
 ## Part 2: Windows Optimization
 
-Windows defaults to power efficiency settings that add latency to socket operations and throttle high-frequency packet delivery. All steps below must be applied to reach 1M+ messages/second.
+The steps below are for a Windows machine that stays below the rates it should reach. They are not needed for the published Windows figures: 2.4 GB/s with ~3 MB messages and 2.4M messages/second with 428-byte messages were measured on Windows 11 with default settings, none of these steps applied ([Performance Benchmarks](./08b-areg-sdk-performance-benchmarks.md#73-windows-11--i7-13700h-32-gb-ddr5-5200)).
 
 > **Two shells are used in these steps. Always open the correct one for each step:**
 > - **Command Prompt** – Press `Win+R`, type `cmd`, press `Ctrl+Shift+Enter` to open as Administrator.
@@ -107,7 +109,7 @@ Windows defaults to power efficiency settings that add latency to socket operati
 
 ### Step 0: Reset a Wedged Winsock / TCP Stack (Recovery)
 
-Do this first if throughput **suddenly dropped** between runs - for example loopback fell from ~3.0 GB/s to ~0.9 GB/s - and the fine-tuning steps below do not bring it back. The Winsock catalog or the TCP/IP stack can drift into a degraded state after a Windows Update, a VPN or antivirus install/uninstall, or a half-applied network setting. Resetting it to a clean baseline is the single highest-impact recovery action: on one regressed machine this step alone recovered loopback from ~0.95 GB/s to ~1.45 GB/s, before any other tuning.
+Do this first if throughput **suddenly dropped** between runs - for example loopback fell to a third of its usual rate - and the fine-tuning steps below do not bring it back. The Winsock catalog or the TCP/IP stack can drift into a degraded state after a Windows Update, a VPN or antivirus install/uninstall, or a half-applied network setting. Resetting it to a clean baseline is the single highest-impact recovery action: on one regressed machine this step alone raised loopback throughput by half, before any other tuning.
 
 **Open Command Prompt as Administrator and run:**
 
@@ -185,7 +187,7 @@ Get-NetAdapter | Get-NetAdapterRsc | Select-Object Name, IPv4Enabled, IPv6Enable
 
 ### Step 4: Suppress Delayed ACK on All Network Interfaces
 
-Windows delays sending TCP ACKs by up to 200 ms by default (delayed-ACK algorithm). At 1M+ messages/second, this stalls the sender's congestion window. There is no per-socket API for this on Windows – the registry is the only way.
+Windows delays sending TCP ACKs by up to 200 ms by default (delayed-ACK algorithm). At high message rates this can slow the sender down. There is no per-socket API for this on Windows – the registry is the only way.
 
 The values must be written to **each interface subkey individually**, not to the parent key. The loop below handles all interfaces automatically.
 
@@ -286,7 +288,7 @@ Set-NetTCPSetting -SettingName InternetCustom -CongestionProvider   DCTCP
 
 For a **large sudden drop** (throughput roughly halving or worse), start with **Step 0** - reset the Winsock/TCP stack. The per-setting checks below address gradual drift, not a wedged stack.
 
-If message rates drop more modestly between runs (e.g. 1.5M → 1.25M msg/sec), check these first – Windows Updates commonly reset them:
+If message rates drop more modestly between runs (e.g. by 15–20 %), check these first – Windows Updates commonly reset them:
 
 **Open PowerShell as Administrator and run:**
 
@@ -317,9 +319,9 @@ If any value is wrong, re-run the corresponding step above without rebooting –
 
 ### Optional (Windows): Defender Network Inspection and Maximum Throughput
 
-Windows Defender registers a stream-inspection callout in the Windows Filtering Platform (WFP) named `windefend_stream_v4` / `windefend_stream_v6`, attached to the `FWPM_LAYER_STREAM` layer. That layer inspects the **byte stream of every TCP connection, including loopback (127.0.0.1)**. Because it runs per-byte rather than once per connection, it adds a measurable cost to bulk transfers: on one test machine it reduced single-stream loopback throughput from ~3.9 GB/s to ~1.4 GB/s (about 2.7x).
+Windows Defender registers a stream-inspection callout in the Windows Filtering Platform (WFP) named `windefend_stream_v4` / `windefend_stream_v6`, attached to the `FWPM_LAYER_STREAM` layer. That layer inspects the **byte stream of every TCP connection, including loopback (127.0.0.1)**. Because it runs per-byte rather than once per connection, it adds a measurable cost to bulk transfers: on one test machine it reduced single-stream loopback throughput to about a third (2.7x lower).
 
-This is **not a bug and not a misconfiguration** - it is Defender's Network Protection feature doing its job. For everyday development and for production, leave it **enabled**. The TCP tunings above, together with the Step 0 stack reset, are enough to reach a healthy ~2.5-3.0 GB/s on Windows 11 loopback with Defender on - which is the recommended target.
+This is **not a bug and not a misconfiguration** - it is Defender's Network Protection feature doing its job. For everyday development and for production, leave it **enabled**. With default Windows settings and none of the steps of this page applied, `23_pubdatarate` on Windows 11 holds 2.39 GB/s stable with ~3 MB messages, with single seconds up to 3.18 GB/s, and 2.44M messages/second with 428-byte messages, measured by the [benchmark rules](./08g-benchmark-measurement-rules.md) ([data-rate dataset](./areg-datarate-benchmark-win-20261207.csv), [message-rate dataset](./areg-msgrate-benchmark-win-20261207.csv), [per-setting tables](./08b-areg-sdk-performance-benchmarks.md#73-windows-11--i7-13700h-32-gb-ddr5-5200)).
 
 Only if you need the **absolute maximum** throughput on a trusted, isolated benchmark machine should you temporarily disable Defender Network Protection (the component that hosts the `windefend_stream` callout):
 

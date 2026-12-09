@@ -165,7 +165,7 @@ bool Thread::_os_create() noexcept
 
     DWORD threadId  { 0 };
     HANDLE handle = ::CreateThread( nullptr
-                                  , mStackSizeKB * areg::ONE_KILOBYTE
+                                  , mStackSizeKB * areg::ONE_KIB
                                   , (LPTHREAD_START_ROUTINE)(&Thread::_windows_thread_routine)
                                   , static_cast<void *>(this)
                                   , mStackSizeKB != areg::DEFAULT_STACK_SIZE ? 0u : STACK_SIZE_PARAM_IS_A_RESERVATION

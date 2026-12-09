@@ -41,34 +41,15 @@ areg-sdk's published numbers include every component of a production service cal
 typed, field-by-field serialization, not a flat buffer. They represent what a real
 production service call costs end-to-end – not a synthetic transport floor.
 
-### 1.2 Measurement Environment and Pinning Trade-offs
+### 1.2 Measurement Environment
 
-areg-sdk's Linux latency figures in this document come from a bare-TTY session (no desktop
-GUI), with `mtrouter`, provider, and consumer each pinned to a dedicated physical core via
-`taskset`, and a full process restart before switching test modes – the lowest-latency,
-most rigorously controlled configuration measured to date. Full methodology:
-[08b §2.1](./08b-areg-sdk-performance-benchmarks.md#21-measurement-environment-terminal-restart-protocol-and-absolute-floor).
-This is not a free improvement – several trade-offs are disclosed here:
-
-| Configuration | Latency | Message rate | Data rate |
-|---|---|---|---|
-| **Bare TTY, pinned cores** (used for all latency figures in this document) | **Baseline** (lowest) | Lower | Lower |
-| `gnome-terminal`, pinned cores (earlier round) | ~0.9–1.4 μs higher | – | – |
-| Pinned cores, unpinned comparison | – | ~3× lower | ~3× lower |
-| **Unpinned** (used for all throughput figures in this document) | **~2–4 μs higher** | Baseline (peak) | Baseline (peak) |
-
-Pinning removes OS scheduler migration jitter from the three latency-critical processes,
-which is why the latency numbers in Sections 3–6 of this document are markedly tighter than
-an unpinned run. But `23_pubdatarate`'s throughput test uses multiple parallel channels across
-more threads than three – constraining everything to 3 pinned cores caps the parallelism
-available to that test, costing roughly **3×** on both message rate and data rate compared to
-an unpinned run. The throughput figures in this document (Section 4, Section 5) were
-measured **unpinned** for this reason.
-
-**Practical reading:** the latency and throughput numbers in this document are each the best
-achievable figure for their respective configuration – they are not simultaneously achievable
-on the same running system without re-tuning for whichever metric matters more to a given
-deployment.
+areg-sdk's Linux figures in this document (latency, message rate and data rate) were measured
+in December 2026 in one configuration: Ubuntu 26.04 from a bare TTY session (no desktop
+session running), **Performance** power profile, cores not pinned, no network tuning, with
+`mtrouter`, provider and consumer started fresh for every latency mode. Each latency value is
+the median of 10 runs. Full method:
+[08b §2.1](./08b-areg-sdk-performance-benchmarks.md#21-measurement-environment) and the
+[Benchmark Measurement Rules](./08g-benchmark-measurement-rules.md).
 
 ---
 
@@ -147,7 +128,7 @@ deployment.
 > inter-process case. A real, verifiable inter-process figure does exist: OSRF's TSC-RMW Report
 > 2021 states FastDDS synchronous publication at 2.56477 ms inter-process – but this is a 2 MB
 > payload at 30 Hz (a ROS2 camera-image workload), roughly 10,000× larger than the small
-> messages compared everywhere else in this document. Citing it alongside areg-sdk's ~9.9 μs
+> messages compared everywhere else in this document. Citing it alongside areg-sdk's ~7.6 μs
 > (204-byte) figure would be a payload-class mismatch far more severe than any other comparison
 > here, so it is noted but not used for ranking. FastDDS remains included in this table for
 > completeness but is not ranked numerically anywhere in this document.
@@ -163,41 +144,38 @@ their numbers aren't confirmed/comparable enough to place with confidence.
 | Rank | Framework | Transport | OWT P50/Avg | Source | Scope | Notes |
 |------|-----------|-----------|------------|--------|-------|-------|
 | 1 | Chronicle Queue | SHM/mmap | ~1–3 μs (P99=3.7 μs) | ✅ Official | 🏗️ | Java. Persisted queue, not RPC. Same machine. |
-| 2 | Aeron IPC | SHM | ~7.978 μs mean | ✅ Pirogov 2017 | 🏗️ | Java. IPC/SHM embedded driver. No service layer. Same machine. |
-| 3 | CycloneDDS | UDP/SHM | ~8 μs | ✅ NTU 2023 | ⚙️ | Full DDS. Raw DDS layer measured (no app dispatch). |
+| **2** | **areg-sdk Linux ³** | **TCP** | **~7.6 μs P50 (bare TTY, not pinned)** | **✅ Measured** | **⚙️ Full** | **2-hop broker. Full dispatch. Device-to-device.** |
+| 3 | Aeron IPC | SHM | ~7.978 μs mean | ✅ Pirogov 2017 | 🏗️ | Java. IPC/SHM embedded driver. No service layer. Same machine. |
+| 4 | CycloneDDS | UDP/SHM | ~8 μs | ✅ NTU 2023 | ⚙️ | Full DDS. Raw DDS layer measured (no app dispatch). |
 | — | Aeron UDP ¹ | UDP | ~9–50 μs (sources disagree) | ⚠️ Disputed | 🏗️ | Not ranked – see Section 2. |
 | — | FastDDS ² | UDP/SHM/TCP | Unconfirmed | ⚠️ No data | ⚙️ | Not ranked – see Section 2. |
-| **4** | **areg-sdk Linux** | **TCP** | **~9.9 μs P50 (bare TTY, pinned)** | **✅ Measured** | **⚙️ Full** | **2-hop broker. Full dispatch. Device-to-device.** |
-| 5 | Zenoh P2P ³ | SHM/UDP | ~10 μs | ✅ NTU 2023 | 🏗️ | Raw pub-sub. No dispatch. |
+| 5 | Zenoh P2P | SHM/UDP | ~10 μs | ✅ NTU 2023 | 🏗️ | Raw pub-sub. No dispatch. |
 | 6 | NanoMsg IPC | Unix socket | ~16.2 μs avg | ✅ Hitachi CSV | 🏗️ | Dead project. Same machine only. Raw. |
 | 7 | Zenoh brokered | UDP | ~21 μs | ✅ NTU 2023 | 🏗️ | Raw pub-sub through router. |
 | 8 | NanoMsg TCP | TCP | ~18 μs Min / 21.9 μs avg | ✅ Hitachi CSV | 🏗️ | Dead project. Raw. Low load. |
 | 9 | ZMQ IPC | Unix socket | ~25.8 μs avg | ✅ Hitachi CSV | 🏗️ | Same machine only. Raw. |
 | 10 | MQTT | TCP | ~27 μs single-machine / ~45 μs multi-machine | ✅ NTU 2023 (arXiv:2303.09419) | ⚙️ | QoS 0 (best-effort); OWT proxy (half of median RTT), not directly measured. |
-| 11 | ZMQ TCP | TCP | ~22 μs Min / 27.5 μs avg | ✅ Hitachi CSV | 🏗️ | Raw. Low load. |
-| 12 | areg-sdk macOS M3 | TCP | ~31.4 μs P50 | ✅ Measured | ⚙️ Full | Best P99 consistency of all platforms. Not pinned. |
-| 13 | NNG TCP | TCP | ~24 μs Min / 34.9 μs avg | ✅ Hitachi CSV | 🏗️ | Raw. Low load. |
-| 14 | areg-sdk Windows | TCP | ~40 μs P50 | ✅ Measured | ⚙️ Full | Native SSD, stable. Not pinned. |
+| 11 | areg-sdk Windows | TCP | ~27.1 μs P50 | ✅ Measured | ⚙️ Full | Native SSD, stable. Not pinned, default settings. December 2026. |
+| 12 | ZMQ TCP | TCP | ~22 μs Min / 27.5 μs avg | ✅ Hitachi CSV | 🏗️ | Raw. Low load. |
+| 13 | areg-sdk macOS M3 | TCP | ~31.4 μs P50 | ✅ Measured | ⚙️ Full | Best P99 consistency of all platforms. Not pinned. |
+| 14 | NNG TCP | TCP | ~24 μs Min / 34.9 μs avg | ✅ Hitachi CSV | 🏗️ | Raw. Low load. |
 | 15 | Kafka | TCP | ~73 μs single-machine / ~81 μs multi-machine | ✅ NTU 2023 (arXiv:2303.09419) | ⚙️ | Durable replicated log, not latency-optimized; OWT proxy (half of median RTT). |
 | 16 | gRPC C++ | UDS → TCP ≥ | ~116–167 μs | ✅ MPI-HD (Werner 2021) | ⚙️ Full | UDS, single client, sequential. This is round-trip call latency (unary RPC), not OWT – no independent OWT figure exists for this methodology. TCP would be equal or higher. |
 | 17 | ROS2 | UDP DDS | ~200–500 μs | ✅ arxiv | ⚙️ Full | Full RCL/executor overhead. |
 
-> **areg-sdk Linux is #4 overall**, ahead of Zenoh P2P, with the current bare-TTY, pinned-core
-> dataset (§1.2). The 3 frameworks ranked above it use Java persisted queues or shared memory,
-> and two of the three (Aeron IPC, CycloneDDS) measure raw transport without application
-> dispatch. areg-sdk is the highest-ranked **measured, full-stack, device-to-device TCP
-> framework**, and the only framework in the top 5 with full application dispatch *and* a
-> directly measured (not estimated, not disputed) number.
+> **areg-sdk Linux is #2 overall**, behind only Chronicle Queue, a Java persisted queue on
+> shared memory (§1.2). The frameworks around it, Aeron IPC and CycloneDDS, use shared memory
+> and measure raw transport without application dispatch. areg-sdk is the highest-ranked
+> **measured, full-stack, device-to-device TCP framework**, and the only framework in the
+> top 5 with full application dispatch *and* a directly measured (not estimated, not disputed)
+> number.
 >
-> ³ **The areg-sdk vs. Zenoh P2P ordering is close and should be read with one caveat:** the
-> Zenoh source states "~10 μs" without specifying which statistic (Min, Avg, P50) it represents.
-> areg-sdk's P50 (9.9 μs) and Mean (9.9 μs) both sit fractionally below 10 μs, so the ranking
-> above is defensible but should be read as "essentially tied, marginally ahead" rather than a
-> decisively verified gap – especially given Zenoh P2P uses SHM/UDP and areg-sdk uses TCP with
-> a 2-hop broker and full service dispatch. Using the earlier `gnome-terminal` dataset instead
-> (see [08b §2.1](./08b-areg-sdk-performance-benchmarks.md#21-measurement-environment-terminal-restart-protocol-and-absolute-floor)),
-> areg-sdk's OWT P50 is ~11.2 μs and it would rank #5, behind Zenoh P2P rather than above it.
-> Unpinned cores add a further ~2–4 μs on top of either dataset (§1.2).
+> ³ **Read the order of #2 to #5 as parity, not as a verified gap:** areg-sdk's P50 (7.6 μs) and
+> Mean (7.6 μs) sit slightly below Aeron IPC's 7.978 μs mean and CycloneDDS's ~8 μs, and below
+> Zenoh P2P's ~10 μs, but the numbers come from different hardware, and the CycloneDDS and
+> Zenoh sources do not state which statistic (Min, Avg, P50) they report. Aeron IPC,
+> CycloneDDS and Zenoh P2P use shared memory or UDP; areg-sdk uses TCP with a 2-hop broker
+> and full service dispatch.
 
 ---
 
@@ -207,11 +185,11 @@ their numbers aren't confirmed/comparable enough to place with confidence.
 |------|-----------|-----------|-------------|--------|-------|-----------|
 | 1 | Zenoh P2P | SHM/UDP | ~5M | ✅ NTU 2023 | 🏗️ | 8 B payloads, raw pub-sub |
 | — | Aeron IPC ³ | SHM | Disputed: ~1M to ~38M | ⚠️ Disputed | 🏗️ | Not ranked – see note below. |
-| **2** | **areg-sdk macOS M3** | **TCP** | **~2.5M** | **✅ Measured** | **⚙️ Full dispatch** | **~0.5 KB, LPDDR5, unpinned** |
-| 3 | CycloneDDS | UDP/SHM | ~1–3M | 🔲 Est. (derived from GB/s) | ⚙️ Full DDS | Raw DDS layer |
-| **4** | **areg-sdk Linux** | **TCP** | **~2.0M sustained / ~2.5M peak** | **✅ Measured** | **⚙️ Full dispatch** | **~0.5 KB, DDR4, `Performance` power mode, unpinned** |
-| 5 | ZMQ / NNG TCP | TCP | ~1–2M | 🔲 Est. (paper polling-limited) | 🏗️ Raw | Unpolled config |
-| **6** | **areg-sdk Windows** | **TCP** | **~1.1M stable / ~2.8M peak** | **✅ Measured** | **⚙️ Full dispatch** | **~0.5 KB, DDR4, unpinned** |
+| **2** | **areg-sdk Linux** | **TCP** | **~3.8M sustained / ~5.0M peak** | **✅ Measured** | **⚙️ Full dispatch** | **~0.5 KB, DDR5-5200, `Performance` power mode, bare TTY, unpinned** |
+| **3** | **areg-sdk macOS M3** | **TCP** | **~2.5M** | **✅ Measured** | **⚙️ Full dispatch** | **~0.5 KB, LPDDR5, unpinned** |
+| **4** | **areg-sdk Windows** | **TCP** | **~2.4M sustained / ~3.7M peak** | **✅ Measured** | **⚙️ Full dispatch** | **~0.5 KB, DDR5-5200, unpinned, default settings** |
+| 5 | CycloneDDS | UDP/SHM | ~1–3M | 🔲 Est. (derived from GB/s) | ⚙️ Full DDS | Raw DDS layer |
+| 6 | ZMQ / NNG TCP | TCP | ~1–2M | 🔲 Est. (paper polling-limited) | 🏗️ Raw | Unpolled config |
 | 7 | gRPC streaming | TCP | ~100–500K | ✅ Community | ⚙️ Full | HTTP/2 streaming |
 | 8 | ROS2 | UDP DDS | ~1–10K | ✅ arxiv | ⚙️ Full | Full executor overhead |
 
@@ -223,12 +201,13 @@ their numbers aren't confirmed/comparable enough to place with confidence.
 > of the discrepancy and that the higher number's own source says not to cite it without
 > rerunning, this document does not assert a throughput rank for Aeron IPC.
 >
-> areg-sdk macOS M3 at 2.5M msg/s (full dispatch) reaches the upper bound of
-> CycloneDDS's estimated range (raw DDS, no dispatch). areg-sdk's measured number
-> is harder to achieve – it includes complete receive-side processing.
+> areg-sdk Linux at 3.76M msg/s sustained (full dispatch) is above the upper bound of
+> CycloneDDS's estimated range (raw DDS, no dispatch), and areg-sdk macOS M3 at 2.5M msg/s
+> reaches it. areg-sdk's measured number is harder to achieve – it includes complete
+> receive-side processing.
 >
-> **All areg-sdk throughput figures above are unpinned** (see Section 1.2) – pinning
-> cores for latency would cost roughly 3× on these message-rate numbers.
+> **All areg-sdk figures above are measured with cores not pinned**; on Linux the latency and
+> throughput figures come from the same configuration (Section 1.2).
 >
 > **Note on bc mode throughput ceiling:** areg-sdk bc mode is closed-loop and reactive –
 > for each broadcast received, the consumer pushes a `request_message_next()` call before
@@ -244,24 +223,23 @@ their numbers aren't confirmed/comparable enough to place with confidence.
 | Rank | Framework | Transport | Stable data rate | Source | Scope | Msg size |
 |------|-----------|-----------|-----------------|--------|-------|---------|
 | 1 | Zenoh P2P | SHM/UDP | ~8 GB/s peak (67 Gbps) | ✅ NTU/ZettaScale | 🏗️ Raw | 8 KB+, raw |
-| **2** | **areg-sdk macOS M3** | **TCP** | **~6.7–7.0 GB/s** | **✅ Measured** | **⚙️ Full dispatch** | **~3 MB** |
-| **3** | **areg-sdk Linux** | **TCP** | **~6.0–6.5 GB/s sustained / ~8.0 GB/s peak** | **✅ Measured** | **⚙️ Full dispatch** | **~3 MB, `Performance` power mode** |
+| **2** | **areg-sdk macOS M3** | **TCP** | **~7.0–7.3 GB/s** | **✅ Measured** | **⚙️ Full dispatch** | **~3 MB** |
+| **3** | **areg-sdk Linux** | **TCP** | **~5.9 GB/s sustained / ~8.3 GB/s peak** | **✅ Measured** | **⚙️ Full dispatch** | **~3 MB, `Performance` power mode, bare TTY** |
 | 4 | Aeron | SHM/UDP | ~5+ GB/s | 🔲 Est. | 🏗️ Raw | Large msgs |
 | 5 | Zenoh brokered | UDP | ~4.6 GB/s (37 Gbps) | ✅ NTU paper | 🏗️ Raw | Large msgs |
 | 6 | CycloneDDS | UDP/SHM | ~3.2 GB/s (25.8 Gbps) | ✅ NTU paper | ⚙️ Full DDS | Large msgs |
 | 7 | ZMQ TCP | TCP | ~2.9 GB/s | ✅ Hitachi paper | 🏗️ Raw | 512 KB |
-| **8** | **areg-sdk Windows** | **TCP** | **~2.5 GB/s stable / ~3.0 GB/s peak** | **✅ Measured** | **⚙️ Full dispatch** | **~3 MB** |
+| **8** | **areg-sdk Windows** | **TCP** | **~2.4 GB/s stable / ~3.2 GB/s peak** | **✅ Measured** | **⚙️ Full dispatch** | **~3 MB** |
 | 9 | NNG TCP | TCP | ~2.0 GB/s | ✅ Hitachi paper | 🏗️ Raw | 512 KB |
 | 10 | NanoMsg TCP | TCP | ~1.4 GB/s | ✅ Hitachi paper | 🏗️ Raw | 512 KB |
 
 > areg-sdk macOS M3 and Linux rank #2 and #3 overall in data rate –
 > only Zenoh P2P (raw pub-sub, SHM/UDP) exceeds either, and only by a small margin
-> on peak (areg-sdk Linux's ~8.0 GB/s peak is within ~5% of Zenoh P2P's ~8.4 GB/s).
-> areg-sdk with full dispatch (6.0–7.0 GB/s sustained) still beats Zenoh brokered
+> on peak (areg-sdk Linux's 8.31 GB/s peak is within 1 % of Zenoh P2P's ~8.4 GB/s).
+> areg-sdk with full dispatch (5.9–7.3 GB/s sustained) still beats Zenoh brokered
 > (4.6 GB/s), CycloneDDS raw DDS (3.2 GB/s), and all TCP frameworks.
 >
-> **All areg-sdk figures above are unpinned** (see Section 1.2) – pinning cores for
-> latency would cost roughly 3× on these data-rate numbers.
+> **All areg-sdk figures above are measured with cores not pinned** (see Section 1.2).
 
 ---
 
@@ -280,7 +258,7 @@ Section 2's footnotes.
 |------|-----------|-----------|---------|-------|
 | — | Aeron UDP ¹ | UDP | ~9–50 μs (disputed) | 🏗️ Raw – not ranked |
 | — | FastDDS ² | UDP | Unconfirmed | ⚙️ Full DDS – not ranked |
-| **1** | **areg-sdk Linux TCP** | **TCP** | **~9.9 μs (bare TTY, pinned)** | **⚙️ Full: broker + dispatch + method call** |
+| **1** | **areg-sdk Linux TCP** | **TCP** | **~7.6 μs (bare TTY, not pinned)** | **⚙️ Full: broker + dispatch + method call** |
 | 2 | NanoMsg TCP | TCP | ~18 μs avg | 🏗️ Raw |
 | 3 | Zenoh brokered | UDP | ~21 μs | 🏗️ Raw pub-sub, through router (real network, no SHM) |
 | 4 | ZMQ TCP | TCP | ~22 μs avg | 🏗️ Raw |
@@ -292,7 +270,7 @@ Section 2's footnotes.
 
 **areg-sdk Linux: #1 networking framework by latency**, once same-machine SHM-accelerated
 numbers (CycloneDDS, Zenoh P2P) are correctly excluded from a network-only comparison.
-areg-sdk (full stack, TCP, 2-hop broker, pinned) is faster than Zenoh brokered (raw, UDP,
+areg-sdk (full stack, TCP, 2-hop broker, not pinned) is faster than Zenoh brokered (raw, UDP,
 1-hop) – the only other entry on this list using a genuine, non-SHM network path.
 
 > ⁴ gRPC measured over Unix domain socket (UDS), not TCP. Source: F. Werner, MPI-HD, 2021.
@@ -305,7 +283,7 @@ areg-sdk (full stack, TCP, 2-hop broker, pinned) is faster than Zenoh brokered (
 
 | Rank | Framework | OWT P50 |
 |------|-----------|---------|
-| **1** | **areg-sdk Linux** | **~9.9 μs (bare TTY, pinned)** ✅ measured |
+| **1** | **areg-sdk Linux** | **~7.6 μs (bare TTY, not pinned)** ✅ measured |
 | 2 | MQTT | ~27–45 μs (OWT proxy) |
 | 3 | Kafka | ~73–81 μs (OWT proxy) |
 | 4 | gRPC | ~116–167 μs ⁴ (RTT, not OWT – see footnote above) |
@@ -315,7 +293,7 @@ areg-sdk (full stack, TCP, 2-hop broker, pinned) is faster than Zenoh brokered (
 > on same-machine loopback (not a fair "networking" comparison here), and FastDDS has no
 > confirmed inter-process figure at all (Section 2).
 
-**areg-sdk: #1 full-stack networking framework. Directly measured, pinned cores.**
+**areg-sdk: #1 full-stack networking framework. Directly measured, cores not pinned.**
 
 ---
 
@@ -325,18 +303,17 @@ areg-sdk (full stack, TCP, 2-hop broker, pinned) is faster than Zenoh brokered (
 
 | Rank | Framework | OWT P50 | RTT P50 | Source | Scope |
 |------|-----------|---------|---------|--------|-------|
-| **1** | **areg-sdk Linux** | **~9.9 μs (bare TTY, pinned)** | **~19.6 μs (bare TTY, pinned)** | **✅ Measured** | **⚙️ Full: 2-hop broker + dispatch** |
+| **1** | **areg-sdk Linux** | **~7.6 μs (bare TTY, not pinned)** | **~15.0 μs (bare TTY, not pinned)** | **✅ Measured** | **⚙️ Full: 2-hop broker + dispatch** |
 | 2 | NanoMsg TCP | ~18 μs avg | ~36 μs ⁷ | ✅ Hitachi CSV | 🏗️ Raw, T=1000 μs, Xeon |
 | 3 | ZMQ TCP | ~22 μs avg | ~44 μs ⁷ | ✅ Hitachi CSV | 🏗️ Raw |
 | 4 | MQTT | ~27–45 μs ⁶ | n/a | ✅ NTU 2023 (arXiv:2303.09419) | ⚙️ Full pub-sub broker |
 | 5 | NNG TCP | ~25–35 μs | ~50–70 μs ⁷ | ✅ Hitachi CSV | 🏗️ Raw |
-| 6 | areg-sdk macOS M3 | ~31.4 μs | ~62.5 μs | ✅ Measured | ⚙️ Full, unpinned |
-| 7 | areg-sdk Windows | ~40 μs | ~83 μs | ✅ Measured | ⚙️ Full, unpinned |
+| 6 | areg-sdk Windows | ~27.1 μs | ~54.3 μs | ✅ Measured | ⚙️ Full, unpinned |
+| 7 | areg-sdk macOS M3 | ~31.4 μs | ~62.5 μs | ✅ Measured | ⚙️ Full, unpinned |
 | 8 | Kafka | ~73–81 μs ⁶ | n/a | ✅ NTU 2023 (arXiv:2303.09419) | ⚙️ Durable log |
 | 9 | gRPC ⁵ (UDS) | n/a | ~116–167 μs | ✅ MPI-HD (Werner 2021) | ⚙️ Full |
 
-**areg-sdk Linux: #1 TCP framework by OWT and RTT latency**, by a wider margin pinned
-than unpinned.
+**areg-sdk Linux: #1 TCP framework by OWT and RTT latency.**
 
 > ⁵ gRPC measured over Unix domain socket (UDS). Source: F. Werner, MPI-HD, 2021.
 > This is round-trip call latency (unary RPC: request + response) – no independent OWT
@@ -377,21 +354,21 @@ must increase monotonically – min ≤ 50% ≤ 90% ≤ 99% ≤ 99.99% ≤ max):
 
 | Payload | Fast-RTPS Mean RTT | CycloneDDS Mean RTT | OpenSplice Mean RTT | areg-sdk Mean RTT ¹ |
 |---------|--------------------|-----------------------|----------------------|-----------------------|
-| 64 B    | 7.95 μs            | 11 μs                 | 27 μs                | ~19.6 μs (pp64) |
-| 128 B   | 7.97 μs            | 11 μs                 | 27.5 μs              | ~19.7 μs (pp128) |
-| 1024 B  | 8.20 μs            | 12 μs                 | 28 μs                 | ~20.8 μs (pp1024) |
-| 4096 B  | 9.00 μs            | 17 μs                 | 38 μs                 | ~22.5 μs (pp4096) |
-| 16384 B | 13.76 μs           | 34 μs                 | 51 μs                 | ~65.5 μs (pp65536, closest available) ² |
+| 64 B    | 7.95 μs            | 11 μs                 | 27 μs                | ~15.2 μs (pp64) |
+| 128 B   | 7.97 μs            | 11 μs                 | 27.5 μs              | ~16.4 μs (pp128) |
+| 1024 B  | 8.20 μs            | 12 μs                 | 28 μs                 | ~17.2 μs (pp1024) |
+| 4096 B  | 9.00 μs            | 17 μs                 | 38 μs                 | ~19.4 μs (pp4096) |
+| 16384 B | 13.76 μs           | 34 μs                 | 51 μs                 | ~67.5 μs (pp65536, closest available) ² |
 
-¹ areg-sdk figures: bare TTY, pinned cores, current reference (§1.2).
+¹ areg-sdk figures: Linux, December 2026, bare TTY, cores not pinned, Mean as the median of 10 runs (§1.2).
 ² areg-sdk has no pp16384 mode; pp65536 (65536 B, not 16384 B) is the closest available
 data point and is not an exact payload match – treat this row as directional only.
 
 **Honest result – not spun as a clean sweep:**
-- **vs OpenSplice: areg-sdk wins clearly** at every payload size tested.
-- **vs CycloneDDS: mixed.** areg-sdk trails at small payloads (64 B–1024 B) and pulls ahead
-  at 4096 B+ as CycloneDDS's RTT grows faster with payload size.
-- **vs Fast-RTPS: areg-sdk trails, by roughly 2–3×, across the whole range tested.**
+- **vs OpenSplice: areg-sdk wins clearly** from 64 B to 4096 B.
+- **vs CycloneDDS: areg-sdk trails** from 64 B to 4096 B (15.2–19.4 vs 11–17 μs); the gap
+  narrows to 2.4 μs at 4096 B as CycloneDDS's RTT grows faster with payload size.
+- **vs Fast-RTPS: areg-sdk trails, by roughly 2×, across the whole range tested.**
   Fast-RTPS's raw UDP RTT is faster than areg-sdk's TCP RTT at every size here.
 
 **Why this is still a meaningful result despite trailing Fast-RTPS:** areg-sdk's RTT includes
@@ -416,8 +393,8 @@ single-digit constant factor of raw DDS-over-UDP RTT while doing substantially m
 
 | Question | Answer | Evidence |
 |----------|--------|---------|
-| Top 10 IPC/RPC overall (latency)? | ✅ **#4** (bare TTY, pinned) | Directly measured |
-| Top 10 overall (msg rate)? | ✅ **#2** (macOS), **#4** (Linux) | Directly measured |
+| Top 10 IPC/RPC overall (latency)? | ✅ **#2** (bare TTY, not pinned) | Directly measured |
+| Top 10 overall (msg rate)? | ✅ **#2** (Linux), **#3** (macOS) | Directly measured |
 | Top 10 overall (data rate)? | ✅ **#2** (macOS), **#3** (Linux) | Directly measured |
 | Top 5 networking (TCP+UDP)? | ✅ **#1** overall, **#1** full-stack | Directly measured |
 | Top 3 TCP (latency)? | ✅ **#1** | Directly measured |
@@ -433,14 +410,14 @@ under reproducible conditions, with production reliability.
 
 | Criterion | areg-sdk value | vs nearest competitor | Class |
 |-----------|---------------|----------------------|-------|
-| TCP OWT Min (Linux, bare TTY, pinned) | 9.6 μs | < NanoMsg 18.0 μs (raw, Xeon) | ✅ |
-| TCP OWT P50 (Linux, bare TTY, pinned) | 9.9 μs | < NanoMsg 21.9 μs avg (raw, Xeon) | ✅ |
-| TCP RTT Min (Linux, bare TTY, pinned) | **19.1 μs** | < 2× NanoMsg OWT (36 μs) | ✅ |
-| TCP data rate (macOS) | 6.7–7.0 GB/s | > Zenoh brokered 4.6 GB/s | ✅ |
-| TCP data rate (Linux, unpinned) | **6.0 GB/s** sustained / ~8.0 GB/s peak | > ZMQ 2.9 GB/s (2.1×) | ✅ |
-| Msg rate (macOS, unpinned) | 2.5M/s full dispatch | Competitive with CycloneDDS raw | ✅ |
-| Stability at T=0 (bare TTY, pinned) | Stable P99=11.6 μs | Only stable framework of 4 tested | ✅ |
-| Payload sensitivity (bare TTY, pinned) | +1.0 μs over 20× range | Better than NanoMsg 7× range | ✅ |
+| TCP OWT Min (Linux, bare TTY, not pinned) | 7.3 μs | < NanoMsg 18.0 μs (raw, Xeon) | ✅ |
+| TCP OWT P50 (Linux, bare TTY, not pinned) | 7.6 μs | < NanoMsg 21.9 μs avg (raw, Xeon) | ✅ |
+| TCP RTT Min (Linux, bare TTY, not pinned) | **14.4 μs** | < 2× NanoMsg OWT (36 μs) | ✅ |
+| TCP data rate (macOS) | 7.0–7.3 GB/s | > Zenoh brokered 4.6 GB/s | ✅ |
+| TCP data rate (Linux, not pinned) | **5.88 GB/s** sustained / 8.31 GB/s peak | > ZMQ 2.9 GB/s (2.0×) | ✅ |
+| Msg rate (Linux, not pinned) | 3.76M/s sustained, full dispatch | Above CycloneDDS raw estimate (~1–3M) | ✅ |
+| Stability at T=0 (bare TTY, not pinned) | Stable P99=9.7 μs | Only stable framework of 4 tested | ✅ |
+| Payload sensitivity (bare TTY, not pinned) | +1.4 μs over 20× range | NanoMsg +1.3 μs over 4× range | ✅ |
 | Full service framework | Yes | No TCP competitor provides this | ✅ |
 | Device-to-device native | Yes | TCP, zero rewrite across topologies | ✅ |
 
@@ -556,15 +533,13 @@ subsequent incidents due to non-obvious fix patterns).
 
 | Platform | bc OWT P50 | pp RTT P50 | Msg/s | Data rate | Best suited for |
 |----------|-----------|-----------|-------|-----------|----------------|
-| **Linux** (i7-13700H, DDR4, `Performance` mode, bare TTY, pinned cores) | **~9.9 μs** | **~19.6 μs** | \~2.0M sustained / **~2.5M peak** (unpinned) | \~6.0–6.5 GB/s sustained / **~8.0 GB/s peak** (unpinned) | Lowest latency; highest peak throughput of the three platforms |
-| **macOS M3 Pro** (LPDDR5, unpinned) | ~31 μs | ~63 μs | **~2.5M** | **~6.7–7.0 GB/s** | Best P99 consistency + highest confirmed *sustained* throughput |
-| **Windows 11** (i7-13700H, DDR4, unpinned) | ~40 μs | ~83 μs | ~1.1M sustained / ~2.8M peak | ~2.5 GB/s sustained / ~3.0 GB/s peak | Windows-native production |
+| **Linux** (i7-13700H, DDR5-5200, `Performance` mode, bare TTY, unpinned) | **~7.6 μs** | **~15.0 μs** | **~3.8M sustained / ~5.0M peak** | \~5.9 GB/s sustained / **~8.3 GB/s peak** | Lowest latency; highest message rate and peak data rate of the three platforms |
+| **macOS M3 Pro** (LPDDR5, unpinned) | ~31 μs | ~63 μs | ~2.5M | **~7.0–7.3 GB/s** | Best P99 consistency + highest *sustained* data rate |
+| **Windows 11** (i7-13700H, DDR5-5200, unpinned, default settings) | ~27.1 μs | ~54.3 μs | ~2.4M sustained / ~3.7M peak | ~2.4 GB/s sustained / ~3.2 GB/s peak | Windows-native production |
 
-Linux: **~4.1× lower** P50 latency than macOS, **~4.1× lower** than Windows on the same hardware (bc64 OWT, bare-TTY-pinned vs. unpinned).
-macOS M3: **~1.25× higher sustained throughput** than Linux, **best P99 predictability** of all platforms.
-Latency and throughput figures use different measurement configurations – see Section 1.2.
-Earlier `gnome-terminal` dataset reads ~0.9–1.4 μs higher on Linux; not pinning cores at all
-adds a further ~2–4 μs on top of either dataset.
+Linux: **~4.1× lower** P50 latency than macOS, **~3.6× lower** than Windows on the same hardware (bc64 OWT, all unpinned).
+macOS M3: **~1.2× higher sustained data rate** than Linux, **best P99 predictability** of all platforms.
+Linux latency and throughput figures come from the same configuration – see Section 1.2.
 
 ---
 
@@ -589,6 +564,6 @@ adds a further ~2–4 μs on top of either dataset.
 | CycloneDDS `ping.log` (eclipse-cyclonedds/cyclonedds, assets branch, 2019-07-30) | **Checked and not used** – confirmed cross-machine via the directory's own `config.txt` ("2 identical machines", real GbE + switch), not loopback. |
 | gRPC C++ UDS ~116 μs | [F. Werner, MPI-HD, 2021](https://www.mpi-hd.mpg.de/personalhomes/fwerner/research/2021/09/grpc-for-ipc/) |
 | ROS2 | arxiv:2201.00393 (ros2_tracing) |
-| areg-sdk all measurements | July 2026 (Linux latency, current reference) / June 2026 (Win/macOS latency, Linux `gnome-terminal` secondary dataset, throughput) – i7-13700H DDR4 (Win/Linux, Linux in `Performance` power mode, latency figures pinned via `taskset` from a bare TTY session), MacBook Pro M3 Pro LPDDR5 – [raw latency CSV, current](./areg-latency-benchmark-20260705.csv) · [raw latency output, earlier round](./areg-latency-benchmark-20260629.txt) |
+| areg-sdk all measurements | December 2026 (Linux latency, data rate and message rate: `Performance` power mode, bare TTY, cores not pinned; Windows latency, data rate and message rate, default settings) / June 2026 (macOS latency and throughput) – i7-13700H DDR5-5200 (Win/Linux), MacBook Pro M3 Pro LPDDR5 – [raw Linux latency CSV](./areg-latency-benchmark-linux-20261207.csv) · [raw Linux data-rate CSV](./areg-datarate-benchmark-linux-20261207.csv) · [raw Linux message-rate CSV](./areg-msgrate-benchmark-linux-20261207.csv) · [raw Windows latency CSV](./areg-latency-benchmark-win-20261207.csv) · [raw Windows data-rate CSV](./areg-datarate-benchmark-win-20261207.csv) · [raw Windows message-rate CSV](./areg-msgrate-benchmark-win-20261207.csv) |
 
 *Compiled June–July 2026. All same-machine loopback. areg-sdk: Release, AREG_LOGGING=OFF.*

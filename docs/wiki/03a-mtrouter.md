@@ -47,8 +47,10 @@ cd areg-sdk
 ```
 Areg Multi-target Message Router console application ...
 ---------------------------------------------------------------------------------------------
-Send data with the rate:    0.00  Bytes / sec.
-Recv data with the rate:    0.00  Bytes / sec.
+ Send data rate ...:      0.00  B / sec.
+ Recv data rate ...:      0.00  B / sec.
+ Send messages ....:         0 msgs/sec
+ Recv messages ....:         0 msgs/sec
 
 Type '-q' or '--quit' to quit the application ...:
 ```
@@ -57,8 +59,10 @@ Type '-q' or '--quit' to quit the application ...:
 ```
 Areg Multi-target Message Router console application ...
 ---------------------------------------------------------------------------------------------
-Send data with the rate:    0.00  Bytes / sec.
-Recv data with the rate:    0.00  Bytes / sec.
+ Send data rate ...:      0.00  B / sec.
+ Recv data rate ...:      0.00  B / sec.
+ Send messages ....:         0 msgs/sec
+ Recv messages ....:         0 msgs/sec
 
 Type '-q' or '--quit' to quit the application ...:
 
@@ -266,8 +270,10 @@ cmake --install ./build --prefix /opt/areg
 ```
 Areg Multi-target Message Router console application ...
 ---------------------------------------------------------------------------------------------
-Send data with the rate:    0.00  Bytes / sec.
-Recv data with the rate:    0.00  Bytes / sec.
+ Send data rate ...:      0.00  B / sec.
+ Recv data rate ...:      0.00  B / sec.
+ Send messages ....:         0 msgs/sec
+ Recv messages ....:         0 msgs/sec
 
 Type '-q' or '--quit' to quit the application ...:
 ```
@@ -294,8 +300,10 @@ Type `--instances` or `-n`:
 ```
 Areg Multi-target Message Router console application ...
 ---------------------------------------------------------------------------------------------
-Send data with the rate:    0.00  Bytes / sec.
-Recv data with the rate:    0.00  Bytes / sec.
+ Send data rate ...:      0.00  B / sec.
+ Recv data rate ...:      0.00  B / sec.
+ Send messages ....:         0 msgs/sec
+ Recv messages ....:         0 msgs/sec
 
 Type '-q' or '--quit' to quit the application ...:
 
@@ -317,8 +325,10 @@ Type `--verbose` or `-v`:
 
 **When verbose ON (default):**
 ```
-Send data with the rate:    1.23  Bytes / sec.
-Recv data with the rate:    0.87  Bytes / sec.
+ Send data rate ...:      1.23 KB / sec.
+ Recv data rate ...:      0.87 KB / sec.
+ Send messages ....:        12 msgs/sec
+ Recv messages ....:         9 msgs/sec
 ```
 
 **When verbose OFF (silent):**

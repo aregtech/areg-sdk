@@ -86,17 +86,17 @@ _LOCLATENCY = re.compile(
     r'(same|cross)\s*\|\s*(\w+)\s*\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*(\d+)\s*\|'
     + r'\s*([0-9.]+)\s*\|' * 9 + r'\s*([0-9.]+)')
 
-# The unit names come from areg::STR_ONE_BYTE and friends in CommonDefs.hpp, which are
-# SINGULAR ("Byte", "KByte", "MByte", "GByte"). The plural and short spellings are accepted
-# too so that a change there cannot silently reduce a GByte/sec reading to a Byte/sec one.
+# The unit symbols come from areg::STR_ONE_BYTE and friends in CommonDefs.hpp: "B", "KB",
+# "MB", "GB", decimal units of 1000. The long spellings are accepted too, so that a reading
+# in another spelling is not taken as bytes.
 _UNITS = {}
-for _index, _names in enumerate((('Byte', 'Bytes', 'B', 'byte', 'bytes'),
-                                 ('KByte', 'KBytes', 'KB', 'Kb'),
-                                 ('MByte', 'MBytes', 'MB', 'Mb'),
-                                 ('GByte', 'GBytes', 'GB', 'Gb'),
-                                 ('TByte', 'TBytes', 'TB'))):
+for _index, _names in enumerate((('B', 'Byte', 'Bytes', 'byte', 'bytes'),
+                                 ('KB', 'KByte', 'KBytes', 'Kb'),
+                                 ('MB', 'MByte', 'MBytes', 'Mb'),
+                                 ('GB', 'GByte', 'GBytes', 'Gb'),
+                                 ('TB', 'TByte', 'TBytes'))):
     for _name in _names:
-        _UNITS[_name] = 1024.0 ** _index
+        _UNITS[_name] = 1000.0 ** _index
 
 
 # 35_loglatency, one line from each side:
@@ -126,8 +126,8 @@ def _as_bytes_per_sec(value, unit):
 
 def human_rate(bytes_per_sec):
     """Formats a byte rate the way the examples do, so the two can be compared by eye."""
-    step = 1024.0
-    for unit in ('Bytes', 'KB', 'MB', 'GB', 'TB'):
+    step = 1000.0
+    for unit in ('B', 'KB', 'MB', 'GB', 'TB'):
         if bytes_per_sec < step or unit == 'TB':
             return '%.2f %s/sec' % (bytes_per_sec, unit)
         bytes_per_sec /= step

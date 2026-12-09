@@ -294,15 +294,20 @@ AREG_API_IMPL TIME64 areg::system_time_now() noexcept
 AREG_API_IMPL areg::DataLiteral areg::conv_data_size( uint64_t dataSize )
 {
     areg::DataLiteral result{ static_cast<double>(dataSize), areg::STR_ONE_BYTE};
-    if ( dataSize >= areg::ONE_MEGABYTE )
+    if ( dataSize >= areg::ONE_GB )
     {
-        result.first = static_cast<double>(dataSize) / areg::ONE_MEGABYTE;
-        result.second = areg::STR_ONE_MEGABYTE;
+        result.first = static_cast<double>(dataSize) / areg::ONE_GB;
+        result.second = areg::STR_ONE_GB;
     }
-    else if ( dataSize >= areg::ONE_KILOBYTE )
+    else if ( dataSize >= areg::ONE_MB )
     {
-        result.first = static_cast<double>(dataSize) / areg::ONE_KILOBYTE;
-        result.second = areg::STR_ONE_KILOBYTE;
+        result.first = static_cast<double>(dataSize) / areg::ONE_MB;
+        result.second = areg::STR_ONE_MB;
+    }
+    else if ( dataSize >= areg::ONE_KB )
+    {
+        result.first = static_cast<double>(dataSize) / areg::ONE_KB;
+        result.second = areg::STR_ONE_KB;
     }
 
     return result;
