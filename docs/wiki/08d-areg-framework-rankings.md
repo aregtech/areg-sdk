@@ -55,24 +55,28 @@ the median of 10 runs. Full method:
 
 ## 2. Framework Classification
 
-| Framework | Primary transport | Scope | Device-to-device | Language |
-|-----------|-----------------|-------|-----------------|----------|
-| Chronicle Queue | SHM / mmap | 🏗️ Persisted queue | ❌ same cluster | Java |
-| Aeron IPC | SHM | 🏗️ Raw transport | ❌ same machine | Java/C++ |
-| CycloneDDS | UDP / SHM | ⚙️ Full DDS | ✅ | C |
-| Zenoh P2P | SHM / UDP | 🏗️ Raw pub-sub | ✅ | Rust/C |
-| Aeron UDP ¹ | UDP | 🏗️ Raw transport | ✅ | Java/C++ |
-| FastDDS ² | UDP / SHM / TCP | ⚙️ Full DDS | ✅ | C++ |
-| **areg-sdk** | **TCP** | **⚙️ Full RPC/IPC** | **✅** | **C++** |
-| NanoMsg IPC | Unix socket | 🏗️ Raw | ❌ same machine | C |
-| Zenoh brokered | UDP | 🏗️ Raw pub-sub, through router | ✅ | Rust/C |
-| ZMQ IPC | Unix socket | 🏗️ Raw | ❌ same machine | C++ |
-| NanoMsg TCP | TCP | 🏗️ Raw | ✅ | C |
-| MQTT | TCP | ⚙️ Pub-sub broker | ✅ | Multi |
-| ZMQ TCP | TCP | 🏗️ Raw | ✅ | C++ |
-| NNG TCP | TCP | 🏗️ Raw | ✅ | C |
-| gRPC | TCP / HTTP2 | ⚙️ Full RPC | ✅ | Multi |
-| ROS2 | UDP DDS | ⚙️ Full middleware | ✅ | Multi |
+| Framework | Primary transport | Scope | Broker / router in path | Device-to-device | Language |
+|-----------|-----------------|-------|-------------------------|-----------------|----------|
+| **areg-sdk** | **TCP** | **⚙️ Full RPC/IPC** | **`mtrouter`** | **✅** | **C++** |
+| gRPC | TCP / HTTP2 | ⚙️ Full RPC | – | ✅ | Multi |
+| MQTT | TCP | ⚙️ Pub-sub | broker | ✅ | Multi |
+| CycloneDDS | UDP / SHM | ⚙️ Full DDS | – | ✅ | C |
+| FastDDS ² | UDP / SHM / TCP | ⚙️ Full DDS | – | ✅ | C++ |
+| ROS2 | UDP DDS | ⚙️ Full middleware | – | ✅ | Multi |
+| ZMQ TCP | TCP | 🏗️ Raw | – | ✅ | C++ |
+| NanoMsg TCP | TCP | 🏗️ Raw | – | ✅ | C |
+| NNG TCP | TCP | 🏗️ Raw | – | ✅ | C |
+| Zenoh P2P | SHM / UDP | 🏗️ Raw pub-sub | – | ✅ | Rust/C |
+| Zenoh brokered | UDP | 🏗️ Raw pub-sub | Zenoh router | ✅ | Rust/C |
+| Aeron UDP ¹ | UDP | 🏗️ Raw transport | – | ✅ | Java/C++ |
+| Aeron IPC | SHM | 🏗️ Raw transport | – | ❌ same machine | Java/C++ |
+| Chronicle Queue | SHM / mmap | 🏗️ Persisted queue | – | ❌ same cluster | Java |
+| ZMQ IPC | Unix socket | 🏗️ Raw | – | ❌ same machine | C++ |
+| NanoMsg IPC | Unix socket | 🏗️ Raw | – | ❌ same machine | C |
+
+Row order: areg-sdk, then the other ⚙️ service frameworks, then 🏗️ raw transports over TCP
+(the transport areg-sdk uses), then 🏗️ raw transports over other links, device-to-device first.
+The order is not a ranking; the rankings are in §3 to §6.
 
 🏗️ = socket-to-socket (raw transport, no service dispatch)
 ⚙️ = API-to-API (full service framework: routing, dispatch, method/callback delivery)
