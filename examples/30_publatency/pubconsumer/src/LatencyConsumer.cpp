@@ -32,6 +32,19 @@ namespace
 {
     //!< Set when a headless run ends badly. Read by main() to pick the exit code.
     std::atomic_bool _theFailed{ false };
+
+    //!< Every mode in the order `-m=all` runs them: one-way first, then the round trips.
+    constexpr Latency::LatencyMode ALL_MODES[LATENCY_MODE_COUNT]
+    {
+          Latency::LatencyMode::Broadcast0,   Latency::LatencyMode::Broadcast8,    Latency::LatencyMode::Broadcast16
+        , Latency::LatencyMode::Broadcast32,  Latency::LatencyMode::Broadcast64,   Latency::LatencyMode::Broadcast128
+        , Latency::LatencyMode::Broadcast256, Latency::LatencyMode::Broadcast512,  Latency::LatencyMode::Broadcast1024
+        , Latency::LatencyMode::Broadcast4096, Latency::LatencyMode::Broadcast65536
+        , Latency::LatencyMode::Request0,     Latency::LatencyMode::Request8,      Latency::LatencyMode::Request16
+        , Latency::LatencyMode::Request32,    Latency::LatencyMode::Request64,     Latency::LatencyMode::Request128
+        , Latency::LatencyMode::Request256,   Latency::LatencyMode::Request512,    Latency::LatencyMode::Request1024
+        , Latency::LatencyMode::Request4096,  Latency::LatencyMode::Request65536
+    };
 }
 
 bool LatencyConsumer::has_failed() noexcept
@@ -71,6 +84,10 @@ LatencyConsumer::LatencyConsumer(const areg::ComponentEntry & entry, areg::Compo
     , mPacingIntervalNs( 0u )
     , mPauseMs      ( DEFAULT_PAUSE_MS )
     , mBatchRunsLeft( 0u )
+    , mRunsPerMode  ( 1u )
+    , mModeList     { }
+    , mModeCount    ( 0u )
+    , mModeNext     ( 0u )
     , mFileMode     ( FileMode::Off )
     , mRawEnabled   ( false )
     , mLabel        (       )
@@ -116,6 +133,9 @@ void LatencyConsumer::startup_component(areg::ComponentThread & /* comThread */)
     mPacingIntervalNs = 0u;
     mPauseMs       = DEFAULT_PAUSE_MS;
     mBatchRunsLeft = 0u;
+    mRunsPerMode   = 1u;
+    mModeCount     = 0u;
+    mModeNext      = 0u;
     mTotalRuns      = 0u;
     mSamples.clear();
     mRunMin         = INT64_MAX;
@@ -508,7 +528,7 @@ bool LatencyConsumer::_parse_command(const areg::String & line, CmdData & data)
         , { "-h", "help",   static_cast<int32_t>(ConsumerCmd::Help),     areg::ext::OptionParser::NO_DATA,          {}, {}, {} }
         , { "-s", "start",  static_cast<int32_t>(ConsumerCmd::Start),    areg::ext::OptionParser::FREESTYLE_DATA,   {}, {}, {} }
         , { "-p", "stop",   static_cast<int32_t>(ConsumerCmd::Stop),     areg::ext::OptionParser::FREESTYLE_DATA,   {}, {}, {} }
-        , { "-m", "mode",   static_cast<int32_t>(ConsumerCmd::Mode),     areg::ext::OptionParser::STRING_IN_RANGE,  {}, {}, { "pp0", "pp8", "pp16", "pp32", "pp64", "pp128", "pp256", "pp512", "pp1024", "pp4096", "pp65536", "bc0", "bc8", "bc16", "bc32", "bc64", "bc128", "bc256", "bc512", "bc1024", "bc4096", "bc65536" } }
+        , { "-m", "mode",   static_cast<int32_t>(ConsumerCmd::Mode),     areg::ext::OptionParser::STRING_NO_RANGE,  {}, {}, {} }
         , { "-c", "count",  static_cast<int32_t>(ConsumerCmd::Count),    areg::ext::OptionParser::INTEGER_NO_RANGE, {}, {}, {} }
         , { "-w", "warmup", static_cast<int32_t>(ConsumerCmd::Warmup),   areg::ext::OptionParser::INTEGER_NO_RANGE, {}, {}, {} }
         , { "-d", "dur",    static_cast<int32_t>(ConsumerCmd::Duration), areg::ext::OptionParser::INTEGER_NO_RANGE, {}, {}, {} }
@@ -589,20 +609,17 @@ bool LatencyConsumer::_parse_command(const areg::String & line, CmdData & data)
                 break;
 
             case ConsumerCmd::Mode:
-                if (!opt.inString.empty())
+                data.mode_count = 0u;
+                for (uint32_t j = 0u; j < static_cast<uint32_t>(opt.inString.size()); ++j)
                 {
-                    areg::String lc(opt.inString[0]);
-                    lc.make_lower();
-                    data.mode = Latency::string_as_mode(lc);
-                    if (data.mode == Latency::LatencyMode::Undefined)
+                    if (_parse_modes(opt.inString[j], data) == false)
                         data.error = true;
-                    else
-                        data.set_mode = true;
                 }
-                else
-                {
+
+                if (data.mode_count == 0u)
                     data.error = true;
-                }
+                else
+                    data.set_mode = true;
                 break;
 
             case ConsumerCmd::Count:
@@ -695,6 +712,61 @@ bool LatencyConsumer::_parse_command(const areg::String & line, CmdData & data)
         || data.start || data.stop || data.set_mode || data.set_count
         || data.set_warmup || data.set_duration || data.set_pause
         || data.set_file || data.set_raw || data.set_label || data.error;
+}
+
+bool LatencyConsumer::_parse_modes(const areg::String & value, CmdData & out)
+{
+    areg::String list(value);
+    list.make_lower();
+    std::string_view rest{ list.as_string(), static_cast<size_t>(list.length()) };
+    while (rest.empty() == false)
+    {
+        const size_t comma{ rest.find(',') };
+        areg::String name(rest.substr(0u, comma));
+        rest = (comma == std::string_view::npos) ? std::string_view{ } : rest.substr(comma + 1u);
+        name.trim_all();
+        if (name.is_empty())
+            continue;
+
+        if (name == "all")
+        {
+            if (out.mode_count + LATENCY_MODE_COUNT > LATENCY_MODE_COUNT)
+                return false;
+
+            for (Latency::LatencyMode mode : ALL_MODES)
+                out.modes[out.mode_count ++] = mode;
+            continue;
+        }
+
+        const Latency::LatencyMode mode{ Latency::string_as_mode(name) };
+        if ((mode == Latency::LatencyMode::Undefined) || (out.mode_count >= LATENCY_MODE_COUNT))
+            return false;
+
+        out.modes[out.mode_count ++] = mode;
+    }
+
+    return true;
+}
+
+bool LatencyConsumer::_start_next_mode()
+{
+    if (mModeNext >= mModeCount)
+        return false;
+
+    mMode           = mModeList[mModeNext ++];
+    mBatchRunsLeft  = mRunsPerMode;
+    mLiveBatchSize.store(mRunsPerMode, std::memory_order_relaxed);
+    if ((mFileMode == FileMode::PerMode) && (_apply_file_settings() == false))
+    {
+        if (mHeadless)
+            _theFailed.store(true, std::memory_order_relaxed);
+
+        _cancel_batch();
+        return false;
+    }
+
+    _update_settings();
+    return true;
 }
 
 void LatencyConsumer::_run_headless_watchdog()
@@ -800,7 +872,15 @@ void LatencyConsumer::_on_cmd_event(const CmdData & data)
         return;
     }
 
-    if (data.set_mode)     mMode        = data.mode;
+    if (data.set_mode)
+    {
+        for (uint32_t i = 0u; i < data.mode_count; ++i)
+            mModeList[i] = data.modes[i];
+
+        mModeCount  = data.mode_count;
+        mModeNext   = mModeCount;
+        mMode       = mModeList[0];
+    }
 
     // The run regime is chosen from the bounds present on THIS command line:
     //   -c and -d together (both > 0) -> Paced:      send -c messages spread across -d ms.
@@ -894,8 +974,21 @@ void LatencyConsumer::_on_cmd_event(const CmdData & data)
     {
         _cancel_batch();
         const uint32_t runs = (data.start_runs > 0u) ? data.start_runs : 1u;
+        mRunsPerMode   = runs;
         mBatchRunsLeft = runs - 1u;
         mLiveBatchSize.store(runs, std::memory_order_relaxed);
+        if ((mModeCount > 1u) && (mMode != mModeList[0]))
+        {
+            mMode = mModeList[0];
+            if ((mFileMode == FileMode::PerMode) && (_apply_file_settings() == false) && mHeadless)
+            {
+                _theFailed.store(true, std::memory_order_relaxed);
+                _quit_all();
+                return;
+            }
+        }
+
+        mModeNext = (mModeCount > 1u) ? 1u : mModeCount;
         if (_start_test() == false)
         {
             mBatchRunsLeft = 0u;
@@ -1029,10 +1122,12 @@ void LatencyConsumer::_print_usage() const
            "The command is exactly the text that would be typed into the console:\n"
            "  -m=<mode>     pp0 pp8 pp16 pp32 pp64 pp128 pp256 pp512 pp1024 pp4096 pp65536\n"
            "                bc0 bc8 bc16 bc32 bc64 bc128 bc256 bc512 bc1024 bc4096 bc65536\n"
+           "  -m=<m1,m2>    several modes, run one after another in this session\n"
+           "  -m=all        every mode, the one-way modes first\n"
            "  -c=<number>   measured messages per run\n"
            "  -w=<number>   messages sent before measuring starts\n"
            "  -d=<ms>       run for this many milliseconds instead of a message count\n"
-           "  -s[=<runs>]   start; with a number, run that many times in a row\n"
+           "  -s[=<runs>]   start; with a number, run that many times in a row, for every mode\n"
            "  -p=<ms>       pause between the runs of a batch\n"
            "  -f            append the result of every run to <date>-latency.csv\n"
            "  -f=<name>     append the results to <name>.csv\n"
@@ -1047,7 +1142,8 @@ void LatencyConsumer::_print_usage() const
            "\n"
            "Example:\n"
            "  30_pubprovider -n &\n"
-           "  30_pubconsumer -m=pp64 -c=20000 -w=2000 -s=3 -f\n");
+           "  30_pubconsumer -m=pp64 -c=20000 -w=2000 -s=3 -f\n"
+           "  30_pubconsumer -m=all -c=5000 -w=1000 -s=10 -f   (as published: every mode, one session)\n");
 }
 
 void LatencyConsumer::_print_result(const ResultEntry & r) const
@@ -1064,6 +1160,7 @@ void LatencyConsumer::_print_result(const ResultEntry & r) const
 void LatencyConsumer::_cancel_batch()
 {
     mBatchRunsLeft = 0u;
+    mModeNext      = mModeCount;
     mBatchTimer.stop_timer();
 }
 
@@ -1185,15 +1282,17 @@ void LatencyConsumer::_record_sample(uint64_t t1, uint64_t t2, uint64_t t4)
 
     if (test_done)
     {
+        // Stop goes out first: with no pause, _finish_test() already starts the next run.
+        const bool last_run{ (mBatchRunsLeft == 0u) && (mModeNext >= mModeCount) };
         mTestRunning = false;
-        _finish_test();
-
         if (is_connected())
             request_start_mode(Latency::LatencyMode::Stop, 0u, 0u, 0u);
 
-        // Headless has nobody to type the next command, so the last run of the batch ends
+        _finish_test();
+
+        // Headless has nobody to type the next command, so the last run of the last mode ends
         // the whole benchmark, this application and the provider with it.
-        if (mHeadless && (mBatchRunsLeft == 0u))
+        if (mHeadless && (last_run || has_failed()))
             _quit_all();
     }
     else if (mStopMode == StopMode::Paced)
@@ -1306,6 +1405,9 @@ void LatencyConsumer::_finish_test()
         _write_result(r);
     if (mSamplesFile.is_opened())
         _write_samples(r);
+
+    if (mBatchRunsLeft == 0u)
+        _start_next_mode();
 
     if (mBatchRunsLeft > 0u)
     {

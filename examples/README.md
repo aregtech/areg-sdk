@@ -133,7 +133,7 @@ On Windows call `python` or `py`. Every option has a default, so pass only the o
 | Scenario | Word | Starts | One step |
 |:--------:|------|--------|----------|
 | `23` | `rate` | `mtrouter`, `23_pubclient -n`, `23_pubservice -n -d` | One setting of the provider; the series lowers the asked rate step by step |
-| `30` | `latency` | `mtrouter`, `30_pubprovider -n`, `30_pubconsumer` | One mode, with fresh processes |
+| `30` | `latency` | `mtrouter`, `30_pubprovider -n`, `30_pubconsumer` | Every mode in one session, processes started once |
 | `31` | `local` | `31_loclatency` | One topology, every mode |
 | `35` | `logging` | `logcollector`, `35_logsink`, N × `35_logsource` | One number of sources writing at the same time |
 

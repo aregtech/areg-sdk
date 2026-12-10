@@ -203,10 +203,11 @@ it is the more accurate way, and it ends by itself.
 ./30_pubprovider.elf -n &
 ```
 
-**3. Run the consumer** with one mode per call, and save what it prints:
+**3. Run the consumer** with one mode, a list of modes or `-m=all`, and save what it prints:
 
 ```bash
 ./30_pubconsumer.elf -m=pp64 -c=10000 -w=1000 -s=8 > pp64.txt
+./30_pubconsumer.elf -m=pp64,bc64 -c=10000 -w=1000 -s=8 > both.txt   # provider started again
 ```
 
 It prints one line per run and then quits, together with the provider. It ends with exit code `0`
@@ -217,19 +218,19 @@ run 1   mode pp64    samples 10000   min   151.923 p50   160.295 p95   208.798 p
 ```
 
 `min` to `mean` are in microseconds, `dur` is the measured time of the run, and `rate` is in messages
-per second. For the next mode, start the provider again and run the consumer with the new `-m`.
+per second. A list of modes runs `-s` runs of every mode, one after another, in the same session.
+The consumer quits after the last run of the last mode.
 
 **4. Keep the results in a file (optional).** Add `-f` to the consumer's command line. Every run
-is appended as one line to `<YYYYmmdd>-latency.csv`, so calling the consumer once per mode collects
-all modes of the day in one file:
+is appended as one line to `<YYYYmmdd>-latency.csv`; with `-f=auto` every mode gets its own file:
 
 ```bash
-./30_pubconsumer.elf -m=pp64 -c=10000 -w=1000 -s=8 -f
-./30_pubconsumer.elf -m=bc64 -c=10000 -w=1000 -s=8 -f    # provider started again; appended to the same file
+./30_pubconsumer.elf -m=all -c=5000 -w=1000 -s=10 -f        # every mode, one file
+./30_pubconsumer.elf -m=all -c=5000 -w=1000 -s=10 -f=auto   # every mode, one file per mode
 ```
 
-**For numbers that can be compared:** use the same `-c` and `-w` on both sides, restart all three
-processes before changing the mode, and never compare a headless number with a console number.
+**For numbers that can be compared:** use the same `-c` and `-w` on both sides, run every mode in one
+session with `-m=all` or a list, and never compare a headless number with a console number.
 Published figures follow the [Benchmark Measurement Rules](../../docs/wiki/08g-benchmark-measurement-rules.md).
 
 ### Saving the Results
@@ -268,8 +269,8 @@ belongs to the run of the result file with the same `run` and `timestamp`.
 
 ### Running All Modes with the Script
 
-`run-benchmarks.py` runs every mode with fresh processes and reports the median of the runs per
-mode next to the published figures. Start it in the `bin/` directory:
+`run-benchmarks.py` starts the three processes once, runs every mode in that session and reports
+the median of the runs per mode next to the published figures. Start it in the `bin/` directory:
 
 ```bash
 python3 <areg-sdk>/tools/intern/run-benchmarks.py 30                          # all 22 modes
@@ -318,6 +319,8 @@ is measured in every RTT sample.
 | Command        | Values           | Description                                              |
 |:---------------|:-----------------|:---------------------------------------------------------|
 | `-m=<mode>`    | See modes below  | Test mode: ping-pong or broadcast, with payload size     |
+| `-m=<m1,m2>`   | Modes, comma list | Several modes, measured one after another in one session; `-s=N` runs each `N` times |
+| `-m=all`       |                  | Every mode, one-way modes first, in one session          |
 | `-c=<N>`       | > 0              | Sample count. Alone: **count-bounded** run (collect exactly `N` samples at max rate). With `-d`: paced run of `N` messages |
 | `-d=<ms>`      | > 0              | Duration in **milliseconds**. Alone: **duration-bounded** run (max rate for `N` ms). With `-c`: **paced** run -- `-c` messages spread across `N` ms (target rate = `-c`/`N` msg/ms, best-effort) |
 | `-w=<N>`       | >= 0             | Warmup count -- excluded from statistics                 |
@@ -353,8 +356,8 @@ is measured in every RTT sample.
 
 ## Benchmark Results
 
-> Test configuration: `count=5000 warmup=1000`, 10 runs per mode, `mtrouter`, provider and
-> consumer started fresh for every mode. Each value is the median of the 10 runs.
+> Test configuration: `count=5000 warmup=1000`, 10 runs per mode, all modes in one session
+> without restarting `mtrouter`, provider and consumer. Each value is the median of the 10 runs.
 > Values in **μs** (microseconds). Build: `Release`, `AREG_LOGGING=OFF`.
 > How every figure is measured: [Benchmark Measurement Rules](../../docs/wiki/08g-benchmark-measurement-rules.md).
 >

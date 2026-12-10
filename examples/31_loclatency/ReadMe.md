@@ -164,8 +164,11 @@ Code `2` exists so that an unattended script always ends instead of waiting for 
 ```
  topo  | mode     | bytes | rep |  samples |     min |     p50 |     p90 |     p99 |     p99.9 |       max |    mean |  stddev |   in-leg |      msg/s
  ------+----------+-------+-----+----------+---------+---------+---------+---------+-----------+-----------+---------+---------+----------+-----------
- same  | bc0      |     0 |   1 |    20000 |   0.395 |   0.409 |   0.417 |   0.477 |     1.470 |    14.536 |   0.417 |   0.213 |    0.000 |    1226302
+ same  | bc0      |     0 |   2 |     5000 |   0.153 |   0.159 |   0.163 |   0.178 |     0.193 |     0.219 |   0.160 |   0.004 |    0.000 |    3514879
 ```
+
+The row above is repeat 2 of `-t=same -m=all -c=5000 -w=1000 -r=10`, from the run behind the
+[Benchmark Results](#benchmark-results) (Linux, December 2026).
 
 All times are **microseconds**.
 
@@ -187,8 +190,8 @@ small share, so subtract it when you compare very small numbers.
 ## Things to keep in mind when you compare numbers
 
 1. **Never compare numbers from different machines, and never from a virtual machine.**
-   Under WSL2 a thread wake-up costs many times what it costs on the same machine booted
-   natively. The `same` topology, which has no wake-up at all, is barely affected; the
+   In a virtual machine a thread wake-up costs many times what it costs on the same machine
+   booted natively. The `same` topology, which has no wake-up at all, is barely affected; the
    `cross` topology is affected a lot. Comparing the two across environments is
    meaningless.
 
@@ -204,6 +207,48 @@ small share, so subtract it when you compare very small numbers.
 4. **Use the same `--count` on both sides of a comparison.** The memory allocator of the
    process is asked to give memory back to the system after every 100000 dispatched
    events. A run that crosses this border and a run that does not are not comparable.
+
+## Benchmark Results
+
+> Source: [areg-sdk Performance Benchmarks §6](../../docs/wiki/08b-areg-sdk-performance-benchmarks.md#6-latency-inside-one-process-31_loclatency).
+> How every figure is measured: [Benchmark Measurement Rules](../../docs/wiki/08g-benchmark-measurement-rules.md).
+> Raw data: [areg-local-benchmark-linux-20261210.csv](../../docs/wiki/areg-local-benchmark-linux-20261210.csv).
+
+### Linux – Ubuntu 26.04, Intel i7-13700H (mobile), 32 GB DDR5-5200
+
+> Measured on 10 December 2026, **Performance** power mode, from a text console, cores not
+> pinned. `-c=5000 -w=1000 -r=10`; each value is the median of the 10 repeats, in **μs**.
+
+| Mode    | Payload  | Same Min | Same P50 | Same P99 | Cross Min | Cross P50 | Cross P99 |
+|---------|----------|----------|----------|----------|-----------|-----------|-----------|
+| bc0     | 0 B      | 0.15     | 0.16     | 0.18     | 1.31      | 1.53      | 1.78      |
+| bc8     | 8 B      | 0.16     | 0.17     | 0.18     | 1.29      | 1.53      | 1.77      |
+| bc16    | 16 B     | 0.16     | 0.17     | 0.19     | 1.32      | 1.53      | 1.79      |
+| bc32    | 32 B     | 0.17     | 0.18     | 0.20     | 1.34      | 1.54      | 2.00      |
+| bc64    | 64 B     | 0.19     | 0.20     | 0.22     | 1.37      | 1.56      | 1.83      |
+| bc128   | 128 B    | 0.21     | 0.22     | 0.24     | 1.40      | 1.61      | 2.11      |
+| bc256   | 256 B    | 0.26     | 0.27     | 0.29     | 1.48      | 1.73      | 2.10      |
+| bc512   | 512 B    | 0.36     | 0.38     | 0.41     | 1.56      | 1.82      | 2.30      |
+| bc1024  | 1 024 B  | 0.29     | 0.31     | 0.33     | 1.53      | 1.76      | 2.24      |
+| bc4096  | 4 096 B  | 0.33     | 0.35     | 0.38     | 1.92      | 2.19      | 2.77      |
+| bc65536 | 65 536 B | 2.17     | 2.22     | 2.31     | 5.62      | 6.75      | 8.88      |
+| pp0     | 0 B      | 0.33     | 0.34     | 0.36     | 2.76      | 3.05      | 3.88      |
+| pp8     | 8 B      | 0.33     | 0.34     | 0.37     | 2.77      | 3.02      | 4.12      |
+| pp16    | 16 B     | 0.34     | 0.35     | 0.38     | 2.77      | 3.03      | 4.26      |
+| pp32    | 32 B     | 0.37     | 0.38     | 0.41     | 2.73      | 3.05      | 3.90      |
+| pp64    | 64 B     | 0.41     | 0.42     | 0.45     | 2.79      | 3.10      | 3.95      |
+| pp128   | 128 B    | 0.45     | 0.47     | 0.49     | 2.83      | 3.20      | 4.04      |
+| pp256   | 256 B    | 0.56     | 0.59     | 0.63     | 2.91      | 3.32      | 4.35      |
+| pp512   | 512 B    | 0.80     | 0.83     | 0.89     | 3.11      | 3.50      | 4.41      |
+| pp1024  | 1 024 B  | 0.64     | 0.67     | 0.72     | 3.04      | 3.42      | 4.67      |
+| pp4096  | 4 096 B  | 0.77     | 0.80     | 0.87     | 3.85      | 4.18      | 5.39      |
+| pp65536 | 65 536 B | 5.35     | 5.47     | 6.48     | 11.56     | 13.88     | 17.09     |
+
+- **One thread wake-up costs ~1.4 μs:** `cross` minus `same`, for example bc0 P50 1.53 − 0.16 μs.
+- **Leaving the process costs ~6 μs one way:** the same `bc0` message takes 7.7 μs between two
+  processes ([example 30](../30_publatency/ReadMe.md)) against 1.53 μs between two threads.
+
+Windows and macOS: not measured yet.
 
 ## Running it as part of the test suite
 

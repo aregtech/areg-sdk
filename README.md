@@ -286,8 +286,8 @@ the transports go **socket to socket**, raw bytes over a direct connection (1 ho
 domain socket, 1 hop, takes ~116 µs median round trip, against Areg's ~15 µs through 4 hops
 ([MPI-HD, F. Werner](https://www.mpi-hd.mpg.de/personalhomes/fwerner/research/2021/09/grpc-for-ipc/), gRPC 1.40, EPYC 7402P).</sub>
 
-**Logging:** a log call takes 0.3-0.9 µs in the application; 300K logs/s from 6 applications reach a log observer over TCP
-and are saved to SQLite without loss, and 800K logs/s reach the observer (Windows 11). [Details](./docs/wiki/04f-logging-performance.md)
+**Logging:** a log call takes 0.2-0.9 µs in the application; 800K logs/s reach a log observer over TCP without loss, and
+500K logs/s on Linux, 300K on Windows 11, are saved to SQLite without loss (same laptop). [Details](./docs/wiki/04f-logging-performance.md)
 
 <a id="measure-your-machine"></a>
 ### Measure your machine

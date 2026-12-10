@@ -45,7 +45,7 @@ No cross-machine or real-network numbers appear anywhere in this document.
 | Artificial spacing | None – next message fires immediately on receipt; component thread idle during transit |
 | Queue depth | Pinned to 1 by construction (confirmed by source code analysis) |
 | Latency type | One-way (bc): provider embeds timestamp; consumer records delta. Same-machine clock. |
-| Sample count | 5000 per run, warmup=1000, 10 runs per mode; `mtrouter`, provider and consumer started fresh for every mode. Each value is the median of the 10 runs. |
+| Sample count | 5000 per run, warmup=1000, 10 runs per mode; all modes in one session, without restarting `mtrouter`, provider and consumer. Each value is the median of the 10 runs. |
 | Metrics | Min / P50 (median) / P95 / P99 / Mean |
 | Build | Release, AREG_LOGGING=OFF |
 | Framework scope | Full stack: serialize → TCP send → broker route → TCP send → dispatch → deserialize → method call |
@@ -371,7 +371,7 @@ NanoMsg comparison (T=1000 μs): 1 KB → 4 KB: +1.3 μs (+7%). areg: +1.0 μs (
 > benchmark with parallel channels, on the same Linux hardware and in the same configuration
 > (bare TTY, cores not pinned): **5.88 GB/s** and **3.76M msg/s** sustained, single seconds up to
 > **8.31 GB/s** and **4.99M msg/s** – see
-> [areg-sdk Performance Benchmarks §7.1](./08b-areg-sdk-performance-benchmarks.md#71-linux--ubuntu-2604-lts-performance-mode-i7-13700h-32-gb-ddr5-5200-bare-tty).
+> [areg-sdk Performance Benchmarks §8.1](./08b-areg-sdk-performance-benchmarks.md#81-linux--ubuntu-2604-lts-performance-mode-i7-13700h-32-gb-ddr5-5200-bare-tty).
 > Note: paper throughput is also bounded by a polling architecture (10 ms poll timeout) –
 > not representative of ZMQ/NNG's maximum throughput potential either.
 
@@ -478,7 +478,7 @@ The following claims are directly supported by measured data:
 |------|--------|
 | Competitor latency / IPC data | arXiv:2508.07934v1, CSV: github.com/hitachienergy/messaging-libraries-benchmark |
 | Competitor architecture | utils.c, source: github.com/hitachienergy/messaging-libraries-benchmark |
-| areg-sdk Linux latency | Measured December 2026, i7-13700H, 32 GB DDR5-5200, Ubuntu 26.04, `Performance` power mode, bare TTY, cores not pinned, processes started fresh for every mode, median of 10 runs – [raw CSV](./areg-latency-benchmark-linux-20261207.csv) |
+| areg-sdk Linux latency | Measured December 2026, i7-13700H, 32 GB DDR5-5200, Ubuntu 26.04, `Performance` power mode, bare TTY, cores not pinned, all modes in one session without restarting the processes, median of 10 runs – [raw CSV](./areg-latency-benchmark-linux-20261207.csv) |
 | areg-sdk Linux data rate | Measured December 2026, same machine and configuration, `23_pubdatarate` ~3 MB blocks, `-c=49` to `-c=70` – [raw CSV](./areg-datarate-benchmark-linux-20261207.csv) |
 | areg-sdk Linux message rate | Measured December 2026, same machine and configuration, `23_pubdatarate` 428-byte blocks, `-w=128 -h=128 -l=1` – [raw CSV](./areg-msgrate-benchmark-linux-20261207.csv) |
 | areg-sdk Windows latency | Measured December 2026, i7-13700H, 32 GB DDR5-5200, Windows 11 SSD, default settings – [raw CSV](./areg-latency-benchmark-win-20261207.csv) |

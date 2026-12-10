@@ -43,12 +43,12 @@ megabytes and are converted (× 1.048576).
 cores not pinned, no network tuning: data rate 5.88 GB/s stable for 240 s (`-w=1024 -h=1024 -l=1024 -t=25 -c=49`),
 message rate 3.76M msg/s stable for 180 s (`-w=128 -h=128 -l=1 -t=25 -c=12`); peak = best one-second reading.
 Raw data: [data rate](../../docs/wiki/areg-datarate-benchmark-linux-20261207.csv), [message rate](../../docs/wiki/areg-msgrate-benchmark-linux-20261207.csv);
-[per-setting tables](../../docs/wiki/08b-areg-sdk-performance-benchmarks.md#71-linux--ubuntu-2604-lts-performance-mode-i7-13700h-32-gb-ddr5-5200-bare-tty).  
+[per-setting tables](../../docs/wiki/08b-areg-sdk-performance-benchmarks.md#81-linux--ubuntu-2604-lts-performance-mode-i7-13700h-32-gb-ddr5-5200-bare-tty).  
 ² Measured in December 2026 at the consumer with `-f=auto`, default Windows settings (no network tuning):
 data rate 2.39 GB/s stable for 180 s (`-w=1024 -h=1024 -l=1024 -t=25 -c=20`), message rate 2.44M msg/s
 stable for 240 s (`-w=128 -h=128 -l=1 -t=25 -c=8`); peak = best one-second reading.
 Raw data: [data rate](../../docs/wiki/areg-datarate-benchmark-win-20261207.csv), [message rate](../../docs/wiki/areg-msgrate-benchmark-win-20261207.csv);
-[per-setting tables](../../docs/wiki/08b-areg-sdk-performance-benchmarks.md#73-windows-11--i7-13700h-32-gb-ddr5-5200).
+[per-setting tables](../../docs/wiki/08b-areg-sdk-performance-benchmarks.md#83-windows-11--i7-13700h-32-gb-ddr5-5200).
 
 **Methodology:**
 - TCP `localhost`, 1:1 connection (single provider → single consumer) via `mtrouter`.

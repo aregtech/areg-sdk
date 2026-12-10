@@ -1,12 +1,14 @@
 # areg-sdk – Performance Benchmarks
 ## Latency, Message Rate, and Data Rate
 
-> **Scope:** All measurements are same-machine TCP loopback (`127.0.0.1`) only.
+> **Scope:** All measurements between processes are same-machine TCP loopback (`127.0.0.1`) only;
+> §6 measures inside one process.
 > No cross-machine or real-network numbers appear in this document.
 > All benchmark code is open-source and reproducible.
 > Linux raw data (December 2026): latency [`areg-latency-benchmark-linux-20261207.csv`](./areg-latency-benchmark-linux-20261207.csv),
 > data rate [`areg-datarate-benchmark-linux-20261207.csv`](./areg-datarate-benchmark-linux-20261207.csv),
-> message rate [`areg-msgrate-benchmark-linux-20261207.csv`](./areg-msgrate-benchmark-linux-20261207.csv).
+> message rate [`areg-msgrate-benchmark-linux-20261207.csv`](./areg-msgrate-benchmark-linux-20261207.csv),
+> latency inside one process [`areg-local-benchmark-linux-20261210.csv`](./areg-local-benchmark-linux-20261210.csv).
 > Windows raw data (December 2026): latency [`areg-latency-benchmark-win-20261207.csv`](./areg-latency-benchmark-win-20261207.csv),
 > data rate [`areg-datarate-benchmark-win-20261207.csv`](./areg-datarate-benchmark-win-20261207.csv),
 > message rate [`areg-msgrate-benchmark-win-20261207.csv`](./areg-msgrate-benchmark-win-20261207.csv).
@@ -48,7 +50,8 @@ cmake --build ./build -j$(nproc)
 
 > **Linux note:** all Linux figures in this document (latency, data rate and message rate) were
 > measured in December 2026 on Ubuntu 26.04 with the **Performance** power profile, on AC power,
-> from a bare TTY. No process is pinned to a core and no priority is changed.
+> from a bare TTY. No process is pinned to a core and no priority is changed. Runs in WSL are
+> slower than native Linux and are not included.
 
 ---
 
@@ -63,12 +66,12 @@ the same settings, the same procedure and the same statistics on every platform.
 | 🧵 Core pinning | None | None |
 | 🌐 Network tuning | None, default kernel settings | None, default Windows settings |
 | 🔌 Power | AC power, power profile **Performance** | Not recorded |
-| 🔁 Latency runs | 10 runs per mode, `mtrouter`, provider and consumer started fresh for every mode | same |
+| 🔁 Latency runs | 10 runs per mode; all modes in one session, `mtrouter`, provider and consumer not restarted between modes | same |
 | 📊 Published latency value | Median of the 10 runs, per column | same |
 | 📦 Published rates | Sustained and peak, from the consumer's CSV files | same |
 
 A bare TTY has no desktop compositor, window manager or terminal emulator running next to the
-benchmark. To reproduce the Linux figures, measure from a TTY as well (see §11).
+benchmark. To reproduce the Linux figures, measure from a TTY as well (see §12).
 
 ---
 
@@ -184,7 +187,7 @@ field-by-field serialization, not a flat `memcpy`.
 ## 4. One-Way Latency Results (OWT, `bcX` modes)
 
 Configuration: `count=5000`, `warmup=1000`, T=0. Linux and Windows: 10 runs per mode,
-`mtrouter`, provider and consumer started fresh for every mode; each value is the median
+all modes in one session, without restarting `mtrouter`, provider and consumer; each value is the median
 of the 10 runs (§2.1).
 All values in **μs**.
 
@@ -204,8 +207,8 @@ All values in **μs**.
 | bc65536 | u64 + Lat128 + SharedBuffer   | 65676 B        | 32.1 | 32.9 | 34.5 | 36.7 | 33.4 |
 
 > Measured in December 2026 on Ubuntu 26.04 from a bare TTY, **Performance** power profile:
-> cores not pinned, no network tuning. Values are the median of 10 runs per mode, with
-> `mtrouter`, provider and consumer started fresh for every mode (§2.1). `bc256` was not measured.
+> cores not pinned, no network tuning. Values are the median of 10 runs per mode, taken
+> in one session for all modes, without restarting `mtrouter`, provider and consumer (§2.1). `bc256` was not measured.
 > A few single runs read up to twice the median (for example one `bc16` run with P50 15.6 μs);
 > the median of ten keeps such a run from moving the published value.
 > Raw data: [`areg-latency-benchmark-linux-20261207.csv`](./areg-latency-benchmark-linux-20261207.csv).
@@ -253,7 +256,7 @@ All values in **μs**.
 ## 5. Round-Trip Latency Results (RTT, `ppX` modes)
 
 Configuration: `count=5000`, `warmup=1000`, T=0. Linux and Windows: 10 runs per mode,
-`mtrouter`, provider and consumer started fresh for every mode; each value is the median
+all modes in one session, without restarting `mtrouter`, provider and consumer; each value is the median
 of the 10 runs (§2.1).
 All values in **μs**.
 
@@ -273,8 +276,8 @@ All values in **μs**.
 | pp65536 | u64 + Lat128 + SharedBuffer   | 65676 / 65684 B          | 64.6 | 67.1 | 69.0 | 73.2 | 67.5 |
 
 > Measured in December 2026 on Ubuntu 26.04 from a bare TTY, **Performance** power profile:
-> cores not pinned, no network tuning. Values are the median of 10 runs per mode, with
-> `mtrouter`, provider and consumer started fresh for every mode (§2.1). `pp256` was not measured.
+> cores not pinned, no network tuning. Values are the median of 10 runs per mode, taken
+> in one session for all modes, without restarting `mtrouter`, provider and consumer (§2.1). `pp256` was not measured.
 > A few single runs read up to twice the median, four of them in `pp512`, which lifts its P95
 > and P99 above those of `pp1024`; the median of ten keeps them from moving P50.
 > Raw data: [`areg-latency-benchmark-linux-20261207.csv`](./areg-latency-benchmark-linux-20261207.csv).
@@ -321,7 +324,59 @@ All values in **μs**.
 
 ---
 
-## 6. Payload Sensitivity
+## 6. Latency Inside One Process (31_loclatency)
+
+Configuration: `count=5000`, `warmup=1000`, 10 repeats per mode and topology; each value is the
+median of the 10 repeats. `same`: provider and consumer in **one** component thread, no thread
+wake-up. `cross`: provider and consumer in **two** component threads, one wake-up per message
+(two per round trip). No router, no socket. All values in **μs**. Each sample contains two
+clock readings of ~18 ns; on the `same` topology that is a visible share.
+
+### 6.1 Linux – Ubuntu 26.04 LTS (Performance mode, i7-13700H, 32 GB DDR5-5200)
+
+| Mode    | Payload  | Same Min | Same P50 | Same P99 | Cross Min | Cross P50 | Cross P99 |
+|---------|----------|----------|----------|----------|-----------|-----------|-----------|
+| bc0     | 0 B      | 0.15     | 0.16     | 0.18     | 1.31      | 1.53      | 1.78      |
+| bc8     | 8 B      | 0.16     | 0.17     | 0.18     | 1.29      | 1.53      | 1.77      |
+| bc16    | 16 B     | 0.16     | 0.17     | 0.19     | 1.32      | 1.53      | 1.79      |
+| bc32    | 32 B     | 0.17     | 0.18     | 0.20     | 1.34      | 1.54      | 2.00      |
+| bc64    | 64 B     | 0.19     | 0.20     | 0.22     | 1.37      | 1.56      | 1.83      |
+| bc128   | 128 B    | 0.21     | 0.22     | 0.24     | 1.40      | 1.61      | 2.11      |
+| bc256   | 256 B    | 0.26     | 0.27     | 0.29     | 1.48      | 1.73      | 2.10      |
+| bc512   | 512 B    | 0.36     | 0.38     | 0.41     | 1.56      | 1.82      | 2.30      |
+| bc1024  | 1 024 B  | 0.29     | 0.31     | 0.33     | 1.53      | 1.76      | 2.24      |
+| bc4096  | 4 096 B  | 0.33     | 0.35     | 0.38     | 1.92      | 2.19      | 2.77      |
+| bc65536 | 65 536 B | 2.17     | 2.22     | 2.31     | 5.62      | 6.75      | 8.88      |
+| pp0     | 0 B      | 0.33     | 0.34     | 0.36     | 2.76      | 3.05      | 3.88      |
+| pp8     | 8 B      | 0.33     | 0.34     | 0.37     | 2.77      | 3.02      | 4.12      |
+| pp16    | 16 B     | 0.34     | 0.35     | 0.38     | 2.77      | 3.03      | 4.26      |
+| pp32    | 32 B     | 0.37     | 0.38     | 0.41     | 2.73      | 3.05      | 3.90      |
+| pp64    | 64 B     | 0.41     | 0.42     | 0.45     | 2.79      | 3.10      | 3.95      |
+| pp128   | 128 B    | 0.45     | 0.47     | 0.49     | 2.83      | 3.20      | 4.04      |
+| pp256   | 256 B    | 0.56     | 0.59     | 0.63     | 2.91      | 3.32      | 4.35      |
+| pp512   | 512 B    | 0.80     | 0.83     | 0.89     | 3.11      | 3.50      | 4.41      |
+| pp1024  | 1 024 B  | 0.64     | 0.67     | 0.72     | 3.04      | 3.42      | 4.67      |
+| pp4096  | 4 096 B  | 0.77     | 0.80     | 0.87     | 3.85      | 4.18      | 5.39      |
+| pp65536 | 65 536 B | 5.35     | 5.47     | 6.48     | 11.56     | 13.88     | 17.09     |
+
+> Measured on 10 December 2026 on Ubuntu 26.04 from a text console, **Performance** power
+> profile, cores not pinned; the desktop session stayed logged in on another console. Started
+> with `tools/intern/run-benchmarks.py 31`.
+> Raw data: [`areg-local-benchmark-linux-20261210.csv`](./areg-local-benchmark-linux-20261210.csv).
+> - **One thread wake-up costs ~1.4 μs:** `cross` minus `same`, for example bc0 P50 1.53 − 0.16 μs.
+> - **Leaving the process costs ~6 μs one way and ~12 μs per round trip:** bc0 P50 7.7 μs between
+>   two processes (§4.1) against 1.53 μs between two threads; pp0 15.0 μs (§5.1) against 3.05 μs.
+> - `bc512` and `pp512` are slower than `bc1024` and `pp1024`: up to 512 bytes the payload is
+>   nested structures with text, from 1024 bytes one block of memory
+>   ([example ReadMe](./../../examples/31_loclatency/ReadMe.md#things-to-keep-in-mind-when-you-compare-numbers)).
+
+### 6.2 Windows and macOS
+
+Not measured yet.
+
+---
+
+## 7. Payload Sensitivity
 
 areg-sdk latency is nearly flat from 140 B to 4 KB. Framework overhead (routing,
 dispatch, thread wakeup) dominates – payload serialization adds minimal overhead
@@ -354,11 +409,11 @@ with the same TCP-segmentation jump at 65 KB (+20.2 μs from bc4096 to bc65536).
 
 ---
 
-## 7. Throughput Results (23_pubdatarate)
+## 8. Throughput Results (23_pubdatarate)
 
 > Data rates are in decimal units: 1 GB/s = 10⁹ bytes per second, the unit `mtrouter`, `23_pubservice` and `23_pubclient` print. Figures measured before December 2026 were read from consoles that printed 2²⁰-byte megabytes and are converted here (× 1.048576).
 
-### 7.1 Linux – Ubuntu 26.04 LTS (Performance mode, i7-13700H, 32 GB DDR5-5200, bare TTY)
+### 8.1 Linux – Ubuntu 26.04 LTS (Performance mode, i7-13700H, 32 GB DDR5-5200, bare TTY)
 
 | Metric        | Payload | Peak            | Sustained       |
 |---------------|---------|-----------------|-----------------|
@@ -457,7 +512,7 @@ minute; the raw CSV holds the exact lengths.
 >
 > Raw data: [`areg-msgrate-benchmark-linux-20261207.csv`](./areg-msgrate-benchmark-linux-20261207.csv).
 
-### 7.2 macOS – Apple M3 Pro, 32 GB LPDDR5
+### 8.2 macOS – Apple M3 Pro, 32 GB LPDDR5
 
 | Metric | Payload | Sustained rate |
 |--------|---------|---------------|
@@ -467,7 +522,7 @@ minute; the raw CSV holds the exact lengths.
 Higher sustained data rate than Linux (7.0–7.3 vs 5.88 GB/s); lower message rate (2.5M vs
 3.76M msg/s sustained).
 
-### 7.3 Windows 11 – i7-13700H, 32 GB DDR5-5200
+### 8.3 Windows 11 – i7-13700H, 32 GB DDR5-5200
 
 | Metric        | Payload | Peak            | Sustained       |
 |---------------|---------|-----------------|-----------------|
@@ -553,7 +608,7 @@ minute; the raw CSV holds the exact lengths.
 
 ---
 
-## 8. Cross-Platform Summary
+## 9. Cross-Platform Summary
 
 ### OWT Latency (bc64, 204 B)
 
@@ -585,10 +640,10 @@ minute; the raw CSV holds the exact lengths.
 | **macOS M3 Pro** | ~3.0M      | ~2.5M           | ~7.3 GB/s      | **~6.8 GB/s**       |
 | **Windows 11** ² | ~3.7M      | ~2.4M           | ~3.2 GB/s      | ~2.4 GB/s           |
 
-Decimal units, 1 GB = 10⁹ bytes; earlier figures converted, see §7.
-¹ Measured in December 2026 at the consumer, from a bare TTY, cores not pinned; see §7.1. Raw data:
+Decimal units, 1 GB = 10⁹ bytes; earlier figures converted, see §8.
+¹ Measured in December 2026 at the consumer, from a bare TTY, cores not pinned; see §8.1. Raw data:
 [data rate](./areg-datarate-benchmark-linux-20261207.csv), [message rate](./areg-msgrate-benchmark-linux-20261207.csv).
-² Measured in December 2026 at the consumer, default settings; see §7.3. Raw data:
+² Measured in December 2026 at the consumer, default settings; see §8.3. Raw data:
 [data rate](./areg-datarate-benchmark-win-20261207.csv), [message rate](./areg-msgrate-benchmark-win-20261207.csv).
 
 ### Platform Profiles
@@ -609,14 +664,14 @@ with single seconds up to 3.74M msg/s. Suitable for Windows-native production de
 
 ---
 
-## 9. Brief Competitive Context
+## 10. Brief Competitive Context
 
 The following comparisons use **only publicly available, measured benchmark data**.
 All areg-sdk numbers above include full service dispatch, routing, serialization, and deserialization.
 Comparisons that use only figures measured on one operating system, with each figure converted to the test machine, are in
 [areg-sdk on Linux](./08i-areg-linux-comparison.md) and [areg-sdk on Windows](./08h-areg-windows-comparison.md).
 
-### 9.1 ZeroMQ, NanoMsg, NNG – TCP Loopback
+### 10.1 ZeroMQ, NanoMsg, NNG – TCP Loopback
 
 **Source:** Hitachi Energy Research, *"Performance Evaluation of Brokerless Messaging Libraries"*,
 arXiv:2508.07934v1 (August 2025).
@@ -687,7 +742,7 @@ ZMQ on both Mean (8.3 vs 25.3 μs) and P99 (9.7 vs 30.3 μs).
 > **NanoMsg maintenance status:** 0 commits and 2 open issues recorded
 > January–April 2025 per the Hitachi Energy paper. The library is effectively unmaintained.
 
-### 9.2 Zenoh – UDP / SHM, same machine
+### 10.2 Zenoh – UDP / SHM, same machine
 
 **Source:** ZettaScale, *"Zenoh vs MQTT, Kafka, and DDS"* blog post, March 2023.
 [zenoh.io/blog/2023-03-21-zenoh-vs-mqtt-kafka-dds](https://zenoh.io/blog/2023-03-21-zenoh-vs-mqtt-kafka-dds/)
@@ -711,7 +766,7 @@ slightly below both, on different hardware. The sources do not state which stati
 verified rank.
 
 
-### 9.3 Aeron – UDP loopback
+### 10.3 Aeron – UDP loopback
 
 **Source:** E. Sequeira, *"Aeron Latency at Lower Throughputs"*, May 2023.
 [esequeira.com/posts/aeron-latency-at-lower-throughputs](https://esequeira.com/posts/aeron-latency-at-lower-throughputs/)
@@ -734,7 +789,7 @@ Test rate: up to 10K msg/s. Raw transport, no service dispatch.
 > rates. Hardware is different and tuning matters significantly for Aeron.
 > Comparison is indicative, not conclusive.
 
-### 9.4 gRPC C++ – Unix domain socket, sequential single-client
+### 10.4 gRPC C++ – Unix domain socket, sequential single-client
 
 **Source:** Felix Werner, Max Planck Institute for Nuclear Physics, September 2021.
 [mpi-hd.mpg.de/personalhomes/fwerner/research/2021/09/grpc-for-ipc](https://www.mpi-hd.mpg.de/personalhomes/fwerner/research/2021/09/grpc-for-ipc/)
@@ -759,7 +814,7 @@ single client thread, no concurrency. Sequential – one call completes before t
 > areg-sdk full-stack RTT is approximately 7.7× lower despite more hops,
 > full typed serialization both sides, and TCP vs Unix domain socket.
 
-### 9.5 Notes on Other Frameworks
+### 10.5 Notes on Other Frameworks
 
 The following frameworks have public performance claims but specific loopback latency
 numbers could not be extracted from their published pages for inclusion here:
@@ -787,7 +842,7 @@ numbers could not be extracted from their published pages for inclusion here:
 
 ---
 
-## 10. Interpreting Results
+## 11. Interpreting Results
 
 | Metric | What it means | Design guidance |
 |--------|--------------|-----------------|
@@ -807,7 +862,7 @@ with both message size and available memory bandwidth.
 
 ---
 
-## 11. Reproducing the Results
+## 12. Reproducing the Results
 
 Measure with the [Benchmark Measurement Rules](./08g-benchmark-measurement-rules.md): the same settings, the same
 procedure and the same statistics on Linux, Windows and macOS. The commands below are a short start.
@@ -818,10 +873,10 @@ Raw datasets (December 2026, same machine):
 → **[areg-latency-benchmark-linux-20261207.csv](./areg-latency-benchmark-linux-20261207.csv)** (Ubuntu 26.04, bare TTY)
 → **[areg-latency-benchmark-win-20261207.csv](./areg-latency-benchmark-win-20261207.csv)** (Windows 11)
 
-Start the three processes fresh for every mode, without pinning them to cores. To compare with
-the published Linux numbers, run from a bare TTY (`Ctrl+Alt+F3` to `F6` on most distros, no
-desktop session active) rather than a desktop terminal emulator. The loop that measures every
-mode is in the [rules](./08g-benchmark-measurement-rules.md#22-procedure); one mode by hand:
+Start the three processes once; the consumer measures every mode in that session. Do not pin
+them to cores. To compare with the published Linux numbers, run from a bare TTY (`Ctrl+Alt+F3`
+to `F6` on most distros, no desktop session active) rather than a desktop terminal emulator. The
+full procedure is in the [rules](./08g-benchmark-measurement-rules.md#22-procedure):
 
 ```bash
 # Terminal 1
@@ -830,11 +885,25 @@ mode is in the [rules](./08g-benchmark-measurement-rules.md#22-procedure); one m
 # Terminal 2
 ./30_pubprovider.elf -n
 
-# Terminal 3: ten runs of 5000 messages, one CSV line per run, then both programs exit
-./30_pubconsumer.elf -m=bc64 -c=5000 -w=1000 -s=10 -f   # one way; -m=pp64 for the round trip
+# Terminal 3: every mode, ten runs of 5000 messages each, one CSV line per run, then both programs exit
+./30_pubconsumer.elf -m=all -c=5000 -w=1000 -s=10 -f    # or a list, -m=bc64,pp64
 ```
 
 Each published value is the median of the ten runs of its mode.
+
+### 31_loclatency – Latency Inside One Process
+
+Raw dataset (December 2026):
+→ **[areg-local-benchmark-linux-20261210.csv](./areg-local-benchmark-linux-20261210.csv)** (Ubuntu 26.04)
+
+No router is needed. Both topologies, every mode, ten repeats, appended to one CSV file:
+
+```bash
+./31_loclatency.elf -t=same  -m=all -c=5000 -w=1000 -r=10 -o=/tmp/local.csv
+./31_loclatency.elf -t=cross -m=all -c=5000 -w=1000 -r=10 -o=/tmp/local.csv
+```
+
+Each published value is the median of the ten repeats of its mode.
 
 ### 23_pubdatarate – Throughput
 
@@ -879,6 +948,7 @@ The published sustained and peak rates are computed from the consumer's CSV file
 ---
 
 *Linux latency, data rate and message rate measured December 2026 on Ubuntu 26.04 from a bare TTY, cores not pinned.*
+*Linux latency inside one process measured December 2026 on Ubuntu 26.04 from a text console, cores not pinned.*
 *Windows latency, data rate and message rate measured December 2026, default settings.*
 *areg-sdk build: Release, `AREG_LOGGING=OFF`.*
 *All latency values: TCP loopback (127.0.0.1) only. No cross-machine data.*

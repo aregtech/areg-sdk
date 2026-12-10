@@ -21,17 +21,17 @@ How many log messages areg can deliver per second from an application to a log o
 
 ## The Short Answer
 
-Windows 11, Intel i7-13700H laptop, several applications logging at the same time, 30 seconds per run:
+Windows 11 and native Linux on the same Intel i7-13700H laptop, several applications logging at the same time, 30 seconds per run:
 
-| Question | Windows 11 |
-|---|---|
-| Logs per second **saved in a database without loss** | **300 000** from 6 applications (4 of 4 runs); 400 000 in 1 of 3 runs |
-| Logs per second that **reach the observer without loss** | **800 000** from 16 applications (highest measured); with the database on, the rows it cannot save are dropped and counted |
-| Time of one log call in the application, median | **0.3-0.9 µs**; P99 0.9-3.8 µs |
-| Time from the log call until the observer has it, median | **0.3-0.8 ms** up to 300 000 msg/s; P99 0.8-1.7 ms |
+| Question | Windows 11 | Linux (Ubuntu 26.04) |
+|---|---|---|
+| Logs per second **saved in a database without loss** | **300 000** from 6 applications (4 of 4 runs); 400 000 in 1 of 3 runs | **500 000** from 10 applications (3 of 3 runs) |
+| Logs per second that **reach the observer without loss** | **800 000** from 16 applications (highest measured) | **800 000** from 16 applications (highest measured) |
+| Time of one log call in the application, median | **0.3-0.9 µs**; P99 0.9-3.8 µs | **0.2-0.5 µs**; P99 0.9-3.0 µs |
+| Time from the log call until the observer has it, median | **0.3-0.8 ms** up to 300 000 msg/s; P99 0.8-1.7 ms | **0.3-0.6 ms** up to 300 000 msg/s; P99 0.7-1.3 ms |
 
-- The **database** is the slowest step: every message becomes one row in a `.sqlog` file.
-- Linux and macOS figures will follow from measurements on native systems.
+- The **database** is the slowest step: every message becomes one row in a `.sqlog` file. With the database on, the rows it cannot save are dropped and counted.
+- macOS figures will follow.
 
 <div align="right"><kbd><a href="#table-of-contents">↑ Back to top ↑</a></kbd></div>
 
@@ -65,7 +65,7 @@ At 300 000 messages per second, that is about **105 MB/s** on each TCP hop and a
 
 ## Results
 
-Every application writes about **50 000 messages per second**, 500 messages every 10 ms, for 30 seconds; N applications write at the same time. "Lossless" means every message arrived and, with the database on, every message was saved. Each case ran 3 times, the 6-application case with the database 4 times; the tables give the range.
+Every application writes about **50 000 messages per second**, 500 messages every 10 ms on Windows and 800 every 16 ms on Linux, for 30 seconds; N applications write at the same time. "Lossless" means every message arrived and, with the database on, every message was saved. Each case ran 3 times, the 6-application case with the database on Windows 4 times; the tables give the range.
 
 ### Windows 11, with the database
 
@@ -98,9 +98,38 @@ Every application writes about **50 000 messages per second**, 500 messages ever
 
 Higher rates were measured with the database on: all messages reached the observer up to 800 000 msg/s.
 
+### Linux (Ubuntu 26.04, native), with the database
+
+| Applications | Rate, msg/s | Received | Saved | Trip P50 | Trip P99 | Log call P50 / P99 |
+|---:|---:|---|---|---:|---:|---:|
+| 1 | 50 000 | 100% | **100%** | 0.49-0.52 ms | 0.68-0.78 ms | 0.2 / 0.9-1.1 µs |
+| 2 | 100 000 | 100% | **100%** | 0.47 ms | 0.78-0.81 ms | 0.2-0.3 / 1.4-1.7 µs |
+| 3 | 150 000 | 100% | **100%** | 0.37-0.50 ms | 0.80-0.89 ms | 0.3 / 1.6-1.9 µs |
+| 4 | 200 000 | 100% | **100%** | 0.33-0.43 ms | 0.82-0.93 ms | 0.3 / 1.8-2.3 µs |
+| 5 | 250 000 | 100% | **100%** | 0.42-0.48 ms | 1.03-1.12 ms | 0.3-0.4 / 2.3-2.7 µs |
+| 6 | 300 000 | 100% | **100%** | 0.46-0.58 ms | 1.18-1.26 ms | 0.4 / 2.6-3.0 µs |
+| 8 | 400 000 | 100% | **100%** | 0.65-0.73 ms | 1.75-1.83 ms | 0.4 / 2.8-2.9 µs |
+| 10 | 500 000 | 100% | **100%** | 0.88-0.94 ms | 2.50-2.73 ms | 0.5 / 2.5-2.7 µs |
+| 12 | 600 000 | 100% | 84-92% | 1.13-1.22 ms | 6.3-6.6 ms | 0.5 / 2.3-2.5 µs |
+| 16 | 800 000 | 100% | 63-66% | 1.18-1.44 ms | 7.4-7.6 ms | 0.5 / 2.5-2.6 µs |
+
+- **The limit is the database writer** here too. Above ~500 000 msg/s its queue fills up (256 MB) and it drops the rows it cannot save. It saved 500 000-550 000 rows per second of the run, fewer in later runs of a series. At 500 000 msg/s its queue peaked at 9-46 MB, so that rate is close to the limit.
+- **Nothing is lost before the observer:** at every rate up to 800 000 msg/s, all messages arrived.
+
+### Linux (Ubuntu 26.04, native), without the database
+
+| Applications | Rate, msg/s | Received | Trip P50 | Trip P99 | Log call P50 / P99 |
+|---:|---:|---|---:|---:|---:|
+| 1 | 50 000 | **100%** | 0.45-0.48 ms | 0.68-0.79 ms | 0.3-0.4 / 1.2-1.9 µs |
+| 2 | 100 000 | **100%** | 0.45-0.50 ms | 0.74-0.77 ms | 0.2-0.3 / 1.4-1.6 µs |
+| 4 | 200 000 | **100%** | 0.34-0.42 ms | 0.76-0.91 ms | 0.3 / 1.8-2.0 µs |
+| 6 | 300 000 | **100%** | 0.43-0.56 ms | 1.16-1.21 ms | 0.3 / 2.5-2.8 µs |
+
+Higher rates were measured with the database on: all messages reached the observer up to 800 000 msg/s.
+
 ### The time of one log call
 
-A log call takes **0.3-0.9 µs** (median) in the application thread, P99 0.9-3.8 µs, at every rate measured. It is faster under load: at a low rate the logging thread is asleep, and the application thread pays to wake it up.
+A log call takes **0.3-0.9 µs** (median) in the application thread on Windows and **0.2-0.5 µs** on Linux, P99 0.9-3.8 µs and 0.9-3.0 µs, at every rate measured. It is faster under load: at a low rate the logging thread is asleep, and the application thread pays to wake it up.
 
 <div align="right"><kbd><a href="#table-of-contents">↑ Back to top ↑</a></kbd></div>
 
@@ -170,15 +199,17 @@ For more load, start several sources at once and give the sink their sum. All op
 
 ## Method and Limits
 
-- **Machine:** laptop, Intel i7-13700H, 20 threads, 32 GB, otherwise idle (about 1% CPU), on mains power. Windows 11 (build 26300), MSVC x64, measured on 9 December 2026.
+- **Machine:** laptop, Intel i7-13700H, 20 threads, 32 GB, otherwise idle (about 1% CPU), on mains power, the same machine for both systems, measured on 9 December 2026. Runs in WSL are slower than native Linux and are not included.
+  - Windows 11 (build 26300), MSVC x64.
+  - Ubuntu 26.04.1 LTS, native (kernel 7.0.0-48-generic), GCC 15.2, power profile Performance; started from a text console, the desktop session idle on another console.
 - **Build:** Release, examples on, logging on, default `areg.init`.
 - **Processes:** `logcollector`, `35_logsink` and N × `35_logsource` on one machine over TCP `localhost`, one writing thread per application, started by `tools/intern/run-benchmarks.py` with their output in files. The sink runs on the performance cores (CPUs 0-11); the sources start at the same moment. A real network adds its own delay: at ~350 bytes per message, 100 Mbit/s carries at most ~35 000 messages per second, 1 Gbit/s ~357 000.
-- **Message:** `msg alpha bravo charlie <counter> 1024 65535`, the default of `35_logsource` (`-s=3 -n=3`); 1 500 000 messages per application, no warm-up, `-p=10 -b=500`.
+- **Message:** `msg alpha bravo charlie <counter> 1024 65535`, the default of `35_logsource` (`-s=3 -n=3`); 1 500 000 messages per application, no warm-up, `-p=10 -b=500` on Windows and `-p=16 -b=800` on Linux.
 - **Log call time:** measured around each `LOG_DBG` call with `std::chrono::steady_clock`; each sample contains one clock reading, whose cost the source prints. The tables give the median of the applications (P50) and the highest of them (P99).
 - **Trip time:** arrival time at the sink minus the time stamp the log call wrote into the message. Both processes read the same clock.
 - **Rate at the sink:** messages received divided by the time from the first to the last arrival.
 - **Received:** the sink counts every message; it stops when all arrived, or 3 seconds after the last one. **Saved:** received minus the rows the database writer dropped and counted.
-- **Database:** the sink saves every message the way `logobserver` does, in WAL mode, from a writer thread of its own that commits up to 16 384 messages or every 100 ms. A fresh `.sqlog` on the internal NVMe drive per run.
+- **Database:** the sink saves every message the way `logobserver` does, in WAL mode, from a writer thread of its own that commits up to 16 384 messages or every 100 ms. A fresh `.sqlog` on the internal NVMe drive per run; ext4 on Linux.
 - **Repeats:** every case 3 times, in rounds over all cases, so a slow moment of the machine does not hit one case only.
 
 <div align="right"><kbd><a href="#table-of-contents">↑ Back to top ↑</a></kbd></div>
@@ -187,7 +218,7 @@ For more load, start several sources at once and give the sink their sum. All op
 
 ## Machine-Readable Summary
 
-One row per measured case, Windows 11. A range covers the runs of the case. `saved_pct` is empty without the database; `call_*_ns` is the time of one log call.
+One row per measured case, Windows 11 and native Linux. A range covers the runs of the case. `saved_pct` is empty without the database; `call_*_ns` is the time of one log call.
 
 ```csv
 platform,database,applications,offered_msg_s,received_pct,saved_pct,trip_p50_us,trip_p99_us,call_p50_ns,call_p99_ns,lossless,runs
@@ -205,8 +236,22 @@ windows,off,1,50000,100,,484-522,789-884,800,1700-2200,yes,3
 windows,off,2,100000,100,,537-549,870-962,700-800,1700-1800,yes,3
 windows,off,4,200000,100,,732-740,1353-1379,800,2100-2300,yes,3
 windows,off,6,300000,100,,452-826,1100-1569,500-800,1600-2800,yes,3
+linux,on,1,50000,100,100,486-524,678-784,225-235,876-1117,yes,3
+linux,on,2,100000,100,100,465-471,775-806,240-260,1359-1724,yes,3
+linux,on,3,150000,100,100,370-501,799-891,252-328,1633-1915,yes,3
+linux,on,4,200000,100,100,329-432,821-930,286-314,1801-2329,yes,3
+linux,on,5,250000,100,100,421-478,1027-1118,304-351,2331-2692,yes,3
+linux,on,6,300000,100,100,460-584,1175-1263,358-377,2616-2958,yes,3
+linux,on,8,400000,100,100,653-733,1753-1834,394-423,2848-2943,yes,3
+linux,on,10,500000,100,100,878-935,2500-2728,457-470,2481-2693,yes,3
+linux,on,12,600000,100,83.8-92.2,1133-1223,6264-6599,457-488,2319-2507,no,3
+linux,on,16,800000,100,62.7-65.8,1184-1443,7353-7619,474-500,2500-2574,no,3
+linux,off,1,50000,100,,451-481,675-789,289-351,1228-1909,yes,3
+linux,off,2,100000,100,,447-495,741-774,248-254,1378-1568,yes,3
+linux,off,4,200000,100,,336-419,755-907,284-308,1800-2004,yes,3
+linux,off,6,300000,100,,427-557,1162-1208,334-339,2485-2771,yes,3
 ```
 
-Constants behind the numbers: logging queue 1 024 messages per application, a full queue drops and never blocks; database writer queue 256 MB; database writer limit on Windows ~300 000 msg/s lossless, 280 000-400 000 msg/s saved when overloaded.
+Constants behind the numbers: logging queue 1 024 messages per application, a full queue drops and never blocks; database writer queue 256 MB; database writer limit on Windows ~300 000 msg/s lossless, 280 000-400 000 msg/s saved when overloaded; on Linux ~500 000 msg/s lossless, 500 000-550 000 msg/s saved when overloaded.
 
 <div align="right"><kbd><a href="#table-of-contents">↑ Back to top ↑</a></kbd></div>

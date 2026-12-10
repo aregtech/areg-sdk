@@ -279,6 +279,21 @@ def read_rows(path):
     return list(csv.DictReader(lines, delimiter=delimiter))
 
 
+def lines_by_mode(path):
+    """Returns the header line of a result file and its row lines by mode, unchanged."""
+    if not os.path.isfile(path):
+        return None, {}
+    with open(path, newline='') as handle:
+        lines = [line for line in handle if line.strip()]
+    if not lines:
+        return None, {}
+    column = next(csv.reader([lines[0]])).index('mode')
+    rows = {}
+    for line in lines[1:]:
+        rows.setdefault(next(csv.reader([line]))[column], []).append(line)
+    return lines[0], rows
+
+
 def append_file(target, source):
     """Appends the rows of source to target, the header only once. Returns the number of rows."""
     if not os.path.isfile(source):
@@ -488,45 +503,54 @@ def cmd_latency(args, session):
     if unknown:
         raise Abort(EXIT_BAD_ARGS, 'unknown modes: %s' % ' '.join(unknown))
     per_mode = 8 + args.runs * (args.count + args.warmup) * 0.0001
-    print('latency: %d modes, %d runs of %d samples each, about %s' % (len(modes), args.runs, args.count,
-                                                                     plan_time(per_mode * len(modes))))
+    print('latency: %d modes, %d runs of %d samples after %d warm-up messages each, about %s'
+          % (len(modes), args.runs, args.count, args.warmup, plan_time(per_mode * len(modes))))
     if args.plan:
-        for mode in modes:
-            print('  %-8s mtrouter, 30_pubprovider -n, 30_pubconsumer -m=%s -c=%d -w=%d -s=%d -f'
-                  % (mode, mode, args.count, args.warmup, args.runs))
+        print('  one session: mtrouter, 30_pubprovider -n, 30_pubconsumer -m=%s -c=%d -w=%d -s=%d -f'
+              % (','.join(modes), args.count, args.warmup, args.runs))
         return 0
 
     session.open()
     session.check_ports([ROUTER_PORT])
     merged = os.path.join(session.out, 'latency.csv')
-    open(merged, 'w').close()
-    failed = []
-    for mode in modes:
-        for attempt in range(1, args.retries + 2):
-            session.check_power()
-            base = os.path.join(session.raw, 'latency-%s-a%d' % (mode, attempt))
-            tag = '%s-a%d' % (mode, attempt)
-            router = session.start(tag, 'mtrouter', keep_stdin=True)
-            time.sleep(1.0)
-            provider = session.start(tag, '30_pubprovider', ['-n'])
-            consumer = session.start(tag, '30_pubconsumer', ['-m=%s' % mode, '-c=%d' % args.count, '-w=%d' % args.warmup,
-                                                             '-s=%d' % args.runs, '-f=%s' % base]
-                                     + (['-l=%s' % args.label] if args.label else [])
-                                     + (['-r'] if args.samples else []))
-            code = session.wait(consumer, args.timeout)
-            session.wait(provider, 15)
-            session.stop_router(router)
-            rows = read_rows(base + '.csv')
-            if code == 0 and len(rows) == args.runs:
-                append_file(merged, base + '.csv')
-                p50 = median([number(row, 'p50_us') for row in rows])
+    done = {}
+    header = None
+    pending = list(modes)
+    for attempt in range(1, args.retries + 2):
+        if not pending:
+            break
+        session.check_power()
+        base = os.path.join(session.raw, 'latency-a%d' % attempt)
+        tag = 'a%d' % attempt
+        router = session.start(tag, 'mtrouter', keep_stdin=True)
+        time.sleep(1.0)
+        provider = session.start(tag, '30_pubprovider', ['-n'])
+        consumer = session.start(tag, '30_pubconsumer', ['-m=%s' % ','.join(pending), '-c=%d' % args.count,
+                                                         '-w=%d' % args.warmup, '-s=%d' % args.runs, '-f=%s' % base]
+                                 + (['-l=%s' % args.label] if args.label else [])
+                                 + (['-r'] if args.samples else []))
+        code = session.wait(consumer, args.timeout * len(pending))
+        session.wait(provider, 15)
+        session.stop_router(router)
+        file_header, lines = lines_by_mode(base + '.csv')
+        header = header or file_header
+        for mode in pending:
+            own = lines.get(mode, [])
+            if len(own) == args.runs:
+                done[mode] = own
+                p50 = median([number(row, 'p50_us') for row in csv.DictReader([file_header] + own)])
                 session.note('%-8s done, P50 median %.1f us' % (mode, p50))
-                break
-            session.note('%-8s attempt %d failed: exit code %s, %d of %d runs' % (mode, attempt, code, len(rows), args.runs))
+            else:
+                session.note('%-8s attempt %d failed: exit code %s, %d of %d runs' % (mode, attempt, code, len(own), args.runs))
+        pending = [mode for mode in pending if mode not in done]
+        if pending:
             time.sleep(2.0)
-        else:
-            failed.append(mode)
-        time.sleep(2.0)
+    failed = pending
+    with open(merged, 'w', newline='') as out:
+        if header and done:
+            out.write(header)
+            for mode in modes:
+                out.writelines(done.get(mode, []))
 
     rows = read_rows(merged)
     reference = _reference(args, 'latency')
@@ -548,7 +572,10 @@ def cmd_latency(args, session):
                      diff_pct(values['p50_us'], ref_values['p50_us']), diff_pct(values['p99_us'], ref_values['p99_us'])]
         table.append(line)
 
-    notes = ['Each value is the median of the runs of its mode. Max is not published and is left out.']
+    notes = ['Each value is the median of the runs of its mode. Max is not published and is left out.',
+             'Each run: %d samples after %d warm-up messages, %d runs per mode (-c, -w and -s of the consumer).'
+             % (args.count, args.warmup, args.runs),
+             'All modes in one session: mtrouter, provider and consumer started once, the consumer with -m=<modes>.']
     if ref_rows:
         notes.append('Reference: `%s`, median of its runs per mode.' % os.path.relpath(reference, ROOT))
     if failed:
@@ -576,8 +603,12 @@ def cmd_local(args, session):
     topologies = args.topologies.split(',')
     modes = args.modes
     count = len(LATENCY_MODES) if modes == 'all' else (11 if modes in ('bc', 'pp') else len(modes.split(',')))
-    total = len(topologies) * count * args.repeat * (1 + (args.count + args.warmup) * 0.00001)
-    print('local: topologies %s, modes %s, %d repeats, about %s' % (args.topologies, modes, args.repeat, plan_time(total)))
+    # Measured on Linux (i7-13700H), 22 modes x 10 x 6000 messages: same 2 s, cross 6 s; taken with margin.
+    cost_us = {'same': 2.0, 'cross': 5.0}
+    total = sum(1 + count * args.repeat * (args.count + args.warmup) * cost_us.get(topology, 5.0) / 1e6
+                for topology in topologies)
+    print('local: topologies %s, modes %s, %d repeats of %d samples after %d warm-up messages, about %s'
+          % (args.topologies, modes, args.repeat, args.count, args.warmup, plan_time(total)))
     if args.plan:
         for topology in topologies:
             print('  31_loclatency -t=%s -m=%s -c=%d -w=%d -r=%d -o=<file>' % (topology, modes, args.count, args.warmup, args.repeat))
@@ -617,7 +648,9 @@ def cmd_local(args, session):
             p50, p99 = median([number(row, 'p50_us') for row in ref]), median([number(row, 'p99_us') for row in ref])
             line += [fmt(p50, 2), fmt(p99, 2), diff_pct(values['p50_us'], p50), diff_pct(values['p99_us'], p99)]
         table.append(line)
-    notes = ['Each value is the median of the repeats.']
+    notes = ['Each value is the median of the repeats.',
+             'Each repeat: %d samples after %d warm-up messages (-c, -w and -r of the example).'
+             % (args.count, args.warmup)]
     if ref_rows:
         notes.append('Reference: `%s`.' % reference)
     if failed:

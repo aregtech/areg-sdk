@@ -87,6 +87,9 @@ enum class FileMode : uint8_t
     , PerMode   //!< -f=auto: every run is appended to the file of its mode.
 };
 
+//!< The number of latency modes, `pp0` to `pp65536` and `bc0` to `bc65536`: the longest list `-m` accepts.
+constexpr uint32_t LATENCY_MODE_COUNT { 22u };
+
 //////////////////////////////////////////////////////////////////////////
 // CmdData -- carries a parsed console command to the component thread
 //////////////////////////////////////////////////////////////////////////
@@ -109,7 +112,8 @@ struct CmdData
     bool                    raw_on      { false };  //!< -r value: true to write every sample
     bool                    error       { false };
     uint32_t                start_runs  { 1u };
-    Latency::LatencyMode    mode        { Latency::LatencyMode::Request0 };
+    Latency::LatencyMode    modes[LATENCY_MODE_COUNT] { };  //!< -m value: the modes in the order they run
+    uint32_t                mode_count  { 0u };  //!< Number of valid entries in `modes`
     uint32_t                count       { 0u };
     uint32_t                warmup      { 0u };
     uint32_t                duration_ms { 0u };  //!< -d value, milliseconds (run duration)
@@ -288,10 +292,10 @@ private:
     static constexpr std::string_view MSG_TITLE     { " Latency Benchmark -- Service Consumer (example #30)" };
     static constexpr std::string_view MSG_SEPARATOR { " --------------------------------------------------------------------------------------------------------------" };
     static constexpr std::string_view MSG_RUN       { " Run:     -s[=runs] start | -p stop | -q quit both | -q=1 quit consumer | -h redraw" };
-    static constexpr std::string_view MSG_SET       { " Set:     -m=mode  -c=count  -w=warmup  -d=ms  -p=ms pause  -f[=name|auto|off] file  -r[=off] samples  -l=label" };
+    static constexpr std::string_view MSG_SET       { " Set:     -m=modes  -c=count  -w=warmup  -d=ms  -p=ms pause  -f[=name|auto|off] file  -r[=off] samples  -l=label" };
     static constexpr std::string_view MSG_PP_MODES  { " Round trip: pp0 | pp8 | pp16 | pp32 | pp64 | pp128 | pp256 | pp512 | pp1024 | pp4096 | pp65536" };
     static constexpr std::string_view MSG_BC_MODES  { " One way:    bc0 | bc8 | bc16 | bc32 | bc64 | bc128 | bc256 | bc512 | bc1024 | bc4096 | bc65536" };
-    static constexpr std::string_view MSG_EXAMPLE   { " Example: -m=bc64 -c=5000 -w=1000 -s=10 -f      (as published: 10 runs of 5000, appended to a CSV file)" };
+    static constexpr std::string_view MSG_EXAMPLE   { " Example: -m=all -c=5000 -w=1000 -s=10 -f      (as published: every mode, 10 runs of 5000 each, one CSV file)" };
     static constexpr std::string_view MSG_INPUT     { " Command > %-100s" };
     static constexpr std::string_view MSG_SETTINGS  { " mode=%-6s stop=%-5s count=%-6u dur=%-6u warmup=%-3u pause=%-5u connected=%-3s label=%-32s" };
     static constexpr std::string_view MSG_RES_HDR   { " Test Results (last %u runs)    File: %-40s    Samples: %s" };
@@ -590,6 +594,26 @@ private:
     bool _parse_command(const areg::String & line, CmdData & out);
 
     /**
+     * \brief   Reads the value of `-m`: one mode, a comma separated list of modes, or `all`
+     *          for every mode, one-way modes first. The modes run in the order given.
+     *
+     * \param   value   The value of the option, for example "bc0,bc64,pp64" or "all".
+     * \param   out     Receives the modes in `modes` and their number in `mode_count`.
+     * \return  Returns false if a name is unknown or the list has more than
+     *          LATENCY_MODE_COUNT entries.
+     **/
+    static bool _parse_modes(const areg::String & value, CmdData & out);
+
+    /**
+     * \brief   Moves on to the next mode of the list given with `-m`, after the last run of
+     *          the current mode. The next batch of `-s` runs then measures that mode, in the
+     *          same session, with the same processes.
+     * \return  Returns true if there was a next mode. Returns false when the list is done,
+     *          or when the result file of the next mode could not be opened.
+     **/
+    bool _start_next_mode();
+
+    /**
      * \brief   Shows one short status line, for example "Saved: result.csv".
      *
      *          With the console it is written into the status row under the command line and
@@ -705,6 +729,10 @@ private:
     uint64_t                mPacingIntervalNs;  //!< Paced mode: target ns between measured sends (mDurationNs/mCount)
     uint32_t                mPauseMs;       //!< -p run pause in milliseconds for batch execution
     uint32_t                mBatchRunsLeft; //!< Remaining batch cycles to execute after the current run
+    uint32_t                mRunsPerMode;   //!< Runs of every mode of the list, set by -s
+    Latency::LatencyMode    mModeList[LATENCY_MODE_COUNT];  //!< The modes set by -m, in the order they run
+    uint32_t                mModeCount;     //!< Number of valid entries in mModeList
+    uint32_t                mModeNext;      //!< Index of the mode that runs after the current one
 
     FileMode                mFileMode;      //!< Where the results are written, set by -f
     bool                    mRawEnabled;    //!< True if every sample is written as well, set by -r
