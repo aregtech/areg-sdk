@@ -30,10 +30,11 @@ The dispatch-before-deserialize order is not incidental: by design, raw message 
 are routed to the owning component thread first (enforcing thread affinity), and only
 deserialized there – eliminating data races by architecture, not locking.
 
-### Competitors (ZMQ / NanoMsg / NNG): raw socket transfer only
+### Competitors (ZMQ / NanoMsg / NNG): library socket to library socket
 
-Timestamps bracket only the raw TCP read/write. No serialization, no field parsing, no dispatch.
-Payload is a flat byte buffer – one `memcpy` or direct write each end.
+Timestamps bracket the library's send and receive calls on its own socket (a ZeroMQ, NanoMsg
+or NNG socket, not the OS socket). No serialization, no field parsing, no dispatch.
+Payload is a text timestamp followed by filler bytes.
 
 ### Practical consequence
 
@@ -54,29 +55,27 @@ the median of 10 runs. Full method:
 
 ## 2. Framework Classification
 
-| Framework | Primary transport | Scope | Device-to-device | Language | Active |
-|-----------|-----------------|-------|-----------------|----------|--------|
-| Chronicle Queue | SHM / mmap | 🏗️ Persisted queue | ❌ same cluster | Java | ✅ |
-| Aeron IPC | SHM | 🏗️ Raw transport | ❌ same machine | Java/C++ | ✅ |
-| CycloneDDS | UDP / SHM | ⚙️ Full DDS | ✅ | C | ✅ |
-| Zenoh P2P | SHM / UDP | 🏗️ Raw pub-sub | ✅ | Rust/C | ✅ |
-| Aeron UDP ¹ | UDP | 🏗️ Raw transport | ✅ | Java/C++ | ✅ |
-| FastDDS ² | UDP / SHM / TCP | ⚙️ Full DDS | ✅ | C++ | ✅ |
-| **areg-sdk** | **TCP** | **⚙️ Full RPC/IPC** | **✅** | **C++** | **✅** |
-| NanoMsg IPC | Unix socket | 🏗️ Raw | ❌ same machine | C | ❌ dead |
-| Zenoh brokered | UDP | 🏗️ Raw pub-sub, through router | ✅ | Rust/C | ✅ |
-| ZMQ IPC | Unix socket | 🏗️ Raw | ❌ same machine | C++ | ⚠️ |
-| NanoMsg TCP | TCP | 🏗️ Raw | ✅ | C | ❌ dead |
-| MQTT | TCP | ⚙️ Pub-sub broker | ✅ | Multi | ✅ |
-| ZMQ TCP | TCP | 🏗️ Raw | ✅ | C++ | ⚠️ |
-| NNG TCP | TCP | 🏗️ Raw | ✅ | C | ✅ |
-| gRPC | TCP / HTTP2 | ⚙️ Full RPC | ✅ | Multi | ✅ |
-| ROS2 | UDP DDS | ⚙️ Full middleware | ✅ | Multi | ✅ |
+| Framework | Primary transport | Scope | Device-to-device | Language |
+|-----------|-----------------|-------|-----------------|----------|
+| Chronicle Queue | SHM / mmap | 🏗️ Persisted queue | ❌ same cluster | Java |
+| Aeron IPC | SHM | 🏗️ Raw transport | ❌ same machine | Java/C++ |
+| CycloneDDS | UDP / SHM | ⚙️ Full DDS | ✅ | C |
+| Zenoh P2P | SHM / UDP | 🏗️ Raw pub-sub | ✅ | Rust/C |
+| Aeron UDP ¹ | UDP | 🏗️ Raw transport | ✅ | Java/C++ |
+| FastDDS ² | UDP / SHM / TCP | ⚙️ Full DDS | ✅ | C++ |
+| **areg-sdk** | **TCP** | **⚙️ Full RPC/IPC** | **✅** | **C++** |
+| NanoMsg IPC | Unix socket | 🏗️ Raw | ❌ same machine | C |
+| Zenoh brokered | UDP | 🏗️ Raw pub-sub, through router | ✅ | Rust/C |
+| ZMQ IPC | Unix socket | 🏗️ Raw | ❌ same machine | C++ |
+| NanoMsg TCP | TCP | 🏗️ Raw | ✅ | C |
+| MQTT | TCP | ⚙️ Pub-sub broker | ✅ | Multi |
+| ZMQ TCP | TCP | 🏗️ Raw | ✅ | C++ |
+| NNG TCP | TCP | 🏗️ Raw | ✅ | C |
+| gRPC | TCP / HTTP2 | ⚙️ Full RPC | ✅ | Multi |
+| ROS2 | UDP DDS | ⚙️ Full middleware | ✅ | Multi |
 
 🏗️ = socket-to-socket (raw transport, no service dispatch)
 ⚙️ = API-to-API (full service framework: routing, dispatch, method/callback delivery)
-⚠️ = effectively unmaintained (0 commits Jan–Apr 2025 per Hitachi paper)
-❌ dead = no commits, abandoned
 
 > **Note on scope:** ZMQ inproc (thread-to-thread within one process) has been excluded from this
 > document entirely – it is not IPC. For consistency, areg-sdk's own in-process delivery mode
@@ -149,25 +148,24 @@ their numbers aren't confirmed/comparable enough to place with confidence.
 | — | Aeron UDP ¹ | UDP | ~9–50 μs (sources disagree) | ⚠️ Disputed | 🏗️ | Not ranked – see Section 2. |
 | — | FastDDS ² | UDP/SHM/TCP | Unconfirmed | ⚠️ No data | ⚙️ | Not ranked – see Section 2. |
 | 5 | Zenoh P2P | SHM/UDP | ~10 μs | ✅ NTU 2023 | 🏗️ | Raw pub-sub. No dispatch. |
-| 6 | NanoMsg IPC | Unix socket | ~16.2 μs avg | ✅ Hitachi CSV | 🏗️ | Dead project. Same machine only. Raw. |
+| 6 | NanoMsg IPC | Unix socket | 13.0 μs Min / 16.2 μs avg | ✅ Hitachi CSV | 🏗️ | Same machine only. Raw. 1 KB. |
 | 7 | Zenoh brokered | UDP | ~21 μs | ✅ NTU 2023 | 🏗️ | Raw pub-sub through router. |
-| 8 | NanoMsg TCP | TCP | ~18 μs Min / 21.9 μs avg | ✅ Hitachi CSV | 🏗️ | Dead project. Raw. Low load. |
-| 9 | ZMQ IPC | Unix socket | ~25.8 μs avg | ✅ Hitachi CSV | 🏗️ | Same machine only. Raw. |
+| 8 | NanoMsg TCP | TCP | 18.0 μs Min / 21.9 μs avg | ✅ Hitachi CSV | 🏗️ | Raw. 1 KB. |
+| 9 | ZMQ IPC | Unix socket | 20.4 μs Min / 25.8 μs avg | ✅ Hitachi CSV | 🏗️ | Same machine only. Raw. 1 KB. |
 | 10 | MQTT | TCP | ~27 μs single-machine / ~45 μs multi-machine | ✅ NTU 2023 (arXiv:2303.09419) | ⚙️ | QoS 0 (best-effort); OWT proxy (half of median RTT), not directly measured. |
 | 11 | areg-sdk Windows | TCP | ~27.1 μs P50 | ✅ Measured | ⚙️ Full | Native SSD, stable. Not pinned, default settings. December 2026. |
-| 12 | ZMQ TCP | TCP | ~22 μs Min / 27.5 μs avg | ✅ Hitachi CSV | 🏗️ | Raw. Low load. |
+| 12 | ZMQ TCP | TCP | 22.0 μs Min / 27.5 μs avg | ✅ Hitachi CSV | 🏗️ | Raw. 1 KB. |
 | 13 | areg-sdk macOS M3 | TCP | ~31.4 μs P50 | ✅ Measured | ⚙️ Full | Best P99 consistency of all platforms. Not pinned. |
-| 14 | NNG TCP | TCP | ~24 μs Min / 34.9 μs avg | ✅ Hitachi CSV | 🏗️ | Raw. Low load. |
+| 14 | NNG TCP | TCP | 24.3 μs Min / 34.9 μs avg | ✅ Hitachi CSV | 🏗️ | Raw. 1 KB. |
 | 15 | Kafka | TCP | ~73 μs single-machine / ~81 μs multi-machine | ✅ NTU 2023 (arXiv:2303.09419) | ⚙️ | Durable replicated log, not latency-optimized; OWT proxy (half of median RTT). |
 | 16 | gRPC C++ | UDS → TCP ≥ | ~116–167 μs | ✅ MPI-HD (Werner 2021) | ⚙️ Full | UDS, single client, sequential. This is round-trip call latency (unary RPC), not OWT – no independent OWT figure exists for this methodology. TCP would be equal or higher. |
 | 17 | ROS2 | UDP DDS | ~200–500 μs | ✅ arxiv | ⚙️ Full | Full RCL/executor overhead. |
 
-> **areg-sdk Linux is #2 overall**, behind only Chronicle Queue, a Java persisted queue on
-> shared memory (§1.2). The frameworks around it, Aeron IPC and CycloneDDS, use shared memory
-> and measure raw transport without application dispatch. areg-sdk is the highest-ranked
-> **measured, full-stack, device-to-device TCP framework**, and the only framework in the
-> top 5 with full application dispatch *and* a directly measured (not estimated, not disputed)
-> number.
+> areg-sdk Linux runs over TCP, through a broker, with full application dispatch. Its latency
+> sits next to frameworks that use shared memory or UDP and measure raw transport: Aeron IPC,
+> CycloneDDS and Zenoh P2P. Only Chronicle Queue, a Java persisted queue on shared memory, is
+> lower. At ~1 KB, areg-sdk's Mean (8.3 μs) is below the Unix-domain-socket results of NanoMsg
+> (16.2 μs), ZMQ (25.8 μs) and NNG (28.4 μs).
 >
 > ³ **Read the order of #2 to #5 as parity, not as a verified gap:** areg-sdk's P50 (7.6 μs) and
 > Mean (7.6 μs) sit slightly below Aeron IPC's 7.978 μs mean and CycloneDDS's ~8 μs, and below
@@ -202,8 +200,7 @@ their numbers aren't confirmed/comparable enough to place with confidence.
 >
 > areg-sdk Linux at 3.76M msg/s sustained (full dispatch) is above the upper bound of
 > CycloneDDS's estimated range (raw DDS, no dispatch), and areg-sdk macOS M3 at 2.5M msg/s
-> reaches it. areg-sdk's measured number is harder to achieve – it includes complete
-> receive-side processing.
+> reaches it. The areg-sdk number includes complete receive-side processing.
 >
 > **All areg-sdk figures above are measured with cores not pinned**; on Linux the latency and
 > throughput figures come from the same configuration (Section 1.2).
@@ -230,7 +227,7 @@ their numbers aren't confirmed/comparable enough to place with confidence.
 | 7 | ZMQ TCP | TCP | ~2.9 GB/s | ✅ Hitachi paper | 🏗️ Raw | 512 KB |
 | **8** | **areg-sdk Windows** | **TCP** | **~2.4 GB/s stable / ~3.2 GB/s peak** | **✅ Measured** | **⚙️ Full dispatch** | **~3 MB** |
 | 9 | NNG TCP | TCP | ~2.0 GB/s | ✅ Hitachi paper | 🏗️ Raw | 512 KB |
-| 10 | NanoMsg TCP | TCP | ~1.4 GB/s | ✅ Hitachi paper | 🏗️ Raw | 512 KB |
+| 10 | NanoMsg TCP | TCP | ~1.2 GB/s | ✅ Hitachi paper | 🏗️ Raw | 512 KB |
 
 > areg-sdk macOS M3 and Linux rank #2 and #3 overall in data rate –
 > only Zenoh P2P (raw pub-sub, SHM/UDP) exceeds either, and only by a small margin
@@ -253,24 +250,23 @@ Section 2's footnotes.
 
 #### By Latency
 
-| Rank | Framework | Transport | OWT P50 | Scope |
+| Rank | Framework | Transport | OWT P50 / Avg | Scope |
 |------|-----------|-----------|---------|-------|
 | — | Aeron UDP ¹ | UDP | ~9–50 μs (disputed) | 🏗️ Raw – not ranked |
 | — | FastDDS ² | UDP | Unconfirmed | ⚙️ Full DDS – not ranked |
-| **1** | **areg-sdk Linux TCP** | **TCP** | **~7.6 μs (bare TTY, not pinned)** | **⚙️ Full: broker + dispatch + method call** |
-| 2 | NanoMsg TCP | TCP | ~18 μs avg | 🏗️ Raw |
-| 3 | Zenoh brokered | UDP | ~21 μs | 🏗️ Raw pub-sub, through router (real network, no SHM) |
-| 4 | ZMQ TCP | TCP | ~22 μs avg | 🏗️ Raw |
-| 5 | MQTT | TCP | ~27–45 μs (OWT proxy) | ⚙️ Full pub-sub broker |
-| 6 | NNG TCP | TCP | ~24–35 μs | 🏗️ Raw |
+| **1** | **areg-sdk Linux TCP** | **TCP** | **~7.6 μs P50 (bare TTY, not pinned)** | **⚙️ Full: broker + dispatch + method call** |
+| 2 | Zenoh brokered | UDP | ~21 μs | 🏗️ Raw pub-sub, through router (real network, no SHM) |
+| 3 | NanoMsg TCP | TCP | 21.9 μs avg (1 KB) | 🏗️ Raw |
+| 4 | MQTT | TCP | ~27–45 μs (OWT proxy) | ⚙️ Full pub-sub broker |
+| 5 | ZMQ TCP | TCP | 27.5 μs avg (1 KB) | 🏗️ Raw |
+| 6 | NNG TCP | TCP | 34.9 μs avg (1 KB) | 🏗️ Raw |
 | 7 | Kafka | TCP | ~73–81 μs (OWT proxy) | ⚙️ Durable log, not latency-optimized |
 | 8 | gRPC | TCP/HTTP2 | ~116–167 μs ⁴ | ⚙️ Full RPC |
 | 9 | ROS2 | UDP DDS | ~200–500 μs | ⚙️ Full middleware |
 
-**areg-sdk Linux: #1 networking framework by latency**, once same-machine SHM-accelerated
-numbers (CycloneDDS, Zenoh P2P) are correctly excluded from a network-only comparison.
-areg-sdk (full stack, TCP, 2-hop broker, not pinned) is faster than Zenoh brokered (raw, UDP,
-1-hop) – the only other entry on this list using a genuine, non-SHM network path.
+With the same-machine shared-memory numbers (CycloneDDS, Zenoh P2P) left out, areg-sdk Linux
+(full stack, TCP, 2-hop broker, not pinned) has the lowest latency on this list, below
+Zenoh brokered over UDP and the direct TCP connections of NanoMsg, ZMQ and NNG.
 
 > ⁴ gRPC measured over Unix domain socket (UDS), not TCP. Source: F. Werner, MPI-HD, 2021.
 > Single client, sequential unary calls, AMD EPYC 7402P, gRPC v1.40.0. This is round-trip
@@ -292,27 +288,25 @@ areg-sdk (full stack, TCP, 2-hop broker, not pinned) is faster than Zenoh broker
 > on same-machine loopback (not a fair "networking" comparison here), and FastDDS has no
 > confirmed inter-process figure at all (Section 2).
 
-**areg-sdk: #1 full-stack networking framework. Directly measured, cores not pinned.**
-
 ---
 
 ### 6.2 TCP Only
 
 #### By Latency
 
-| Rank | Framework | OWT P50 | RTT P50 | Source | Scope |
+areg-sdk rows: bc1024 / pp1024 (1164 B) P50. NanoMsg, ZMQ, NNG rows: 1000 B, Avg.
+
+| Rank | Framework | OWT P50 / Avg | RTT P50 | Source | Scope |
 |------|-----------|---------|---------|--------|-------|
-| **1** | **areg-sdk Linux** | **~7.6 μs (bare TTY, not pinned)** | **~15.0 μs (bare TTY, not pinned)** | **✅ Measured** | **⚙️ Full: 2-hop broker + dispatch** |
-| 2 | NanoMsg TCP | ~18 μs avg | ~36 μs ⁷ | ✅ Hitachi CSV | 🏗️ Raw, T=1000 μs, Xeon |
-| 3 | ZMQ TCP | ~22 μs avg | ~44 μs ⁷ | ✅ Hitachi CSV | 🏗️ Raw |
-| 4 | MQTT | ~27–45 μs ⁶ | n/a | ✅ NTU 2023 (arXiv:2303.09419) | ⚙️ Full pub-sub broker |
-| 5 | NNG TCP | ~25–35 μs | ~50–70 μs ⁷ | ✅ Hitachi CSV | 🏗️ Raw |
-| 6 | areg-sdk Windows | ~27.1 μs | ~54.3 μs | ✅ Measured | ⚙️ Full, unpinned |
-| 7 | areg-sdk macOS M3 | ~31.4 μs | ~62.5 μs | ✅ Measured | ⚙️ Full, unpinned |
+| **1** | **areg-sdk Linux** | **8.2 μs (bare TTY, not pinned)** | **16.7 μs (bare TTY, not pinned)** | **✅ Measured** | **⚙️ Full: 2-hop broker + dispatch** |
+| 2 | NanoMsg TCP | 21.9 μs avg | ~43.8 μs ⁷ | ✅ Hitachi CSV | 🏗️ Raw, T=1000 μs, Xeon |
+| 3 | MQTT | ~27–45 μs ⁶ | n/a | ✅ NTU 2023 (arXiv:2303.09419) | ⚙️ Full pub-sub broker |
+| 4 | ZMQ TCP | 27.5 μs avg | ~55.0 μs ⁷ | ✅ Hitachi CSV | 🏗️ Raw |
+| 5 | areg-sdk Windows | 27.9 μs | 55.8 μs | ✅ Measured | ⚙️ Full, unpinned |
+| 6 | areg-sdk macOS M3 | 33.4 μs | 65.5 μs | ✅ Measured | ⚙️ Full, unpinned |
+| 7 | NNG TCP | 34.9 μs avg | ~69.8 μs ⁷ | ✅ Hitachi CSV | 🏗️ Raw |
 | 8 | Kafka | ~73–81 μs ⁶ | n/a | ✅ NTU 2023 (arXiv:2303.09419) | ⚙️ Durable log |
 | 9 | gRPC ⁵ (UDS) | n/a | ~116–167 μs | ✅ MPI-HD (Werner 2021) | ⚙️ Full |
-
-**areg-sdk Linux: #1 TCP framework by OWT and RTT latency.**
 
 > ⁵ gRPC measured over Unix domain socket (UDS). Source: F. Werner, MPI-HD, 2021.
 > This is round-trip call latency (unary RPC: request + response) – no independent OWT
@@ -323,7 +317,7 @@ areg-sdk (full stack, TCP, 2-hop broker, not pinned) is faster than Zenoh broker
 > not a true one-way measurement – no comparable RTT number exists for these two, so RTT
 > is listed as n/a rather than reversing the estimate.
 >
-> ⁷ NanoMsg/ZMQ/NNG RTT figures are derived as 2× the measured OWT (assuming symmetric
+> ⁷ NanoMsg/ZMQ/NNG RTT figures are derived as 2× the measured OWT Avg (assuming symmetric
 > one-way latency) – the Hitachi paper's methodology is one-way only and does not report
 > round-trip time independently. Treat these as estimates, not independently measured RTT;
 > the "✅ Hitachi CSV" source marker applies to the OWT column only.
@@ -363,20 +357,16 @@ must increase monotonically – min ≤ 50% ≤ 90% ≤ 99% ≤ 99.99% ≤ max):
 ² areg-sdk has no pp16384 mode; pp65536 (65536 B, not 16384 B) is the closest available
 data point and is not an exact payload match – treat this row as directional only.
 
-**Honest result – not spun as a clean sweep:**
-- **vs OpenSplice: areg-sdk wins clearly** from 64 B to 4096 B.
-- **vs CycloneDDS: areg-sdk trails** from 64 B to 4096 B (15.2–19.4 vs 11–17 μs); the gap
+**Result:**
+- **vs OpenSplice:** areg-sdk is lower from 64 B to 4096 B.
+- **vs CycloneDDS:** areg-sdk is higher from 64 B to 4096 B (15.2–19.4 vs 11–17 μs); the gap
   narrows to 2.4 μs at 4096 B as CycloneDDS's RTT grows faster with payload size.
-- **vs Fast-RTPS: areg-sdk trails, by roughly 2×, across the whole range tested.**
-  Fast-RTPS's raw UDP RTT is faster than areg-sdk's TCP RTT at every size here.
+- **vs Fast-RTPS:** areg-sdk is about 2× higher across the whole range tested.
 
-**Why this is still a meaningful result despite trailing Fast-RTPS:** areg-sdk's RTT includes
-a full 4-hop path through a centralized broker (`mtrouter`), complete typed field-by-field
-serialization on both sides, and full service dispatch – not a raw two-process UDP exchange.
-Fast-RTPS and CycloneDDS here measure direct publisher–subscriber RTT with no broker, no
-service-layer dispatch, and no location-transparency guarantees. areg-sdk sits within a small,
-single-digit constant factor of raw DDS-over-UDP RTT while doing substantially more work –
-**competitive, not uniformly faster**, and this document does not claim otherwise.
+What each RTT includes: areg-sdk's covers a 4-hop path through a centralized broker
+(`mtrouter`) over TCP, typed field-by-field serialization on both sides, and full service
+dispatch. Fast-RTPS and CycloneDDS here measure a direct publisher–subscriber round trip over
+UDP, with no broker and no service-layer dispatch.
 
 > **Caveat:** this dataset is from 2019, on a 2017-era Xeon E3-1230 v6 – older hardware than
 > areg-sdk's i7-13700H test platform. Despite an extensive, multi-round search (including
@@ -388,48 +378,49 @@ single-digit constant factor of raw DDS-over-UDP RTT while doing substantially m
 
 ---
 
-## 7. areg-sdk Positioning Summary
+## 7. areg-sdk Positions in the Rankings
 
-| Question | Answer | Evidence |
-|----------|--------|---------|
-| Top 10 IPC/RPC overall (latency)? | ✅ **#2** (bare TTY, not pinned) | Directly measured |
-| Top 10 overall (msg rate)? | ✅ **#2** (Linux), **#3** (macOS) | Directly measured |
-| Top 10 overall (data rate)? | ✅ **#2** (macOS), **#3** (Linux) | Directly measured |
-| Top 5 networking (TCP+UDP)? | ✅ **#1** overall, **#1** full-stack | Directly measured |
-| Top 3 TCP (latency)? | ✅ **#1** | Directly measured |
-| Top 3 TCP (data rate)? | ✅ **#1** | Directly measured |
-| Elite class? | ✅ **Yes** | See Section 8 |
+| Ranking | areg-sdk position | Section |
+|---------|-------------------|---------|
+| Latency, all transports | #2 (Linux), after Chronicle Queue (shared memory) | §3 |
+| Message rate, all transports | #2 (Linux), #3 (macOS) | §4 |
+| Data rate, all transports | #2 (macOS), #3 (Linux) | §5 |
+| Latency, networking (TCP and UDP) | #1 (Linux), also among full-stack frameworks | §6.1 |
+| Latency, TCP only | #1 (Linux) | §6.2 |
+| Data rate, TCP only | #1 (macOS, Linux) | §5 |
+
+All areg-sdk figures are measured directly, with cores not pinned.
 
 ---
 
-## 8. Classification
+## 8. Key Figures
 
-**Definition:** Top-tier latency AND throughput within the same deployment category,
-under reproducible conditions, with production reliability.
+| Criterion | areg-sdk value | Nearest competitor |
+|-----------|---------------|----------------------|
+| TCP OWT Min, ~1 KB (Linux, bare TTY, not pinned) | 7.7 μs | NanoMsg 18.0 μs at 1 KB (raw, Xeon) |
+| TCP OWT Mean, ~1 KB (Linux, bare TTY, not pinned) | 8.3 μs | NanoMsg 21.9 μs avg at 1 KB (raw, Xeon) |
+| TCP RTT Min, ~1 KB (Linux, bare TTY, not pinned) | **15.9 μs** | 2× NanoMsg OWT Min at 1 KB (36 μs) |
+| TCP data rate (macOS) | 7.0–7.3 GB/s | Zenoh brokered 4.6 GB/s (UDP) |
+| TCP data rate (Linux, not pinned) | **5.88 GB/s** sustained / 8.31 GB/s peak | ZMQ 2.9 GB/s at 512 KB |
+| Msg rate (Linux, not pinned) | 3.76M/s sustained, full dispatch | CycloneDDS raw estimate (~1–3M) |
+| P99 with no pause between messages, ~1 KB (bare TTY, not pinned) | 9.7 μs, all messages received | ZMQ 30.3 μs; NNG 542.8 μs, 6.25 of 5 000 lost; NanoMsg (Nagle on) 867.1 μs |
+| Payload sensitivity (bare TTY, not pinned) | +1.4 μs over 20× range | NanoMsg +1.3 μs over 4× range |
+| Full service framework | Yes | On TCP also gRPC and MQTT; not ZMQ, NanoMsg, NNG |
+| Device-to-device native | Yes | TCP, no rewrite across topologies |
 
-| Criterion | areg-sdk value | vs nearest competitor | Class |
-|-----------|---------------|----------------------|-------|
-| TCP OWT Min (Linux, bare TTY, not pinned) | 7.3 μs | < NanoMsg 18.0 μs (raw, Xeon) | ✅ |
-| TCP OWT P50 (Linux, bare TTY, not pinned) | 7.6 μs | < NanoMsg 21.9 μs avg (raw, Xeon) | ✅ |
-| TCP RTT Min (Linux, bare TTY, not pinned) | **14.4 μs** | < 2× NanoMsg OWT (36 μs) | ✅ |
-| TCP data rate (macOS) | 7.0–7.3 GB/s | > Zenoh brokered 4.6 GB/s | ✅ |
-| TCP data rate (Linux, not pinned) | **5.88 GB/s** sustained / 8.31 GB/s peak | > ZMQ 2.9 GB/s (2.0×) | ✅ |
-| Msg rate (Linux, not pinned) | 3.76M/s sustained, full dispatch | Above CycloneDDS raw estimate (~1–3M) | ✅ |
-| Stability at T=0 (bare TTY, not pinned) | Stable P99=9.7 μs | Only stable framework of 4 tested | ✅ |
-| Payload sensitivity (bare TTY, not pinned) | +1.4 μs over 20× range | NanoMsg +1.3 μs over 4× range | ✅ |
-| Full service framework | Yes | No TCP competitor provides this | ✅ |
-| Device-to-device native | Yes | TCP, zero rewrite across topologies | ✅ |
+**Summary:**
 
-**Verdict:**
-
-> **areg-sdk is a high-performance C++ TCP IPC/RPC framework.**
-> It is #1 by TCP latency and #1 by TCP data rate across all measured platforms.
-> It is #1 among full-stack networking frameworks once same-machine SHM-accelerated
-> numbers (CycloneDDS, Zenoh P2P) are properly excluded from a networking-only comparison.
+> areg-sdk runs over TCP, routes every message through a broker, and delivers it as a typed
+> method call. Its measured figures fall in the range of frameworks that use shared memory or
+> UDP and measure raw transport:
 >
-> The only frameworks with lower latency use shared memory, in-process threads,
-> Unix sockets, or UDP – transports that cannot survive device separation or
-> process restart. On TCP specifically, no comparable framework comes close.
+> - **Latency:** 7.6 μs P50 one way (Linux, 204 B), next to Aeron IPC (7.978 μs mean, shared
+>   memory), CycloneDDS (~8 μs) and Zenoh P2P (~10 μs). At ~1 KB its 8.3 μs Mean is below the
+>   Unix-domain-socket results of NanoMsg (16.2 μs), ZMQ (25.8 μs) and NNG (28.4 μs).
+> - **Data rate:** 5.88 GB/s sustained and 8.31 GB/s peak (Linux), 7.0–7.3 GB/s (macOS), next
+>   to Zenoh P2P's ~8 GB/s peak.
+> - **Message rate:** 3.76M msg/s sustained and 4.99M peak (Linux), next to Zenoh P2P's ~5M
+>   (8 B payloads).
 
 ---
 
@@ -458,7 +449,7 @@ Best for:
 - Multi-language teams (ZMQ supports 40+ languages)
 - When no service model is needed
 
-Avoid: NanoMsg (dead project, critical Nagle bug in TCP)
+NanoMsg: its TCP transport keeps Nagle's algorithm on unless `NN_TCP_NODELAY` is set to 1.
 
 ### Aeron
 

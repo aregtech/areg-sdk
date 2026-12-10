@@ -722,9 +722,9 @@ Comparisons that use only figures measured on one operating system, with each fi
 arXiv:2508.07934v1 (August 2025).
 Raw CSV data: [github.com/hitachienergy/messaging-libraries-benchmark/blob/main/results/results.csv](https://github.com/hitachienergy/messaging-libraries-benchmark/blob/main/results/results.csv)
 
-**Test conditions (competitors):** Intel Xeon w3-2435, 8 cores, 3.1 GHz / 4.2 GHz boost,
+**Test conditions (competitors):** Intel Xeon w3-2435, 8 cores, 3.1 GHz base / 4.5 GHz max turbo,
 64 GB RAM, Linux native, publisher and subscriber pinned to isolated cores.
-T=1000 μs publishing interval (1 message per millisecond, low load).
+T=1000 μs publishing interval (1 message per millisecond, one message in flight).
 PUB/SUB pattern, 1 subscriber, 5000 messages. Raw transport only – no service dispatch.
 
 **TCP OWT comparison – 1 KB payload:**
@@ -752,40 +752,38 @@ PUB/SUB pattern, 1 subscriber, 5000 messages. Raw transport only – no service 
 | **areg-sdk Linux** | **32.1 μs** | **33.4 μs** | **34.5 μs** | **36.7 μs** |
 | NNG | 39.9 μs | 49.4 μs | 55.6 μs | 65.2 μs |
 | ZMQ | 43.6 μs | 52.6 μs | 53.4 μs | 59.5 μs |
-| NanoMsg | **32.1 μs** | 171.1 μs ⚠️ | 303.9 μs ⚠️ | 307.3 μs ⚠️ |
+| NanoMsg (Nagle on) | **32.1 μs** | 171.1 μs | 303.9 μs | 307.3 μs |
 
 > areg-sdk figures: Linux, December 2026, median of 10 runs (§4.1). Avg is the areg-sdk Mean,
 > P90/P95 is the areg-sdk P95 against the competitors' P90.
 >
-> **NanoMsg 64 KB anomaly (T=1000 μs):** Nagle's algorithm fires at this payload size.
-> Min (32.1 μs) remains clean but Avg jumps to 171 μs – a 5.3× degradation.
-> areg-sdk shows near-flat latency across all sizes (no Nagle issue).
+> **NanoMsg and `TCP_NODELAY`:** the benchmark leaves NanoMsg's `NN_TCP_NODELAY` option at
+> its default, 0, so Nagle's algorithm is on for NanoMsg's TCP connections; ZeroMQ and NNG
+> switch it off by default. At 64 KB NanoMsg's Min is 32.1 μs and its Avg 171 μs.
 >
 > **areg-sdk wins Avg, P90/P95 and P99 at all three payload sizes, and Min at 1 KB and 4 KB.**
-> At 64 KB its Min equals NanoMsg's (32.1 μs) and is below ZMQ's and NNG's. This holds
-> under conditions harder than the competitors': max send rate (T=0) vs T=1000 μs
-> (1 msg/ms), 2-hop broker vs direct, full dispatch vs raw, mobile CPU vs Xeon workstation,
-> unpinned cores vs isolated cores.
+> At 64 KB its Min equals NanoMsg's (32.1 μs) and is below ZMQ's and NNG's. Conditions:
+> areg-sdk sends the next message when the previous one arrives, the competitors every
+> 1000 μs, one message in flight on both sides; 2 hops through a broker against a direct
+> connection; full dispatch against raw bytes; i7-13700H laptop with cores not pinned against
+> a Xeon w3-2435 with isolated cores.
 >
-> **RTT floor vs 2× NanoMsg OWT:**
-> areg-sdk pp64 RTT Min (14.4 μs) < 2 × NanoMsg TCP OWT Min (18.0 × 2 = 36.0 μs).
+> **RTT floor vs 2× NanoMsg OWT, ~1 KB:**
+> areg-sdk pp1024 RTT Min (15.9 μs) < 2 × NanoMsg TCP OWT Min at 1 KB (18.0 × 2 = 36.0 μs).
 > The complete areg-sdk service framework – 4-hop brokered RTT, both-sides serialization,
 > dispatch, and method call – adds less overhead than a second raw NanoMsg TCP one-way hop.
 
-**Reliability at maximum send rate (T=0) – from the same Hitachi CSV:**
+**No pause between messages (T=0) – from the same Hitachi CSV.** The competitors' publisher
+sends without waiting 1 ms; the CSV records 16 500–18 000 messages per second at 1 KB.
 
-| Framework          | 1 KB T=0 Avg | 1 KB T=0 P99  | Stable?            |
-|--------------------|--------------|---------------|--------------------|
-| **areg-sdk Linux** | **8.3 μs**   | **9.7 μs**    | **✅**             |
-| ZMQ                | 25.3 μs      | 30.3 μs       | ✅                 |
-| NNG                | 42.8 μs      | 542.8 μs      | ❌ P99 collapsed   |
-| NanoMsg            | 452.8 μs     | 867.1 μs      | ❌ Broken (Nagle)  |
+| Framework            | 1 KB T=0 Avg | 1 KB T=0 P99  | Received                       |
+|----------------------|--------------|---------------|--------------------------------|
+| **areg-sdk Linux**   | **8.3 μs**   | **9.7 μs**    | all, 10 runs of 5 000 samples  |
+| ZMQ                  | 25.3 μs      | 30.3 μs       | 5 000 of 5 000                 |
+| NNG                  | 42.8 μs      | 542.8 μs      | 4 993.75 of 5 000, mean of 4 runs |
+| NanoMsg (Nagle on)   | 452.8 μs     | 867.1 μs      | 5 000 of 5 000                 |
 
-At the same send rate as areg-sdk: NanoMsg and NNG become unreliable. areg-sdk beats
-ZMQ on both Mean (8.3 vs 25.3 μs) and P99 (9.7 vs 30.3 μs).
-
-> **NanoMsg maintenance status:** 0 commits and 2 open issues recorded
-> January–April 2025 per the Hitachi Energy paper. The library is effectively unmaintained.
+areg-sdk is below ZMQ on both Mean (8.3 vs 25.3 μs) and P99 (9.7 vs 30.3 μs).
 
 ### 10.2 Zenoh – UDP / SHM, same machine
 
