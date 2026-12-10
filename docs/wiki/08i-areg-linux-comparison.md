@@ -101,7 +101,7 @@ All areg-sdk figures on this page come from this one laptop, the same one that m
 | Setting | Value |
 |---------|-------|
 | 🐧 OS | Ubuntu 26.04 LTS, installed natively on the laptop |
-| 🖥️ Session | bare TTY, no desktop session running |
+| 🖥️ Session | bare TTY |
 | 🔌 Power | on AC, power profile **Performance** |
 | 🌐 Network stack | default Linux TCP/IP settings, no tuning |
 | 🧵 Scheduling | cores not pinned, no priority change |
@@ -163,7 +163,7 @@ Expect about **±30 %** around the estimate. These things move it:
 | Factor | Effect |
 |--------|--------|
 | 🪟 Operating system | On Windows, the same laptop measures **27.9 µs** one way instead of 7.7 µs ([areg-sdk on Windows](./08h-areg-windows-comparison.md)). This section is for Linux only |
-| 🖥️ Session | The figures come from a bare TTY. A desktop session runs a compositor and a terminal emulator next to the benchmark; its effect was not measured here |
+| 🖥️ Session | All figures were measured from a bare TTY |
 | 🔋 Power | Battery or a power-saving profile can halve every rate and double every latency |
 | 🧵 Fewer than 4 cores | The broker, the provider and the consumer each need their own core: rates drop more than the table shows |
 | 🧮 Memory | The data rate copies large blocks: older DDR3 and DDR4 machines, and single-channel memory, fall below the table |

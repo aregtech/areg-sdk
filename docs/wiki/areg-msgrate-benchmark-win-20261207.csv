@@ -1,7 +1,7 @@
 # benchmark_runs=1 test per setting, 11 settings; pixel time 25..31 ns and channels 7..16, image size and lines per message fixed;;;;;;;;;;;;;;;;;;;;;;;;;;;
 # benchmark_hardware=CPU: 13th Gen i7-13700H 2400 Mhz 14 Core(s) 20 Logical Processor(s) RAM: 32 GB DDR5-5200;;;;;;;;;;;;;;;;;;;;;;;;;;;
-# benchmark_os=Windows 11 Pro;;;;;;;;;;;;;;;;;;;;;;;;;;;
-# benchmark_power=not recorded;;;;;;;;;;;;;;;;;;;;;;;;;;;
+# benchmark_os=Windows 11 Pro, PowerShell;;;;;;;;;;;;;;;;;;;;;;;;;;;
+# benchmark_power=AC power, power mode Best performance;;;;;;;;;;;;;;;;;;;;;;;;;;;
 # benchmark_tuning=none: default Windows network and TCP/IP settings, no core pinning, no priority change;;;;;;;;;;;;;;;;;;;;;;;;;;;
 # measured_at=23_pubclient (delivered image blocks; bytes_s counts block_bytes per message);;;;;;;;;;;;;;;;;;;;;;;;;;;
 # units=msg_s in messages per second; bytes_s in bytes per second (1 GB = 10^9 bytes); *_pct in percent;;;;;;;;;;;;;;;;;;;;;;;;;;;

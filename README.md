@@ -201,7 +201,7 @@ Also: [industrial automation and robotics](./docs/USECASES.md#industrial-automat
 - **No startup-order logic:** start the processes in any order, with no retry loops.
 - **Recovery built in:** the watchdog restarts a stuck component thread; consumers are notified when a service disappears and reconnect when it returns.
 - **Debug many processes as one:** `logcollector` gathers the logs of every thread, process and device; [Lusan](./docs/wiki/06f-lusan-live-logging.md) shows them live in one view and changes log priorities in the running applications, with no restart.
-- **Built for AI coding agents:** against gRPC, with the same agent, model and prompts and at the same price, the agent wrote half the C++ and no locking code, and every Areg program passed every check *([measured](#agentic-coding))*.
+- **Built for AI coding agents:** against gRPC, a framework models know well from training, with the same agent, model and prompts and at the same price, the agent wrote half the C++ and no locking code, and every Areg program passed every check *([measured](#agentic-coding))*.
 - **Test before hardware exists:** register a simulation under the same service name and the rest of the system never notices. No conditional compilation, no mock frameworks.
 
 <div align="right"><a href="#table-of-contents">Contents</a> · <a href="#top">Back to top ↑</a></div>
@@ -241,7 +241,7 @@ Details: [Service interface guide](./docs/wiki/06e-lusan-service-interface.md) �
 **Microsecond latency and gigabytes per second, with the full stack on a laptop.**
 
 Measured on **mobile-class consumer hardware** with the full stack active: serialization, event dispatching and multithreading.
-These are not raw socket numbers. Raw data is published: [Linux latency dataset](./docs/wiki/areg-latency-benchmark-linux-20261207.csv), [Windows latency dataset](./docs/wiki/areg-latency-benchmark-win-20261207.csv) (December 2026).
+These are not raw socket numbers. Raw data is published: [Linux latency dataset](./docs/wiki/areg-latency-benchmark-linux-20261207.csv), [Windows latency dataset](./docs/wiki/areg-latency-benchmark-win-20261207.csv).
 
 <a id="latency-tcp-localhost-full-stack-204-byte-messages"></a>
 **Latency:** TCP `localhost`, full API call, 204-byte messages. OWT = one-way (2 hops); RTT = round trip through `mtrouter` (4 hops).
@@ -253,33 +253,50 @@ These are not raw socket numbers. Raw data is published: [Linux latency dataset]
 | Windows 11     | i7-13700H (DDR5-5200)  | 25.2 µs    | ~27.1 µs    | 52.4 µs     | ~54.3 µs     |
 
 <a id="throughput-tcp-localhost-11-measured-at-mtrouter"></a>
-**Throughput:** TCP `localhost`, 1:1. Sustained = the highest rate held stable; peak = the best one-second reading. [How it is measured](./docs/wiki/08g-benchmark-measurement-rules.md).
+**Throughput:** TCP `localhost`, 1:1, 1 GB = 10⁹ bytes. Sustained = the highest rate held stable; peak = the best one-second reading. [How it is measured](./docs/wiki/08g-benchmark-measurement-rules.md).
 
 | Platform       | CPU              | ~3 MB, GB/s                | ~0.5 KB, msg/s            |
 |----------------|------------------|----------------------------|---------------------------|
-| Linux Ubuntu ¹ | i7-13700H (DDR5-5200) | ~5.9 sust. / ~8.3 peak     | ~3.8M sust. / ~5.0M peak  |
+| Linux Ubuntu   | i7-13700H (DDR5-5200) | ~5.9 sust. / ~8.3 peak     | ~3.8M sust. / ~5.0M peak  |
 | macOS          | M3 Pro (LPDDR5)  | ~7.0-7.3 sust.             | ~2.5M sust.               |
-| Windows 11 ²   | i7-13700H (DDR5-5200) | ~2.4 sust. / ~3.2 peak     | ~2.4M sust. / ~3.7M peak  |
+| Windows 11     | i7-13700H (DDR5-5200) | ~2.4 sust. / ~3.2 peak     | ~2.4M sust. / ~3.7M peak  |
 
-1 GB = 10⁹ bytes; figures measured before December 2026 were read in 2²⁰-byte megabytes and are converted (× 1.048576).
-¹ Measured in December 2026 on Ubuntu 26.04 from a bare TTY, cores not pinned: 5.88 GB/s stable for 240 s and 3.76M msg/s
-stable for 180 s, peak = best one-second reading. Linux datasets: [data rate](./docs/wiki/areg-datarate-benchmark-linux-20261207.csv),
-[message rate](./docs/wiki/areg-msgrate-benchmark-linux-20261207.csv).
-² Measured in December 2026 at the consumer, default Windows settings: 2.39 GB/s stable for 180 s and 2.44M msg/s stable for 240 s,
-peak = best one-second reading. Windows datasets: [data rate](./docs/wiki/areg-datarate-benchmark-win-20261207.csv),
+On Linux (Ubuntu 26.04, bare TTY) and Windows (default settings) the rates are read at the consumer, each sustained rate held
+for 3 to 4 minutes, cores not pinned. Raw data: Linux [data rate](./docs/wiki/areg-datarate-benchmark-linux-20261207.csv),
+[message rate](./docs/wiki/areg-msgrate-benchmark-linux-20261207.csv); Windows [data rate](./docs/wiki/areg-datarate-benchmark-win-20261207.csv),
 [message rate](./docs/wiki/areg-msgrate-benchmark-win-20261207.csv).
 
 Latency is payload-insensitive up to 4 KB: Min rises 1.4 µs across a 20× size increase. On Linux, latency and throughput are
-measured in the same configuration, with no core pinning. For context only (third-party, 2021, different hardware): gRPC C++ sequential
-RTT ~116–167 µs over a Unix domain socket ([MPI-HD, F. Werner](https://www.mpi-hd.mpg.de/personalhomes/fwerner/research/2021/09/grpc-for-ipc/)).
+measured in the same configuration, with no core pinning.
 
-**Logging:** a log call takes ~0.3 µs in the application; 150K logs/s reach a log observer over TCP and are saved to SQLite
-without loss (Linux in WSL2). [Details](./docs/wiki/04f-logging-performance.md)
+**Next to other libraries.** The transports below were measured by a third party over same-machine TCP, on other hardware with
+isolated cores. They also time a different
+span: Areg goes **API to API**, from the sender's call to the receiver's method with typed data, through `mtrouter` (2 hops);
+the transports go **socket to socket**, raw bytes over a direct connection (1 hop).
+
+| ~1 KB, one way, Linux | Timed span                    | Path                   | Min         | Avg         | P99         |
+|-----------------------|-------------------------------|------------------------|-------------|-------------|-------------|
+| **Areg**              | API → API, full stack         | 2 hops via `mtrouter`  | **7.7 µs**  | **8.3 µs**  | **9.7 µs**  |
+| NanoMsg               | socket → socket, raw bytes    | 1 hop, direct          | 18.0 µs     | 21.9 µs     | 24.8 µs     |
+| ZeroMQ                | socket → socket, raw bytes    | 1 hop, direct          | 22.0 µs     | 27.5 µs     | 31.6 µs     |
+| NNG                   | socket → socket, raw bytes    | 1 hop, direct          | 24.3 µs     | 34.9 µs     | 48.4 µs     |
+
+<sub>Transports: Hitachi Energy Research, [arXiv:2508.07934](https://arxiv.org/abs/2508.07934), Xeon w3-2435, 1 message per ms;
+[full comparison](./docs/wiki/08c-areg-vs-hitachi-benchmark.md). gRPC C++, API to API like Areg: a synchronous call over a Unix
+domain socket, 1 hop, takes ~116 µs median round trip, against Areg's ~15 µs through 4 hops
+([MPI-HD, F. Werner](https://www.mpi-hd.mpg.de/personalhomes/fwerner/research/2021/09/grpc-for-ipc/), gRPC 1.40, EPYC 7402P).</sub>
+
+**Logging:** a log call takes 0.2-0.9 µs in the application; 800K logs/s reach a log observer over TCP without loss, and
+500K logs/s on Linux, 300K on Windows 11, are saved to SQLite without loss (same laptop). [Details](./docs/wiki/04f-logging-performance.md)
 
 <a id="measure-your-machine"></a>
 ### Measure your machine
 
-How fast is your PC? Build the two benchmarks without logging, then start the router and leave its console visible:
+**Step-by-step guides:** **[latency between processes](./examples/30_publatency/ReadMe.md)** ·
+**[throughput](./examples/23_pubdatarate/ReadMe.md)** · **[latency inside one process](./examples/31_loclatency/ReadMe.md)** ·
+**[logging cost](./examples/35_loglatency/ReadMe.md)** · **[how every published figure is measured](./docs/wiki/08g-benchmark-measurement-rules.md)**
+
+How fast is your PC? The short version: build the two benchmarks without logging, then start the router and leave its console visible:
 
 ```bash
 cmake -B build -DAREG_LOGGING=OFF
@@ -304,7 +321,7 @@ Each run prints one line: min, p50, p95, p99 and max in microseconds, and the me
 ```
 
 These settings are a starting load, not the limit: raise `-c` step by step. Type `-q` in the provider to stop. Past your machine's ceiling the consumer's memory grows: that point is the result.
-More recipes, small messages included, are in each example's guide; [`35_loglatency`](./examples/35_loglatency/) measures logging.
+More recipes, small messages included, are in the guides above.
 
 **Share your numbers:** [post them in this discussion](https://github.com/aregtech/areg-sdk/discussions/885), with your CPU, OS and compiler. ARM boards and servers are the most wanted.
 
@@ -326,7 +343,9 @@ a peer left alone or killed mid-run, no busy-wait, and every step line the task 
 and Copilot CLI with Sonnet 5.5 and GPT-6.1 Terra built all twelve benchmark applications, and **106 of 106 runs passed every
 hidden test** ([per agent](./docs/wiki/09a-agentic-coding.md#every-current-agent-every-task)).
 
-**Against the framework the model was trained on.** Copilot CLI with GPT-6.1 Terra built the same twelve applications on Areg
+**Against the framework the model was trained on.** gRPC is the yardstick here, not the rival: a widely used RPC framework with
+direct point-to-point connections, which models know thoroughly from their training data. Areg gets no such head start.
+Copilot CLI with GPT-6.1 Terra built the same twelve applications on Areg
 and on gRPC from the same prompts, the last three runs of every task on each side. Every program was then rebuilt under
 sanitizers and run ten more times with every CPU core busy.
 

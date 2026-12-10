@@ -1,7 +1,7 @@
 # benchmark_runs=10 per mode
 # benchmark_modes=bc0 bc8 bc16 bc32 bc64 bc128 bc512 bc1024 bc4096 bc65536 pp0 pp8 pp16 pp32 pp64 pp128 pp512 pp1024 pp4096 pp65536; bc256 and pp256 not measured
 # benchmark_hardware=CPU: 13th Gen i7-13700H 2400 Mhz 14 Core(s) 20 Logical Processor(s) RAM: 32 GB DDR5-5200
-# benchmark_os=Ubuntu 26.04 native on the same machine, bare TTY session (no desktop session running)
+# benchmark_os=Ubuntu 26.04 native on the same machine, bare TTY session
 # benchmark_power=AC power, power profile Performance
 # benchmark_tuning=none: default Linux network and TCP/IP settings, no core pinning, no priority change
 # benchmark_remeasured=none

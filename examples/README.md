@@ -104,7 +104,7 @@ MSBuild ./areg-sdk.sln
 
 ## Benchmark Examples
 
-Four examples are benchmarks. Each ReadMe has a **Taking Measurements** section that says how to start it and where the numbers are.
+Four examples are benchmarks. Each ReadMe has a **Taking Measurements** section that says how to start it and where the numbers are. To run them unattended, see [Running the Benchmarks with a Script](#running-the-benchmarks-with-a-script).
 
 | Example | Measures | Router | Numbers into a file |
 |---------|----------|--------|---------------------|
@@ -115,6 +115,93 @@ Four examples are benchmarks. Each ReadMe has a **Taking Measurements** section 
 
 Build them in `Release`. Build 23, 30 and 31 with `AREG_LOGGING=OFF`. 35 measures logging, so it needs logging on.
 A relative file path given to 30 or 31 is relative to the directory of the executable, not to the shell's directory.
+
+### Running the Benchmarks with a Script
+
+`tools/intern/run-benchmarks.py` starts the processes of one benchmark, waits until they end, stops what it started and summarizes the result files. It needs Python 3 and nothing else. Start it in the `bin/` directory of the build, and name the benchmark by its example number:
+
+```bash
+cd <build>/bin
+python3 <areg-sdk>/tools/intern/run-benchmarks.py 30                        # latency, all 22 modes
+python3 <areg-sdk>/tools/intern/run-benchmarks.py 31                        # local latency, both topologies
+python3 <areg-sdk>/tools/intern/run-benchmarks.py 23 --series data          # data-rate series
+python3 <areg-sdk>/tools/intern/run-benchmarks.py 35 --sources 5 --database # 5 log sources at once
+```
+
+On Windows call `python` or `py`. Every option has a default, so pass only the ones to change. `--plan` prints the steps and how long they take, and runs nothing: use it to check a command first.
+
+| Scenario | Word | Starts | One step |
+|:--------:|------|--------|----------|
+| `23` | `rate` | `mtrouter`, `23_pubclient -n`, `23_pubservice -n -d` | One setting of the provider; the series lowers the asked rate step by step |
+| `30` | `latency` | `mtrouter`, `30_pubprovider -n`, `30_pubconsumer` | Every mode in one session, processes started once |
+| `31` | `local` | `31_loclatency` | One topology, every mode |
+| `35` | `logging` | `logcollector`, `35_logsink`, N × `35_logsource` | One number of sources writing at the same time |
+
+**Options of every scenario:**
+
+| Option | Default | Meaning |
+|--------|---------|---------|
+| `--bin <dir>` | current directory | directory of the binaries |
+| `--out <dir>` | `<bin>/benchmarks/<scenario>-<date>_<time>` | result directory; no space in the path |
+| `--label <text>` | `win`, `linux` or `macos` | text of the `label` column; at most 32 characters, no comma or quote |
+| `--tuning <text>` | `none` | operating system tuning, written into the raw data file |
+| `--reference <file>` | `auto` | published raw data file to compare with: `auto` takes the newest of this platform in `docs/wiki/`, `none` compares with nothing |
+| `--plan` | off | print the steps, run nothing |
+
+**`23`: data rate or message rate.** The series starts at a high asked rate and lowers it by `--step` percent per step. Each step first runs a short probe. A probe that keeps up is repeated as a long confirmation test, and the first confirmed step ends the series. A test keeps up when the client rates it `stable`, no second stalled, and the mean is at least `--keep-up` percent of the asked rate. The provider is stopped when the client or the router uses more memory than `--max-memory`.
+
+| Option | Default | Meaning |
+|--------|---------|---------|
+| `--series data\|msg` | required | `data`: 1024 × 1024 × 1024 images, GB/s; `msg`: 128 × 128 × 1, M msg/s |
+| `--start <rate>` | Windows 5, Linux and macOS 10 GB/s; Windows 5, Linux and macOS 8 M msg/s | asked rate of the first step |
+| `--lowest <rate>` | a quarter of `--start` | lowest asked rate to try |
+| `--step <percent>` | 5 | how much the asked rate goes down per step |
+| `--probe <s>` / `--confirm <s>` | 35 / 180 | length of the probe and of the confirmation |
+| `--keep-up <percent>` | 95 | share of the asked rate a stable test must deliver |
+| `--pixel-range <ns>` | `20-60` | pixel times the steps may use; `-t=25` is preferred |
+| `--max-memory <GB>` | 40 % of the RAM | memory limit of the client and the router |
+
+**`30`: latency between processes.**
+
+| Option | Default | Meaning |
+|--------|---------|---------|
+| `--modes <list>` | all 22 | modes, for example `bc0,bc64,pp0,pp64` |
+| `--count` / `--warmup` / `--runs` | 5000 / 1000 / 10 | `-c`, `-w` and `-s` of the consumer |
+| `--retries <n>` | 1 | more attempts for a mode that failed |
+| `--timeout <s>` | 300 | longest time of one mode |
+| `--samples` | off | also write every sample (`-r`) |
+
+**`31`: latency inside one process.**
+
+| Option | Default | Meaning |
+|--------|---------|---------|
+| `--topologies <list>` | `same,cross` | one thread, two threads |
+| `--modes <list>` | `all` | `-m` of the example |
+| `--count` / `--warmup` / `--repeat` | 5000 / 1000 / 10 | `-c`, `-w` and `-r` of the example |
+| `--timeout <s>` | 1800 | longest time of one topology |
+
+**`35`: logging.** Needs a build with logging on. All sources get the same start time; the sink waits for the messages of all of them.
+
+| Option | Default | Meaning |
+|--------|---------|---------|
+| `--sources <list>` | `1,2,4` | numbers of sources; `5` runs one case, `1,2,4` three cases one after another |
+| `--count` / `--warmup` / `--threads` | 1500000 / 0 / 1 | `-c`, `-w` and `-t` of each source |
+| `--period <ms>` / `--burst <n>` | Windows 10 / 500, Linux and macOS 16 / 800 | `-p` and `-b`: about 50 000 messages per second per thread |
+| `--rounds <n>` | 1 | repeat each case |
+| `--database` | off | the sink also saves the messages in a `.sqlog` file |
+| `--keep-db` | off | keep the `.sqlog` files; they are deleted otherwise |
+| `--sink-cpus <list>` | any | CPUs the sink may run on, for example `0-11` for the performance cores of a hybrid CPU |
+
+**Results.** The result directory holds `summary.md` and `summary.csv` (the table the script prints at the end), `raw/` with the files the examples wrote, `logs/` with the output of every process, and `run.log` with every command line and process id. `23`, `30` and `31` also write the raw data file `areg-<kind>-benchmark-<os>-<date>.csv` in the format of [the measurement rules](../docs/wiki/08g-benchmark-measurement-rules.md), and their summary compares with the published figures.
+
+Before it starts, the script stops when `mtrouter` or `logcollector` is already running (port 8181 or 8282 in use). A run on battery is discarded. Measure on a quiet machine: other applications raise the tail latency and lower the rates.
+
+| Exit code | Meaning |
+|:---------:|---------|
+| `0` | Every step produced its data |
+| `1` | Bad option, missing binary, or a check before the start failed |
+| `2` | A step failed |
+| `3` | The machine went on battery |
 
 ---
 

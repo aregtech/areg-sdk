@@ -41,6 +41,7 @@ struct RunResult
     double                      mMinUs      { 0.0 };    //!< Fastest sample. The floor the machine can reach.
     double                      mP50Us      { 0.0 };    //!< Median. Half of the samples were faster than this.
     double                      mP90Us      { 0.0 };    //!< 90 out of 100 samples were faster than this.
+    double                      mP95Us      { 0.0 };    //!< 95 out of 100 samples were faster than this.
     double                      mP99Us      { 0.0 };    //!< 99 out of 100 samples were faster than this.
     double                      mP999Us     { 0.0 };    //!< 999 out of 1000 samples were faster than this.
     double                      mMaxUs      { 0.0 };    //!< Slowest sample. Shows the worst interruption.

@@ -38,6 +38,9 @@ namespace
     //!< Size of the buffer the rows per second are formatted into before they are written.
     constexpr uint32_t  TEXT_BUFFER { 128u * 1024u };
 
+    //!< The format of the timestamp column, local time with milliseconds.
+    constexpr std::string_view  TIMESTAMP_FORMAT{ "%Y-%m-%d %H:%M:%S.%l" };
+
     //!< Coefficient of variation in percent up to which a test is stable or variable.
     constexpr double    STABLE_CV_PCT   { 5.0 };
     constexpr double    VARIABLE_CV_PCT { 15.0 };
@@ -385,7 +388,7 @@ bool RateRecorder::_begin_test(const Tick & tick)
         mTest.idleLimit += static_cast<uint32_t>(std::ceil(1.0 / mTest.expected.msgPerSec));
     }
 
-    const areg::String stamp{ areg::DateTime::now().format_time("%Y%m%d_%H%M%S") };
+    const areg::String stamp{ areg::DateTime::now().format_time(TIMESTAMP_FORMAT) };
     std::snprintf(mTest.stamp, sizeof(mTest.stamp), "%s", stamp.as_string());
     return true;
 }

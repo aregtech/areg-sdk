@@ -136,7 +136,7 @@ private:
     {
         uint32_t            id          { 0u };
         bool                active      { false };
-        char                stamp[16]   { };        //!< The date and time the test started, YYYYmmdd_HHMMSS.
+        char                stamp[24]   { };        //!< The local date and time the test started, YYYY-MM-DD HH:MM:SS.mmm.
         Settings            settings    { };
         Expected            expected    { };
         Clock::time_point   begin       { };

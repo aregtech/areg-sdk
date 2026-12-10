@@ -207,6 +207,12 @@ class ServicingComponent final  : public    areg::Component
     //!< Timer name.
     static constexpr std::string_view   TIMER_NAME          { "DataRateTimer" };
 
+    //!< Name of the timer that ends the run after the duration.
+    static constexpr std::string_view   TIMER_DURATION      { "DurationTimer" };
+
+    //!< Milliseconds a run without the console waits for the first client.
+    static constexpr uint32_t           CONNECT_TIMEOUT_MS  { 30'000u };
+
     struct Remote
     {
         areg::MessageEnvelope message{};
@@ -268,6 +274,9 @@ class ServicingComponent final  : public    areg::Component
 //////////////////////////////////////////////////////////////////////////
 public:
     ServicingComponent(const areg::ComponentEntry & entry, areg::ComponentThread & owner);
+
+    //!< Returns true when a run without the console failed, for example because no client connected.
+    static bool has_failed() noexcept;
 
 //////////////////////////////////////////////////////////////////////////
 // Overrides
@@ -334,6 +343,11 @@ private:
      **/
     void on_timer_expired();
 
+    /**
+     * \brief   Triggered when the duration of the run is over, or when no client connected in time.
+     **/
+    void on_duration_expired();
+
 //////////////////////////////////////////////////////////////////////////
 // Member variables
 //////////////////////////////////////////////////////////////////////////
@@ -372,6 +386,10 @@ private:
     ServicingTimerConsumer  mTimerConsumer;
     //!< The synchronization item.
     areg::CriticalSection   mLock;
+    //!< Ends the run after the duration; without the console it first waits for the first client.
+    areg::Timer             mDurationTimer;
+    //!< True when mDurationTimer counts the duration of the run.
+    bool                    mDurationArmed;
 
 //////////////////////////////////////////////////////////////////////////
 // Hidden calls
@@ -385,6 +403,9 @@ private:
 
     //!< Called for the thread that generates image data and sends to the clients.
     void _run_image_thread();
+
+    //!< Starts counting the duration when the data is generated and a client receives it.
+    void _arm_duration();
 
     //!< Outputs the options information.
     void _print_info() const;

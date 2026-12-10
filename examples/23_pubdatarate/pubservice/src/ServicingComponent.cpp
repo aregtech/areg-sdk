@@ -19,8 +19,15 @@
 #include "aregextend/console/Console.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstring>
+
+namespace
+{
+    //!< Set when a run without the console failed.
+    std::atomic_bool _theFailed{ false };
+}
 
 DEF_LOG_SCOPE(examples_23_pubservice_ServicingComponent, startup_service_interface);
 DEF_LOG_SCOPE(examples_23_pubservice_ServicingComponent, shutdown_service_intrface);
@@ -47,6 +54,10 @@ void ServicingComponent::ServicingTimerConsumer::process_timer(areg::Timer& time
     if (&timer == &mService.mTimer)
     {
         mService.on_timer_expired();
+    }
+    else if (&timer == &mService.mDurationTimer)
+    {
+        mService.on_duration_expired();
     }
 }
 
@@ -76,6 +87,8 @@ ServicingComponent::ServicingComponent(const areg::ComponentEntry & entry, areg:
     , mOptionConsumer   ( self() )
     , mTimerConsumer    ( self() )
     , mLock             ( )
+    , mDurationTimer    ( static_cast<areg::TimerConsumer &>(mTimerConsumer), TIMER_DURATION )
+    , mDurationArmed    ( false )
 {
     mOptions.mWidth     = util::IMAGE_WIDTH;
     mOptions.mHeight    = util::IMAGE_HEIGHT;
@@ -85,6 +98,11 @@ ServicingComponent::ServicingComponent(const areg::ComponentEntry & entry, areg:
     mOptions.mFlags     = static_cast<uint32_t>(util::OptionFlag::CmdStop);
 }
 
+
+bool ServicingComponent::has_failed() noexcept
+{
+    return _theFailed.load(std::memory_order_relaxed);
+}
 
 inline void ServicingComponent::print_rates(areg::ext::Console& console)
 {
@@ -160,23 +178,33 @@ void ServicingComponent::startup_service_interface( areg::Component & holder )
     mQuitThread     = false;
     mOptionChanged  = false;
     mPauseEvent.reset();
+    mDurationArmed  = false;
     areg::Application::enable_data_rate(true);
 
-    areg::ext::Console& console = areg::ext::Console::instance();
-    print_rates(console);
-    _print_info();
-
     _init_block_list();
-    mInputThread.start(areg::WAIT_INFINITE);
-    mImageThread.start(areg::WAIT_INFINITE);
-
-    console.enable_console_input(true);
-    console.set_resize_callback([this](areg::ext::Console::Coord)
+    if (util::g_headless)
     {
-        OptionData redraw;
-        redraw.mFlags = static_cast<uint32_t>(util::OptionFlag::CmdRedraw);
-        EventOption::send_event(redraw, static_cast<OptionConsumerBase&>(mOptionConsumer), component_thread());
-    });
+        mImageThread.start(areg::WAIT_INFINITE);
+        mDurationTimer.start_timer(CONNECT_TIMEOUT_MS, component_thread(), areg::Timer::ONE_TIME);
+        areg::ext::Console::instance().print_msg("23_pubservice: running without the console, waiting for 23_pubclient.\n");
+    }
+    else
+    {
+        areg::ext::Console& console = areg::ext::Console::instance();
+        print_rates(console);
+        _print_info();
+
+        mInputThread.start(areg::WAIT_INFINITE);
+        mImageThread.start(areg::WAIT_INFINITE);
+
+        console.enable_console_input(true);
+        console.set_resize_callback([this](areg::ext::Console::Coord)
+        {
+            OptionData redraw;
+            redraw.mFlags = static_cast<uint32_t>(util::OptionFlag::CmdRedraw);
+            EventOption::send_event(redraw, static_cast<OptionConsumerBase&>(mOptionConsumer), component_thread());
+        });
+    }
 
     // If command-line args were parsed (e.g. `-s -t=0 -l=1 -c=10`), fire the initial
     // event now so the benchmark starts without waiting for user input.
@@ -199,10 +227,16 @@ void ServicingComponent::shutdown_service_interface(areg::Component& holder) noe
     mQuitThread.store(true, std::memory_order_relaxed);
     mOptionChanged.store(true, std::memory_order_relaxed);
     mTimer.stop_timer();
+    mDurationTimer.stop_timer();
     mPauseEvent.set_signaled();
 
     // The worker threads are joined first to release memory.
-    mInputThread.shutdown(areg::WAIT_INFINITE);
+    if (util::g_headless == false)
+    {
+        areg::ext::Console::instance().enable_console_input(false);
+        mInputThread.shutdown(areg::WAIT_INFINITE);
+    }
+
     mImageThread.shutdown(areg::WAIT_INFINITE);
 
     mPrebuiltMessages.clear();
@@ -237,12 +271,16 @@ bool ServicingComponent::consumer_connected(const areg::ProxyAddress& client, ar
     } while (false);
 
     _print_info();
+    _arm_duration();
 
     return result;
 }
 
 void ServicingComponent::on_timer_expired()
 {
+    if (util::g_headless)
+        return;
+
     areg::ext::Console& console = areg::ext::Console::instance();
     console.save_cursor_position();
     print_rates(console);
@@ -256,6 +294,9 @@ void ServicingComponent::on_option_event(const OptionData& data)
 
     if (data.hasRedraw())
     {
+        if (util::g_headless)
+            return;
+
         areg::ext::Console& console = areg::ext::Console::instance();
         console.lock_console();
         console.clear_screen();
@@ -282,6 +323,8 @@ void ServicingComponent::on_option_event(const OptionData& data)
         mOptionChanged.store(true, std::memory_order_relaxed);
         mOptions.update(data);
         mTimer.stop_timer();
+        mDurationTimer.stop_timer();
+        mDurationArmed = false;
         // Unblock the image thread so it can exit its wait.
         mPauseEvent.set_signaled();
 
@@ -295,10 +338,15 @@ void ServicingComponent::on_option_event(const OptionData& data)
         mQuitThread.store(false, std::memory_order_relaxed);
         mOptions.update(data);
         mOptionChanged.store(true, std::memory_order_relaxed);
-        mTimer.start_timer(LargeData::TIMER_TIMEOUT, component_thread(), areg::Timer::CONTINUOUSLY);
+        if (util::g_headless == false)
+        {
+            mTimer.start_timer(LargeData::TIMER_TIMEOUT, component_thread(), areg::Timer::CONTINUOUSLY);
+        }
+
         // Signal the image thread to wake up.
         mPauseEvent.set_signaled();
         _print_info();
+        _arm_duration();
     }
     else if (data.hasStop())
     {
@@ -308,6 +356,12 @@ void ServicingComponent::on_option_event(const OptionData& data)
         mOptions.update(data);
         // Pause the image thread: it will exit the inner loop and block on mPauseEvent again.
         mPauseEvent.reset();
+        if (mDurationArmed)
+        {
+            mDurationTimer.stop_timer();
+            mDurationArmed = false;
+        }
+
         _print_info();
     }
     else if (data.hasPrintHelp())
@@ -340,12 +394,49 @@ void ServicingComponent::on_option_event(const OptionData& data)
         {
             // Keep running: signal mPauseEvent so the thread re-enters the frame loop.
             mPauseEvent.set_signaled();
+            _arm_duration();
         }
         else
         {
             // Service was stopped; keep mPauseEvent non-signaled so the thread stays paused.
             mPauseEvent.reset();
         }
+    }
+}
+
+void ServicingComponent::on_duration_expired()
+{
+    areg::ext::Console & console = areg::ext::Console::instance();
+    if (mDurationArmed)
+    {
+        if (util::g_headless)
+        {
+            console.print_msg("23_pubservice: ran for %u seconds, quitting.\n", mOptions.mDuration);
+        }
+    }
+    else
+    {
+        console.print_msg("23_pubservice: no client connected within %u seconds. Is the message router running, and is 23_pubclient started?\n"
+                         , CONNECT_TIMEOUT_MS / 1000u);
+        _theFailed.store(true, std::memory_order_relaxed);
+    }
+
+    OptionData quit;
+    quit.mFlags = static_cast<uint32_t>(util::OptionFlag::CmdQuit);
+    on_option_event(quit);
+}
+
+void ServicingComponent::_arm_duration()
+{
+    if (mDurationArmed || (mOptions.mDuration == 0u) || (mOptions.hasStart() == false) || (mClients <= 0))
+        return;
+
+    mDurationArmed = true;
+    mDurationTimer.stop_timer();
+    mDurationTimer.start_timer(mOptions.mDuration * 1000u, component_thread(), areg::Timer::ONE_TIME);
+    if (util::g_headless)
+    {
+        areg::ext::Console::instance().print_msg("23_pubservice: 23_pubclient connected, running for %u seconds.\n", mOptions.mDuration);
     }
 }
 
@@ -642,9 +733,9 @@ void ServicingComponent::_run_image_thread()
             }
 
             const uint64_t slot_now{ _slot_at_ns(now_ns, block_time_ns, channel_count) };
-            if ((slot_now - slot) > catchup_limit)
+            if (slot_now > (slot + catchup_limit))
             {
-                const uint64_t dropped{ (slot_now - slot) - catchup_limit };
+                const uint64_t dropped{ slot_now - slot - catchup_limit };
                 slot += dropped;
                 stats.skippedBlocks += static_cast<uint32_t>(dropped * mPrebuiltMessages.size());
                 continue;
@@ -683,6 +774,9 @@ void ServicingComponent::_update_data(const DataRate & sample)
 
 void ServicingComponent::_print_info() const
 {
+    if (util::g_headless)
+        return;
+
     areg::ext::Console& console = areg::ext::Console::instance();
     console.save_cursor_position();
 
@@ -755,6 +849,9 @@ void ServicingComponent::_print_info() const
 
 void ServicingComponent::_print_help() const
 {
+    if (util::g_headless)
+        return;
+
     areg::ext::Console& console = areg::ext::Console::instance();
     console.save_cursor_position();
 
@@ -782,6 +879,9 @@ void ServicingComponent::_print_help() const
 
 void ServicingComponent::_clear_opt_info() const
 {
+    if (util::g_headless)
+        return;
+
     areg::ext::Console& console = areg::ext::Console::instance();
     for (int16_t i = 0; i < OPT_INFO_LINES; ++i)
     {

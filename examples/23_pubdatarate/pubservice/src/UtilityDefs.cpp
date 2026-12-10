@@ -110,6 +110,11 @@ bool util::OptionValues::set_value(const OptionSpec& whichOpt, uint32_t whichVal
         mChannels = whichValue;
         break;
 
+    case OptionFlag::CmdDuration:
+        mFlags |= static_cast<uint32_t>(whichOpt.cmdValue);
+        mDuration = whichValue;
+        break;
+
     case OptionFlag::CmdInformation:
     case OptionFlag::CmdHelp:
     case OptionFlag::CmdStart:
@@ -156,8 +161,15 @@ const util::OptionValues& util::OptionValues::normalizeOptions(const util::Optio
         mChannels = oldOptions.mChannels;
     }
 
+    if ((mFlags & static_cast<uint32_t>(OptionFlag::CmdDuration)) == 0)
+    {
+        mDuration = oldOptions.mDuration;
+    }
+
     return (*this);
 }
 
 //! Global startup options parsed from argv. Default: no command.
 util::OptionValues util::g_startup_options;
+
+bool util::g_headless{ false };

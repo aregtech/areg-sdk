@@ -203,10 +203,11 @@ it is the more accurate way, and it ends by itself.
 ./30_pubprovider.elf -n &
 ```
 
-**3. Run the consumer** with one mode per call, and save what it prints:
+**3. Run the consumer** with one mode, a list of modes or `-m=all`, and save what it prints:
 
 ```bash
 ./30_pubconsumer.elf -m=pp64 -c=10000 -w=1000 -s=8 > pp64.txt
+./30_pubconsumer.elf -m=pp64,bc64 -c=10000 -w=1000 -s=8 > both.txt   # provider started again
 ```
 
 It prints one line per run and then quits, together with the provider. It ends with exit code `0`
@@ -217,19 +218,19 @@ run 1   mode pp64    samples 10000   min   151.923 p50   160.295 p95   208.798 p
 ```
 
 `min` to `mean` are in microseconds, `dur` is the measured time of the run, and `rate` is in messages
-per second. For the next mode, start the provider again and run the consumer with the new `-m`.
+per second. A list of modes runs `-s` runs of every mode, one after another, in the same session.
+The consumer quits after the last run of the last mode.
 
 **4. Keep the results in a file (optional).** Add `-f` to the consumer's command line. Every run
-is appended as one line to `<YYYYmmdd>-latency.csv`, so calling the consumer once per mode collects
-all modes of the day in one file:
+is appended as one line to `<YYYYmmdd>-latency.csv`; with `-f=auto` every mode gets its own file:
 
 ```bash
-./30_pubconsumer.elf -m=pp64 -c=10000 -w=1000 -s=8 -f
-./30_pubconsumer.elf -m=bc64 -c=10000 -w=1000 -s=8 -f    # provider started again; appended to the same file
+./30_pubconsumer.elf -m=all -c=5000 -w=1000 -s=10 -f        # every mode, one file
+./30_pubconsumer.elf -m=all -c=5000 -w=1000 -s=10 -f=auto   # every mode, one file per mode
 ```
 
-**For numbers that can be compared:** use the same `-c` and `-w` on both sides, restart all three
-processes before changing the mode, and never compare a headless number with a console number.
+**For numbers that can be compared:** use the same `-c` and `-w` on both sides, run every mode in one
+session with `-m=all` or a list, and never compare a headless number with a console number.
 Published figures follow the [Benchmark Measurement Rules](../../docs/wiki/08g-benchmark-measurement-rules.md).
 
 ### Saving the Results
@@ -241,6 +242,7 @@ Published figures follow the [Benchmark Measurement Rules](../../docs/wiki/08g-b
 | `-f=auto` | `<YYYYmmdd>-latency-<mode>.csv` | One file per mode; `-m` switches to the file of the new mode |
 | `-f=off` | – | Stops writing; the settings stay as they are |
 | `-r` / `-r=off` | `<file>-samples.csv` | Also writes every measured sample, beside the result file |
+| `-l=<label>` | the `label` column | Tags the following runs, for example with the machine or the build; `-l` alone clears it |
 
 - 📌 **A file is never overwritten.** An existing file gets the new runs appended; a new file gets
   the header line first. The date in the default name keeps one file per day, across restarts.
@@ -254,11 +256,29 @@ Published figures follow the [Benchmark Measurement Rules](../../docs/wiki/08g-b
   and written after it ends, in blocks of 256 KB.
 
 **Result file**, one line per run:
-`run,timestamp,mode,stop,count,warmup,req_dur_ms,target_msg_s,min_us,p50_us,p95_us,p99_us,max_us,mean_us,dur_ms,msg_s`
+`timestamp,label,run,mode,stop,samples,warmup,req_dur_ms,target_msg_s,min_us,p50_us,p90_us,p95_us,p99_us,p999_us,max_us,mean_us,duration_ms,msg_per_sec`
 
 **Sample file** (`-r`), one line per measured sample:
-`run,timestamp,mode,seq,t1_ns,t2_ns,t4_ns,rtt_ns,rtt_us`. `rtt_ns` is `t4_ns - t1_ns`. A sample
+`timestamp,label,run,mode,seq,t1_ns,t2_ns,t4_ns,rtt_ns,rtt_us`. `rtt_ns` is `t4_ns - t1_ns`. A sample
 belongs to the run of the result file with the same `run` and `timestamp`.
+
+- 🕒 `timestamp` is the local time the run ended, `YYYY-MM-DD HH:MM:SS.mmm`.
+- 🏷️ `label` is the text of `-l`, at most 32 characters, no comma or quote; empty without `-l`.
+- 🔗 The latency columns have the same names as in
+  [31_loclatency](../31_loclatency/ReadMe.md), so the files of both can be read by one script.
+
+### Running All Modes with the Script
+
+`run-benchmarks.py` starts the three processes once, runs every mode in that session and reports
+the median of the runs per mode next to the published figures. Start it in the `bin/` directory:
+
+```bash
+python3 <areg-sdk>/tools/intern/run-benchmarks.py 30                          # all 22 modes
+python3 <areg-sdk>/tools/intern/run-benchmarks.py 30 --modes bc0,bc64,pp0,pp64
+```
+
+All options and the result files:
+[Running the Benchmarks with a Script](../README.md#running-the-benchmarks-with-a-script).
 
 ---
 
@@ -299,18 +319,20 @@ is measured in every RTT sample.
 | Command        | Values           | Description                                              |
 |:---------------|:-----------------|:---------------------------------------------------------|
 | `-m=<mode>`    | See modes below  | Test mode: ping-pong or broadcast, with payload size     |
+| `-m=<m1,m2>`   | Modes, comma list | Several modes, measured one after another in one session; `-s=N` runs each `N` times |
+| `-m=all`       |                  | Every mode, one-way modes first, in one session          |
 | `-c=<N>`       | > 0              | Sample count. Alone: **count-bounded** run (collect exactly `N` samples at max rate). With `-d`: paced run of `N` messages |
 | `-d=<ms>`      | > 0              | Duration in **milliseconds**. Alone: **duration-bounded** run (max rate for `N` ms). With `-c`: **paced** run -- `-c` messages spread across `N` ms (target rate = `-c`/`N` msg/ms, best-effort) |
 | `-w=<N>`       | >= 0             | Warmup count -- excluded from statistics                 |
 | `-s[=N]`       | `N > 0`          | Start test with current settings (`-s` == `-s=1`, `-s=0` == `-s=1`) |
 | `-p=<ms>`      | `ms >= 0`        | Pause between batch cycles (`-s=N`)                      |
 | `-p`           | --               | Stop running test                                        |
-| `-i`           | --               | Show current settings                                    |
 | `-f[=<name>]`  | name (optional)  | Append every run to `<YYYYmmdd>-latency.csv`, or to `<name>.csv` |
 | `-f=auto`      | --               | Append every run to the file of its mode                 |
 | `-f=off`       | --               | Stop writing the results                                 |
 | `-r[=off]`     | --               | Also write every sample into `<file>-samples.csv`        |
-| `-h`           | --               | Show help / redraw the console layout                    |
+| `-l=<label>`   | ≤ 32 characters  | Text of the `label` column in the files; `-l` alone clears it |
+| `-h`           | --               | Redraw the console layout; headless: print the usage     |
 | `-q`           | --               | Quit consumer and provider                               |
 | `-q=1`         | --               | Quit consumer only                                       |
 
@@ -334,8 +356,8 @@ is measured in every RTT sample.
 
 ## Benchmark Results
 
-> Test configuration: `count=5000 warmup=1000`, 10 runs per mode, `mtrouter`, provider and
-> consumer started fresh for every mode. Each value is the median of the 10 runs.
+> Test configuration: `count=5000 warmup=1000`, 10 runs per mode, all modes in one session
+> without restarting `mtrouter`, provider and consumer. Each value is the median of the 10 runs.
 > Values in **μs** (microseconds). Build: `Release`, `AREG_LOGGING=OFF`.
 > How every figure is measured: [Benchmark Measurement Rules](../../docs/wiki/08g-benchmark-measurement-rules.md).
 >
@@ -359,7 +381,7 @@ is measured in every RTT sample.
 | **Windows 11** ² | 25.2 μs | 27.1 μs | 52.4 μs | 54.3 μs | 69.1 μs |
 
 > ¹ Measured in December 2026 on the same i7-13700H / 32 GB DDR5-5200 laptop as Windows,
-> Ubuntu 26.04, **Performance** power mode, from a bare TTY (no desktop session), cores not pinned.
+> Ubuntu 26.04, **Performance** power mode, from a bare TTY, cores not pinned.
 > ² Measured in December 2026, Windows 11 Pro with default settings, same i7-13700H / 32 GB DDR5-5200 laptop.
 > macOS: Apple M3 Pro, 32 GB LPDDR5. All three platforms tested on native SSD.
 >
@@ -373,7 +395,7 @@ is measured in every RTT sample.
 
 ### Linux – Ubuntu 26.04, Intel i7-13700H (mobile), 32 GB DDR5-5200
 
-> Measured in December 2026. **Performance** power mode, bare TTY (no desktop session), cores
+> Measured in December 2026. **Performance** power mode, bare TTY, cores
 > not pinned, no network tuning. Values are the median of 10 runs per mode. `pp256` and `bc256`
 > were not measured. A few single runs read up to twice the median; the median of ten keeps
 > them from moving the published value. Raw data:

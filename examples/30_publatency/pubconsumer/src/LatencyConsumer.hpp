@@ -61,8 +61,10 @@ struct ResultEntry
     double          target_mps { 0.0 };
     double          min_us  { 0.0 };
     double          p50_us  { 0.0 };
+    double          p90_us  { 0.0 };
     double          p95_us  { 0.0 };
     double          p99_us  { 0.0 };
+    double          p999_us { 0.0 };
     double          max_us  { 0.0 };
     double          mean_us { 0.0 };
     double          dur_ms  { 0.0 };   //!< Actual measured wall-clock duration of the run (ms)
@@ -85,6 +87,9 @@ enum class FileMode : uint8_t
     , PerMode   //!< -f=auto: every run is appended to the file of its mode.
 };
 
+//!< The number of latency modes, `pp0` to `pp65536` and `bc0` to `bc65536`: the longest list `-m` accepts.
+constexpr uint32_t LATENCY_MODE_COUNT { 22u };
+
 //////////////////////////////////////////////////////////////////////////
 // CmdData -- carries a parsed console command to the component thread
 //////////////////////////////////////////////////////////////////////////
@@ -94,7 +99,6 @@ struct CmdData
     bool                    quit        { false };
     bool                    quit_local  { false };
     bool                    help        { false };
-    bool                    info        { false };
     bool                    start       { false };
     bool                    stop        { false };
     bool                    set_mode    { false };
@@ -104,16 +108,19 @@ struct CmdData
     bool                    set_pause   { false };
     bool                    set_file    { false };  //!< -f was given
     bool                    set_raw     { false };  //!< -r was given
+    bool                    set_label   { false };  //!< -l was given
     bool                    raw_on      { false };  //!< -r value: true to write every sample
     bool                    error       { false };
     uint32_t                start_runs  { 1u };
-    Latency::LatencyMode    mode        { Latency::LatencyMode::Request0 };
+    Latency::LatencyMode    modes[LATENCY_MODE_COUNT] { };  //!< -m value: the modes in the order they run
+    uint32_t                mode_count  { 0u };  //!< Number of valid entries in `modes`
     uint32_t                count       { 0u };
     uint32_t                warmup      { 0u };
     uint32_t                duration_ms { 0u };  //!< -d value, milliseconds (run duration)
     uint32_t                pause_ms    { 0u };  //!< -p value, milliseconds (pause between batch cycles)
     FileMode                file_mode   { FileMode::Off };
     areg::String            file_name   {    };  //!< name from -f=<name>, empty for the default name
+    areg::String            label       {    };  //!< text from -l=<label>, empty to clear it
 
     CmdData() = default;
     CmdData(const CmdData &) = default;
@@ -186,7 +193,6 @@ class LatencyConsumer final : public    areg::Component
     {
           Quit     = 1
         , Help     = 2
-        , Info     = 3
         , Start    = 4
         , Stop     = 5
         , Mode     = 6
@@ -195,6 +201,7 @@ class LatencyConsumer final : public    areg::Component
         , Duration = 9
         , File     = 10
         , Raw      = 11
+        , Label    = 12
     };
 
     //!< Selects how a measured run is bounded and (optionally) paced, chosen from the bounds given
@@ -244,39 +251,39 @@ private:
     static constexpr std::string_view FILE_TAG      { "latency" };
     static constexpr std::string_view FILE_EXT      { ".csv" };
     static constexpr std::string_view SAMPLES_EXT   { "-samples.csv" };
-    static constexpr std::string_view RESULT_HEADER { "run,timestamp,mode,stop,count,warmup,req_dur_ms,target_msg_s,min_us,p50_us,p95_us,p99_us,max_us,mean_us,dur_ms,msg_s\n" };
-    static constexpr std::string_view SAMPLES_HEADER{ "run,timestamp,mode,seq,t1_ns,t2_ns,t4_ns,rtt_ns,rtt_us\n" };
+    static constexpr std::string_view RESULT_HEADER { "timestamp,label,run,mode,stop,samples,warmup,req_dur_ms,target_msg_s,min_us,p50_us,p90_us,p95_us,p99_us,p999_us,max_us,mean_us,duration_ms,msg_per_sec\n" };
+    static constexpr std::string_view SAMPLES_HEADER{ "timestamp,label,run,mode,seq,t1_ns,t2_ns,t4_ns,rtt_ns,rtt_us\n" };
+    //!< The format of the timestamp column, local time with milliseconds.
+    static constexpr std::string_view TIMESTAMP_FORMAT{ "%Y-%m-%d %H:%M:%S.%l" };
+    //!< The longest label accepted by -l.
+    static constexpr uint32_t MAX_LABEL_LENGTH      { 32u };
 
 //////////////////////////////////////////////////////////////////////////
-// Console layout coordinates  (col=1, rows 2-32)
+// Console layout coordinates
 //////////////////////////////////////////////////////////////////////////
 private:
-    static constexpr areg::ext::Console::Coord COORD_TITLE    { 0,  1 };
+    static constexpr areg::ext::Console::Coord COORD_TITLE    { 0,  0 };
+    static constexpr areg::ext::Console::Coord COORD_LIVE     { 0,  1 };
     static constexpr areg::ext::Console::Coord COORD_SEP1     { 0,  2 };
-    static constexpr areg::ext::Console::Coord COORD_LIVE_1   { 0,  3 };
-    static constexpr areg::ext::Console::Coord COORD_LIVE_2   { 0,  4 };
-    static constexpr areg::ext::Console::Coord COORD_SEP2     { 0,  5 };
-    static constexpr areg::ext::Console::Coord COORD_PROMPT   { 0,  6 };
-    static constexpr areg::ext::Console::Coord COORD_INPUT    { 0,  7 };
-    static constexpr areg::ext::Console::Coord COORD_SEP3     { 0,  8 };
-    static constexpr areg::ext::Console::Coord COORD_EX_HDR   { 0, 9 };
-    static constexpr areg::ext::Console::Coord COORD_EX1      { 0, 10 };
-    static constexpr areg::ext::Console::Coord COORD_EX2      { 0, 11 };
-    static constexpr areg::ext::Console::Coord COORD_EX3      { 0, 12 };
-    static constexpr areg::ext::Console::Coord COORD_EX4      { 0, 13 };
-    static constexpr areg::ext::Console::Coord COORD_EX5      { 0, 14 };
-    static constexpr areg::ext::Console::Coord COORD_EX6      { 0, 15 };
-    static constexpr areg::ext::Console::Coord COORD_EX7      { 0, 16 };
-    static constexpr areg::ext::Console::Coord COORD_EX8      { 0, 17 };
-    static constexpr areg::ext::Console::Coord COORD_SEP4     { 0, 18 };
-    static constexpr areg::ext::Console::Coord COORD_SETTINGS { 0, 19 };
-    static constexpr areg::ext::Console::Coord COORD_SEP5     { 0, 20 };
-    static constexpr areg::ext::Console::Coord COORD_RES_HDR  { 0, 21 };
-    static constexpr areg::ext::Console::Coord COORD_TBL_TOP  { 0, 22 };
-    static constexpr areg::ext::Console::Coord COORD_TBL_HDR  { 0, 23 };
-    static constexpr areg::ext::Console::Coord COORD_TBL_SEP  { 0, 24 };
-    static constexpr areg::ext::Console::Coord COORD_TBL_ROW0 { 0, 25 };  //!< First data row
-    static constexpr areg::ext::Console::Coord COORD_TBL_BOT  { 0, COORD_TBL_ROW0.posY + MAX_RESULT_ROWS };  //!< 25 + MAX_RESULT_ROWS
+    static constexpr areg::ext::Console::Coord COORD_RUN      { 0,  3 };
+    static constexpr areg::ext::Console::Coord COORD_SET      { 0,  4 };
+    static constexpr areg::ext::Console::Coord COORD_PP       { 0,  5 };
+    static constexpr areg::ext::Console::Coord COORD_BC       { 0,  6 };
+    static constexpr areg::ext::Console::Coord COORD_EXAMPLE  { 0,  7 };
+    static constexpr areg::ext::Console::Coord COORD_SEP2     { 0,  8 };
+    static constexpr areg::ext::Console::Coord COORD_INPUT    { 0,  9 };
+    static constexpr areg::ext::Console::Coord COORD_STATUS   { 0, 10 };
+    static constexpr areg::ext::Console::Coord COORD_SEP3     { 0, 11 };
+    static constexpr areg::ext::Console::Coord COORD_SETTINGS { 0, 12 };
+    static constexpr areg::ext::Console::Coord COORD_SEP4     { 0, 13 };
+    static constexpr areg::ext::Console::Coord COORD_RES_HDR  { 0, 14 };
+    static constexpr areg::ext::Console::Coord COORD_TBL_TOP  { 0, 15 };
+    static constexpr areg::ext::Console::Coord COORD_TBL_HDR  { 0, 16 };
+    static constexpr areg::ext::Console::Coord COORD_TBL_SEP  { 0, 17 };
+    static constexpr areg::ext::Console::Coord COORD_TBL_ROW0 { 0, 18 };  //!< First data row
+    static constexpr areg::ext::Console::Coord COORD_TBL_BOT  { 0, COORD_TBL_ROW0.posY + MAX_RESULT_ROWS };
+    //!< Column where the typed command starts, right after the label of MSG_INPUT.
+    static constexpr int16_t                   INPUT_COLUMN   { 11 };
 
 //////////////////////////////////////////////////////////////////////////
 // Console message strings
@@ -284,20 +291,13 @@ private:
 private:
     static constexpr std::string_view MSG_TITLE     { " Latency Benchmark -- Service Consumer (example #30)" };
     static constexpr std::string_view MSG_SEPARATOR { " --------------------------------------------------------------------------------------------------------------" };
-    static constexpr std::string_view MSG_LIVE_1    { " Mode: %-6s  Status: %-8s  Samples: %-6u  Rate: %8.1f msg/sec" };
-    static constexpr std::string_view MSG_LIVE_2    { " Min: %9.3f us   Mean: %9.3f us   Max: %9.3f us" };
-    static constexpr std::string_view MSG_LIVE_FINAL{ " Min:%9.3f  P50:%9.3f  P95:%9.3f  P99:%9.3f  Max:%9.3f  Mean:%9.3f  (us)" };
-    static constexpr std::string_view MSG_PROMPT    { " Commands: -s[=N] | -p[=ms] | -f[=name|auto|off] | -r[=off] | -q | -q=1 | -h" };
-    static constexpr std::string_view MSG_EX_HDR    { " Examples (short or long form, combinable on one line):" };
-    static constexpr std::string_view MSG_EX1       { "   -s (or `start`)" };
-    static constexpr std::string_view MSG_EX2       { "   -s -m=pp0 -c=1000 -w=50           (or `start mode=pp0 count=1000 warmup=50`)" };
-    static constexpr std::string_view MSG_EX3       { "   -s -m=pp64 -d=2000 -w=500         (run pp64 for 2000 ms at max rate; report count and msg/s)" };
-    static constexpr std::string_view MSG_EX4       { "   -s=10 -p=2000 -m=pp64 -c=2000     (run 10 sequential cycles; 2000 ms pause between cycles)" };
-    static constexpr std::string_view MSG_EX5       { "   -f -m=bc0 -s=10                   (append 10 runs to YYYYMMDD-latency.csv; -f=auto: a file per mode)" };
-    static constexpr std::string_view MSG_EX6       { " PP Modes: pp0 | pp8 | pp16 | pp32 | pp64 | pp128 | pp512 | pp1024 | pp4096 | pp65536" };
-    static constexpr std::string_view MSG_EX7       { " BC Modes: bc0 | bc8 | bc16 | bc32 | bc64 | bc128 | bc512 | bc1024 | bc4096 | bc65536" };
-    static constexpr std::string_view MSG_EX8       { " Other Opt: -i (`info`) | -h (`help`) | -q (global `quit`) | -q=1 (local `quit`) | -r (`raw`, every sample)" };
-    static constexpr std::string_view MSG_SETTINGS  { " mode=%-6s stop=%-5s count=%-6u dur=%-6u warmup=%-3u pause=%-5u connected=%-3s running=%-3s" };
+    static constexpr std::string_view MSG_RUN       { " Run:     -s[=runs] start | -p stop | -q quit both | -q=1 quit consumer | -h redraw" };
+    static constexpr std::string_view MSG_SET       { " Set:     -m=modes  -c=count  -w=warmup  -d=ms  -p=ms pause  -f[=name|auto|off] file  -r[=off] samples  -l=label" };
+    static constexpr std::string_view MSG_PP_MODES  { " Round trip: pp0 | pp8 | pp16 | pp32 | pp64 | pp128 | pp256 | pp512 | pp1024 | pp4096 | pp65536" };
+    static constexpr std::string_view MSG_BC_MODES  { " One way:    bc0 | bc8 | bc16 | bc32 | bc64 | bc128 | bc256 | bc512 | bc1024 | bc4096 | bc65536" };
+    static constexpr std::string_view MSG_EXAMPLE   { " Example: -m=all -c=5000 -w=1000 -s=10 -f      (as published: every mode, 10 runs of 5000 each, one CSV file)" };
+    static constexpr std::string_view MSG_INPUT     { " Command > %-100s" };
+    static constexpr std::string_view MSG_SETTINGS  { " mode=%-6s stop=%-5s count=%-6u dur=%-6u warmup=%-3u pause=%-5u connected=%-3s label=%-32s" };
     static constexpr std::string_view MSG_RES_HDR   { " Test Results (last %u runs)    File: %-40s    Samples: %s" };
     // Table strings -- all 115 chars wide (1 leading space + 114 table chars)
     static constexpr std::string_view MSG_TBL_SEP   { " +-----+---------+--------+----------+----------+----------+----------+----------+----------+----------+----------+" };
@@ -594,16 +594,36 @@ private:
     bool _parse_command(const areg::String & line, CmdData & out);
 
     /**
+     * \brief   Reads the value of `-m`: one mode, a comma separated list of modes, or `all`
+     *          for every mode, one-way modes first. The modes run in the order given.
+     *
+     * \param   value   The value of the option, for example "bc0,bc64,pp64" or "all".
+     * \param   out     Receives the modes in `modes` and their number in `mode_count`.
+     * \return  Returns false if a name is unknown or the list has more than
+     *          LATENCY_MODE_COUNT entries.
+     **/
+    static bool _parse_modes(const areg::String & value, CmdData & out);
+
+    /**
+     * \brief   Moves on to the next mode of the list given with `-m`, after the last run of
+     *          the current mode. The next batch of `-s` runs then measures that mode, in the
+     *          same session, with the same processes.
+     * \return  Returns true if there was a next mode. Returns false when the list is done,
+     *          or when the result file of the next mode could not be opened.
+     **/
+    bool _start_next_mode();
+
+    /**
      * \brief   Shows one short status line, for example "Saved: result.csv".
      *
-     *          With the console it is written into the settings row of the screen. Without
-     *          the console it is written as a plain line to the standard output, so that a
-     *          script sees it too. Every status message of this component goes through here,
-     *          so neither mode can be forgotten.
+     *          With the console it is written into the status row under the command line and
+     *          stays there until the next command. Without the console it is written as a plain
+     *          line to the standard output, so that a script sees it too. Every status message
+     *          of this component goes through here, so neither mode can be forgotten.
      *
      * \param   text    The message. Format it before calling if it needs values.
      **/
-    void _status(const areg::String & text) const;
+    void _status(const areg::String & text);
 
     /**
      * \brief   Prints the usage text of the command line to the standard output.
@@ -709,9 +729,14 @@ private:
     uint64_t                mPacingIntervalNs;  //!< Paced mode: target ns between measured sends (mDurationNs/mCount)
     uint32_t                mPauseMs;       //!< -p run pause in milliseconds for batch execution
     uint32_t                mBatchRunsLeft; //!< Remaining batch cycles to execute after the current run
+    uint32_t                mRunsPerMode;   //!< Runs of every mode of the list, set by -s
+    Latency::LatencyMode    mModeList[LATENCY_MODE_COUNT];  //!< The modes set by -m, in the order they run
+    uint32_t                mModeCount;     //!< Number of valid entries in mModeList
+    uint32_t                mModeNext;      //!< Index of the mode that runs after the current one
 
     FileMode                mFileMode;      //!< Where the results are written, set by -f
     bool                    mRawEnabled;    //!< True if every sample is written as well, set by -r
+    areg::String            mLabel;         //!< Text written into the label column of the files, set by -l
     areg::String            mFileBase;      //!< File path without extension; with -f=auto without the mode
     areg::String            mResultPath;    //!< Path of the open result file
     areg::String            mSamplesPath;   //!< Path of the open sample file
@@ -732,6 +757,12 @@ private:
     int64_t                 mRunMax;
     int64_t                 mRunSum;
     uint32_t                mLastRateCount;
+
+    std::atomic<uint32_t>   mLiveRunNo;     //!< Number of the run started last, 0 if none
+    std::atomic<uint32_t>   mLiveDoneNo;    //!< Number of the run finished last, 0 if none
+    std::atomic<uint32_t>   mLiveBatchRun;  //!< Position of the current run in its batch
+    std::atomic<uint32_t>   mLiveBatchSize; //!< Runs in the current batch
+    areg::String            mStatusText;    //!< Text of the status row, redrawn with the layout
 
     areg::Timer             mPaceTimer;     //!< One-shot timer gating the next paced send (no CPU spin)
     areg::Timer             mBatchTimer;    //!< One-shot timer to start the next batch cycle

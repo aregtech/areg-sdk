@@ -37,7 +37,7 @@ The same rules hold on all three platforms. Only the way to set them differs.
 | 🛠️ Build | `Release`, `AREG_LOGGING=OFF` | same | same |
 | 🔌 Power | AC power, power profile **Performance** | AC power, power mode **Best performance** | AC power, **Low Power Mode** off |
 | 🧵 Core pinning | **none**: no `taskset`, no affinity, no priority change | **none**: no `start /affinity`, no priority change | none (not possible) |
-| 🖥️ Session | a **bare TTY** (for example `Ctrl+Alt+F3`), no desktop session running | the normal desktop session | the normal desktop session |
+| 🖥️ Session | a **bare TTY** (for example `Ctrl+Alt+F3`) | PowerShell | the normal desktop session |
 | 🌐 Transport | TCP loopback `127.0.0.1`, default `areg.init` | same | same |
 | 📍 Placement | `mtrouter`, provider and consumer on the same machine | same | same |
 
@@ -68,51 +68,41 @@ The same rules hold on all three platforms. Only the way to set them differs.
 | Measured samples per run | `-c=5000` |
 | Warm-up samples per run | `-w=1000` |
 | Runs per mode | `-s=10` |
-| Way of running | headless: provider with `-n`, consumer with its commands on the command line |
-| Processes | `mtrouter`, provider and consumer are all started fresh for every mode |
+| Way of running | headless: provider with `-n`, consumer with its commands on the command line, `-m=all` |
+| Processes | `mtrouter`, provider and consumer are started once and measure every mode in one session |
 
 The other options of `30_pubconsumer` (`-d`, paced runs) are not used for published figures.
 
 ### 2.2 Procedure
 
-For each mode, in the order of the table above:
-
 1. Start `mtrouter`.
 2. Start `30_pubprovider -n`.
-3. Run `30_pubconsumer -m=<mode> -c=5000 -w=1000 -s=10 -f`. It measures ten runs, appends one
-   line per run to `<YYYYmmdd>-latency.csv`, then quits and makes the provider quit.
-4. Check the exit code: `0` means the ten runs finished. With any other code, measure the
-   whole mode again.
+3. Run `30_pubconsumer -m=all -c=5000 -w=1000 -s=10 -f`. It measures ten runs of every mode,
+   one-way modes first, in one session, appends one line per run to `<YYYYmmdd>-latency.csv`,
+   then quits and makes the provider quit.
+4. Check the exit code: `0` means every mode finished its ten runs. With any other code, measure
+   the modes with fewer than ten lines again, in a new session: `-m=<mode>,<mode>,...`.
 5. Stop `mtrouter`.
 
 **Linux and macOS** (use `.mac` instead of `.elf` on macOS), from the `bin/` directory of the build:
 
 ```bash
-for m in bc0 bc8 bc16 bc32 bc64 bc128 bc256 bc512 bc1024 bc4096 bc65536 \
-         pp0 pp8 pp16 pp32 pp64 pp128 pp256 pp512 pp1024 pp4096 pp65536; do
-    ./mtrouter.elf & router=$!
-    sleep 1
-    ./30_pubprovider.elf -n &
-    ./30_pubconsumer.elf -m=$m -c=5000 -w=1000 -s=10 -f || echo "mode $m failed: measure it again"
-    kill $router; wait $router 2>/dev/null
-    sleep 2
-done
+./mtrouter.elf & router=$!
+sleep 1
+./30_pubprovider.elf -n &
+./30_pubconsumer.elf -m=all -c=5000 -w=1000 -s=10 -f || echo "a mode failed: measure it again"
+kill $router; wait $router 2>/dev/null
 ```
 
 **Windows**, in PowerShell, from the `bin\` directory of the build:
 
 ```powershell
-$modes = 'bc0','bc8','bc16','bc32','bc64','bc128','bc256','bc512','bc1024','bc4096','bc65536',
-         'pp0','pp8','pp16','pp32','pp64','pp128','pp256','pp512','pp1024','pp4096','pp65536'
-foreach ($m in $modes) {
-    $router = Start-Process .\mtrouter.exe -PassThru
-    Start-Sleep -Seconds 1
-    Start-Process .\30_pubprovider.exe -ArgumentList '-n'
-    .\30_pubconsumer.exe "-m=$m" -c=5000 -w=1000 -s=10 -f
-    if ($LASTEXITCODE -ne 0) { Write-Host "mode $m failed: measure it again" }
-    Stop-Process -Id $router.Id
-    Start-Sleep -Seconds 2
-}
+$router = Start-Process .\mtrouter.exe -PassThru
+Start-Sleep -Seconds 1
+Start-Process .\30_pubprovider.exe -ArgumentList '-n'
+.\30_pubconsumer.exe -m=all -c=5000 -w=1000 -s=10 -f
+if ($LASTEXITCODE -ne 0) { Write-Host "a mode failed: measure it again" }
+Stop-Process -Id $router.Id
 ```
 
 ### 2.3 Published values
@@ -237,6 +227,7 @@ Every published dataset has its raw data file in `docs/wiki/`.
 | Latency | `areg-latency-benchmark-<os>-<YYYYmmdd>.csv` |
 | Data rate | `areg-datarate-benchmark-<os>-<YYYYmmdd>.csv` |
 | Message rate | `areg-msgrate-benchmark-<os>-<YYYYmmdd>.csv` |
+| Latency inside one process | `areg-local-benchmark-<os>-<YYYYmmdd>.csv` |
 
 `<os>` is `linux`, `win` or `macos`. The date is the day of the measurement.
 

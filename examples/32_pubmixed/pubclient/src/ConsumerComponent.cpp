@@ -22,16 +22,14 @@ namespace
                    std::chrono::steady_clock::now().time_since_epoch()).count());
     }
 
-    uint32_t percentile(const std::vector<uint32_t>& sorted, double p)
+    //!< Nearest rank: the smallest sample that at least permille / 1000 of the samples do not exceed.
+    uint32_t percentile(const std::vector<uint32_t>& sorted, uint64_t permille)
     {
         if (sorted.empty())
             return 0u;
 
-        size_t idx{ static_cast<size_t>(sorted.size() * p) };
-        if (idx >= sorted.size())
-            idx = sorted.size() - 1u;
-
-        return sorted[idx];
+        const uint64_t rank{ (permille * static_cast<uint64_t>(sorted.size()) + 999u) / 1000u };
+        return sorted[static_cast<size_t>(rank > 0u ? rank - 1u : 0u)];
     }
 }
 
@@ -138,8 +136,8 @@ void ConsumerComponent::report()
 
     ::printf("consumer | bulk %6u blk/s %8.2f %s/s | ping %5zu | rtt us: p50 %7u p95 %7u p99 %7u max %7u\n"
              , mBulkBlocks, bulk.first, bulk.second.data(), sorted.size()
-             , percentile(sorted, 0.50), percentile(sorted, 0.95)
-             , percentile(sorted, 0.99), sorted.empty() ? 0u : sorted.back());
+             , percentile(sorted, 500u), percentile(sorted, 950u)
+             , percentile(sorted, 990u), sorted.empty() ? 0u : sorted.back());
     ::fflush(stdout);
 
     mBulkBlocks = 0u;
@@ -155,7 +153,7 @@ void ConsumerComponent::report()
         ::printf("\nTOTAL over %u s | samples %zu | rtt us: min %u p50 %u p95 %u p99 %u max %u\n"
                  , mSeconds, all.size()
                  , all.empty() ? 0u : all.front()
-                 , percentile(all, 0.50), percentile(all, 0.95), percentile(all, 0.99)
+                 , percentile(all, 500u), percentile(all, 950u), percentile(all, 990u)
                  , all.empty() ? 0u : all.back());
         ::fflush(stdout);
         areg::Application::signal_quit();

@@ -20,16 +20,14 @@ namespace
 {
     constexpr double NS_PER_US{ 1000.0 };
 
-    double _percentile_us(const std::vector<int64_t> & sorted, double fraction)
+    //!< Nearest rank: the smallest sample that at least permille / 1000 of the samples do not exceed.
+    double _percentile_us(const std::vector<int64_t> & sorted, uint64_t permille)
     {
         if (sorted.empty())
             return 0.0;
 
-        size_t index{ static_cast<size_t>(fraction * static_cast<double>(sorted.size())) };
-        if (index >= sorted.size())
-            index = sorted.size() - 1u;
-
-        return static_cast<double>(sorted[index]) / NS_PER_US;
+        const uint64_t rank{ (permille * static_cast<uint64_t>(sorted.size()) + 999u) / 1000u };
+        return static_cast<double>(sorted[static_cast<size_t>(rank > 0u ? rank - 1u : 0u)]) / NS_PER_US;
     }
 
     const char * _build_type()
@@ -113,15 +111,16 @@ loclat::RunResult loclat::LatencyReport::summarize( const loclat::RunOptions & o
     std::sort(mTotalNs.begin(), mTotalNs.end());
     result.mMinUs  = static_cast<double>(mTotalNs.front()) / NS_PER_US;
     result.mMaxUs  = static_cast<double>(mTotalNs.back()) / NS_PER_US;
-    result.mP50Us  = _percentile_us(mTotalNs, 0.50);
-    result.mP90Us  = _percentile_us(mTotalNs, 0.90);
-    result.mP99Us  = _percentile_us(mTotalNs, 0.99);
-    result.mP999Us = _percentile_us(mTotalNs, 0.999);
+    result.mP50Us  = _percentile_us(mTotalNs, 500u);
+    result.mP90Us  = _percentile_us(mTotalNs, 900u);
+    result.mP95Us  = _percentile_us(mTotalNs, 950u);
+    result.mP99Us  = _percentile_us(mTotalNs, 990u);
+    result.mP999Us = _percentile_us(mTotalNs, 999u);
 
     if (loclat::is_round_trip(mode))
     {
         std::sort(mInLegNs.begin(), mInLegNs.end());
-        result.mInLegP50Us = _percentile_us(mInLegNs, 0.50);
+        result.mInLegP50Us = _percentile_us(mInLegNs, 500u);
     }
 
     if (result.mDurationMs > 0.0)
@@ -187,12 +186,12 @@ bool loclat::append_csv(const areg::String & path, const areg::String & label, c
     {
         std::fprintf(file
                    , "timestamp,label,platform,compiler,build,topology,mode,payload_bytes,repeat,samples,warmup,"
-                     "min_us,p50_us,p90_us,p99_us,p999_us,max_us,mean_us,stddev_us,inleg_p50_us,duration_ms,msg_per_sec,clock_cost_ns\n");
+                     "min_us,p50_us,p90_us,p95_us,p99_us,p999_us,max_us,mean_us,stddev_us,inleg_p50_us,duration_ms,msg_per_sec,clock_cost_ns\n");
     }
 
     std::fprintf(file
-               , "%s,%s,%s,%s,%s,%s,%s,%u,%u,%u,%u,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.0f,%.1f\n"
-               , areg::DateTime::now().format_time("%Y-%m-%d %H:%M:%S").as_string()
+               , "%s,%s,%s,%s,%s,%s,%s,%u,%u,%u,%u,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.0f,%.1f\n"
+               , areg::DateTime::now().format_time("%Y-%m-%d %H:%M:%S.%l").as_string()
                , label.as_string()
                , _platform()
                , _compiler()
@@ -206,6 +205,7 @@ bool loclat::append_csv(const areg::String & path, const areg::String & label, c
                , result.mMinUs
                , result.mP50Us
                , result.mP90Us
+               , result.mP95Us
                , result.mP99Us
                , result.mP999Us
                , result.mMaxUs

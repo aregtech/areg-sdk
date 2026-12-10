@@ -273,6 +273,9 @@ Areg SDK is built on a performance mandate: **latency, throughput, stability, an
 → **[Framework Rankings](./08d-areg-framework-rankings.md)** – competitive position table  
 → **[Run 30_publatency](../../examples/30_publatency)** – reproduce latency measurements  
 → **[Run 23_pubdatarate](../../examples/23_pubdatarate)** – reproduce throughput measurements  
+→ **[Run 31_loclatency](../../examples/31_loclatency)** – latency inside one process, no router  
+→ **[Run 35_loglatency](../../examples/35_loglatency)** – cost of a log call and logs per second  
+→ **[Benchmark Measurement Rules](./08g-benchmark-measurement-rules.md)** – how every published figure is measured  
 
 ---
 

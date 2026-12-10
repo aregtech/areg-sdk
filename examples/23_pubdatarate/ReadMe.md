@@ -43,12 +43,12 @@ megabytes and are converted (× 1.048576).
 cores not pinned, no network tuning: data rate 5.88 GB/s stable for 240 s (`-w=1024 -h=1024 -l=1024 -t=25 -c=49`),
 message rate 3.76M msg/s stable for 180 s (`-w=128 -h=128 -l=1 -t=25 -c=12`); peak = best one-second reading.
 Raw data: [data rate](../../docs/wiki/areg-datarate-benchmark-linux-20261207.csv), [message rate](../../docs/wiki/areg-msgrate-benchmark-linux-20261207.csv);
-[per-setting tables](../../docs/wiki/08b-areg-sdk-performance-benchmarks.md#71-linux--ubuntu-2604-lts-performance-mode-i7-13700h-32-gb-ddr5-5200-bare-tty).  
+[per-setting tables](../../docs/wiki/08b-areg-sdk-performance-benchmarks.md#81-linux--ubuntu-2604-lts-performance-mode-i7-13700h-32-gb-ddr5-5200-bare-tty).  
 ² Measured in December 2026 at the consumer with `-f=auto`, default Windows settings (no network tuning):
 data rate 2.39 GB/s stable for 180 s (`-w=1024 -h=1024 -l=1024 -t=25 -c=20`), message rate 2.44M msg/s
 stable for 240 s (`-w=128 -h=128 -l=1 -t=25 -c=8`); peak = best one-second reading.
 Raw data: [data rate](../../docs/wiki/areg-datarate-benchmark-win-20261207.csv), [message rate](../../docs/wiki/areg-msgrate-benchmark-win-20261207.csv);
-[per-setting tables](../../docs/wiki/08b-areg-sdk-performance-benchmarks.md#73-windows-11--i7-13700h-32-gb-ddr5-5200).
+[per-setting tables](../../docs/wiki/08b-areg-sdk-performance-benchmarks.md#83-windows-11--i7-13700h-32-gb-ddr5-5200).
 
 **Methodology:**
 - TCP `localhost`, 1:1 connection (single provider → single consumer) via `mtrouter`.
@@ -92,6 +92,7 @@ away for the benchmark. **What you measure here is what your production system g
   - [Benchmark Recipes](#benchmark-recipes)
 - [Taking Measurements](#taking-measurements)
   - [Recording the Rates to a File](#recording-the-rates-to-a-file)
+  - [Running Without the Console](#running-without-the-console)
 - [Interpreting Results](#interpreting-results)
 - [Use Cases](#use-cases)
 
@@ -246,6 +247,7 @@ All commands are entered interactively in the `23_pubservice` console while runn
 | `-l=<N>`   | `--lines=<N>`    | 1 – height  | Lines per transmitted block; set equal to height to send one full frame per message |
 | `-t=<N>`   | `--time=<N>`     | 0, 10 – 100000 | Time in nanoseconds to generate one pixel; `0` = full speed, 1 to 9 become 10                         |
 | `-c=<N>`   | `--channels=<N>` | 1 – 96      | Parallel channels – primary multiplier for throughput and message rate              |
+| `-d=<N>`   | `--duration=<N>` | 1 – 86400   | Stream for N seconds once a consumer is connected, then quit; `-p` cancels the count, `-s` starts it again |
 | `-i`       | `--info`         | –           | Display current configuration                                                       |
 | `-h`       | `--help`         | –           | Display help message                                                                |
 | `-s`       | `--start`        | –           | Start streaming                                                                     |
@@ -511,7 +513,7 @@ in blocks, not one by one.
 |--------|---------|
 | `time_s` | Seconds since the recording started, at the end of the row's interval |
 | `test` | The number of the test, counted from 1 in each recording |
-| `timestamp` | The date and time the test started, `YYYYmmdd_HHMMSS` |
+| `timestamp` | The local date and time the test started, `YYYY-MM-DD HH:MM:SS.mmm` |
 | `flag` | Empty for a full second; `start`, `end`, `zero` or `edge`, see below |
 | `window_ms` | The measured length of the interval; rates are divided by it, not by 1 second |
 | `msg_s`, `bytes_s` | Image blocks and their bytes delivered to the consumer, per second |
@@ -574,6 +576,54 @@ ax = df.plot(x="time_s", y="msg_s", label="messages / s")
 df.plot(x="time_s", y="bytes_s", secondary_y=True, ax=ax, label="bytes / s")
 plt.show()
 ```
+
+### Running Without the Console
+
+For a script, both applications run **headless** with `-n` (`--headless`): they draw nothing,
+read no key, print one line per event and quit on their own. The provider then needs `-s`
+and `-d`, so every run has a known length.
+
+```bash
+./mtrouter.elf &
+./23_pubclient.elf -n -f=run1 &
+./23_pubservice.elf -n -w=1024 -h=1024 -l=1024 -t=25 -c=20 -d=180 -s
+```
+
+1. ⏳ Both wait up to **30 seconds** for each other.
+2. ⏱️ The provider streams for `-d` seconds, counted from the moment the consumer is
+   connected, then quits.
+3. 💾 The consumer sees the provider leave, writes `run1.csv` and quits.
+
+A series of settings is a loop over the provider's command line, one run per setting, while
+the consumer appends every test to the same file. Each run takes `-d` seconds plus about one
+second to connect, so the length of a whole series is known before it starts.
+
+| Exit code | Provider | Consumer |
+|:---------:|----------|----------|
+| `0` | Ran for `-d` seconds | The provider quit, the files are written |
+| `1` | Bad or missing option: `-s` and `-d` are required with `-n` | Unknown command |
+| `2` | No consumer within 30 s | No provider within 30 s |
+| `4` | – | A result file could not be opened |
+
+> [!NOTE]
+> `mtrouter` quits when its input closes. In a script, keep its input open, for example
+> `sleep 3600 | ./mtrouter.elf &`.
+
+### Running a Series with the Script
+
+`run-benchmarks.py` runs a whole series headless: it starts high, lowers the asked rate step by
+step, and confirms the first setting that keeps up with a long test. Start it in the `bin/`
+directory:
+
+```bash
+python3 <areg-sdk>/tools/intern/run-benchmarks.py 23 --series data --plan   # show the steps
+python3 <areg-sdk>/tools/intern/run-benchmarks.py 23 --series data          # data rate, GB/s
+python3 <areg-sdk>/tools/intern/run-benchmarks.py 23 --series msg           # message rate, M msg/s
+python3 <areg-sdk>/tools/intern/run-benchmarks.py 23 --series data --start 2.4 --lowest 2.4 --probe 180
+```
+
+The last line runs one setting (`-t=25 -c=20`, 2.4 GB/s) for 180 s. All options and the result
+files: [Running the Benchmarks with a Script](../README.md#running-the-benchmarks-with-a-script).
 
 ---
 

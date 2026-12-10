@@ -32,6 +32,19 @@ namespace
 {
     //!< Set when a headless run ends badly. Read by main() to pick the exit code.
     std::atomic_bool _theFailed{ false };
+
+    //!< Every mode in the order `-m=all` runs them: one-way first, then the round trips.
+    constexpr Latency::LatencyMode ALL_MODES[LATENCY_MODE_COUNT]
+    {
+          Latency::LatencyMode::Broadcast0,   Latency::LatencyMode::Broadcast8,    Latency::LatencyMode::Broadcast16
+        , Latency::LatencyMode::Broadcast32,  Latency::LatencyMode::Broadcast64,   Latency::LatencyMode::Broadcast128
+        , Latency::LatencyMode::Broadcast256, Latency::LatencyMode::Broadcast512,  Latency::LatencyMode::Broadcast1024
+        , Latency::LatencyMode::Broadcast4096, Latency::LatencyMode::Broadcast65536
+        , Latency::LatencyMode::Request0,     Latency::LatencyMode::Request8,      Latency::LatencyMode::Request16
+        , Latency::LatencyMode::Request32,    Latency::LatencyMode::Request64,     Latency::LatencyMode::Request128
+        , Latency::LatencyMode::Request256,   Latency::LatencyMode::Request512,    Latency::LatencyMode::Request1024
+        , Latency::LatencyMode::Request4096,  Latency::LatencyMode::Request65536
+    };
 }
 
 bool LatencyConsumer::has_failed() noexcept
@@ -71,8 +84,13 @@ LatencyConsumer::LatencyConsumer(const areg::ComponentEntry & entry, areg::Compo
     , mPacingIntervalNs( 0u )
     , mPauseMs      ( DEFAULT_PAUSE_MS )
     , mBatchRunsLeft( 0u )
+    , mRunsPerMode  ( 1u )
+    , mModeList     { }
+    , mModeCount    ( 0u )
+    , mModeNext     ( 0u )
     , mFileMode     ( FileMode::Off )
     , mRawEnabled   ( false )
+    , mLabel        (       )
     , mFileBase     ( )
     , mResultPath   ( )
     , mSamplesPath  ( )
@@ -91,6 +109,11 @@ LatencyConsumer::LatencyConsumer(const areg::ComponentEntry & entry, areg::Compo
     , mRunMax       ( 0 )
     , mRunSum       ( 0 )
     , mLastRateCount( 0u )
+    , mLiveRunNo    ( 0u )
+    , mLiveDoneNo   ( 0u )
+    , mLiveBatchRun ( 0u )
+    , mLiveBatchSize( 0u )
+    , mStatusText   ( )
 
     , mPaceTimer    ( static_cast<areg::TimerConsumer &>(*this), TIMER_PACE )
     , mBatchTimer   ( static_cast<areg::TimerConsumer &>(*this), TIMER_BATCH )
@@ -110,12 +133,20 @@ void LatencyConsumer::startup_component(areg::ComponentThread & /* comThread */)
     mPacingIntervalNs = 0u;
     mPauseMs       = DEFAULT_PAUSE_MS;
     mBatchRunsLeft = 0u;
+    mRunsPerMode   = 1u;
+    mModeCount     = 0u;
+    mModeNext      = 0u;
     mTotalRuns      = 0u;
     mSamples.clear();
     mRunMin         = INT64_MAX;
     mRunMax         = 0;
     mRunSum         = 0;
     mLastRateCount  = 0u;
+    mStatusText.clear();
+    mLiveRunNo.store(0u, std::memory_order_relaxed);
+    mLiveDoneNo.store(0u, std::memory_order_relaxed);
+    mLiveBatchRun.store(0u, std::memory_order_relaxed);
+    mLiveBatchSize.store(0u, std::memory_order_relaxed);
 
     for (uint32_t i = 0u; i < MAX_RESULT_ROWS; ++i)
         mResults[i] = ResultEntry {};
@@ -143,6 +174,12 @@ void LatencyConsumer::startup_component(areg::ComponentThread & /* comThread */)
     // measurement cannot be started before there is somebody to measure against.
     if (_parse_command(Latency::startup_command(), mStartupCmd) == false)
         mStartupCmd.error = true;
+
+    if (mStartupCmd.error)
+    {
+        _on_cmd_event(mStartupCmd);
+        return;
+    }
 
     mInputThread.start(areg::WAIT_INFINITE);   // runs the watchdog, not the console reader
 }
@@ -384,24 +421,16 @@ void LatencyConsumer::_redraw_layout()
     console.clear_screen();
     console.output_txt(COORD_TITLE,   MSG_TITLE);
     console.output_txt(COORD_SEP1,    MSG_SEPARATOR);
-    console.output_msg(COORD_LIVE_1,  "%-120s", "");
-    console.output_msg(COORD_LIVE_2,  "%-120s", "");
+    console.output_txt(COORD_RUN,     MSG_RUN);
+    console.output_txt(COORD_SET,     MSG_SET);
+    console.output_txt(COORD_PP,      MSG_PP_MODES);
+    console.output_txt(COORD_BC,      MSG_BC_MODES);
+    console.output_txt(COORD_EXAMPLE, MSG_EXAMPLE);
     console.output_txt(COORD_SEP2,    MSG_SEPARATOR);
-    console.output_txt(COORD_PROMPT,  MSG_PROMPT);
-    console.output_msg(COORD_INPUT,   " > %-100s", "");
+    console.output_msg(COORD_INPUT,   MSG_INPUT.data(), "");
+    console.output_msg(COORD_STATUS,  " %-118s", mStatusText.as_string());
     console.output_txt(COORD_SEP3,    MSG_SEPARATOR);
-    console.output_txt(COORD_EX_HDR,  MSG_EX_HDR);
-    console.output_txt(COORD_EX1,     MSG_EX1);
-    console.output_txt(COORD_EX2,     MSG_EX2);
-    console.output_txt(COORD_EX3,     MSG_EX3);
-    console.output_txt(COORD_EX4,     MSG_EX4);
-    console.output_txt(COORD_EX5,     MSG_EX5);
-    console.output_txt(COORD_EX6,     MSG_EX6);
-    console.output_txt(COORD_EX7,     MSG_EX7);
-    console.output_txt(COORD_EX8,     MSG_EX8);
     console.output_txt(COORD_SEP4,    MSG_SEPARATOR);
-    console.output_msg(COORD_SETTINGS,"%-120s", "");
-    console.output_txt(COORD_SEP5,    MSG_SEPARATOR);
     _update_settings();
     _redraw_results_table();
 }
@@ -415,27 +444,54 @@ void LatencyConsumer::_update_live()
     const uint32_t delta   = (samples >= mLastRateCount) ? (samples - mLastRateCount) : 0u;
     mLastRateCount          = samples;
 
-    const char * state_str = mTestRunning
-                           ? (mCurrentSeq > mWarmup ? "running" : "warmup")
-                           : (samples > 0u ? "done"    : "stopped");
+    const uint32_t run_no     = mLiveRunNo.load(std::memory_order_relaxed);
+    const uint32_t done_no    = mLiveDoneNo.load(std::memory_order_relaxed);
+    const uint32_t batch_run  = mLiveBatchRun.load(std::memory_order_relaxed);
+    const uint32_t batch_size = mLiveBatchSize.load(std::memory_order_relaxed);
+
+    char batch[32] { };
+    if (batch_size > 1u)
+        std::snprintf(batch, sizeof(batch), " (%u of %u)", batch_run, batch_size);
+
+    char line[160] { };
+    if (mTestRunning)
+    {
+        char progress[48] { };
+        const uint32_t arrived = mCurrentSeq;
+        if (arrived <= mWarmup)
+            std::snprintf(progress, sizeof(progress), "warmup %u/%u", arrived, mWarmup);
+        else if (mStopMode == StopMode::ByDuration)
+            std::snprintf(progress, sizeof(progress), "%u samples, %u ms run", samples, static_cast<uint32_t>(mDurationNs / 1000000ull));
+        else
+            std::snprintf(progress, sizeof(progress), "%u/%u samples", samples, mCount);
+
+        int len = std::snprintf(line, sizeof(line), " running  %-7s run #%u%s  %-24s %9.0f msg/s"
+                              , Latency::mode_as_str(mMode), run_no, batch, progress, static_cast<double>(delta));
+
+        if ((samples != 0u) && (mRunMin != INT64_MAX) && (len > 0) && (static_cast<size_t>(len) < sizeof(line)))
+        {
+            const double min_us  = static_cast<double>(mRunMin) / 1000.0;
+            const double mean_us = static_cast<double>(mRunSum) / static_cast<double>(samples) / 1000.0;
+            const double max_us  = static_cast<double>(mRunMax) / 1000.0;
+            std::snprintf(line + len, sizeof(line) - static_cast<size_t>(len), "   min %.3f  mean %.3f  max %.3f us", min_us, mean_us, max_us);
+        }
+    }
+    else if (run_no == 0u)
+    {
+        std::snprintf(line, sizeof(line), " idle     type -s to start a run");
+    }
+    else if (run_no == done_no)
+    {
+        std::snprintf(line, sizeof(line), " done     run #%u%s, the results are in the table", run_no, batch);
+    }
+    else
+    {
+        std::snprintf(line, sizeof(line), " stopped  run #%u%s collected no samples", run_no, batch);
+    }
 
     areg::ext::Console & console = areg::ext::Console::instance();
     console.save_cursor_position();
-
-    console.output_msg(COORD_LIVE_1, "%-120s", "");
-    console.output_msg(COORD_LIVE_2, "%-120s", "");
-
-    console.output_msg(COORD_LIVE_1, MSG_LIVE_1.data()
-                     , Latency::mode_as_str(mMode), state_str, samples, static_cast<double>(delta));
-
-    if ((samples != 0u) && (mRunMin != INT64_MAX))
-    {
-        const double min_us  = static_cast<double>(mRunMin) / 1000.0;
-        const double mean_us = static_cast<double>(mRunSum) / static_cast<double>(samples) / 1000.0;
-        const double max_us  = static_cast<double>(mRunMax) / 1000.0;
-        console.output_msg(COORD_LIVE_2, MSG_LIVE_2.data(), min_us, mean_us, max_us);
-    }
-
+    console.output_msg(COORD_LIVE, "%-120s", line);
     console.restore_cursor_position();
     console.refresh_screen();
 }
@@ -459,7 +515,7 @@ void LatencyConsumer::_update_settings() const
                      , mWarmup
                      , mPauseMs
                      , is_connected() ? "yes" : "no"
-                     , mTestRunning   ? "yes" : "no");
+                     , mLabel.as_string());
     console.restore_cursor_position();
     console.refresh_screen();
 }
@@ -470,15 +526,15 @@ bool LatencyConsumer::_parse_command(const areg::String & line, CmdData & data)
     {
           { "-q", "quit",   static_cast<int32_t>(ConsumerCmd::Quit),     areg::ext::OptionParser::FREESTYLE_DATA,   {}, {}, {} }
         , { "-h", "help",   static_cast<int32_t>(ConsumerCmd::Help),     areg::ext::OptionParser::NO_DATA,          {}, {}, {} }
-        , { "-i", "info",   static_cast<int32_t>(ConsumerCmd::Info),     areg::ext::OptionParser::NO_DATA,          {}, {}, {} }
         , { "-s", "start",  static_cast<int32_t>(ConsumerCmd::Start),    areg::ext::OptionParser::FREESTYLE_DATA,   {}, {}, {} }
         , { "-p", "stop",   static_cast<int32_t>(ConsumerCmd::Stop),     areg::ext::OptionParser::FREESTYLE_DATA,   {}, {}, {} }
-        , { "-m", "mode",   static_cast<int32_t>(ConsumerCmd::Mode),     areg::ext::OptionParser::STRING_IN_RANGE,  {}, {}, { "pp0", "pp8", "pp16", "pp32", "pp64", "pp128", "pp256", "pp512", "pp1024", "pp4096", "pp65536", "bc0", "bc8", "bc16", "bc32", "bc64", "bc128", "bc256", "bc512", "bc1024", "bc4096", "bc65536" } }
+        , { "-m", "mode",   static_cast<int32_t>(ConsumerCmd::Mode),     areg::ext::OptionParser::STRING_NO_RANGE,  {}, {}, {} }
         , { "-c", "count",  static_cast<int32_t>(ConsumerCmd::Count),    areg::ext::OptionParser::INTEGER_NO_RANGE, {}, {}, {} }
         , { "-w", "warmup", static_cast<int32_t>(ConsumerCmd::Warmup),   areg::ext::OptionParser::INTEGER_NO_RANGE, {}, {}, {} }
         , { "-d", "dur",    static_cast<int32_t>(ConsumerCmd::Duration), areg::ext::OptionParser::INTEGER_NO_RANGE, {}, {}, {} }
         , { "-f", "file",   static_cast<int32_t>(ConsumerCmd::File),     areg::ext::OptionParser::FREESTYLE_DATA,   {}, {}, {} }
         , { "-r", "raw",    static_cast<int32_t>(ConsumerCmd::Raw),      areg::ext::OptionParser::FREESTYLE_DATA,   {}, {}, {} }
+        , { "-l", "label",  static_cast<int32_t>(ConsumerCmd::Label),    areg::ext::OptionParser::FREESTYLE_DATA,   {}, {}, {} }
     };
 
     static areg::ext::OptionParser parser(opts, static_cast<uint32_t>(sizeof(opts) / sizeof(opts[0])));
@@ -513,10 +569,6 @@ bool LatencyConsumer::_parse_command(const areg::String & line, CmdData & data)
 
             case ConsumerCmd::Help:
                 data.help = true;
-                break;
-
-            case ConsumerCmd::Info:
-                data.info = true;
                 break;
 
             case ConsumerCmd::Start:
@@ -557,20 +609,17 @@ bool LatencyConsumer::_parse_command(const areg::String & line, CmdData & data)
                 break;
 
             case ConsumerCmd::Mode:
-                if (!opt.inString.empty())
+                data.mode_count = 0u;
+                for (uint32_t j = 0u; j < static_cast<uint32_t>(opt.inString.size()); ++j)
                 {
-                    areg::String lc(opt.inString[0]);
-                    lc.make_lower();
-                    data.mode = Latency::string_as_mode(lc);
-                    if (data.mode == Latency::LatencyMode::Undefined)
+                    if (_parse_modes(opt.inString[j], data) == false)
                         data.error = true;
-                    else
-                        data.set_mode = true;
                 }
-                else
-                {
+
+                if (data.mode_count == 0u)
                     data.error = true;
-                }
+                else
+                    data.set_mode = true;
                 break;
 
             case ConsumerCmd::Count:
@@ -634,6 +683,21 @@ bool LatencyConsumer::_parse_command(const areg::String & line, CmdData & data)
                 }
                 break;
 
+            case ConsumerCmd::Label:
+                data.set_label = true;
+                data.label.clear();
+                if (!opt.inString.empty())
+                {
+                    data.label = opt.inString[0];
+                    data.label.trim_all();
+                    if ((data.label.length() > static_cast<areg::CharCount>(MAX_LABEL_LENGTH))
+                        || data.label.is_valid_position(data.label.find_one_of(",\"\r\n")))
+                    {
+                        data.error = true;
+                    }
+                }
+                break;
+
             default:
                 data.error = true;
                 break;
@@ -644,10 +708,65 @@ bool LatencyConsumer::_parse_command(const areg::String & line, CmdData & data)
             mQuit.store(true, std::memory_order_relaxed);
     }
 
-    return data.quit || data.quit_local || data.help || data.info
+    return data.quit || data.quit_local || data.help
         || data.start || data.stop || data.set_mode || data.set_count
         || data.set_warmup || data.set_duration || data.set_pause
-        || data.set_file || data.set_raw || data.error;
+        || data.set_file || data.set_raw || data.set_label || data.error;
+}
+
+bool LatencyConsumer::_parse_modes(const areg::String & value, CmdData & out)
+{
+    areg::String list(value);
+    list.make_lower();
+    std::string_view rest{ list.as_string(), static_cast<size_t>(list.length()) };
+    while (rest.empty() == false)
+    {
+        const size_t comma{ rest.find(',') };
+        areg::String name(rest.substr(0u, comma));
+        rest = (comma == std::string_view::npos) ? std::string_view{ } : rest.substr(comma + 1u);
+        name.trim_all();
+        if (name.is_empty())
+            continue;
+
+        if (name == "all")
+        {
+            if (out.mode_count + LATENCY_MODE_COUNT > LATENCY_MODE_COUNT)
+                return false;
+
+            for (Latency::LatencyMode mode : ALL_MODES)
+                out.modes[out.mode_count ++] = mode;
+            continue;
+        }
+
+        const Latency::LatencyMode mode{ Latency::string_as_mode(name) };
+        if ((mode == Latency::LatencyMode::Undefined) || (out.mode_count >= LATENCY_MODE_COUNT))
+            return false;
+
+        out.modes[out.mode_count ++] = mode;
+    }
+
+    return true;
+}
+
+bool LatencyConsumer::_start_next_mode()
+{
+    if (mModeNext >= mModeCount)
+        return false;
+
+    mMode           = mModeList[mModeNext ++];
+    mBatchRunsLeft  = mRunsPerMode;
+    mLiveBatchSize.store(mRunsPerMode, std::memory_order_relaxed);
+    if ((mFileMode == FileMode::PerMode) && (_apply_file_settings() == false))
+    {
+        if (mHeadless)
+            _theFailed.store(true, std::memory_order_relaxed);
+
+        _cancel_batch();
+        return false;
+    }
+
+    _update_settings();
+    return true;
 }
 
 void LatencyConsumer::_run_headless_watchdog()
@@ -710,16 +829,16 @@ void LatencyConsumer::_run_input_thread()
 
     while (!mQuit.load(std::memory_order_relaxed))
     {
-        console.output_msg(COORD_INPUT, " > %-100s", "");
-        console.set_cursor_cur_position({ COORD_INPUT.posX + 3, COORD_INPUT.posY });
+        console.output_msg(COORD_INPUT, MSG_INPUT.data(), "");
+        console.set_cursor_cur_position({ INPUT_COLUMN, COORD_INPUT.posY });
         console.refresh_screen();
 
         const areg::String line = console.wait_for_input(nullptr);
 
         // Erase the echoed command and reset cursor, prevents the typed text
         // from drifting down to the next row after Enter.
-        console.output_msg(COORD_INPUT, " > %-100s", "");
-        console.set_cursor_cur_position({ COORD_INPUT.posX + 3, COORD_INPUT.posY });
+        console.output_msg(COORD_INPUT, MSG_INPUT.data(), "");
+        console.set_cursor_cur_position({ INPUT_COLUMN, COORD_INPUT.posY });
         console.refresh_screen();
 
         if (mQuit.load(std::memory_order_relaxed))
@@ -735,6 +854,9 @@ void LatencyConsumer::_run_input_thread()
 
 void LatencyConsumer::_on_cmd_event(const CmdData & data)
 {
+    if ((data.help == false) && (mStatusText.is_empty() == false))
+        _status(areg::String());
+
     if (data.error)
     {
         if (mHeadless)
@@ -746,11 +868,19 @@ void LatencyConsumer::_on_cmd_event(const CmdData & data)
             return;
         }
 
-        _status(areg::String("ERROR: unknown command or bad value. Type -h for help."));
+        _status(areg::String("ERROR: unknown command or bad value. The commands are listed above."));
         return;
     }
 
-    if (data.set_mode)     mMode        = data.mode;
+    if (data.set_mode)
+    {
+        for (uint32_t i = 0u; i < data.mode_count; ++i)
+            mModeList[i] = data.modes[i];
+
+        mModeCount  = data.mode_count;
+        mModeNext   = mModeCount;
+        mMode       = mModeList[0];
+    }
 
     // The run regime is chosen from the bounds present on THIS command line:
     //   -c and -d together (both > 0) -> Paced:      send -c messages spread across -d ms.
@@ -775,6 +905,7 @@ void LatencyConsumer::_on_cmd_event(const CmdData & data)
     if (data.set_warmup)   mWarmup  = data.warmup;
     if (data.set_pause)    mPauseMs = data.pause_ms;
     if (data.set_raw)      mRawEnabled = data.raw_on;
+    if (data.set_label)    mLabel = data.label;
     if (data.set_file)
     {
         mFileMode = data.file_mode;
@@ -834,10 +965,6 @@ void LatencyConsumer::_on_cmd_event(const CmdData & data)
             _redraw_layout();
         }
     }
-    else if (data.info)
-    {
-        _update_settings();
-    }
     else if (data.stop)
     {
         _cancel_batch();
@@ -846,7 +973,22 @@ void LatencyConsumer::_on_cmd_event(const CmdData & data)
     else if (data.start)
     {
         _cancel_batch();
-        mBatchRunsLeft = (data.start_runs > 0u ? data.start_runs : 1u) - 1u;
+        const uint32_t runs = (data.start_runs > 0u) ? data.start_runs : 1u;
+        mRunsPerMode   = runs;
+        mBatchRunsLeft = runs - 1u;
+        mLiveBatchSize.store(runs, std::memory_order_relaxed);
+        if ((mModeCount > 1u) && (mMode != mModeList[0]))
+        {
+            mMode = mModeList[0];
+            if ((mFileMode == FileMode::PerMode) && (_apply_file_settings() == false) && mHeadless)
+            {
+                _theFailed.store(true, std::memory_order_relaxed);
+                _quit_all();
+                return;
+            }
+        }
+
+        mModeNext = (mModeCount > 1u) ? 1u : mModeCount;
         if (_start_test() == false)
         {
             mBatchRunsLeft = 0u;
@@ -917,6 +1059,8 @@ bool LatencyConsumer::_start_test()
 
     request_start_mode(mMode, 0u, mWarmup, reserve_hint);
 
+    mLiveBatchRun.store(mLiveBatchSize.load(std::memory_order_relaxed) - mBatchRunsLeft, std::memory_order_relaxed);
+    mLiveRunNo.store(mTotalRuns + 1u, std::memory_order_relaxed);
     _update_settings();
     return true;
 }
@@ -950,7 +1094,7 @@ void LatencyConsumer::_quit_all()
     areg::Application::signal_quit();
 }
 
-void LatencyConsumer::_status(const areg::String & text) const
+void LatencyConsumer::_status(const areg::String & text)
 {
     if (mHeadless)
     {
@@ -960,7 +1104,8 @@ void LatencyConsumer::_status(const areg::String & text) const
 
     areg::ext::Console & console = areg::ext::Console::instance();
     console.save_cursor_position();
-    console.output_msg(COORD_SETTINGS, " %-118s", text.as_string());
+    mStatusText = text;
+    console.output_msg(COORD_STATUS, " %-118s", text.as_string());
     console.restore_cursor_position();
     console.refresh_screen();
 }
@@ -977,23 +1122,28 @@ void LatencyConsumer::_print_usage() const
            "The command is exactly the text that would be typed into the console:\n"
            "  -m=<mode>     pp0 pp8 pp16 pp32 pp64 pp128 pp256 pp512 pp1024 pp4096 pp65536\n"
            "                bc0 bc8 bc16 bc32 bc64 bc128 bc256 bc512 bc1024 bc4096 bc65536\n"
+           "  -m=<m1,m2>    several modes, run one after another in this session\n"
+           "  -m=all        every mode, the one-way modes first\n"
            "  -c=<number>   measured messages per run\n"
            "  -w=<number>   messages sent before measuring starts\n"
            "  -d=<ms>       run for this many milliseconds instead of a message count\n"
-           "  -s[=<runs>]   start; with a number, run that many times in a row\n"
+           "  -s[=<runs>]   start; with a number, run that many times in a row, for every mode\n"
            "  -p=<ms>       pause between the runs of a batch\n"
            "  -f            append the result of every run to <date>-latency.csv\n"
            "  -f=<name>     append the results to <name>.csv\n"
            "  -f=auto       append the results to one file per mode, <date>-latency-<mode>.csv\n"
            "  -f=off        stop writing the results\n"
            "  -r[=off]      also write every measured sample, into <file>-samples.csv\n"
+           "  -l=<label>    text written into the label column of the files, at most 32\n"
+           "                characters, no comma or quote; -l alone clears it\n"
            "  -h            print this text\n"
            "\n"
            "An existing file is never overwritten, the new runs are appended to it.\n"
            "\n"
            "Example:\n"
            "  30_pubprovider -n &\n"
-           "  30_pubconsumer -m=pp64 -c=20000 -w=2000 -s=3 -f\n");
+           "  30_pubconsumer -m=pp64 -c=20000 -w=2000 -s=3 -f\n"
+           "  30_pubconsumer -m=all -c=5000 -w=1000 -s=10 -f   (as published: every mode, one session)\n");
 }
 
 void LatencyConsumer::_print_result(const ResultEntry & r) const
@@ -1010,6 +1160,7 @@ void LatencyConsumer::_print_result(const ResultEntry & r) const
 void LatencyConsumer::_cancel_batch()
 {
     mBatchRunsLeft = 0u;
+    mModeNext      = mModeCount;
     mBatchTimer.stop_timer();
 }
 
@@ -1131,15 +1282,17 @@ void LatencyConsumer::_record_sample(uint64_t t1, uint64_t t2, uint64_t t4)
 
     if (test_done)
     {
+        // Stop goes out first: with no pause, _finish_test() already starts the next run.
+        const bool last_run{ (mBatchRunsLeft == 0u) && (mModeNext >= mModeCount) };
         mTestRunning = false;
-        _finish_test();
-
         if (is_connected())
             request_start_mode(Latency::LatencyMode::Stop, 0u, 0u, 0u);
 
-        // Headless has nobody to type the next command, so the last run of the batch ends
+        _finish_test();
+
+        // Headless has nobody to type the next command, so the last run of the last mode ends
         // the whole benchmark, this application and the provider with it.
-        if (mHeadless && (mBatchRunsLeft == 0u))
+        if (mHeadless && (last_run || has_failed()))
             _quit_all();
     }
     else if (mStopMode == StopMode::Paced)
@@ -1190,16 +1343,19 @@ void LatencyConsumer::_finish_test()
     for (int64_t v : mSortBuffer) sum += v;
     const double mean_ns = static_cast<double>(sum) / static_cast<double>(N);
 
-    auto percentile = [&](double pct) -> int64_t
+    // Nearest rank: the smallest sample that at least permille / 1000 of the samples do not exceed.
+    auto percentile = [&](uint64_t permille) -> int64_t
     {
-        const size_t idx = static_cast<size_t>(pct * static_cast<double>(N - 1u) / 100.0 + 0.5);
-        return mSortBuffer[idx < static_cast<size_t>(N) ? idx : static_cast<size_t>(N) - 1u];
+        const uint64_t rank = (permille * N + 999u) / 1000u;
+        return mSortBuffer[static_cast<size_t>(rank > 0u ? rank - 1u : 0u)];
     };
 
     const double min_us  = static_cast<double>(mSortBuffer.front()) / 1000.0;
-    const double p50_us  = static_cast<double>(percentile(50.0)) / 1000.0;
-    const double p95_us  = static_cast<double>(percentile(95.0)) / 1000.0;
-    const double p99_us  = static_cast<double>(percentile(99.0)) / 1000.0;
+    const double p50_us  = static_cast<double>(percentile(500u)) / 1000.0;
+    const double p90_us  = static_cast<double>(percentile(900u)) / 1000.0;
+    const double p95_us  = static_cast<double>(percentile(950u)) / 1000.0;
+    const double p99_us  = static_cast<double>(percentile(990u)) / 1000.0;
+    const double p999_us = static_cast<double>(percentile(999u)) / 1000.0;
     const double max_us  = static_cast<double>(mSortBuffer.back())  / 1000.0;
     const double mean_us = mean_ns / 1000.0;
 
@@ -1208,20 +1364,8 @@ void LatencyConsumer::_finish_test()
     const double   dur_ms  = (endNs > startNs) ? static_cast<double>(endNs - startNs) / 1.0e6 : 0.0;
     const double   mps     = (dur_ms > 0.0)    ? (static_cast<double>(N) * 1000.0 / dur_ms)  : 0.0;
 
-    if (mHeadless == false)
-    {
-        areg::ext::Console & console = areg::ext::Console::instance();
-        console.save_cursor_position();
-        console.output_msg(COORD_LIVE_1, "%-120s", "");
-        console.output_msg(COORD_LIVE_2, "%-120s", "");
-        console.output_msg(COORD_LIVE_1, " Mode: %-6s  Status: done   Samples: %-6u   Dur: %.0f ms   Rate: %.0f msg/s"
-                         , Latency::mode_as_str(mMode), N, dur_ms, mps);
-        console.output_msg(COORD_LIVE_2, MSG_LIVE_FINAL.data(), min_us, p50_us, p95_us, p99_us, max_us, mean_us);
-        console.restore_cursor_position();
-        console.refresh_screen();
-    }
-
     ++mTotalRuns;
+    mLiveDoneNo.store(mTotalRuns, std::memory_order_relaxed);
     const uint32_t slot = (mTotalRuns - 1u) % MAX_RESULT_ROWS;
     const uint32_t req_dur_ms = static_cast<uint32_t>(mDurationNs / 1000000ull);
     const char * const stop_str = (mStopMode == StopMode::ByCount)    ? "count"
@@ -1232,7 +1376,7 @@ void LatencyConsumer::_finish_test()
                             : 0.0;
     // The timestamp is only written into the files.
     const areg::String timestamp = mResultFile.is_opened()
-                                 ? areg::DateTime::now().format_time("%Y%m%d_%H%M%S")
+                                 ? areg::DateTime::now().format_time(TIMESTAMP_FORMAT)
                                  : areg::String();
 
     ResultEntry & r = mResults[slot];
@@ -1246,8 +1390,10 @@ void LatencyConsumer::_finish_test()
     r.target_mps  = target_mps;
     r.min_us      = min_us;
     r.p50_us      = p50_us;
+    r.p90_us      = p90_us;
     r.p95_us      = p95_us;
     r.p99_us      = p99_us;
+    r.p999_us     = p999_us;
     r.max_us      = max_us;
     r.mean_us     = mean_us;
     r.dur_ms      = dur_ms;
@@ -1259,6 +1405,9 @@ void LatencyConsumer::_finish_test()
         _write_result(r);
     if (mSamplesFile.is_opened())
         _write_samples(r);
+
+    if (mBatchRunsLeft == 0u)
+        _start_next_mode();
 
     if (mBatchRunsLeft > 0u)
     {
@@ -1467,9 +1616,10 @@ bool LatencyConsumer::_apply_file_settings()
 void LatencyConsumer::_write_result(const ResultEntry & r)
 {
     char line[MAX_TEXT_LINE];
-    const int len = std::snprintf(line, sizeof(line), "%u,%s,%s,%s,%u,%u,%u,%.0f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.0f,%.0f\n"
-                                , r.run_no
+    const int len = std::snprintf(line, sizeof(line), "%s,%s,%u,%s,%s,%u,%u,%u,%.0f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.0f\n"
                                 , r.timestamp.as_string()
+                                , mLabel.as_string()
+                                , r.run_no
                                 , r.mode.as_string()
                                 , r.stop.as_string()
                                 , r.count
@@ -1478,8 +1628,10 @@ void LatencyConsumer::_write_result(const ResultEntry & r)
                                 , r.target_mps
                                 , r.min_us
                                 , r.p50_us
+                                , r.p90_us
                                 , r.p95_us
                                 , r.p99_us
+                                , r.p999_us
                                 , r.max_us
                                 , r.mean_us
                                 , r.dur_ms
@@ -1502,6 +1654,7 @@ void LatencyConsumer::_write_samples(const ResultEntry & r)
     char * const buffer  = mTextBuffer.data();
     const uint32_t space = static_cast<uint32_t>(mTextBuffer.size());
     const char * const stamp = r.timestamp.as_string();
+    const char * const label = mLabel.as_string();
     const char * const mode  = r.mode.as_string();
     uint32_t used  = 0u;
     bool     error = false;
@@ -1515,9 +1668,10 @@ void LatencyConsumer::_write_samples(const ResultEntry & r)
         }
 
         const LatencySample & s = mSamples.value_at(i);
-        const int len = std::snprintf(buffer + used, MAX_TEXT_LINE, "%u,%s,%s,%u,%llu,%llu,%llu,%lld,%.3f\n"
-                                    , r.run_no
+        const int len = std::snprintf(buffer + used, MAX_TEXT_LINE, "%s,%s,%u,%s,%u,%llu,%llu,%llu,%lld,%.3f\n"
                                     , stamp
+                                    , label
+                                    , r.run_no
                                     , mode
                                     , s.seq
                                     , static_cast<unsigned long long>(s.t1_ns)
