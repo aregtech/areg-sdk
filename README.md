@@ -272,7 +272,8 @@ measured in the same configuration, with no core pinning.
 **Next to other libraries.** The transports below were measured by a third party over same-machine TCP, on other hardware with
 isolated cores. They also time a different
 span: Areg goes **API to API**, from the sender's call to the receiver's method with typed data, through `mtrouter` (2 hops);
-the transports go **socket to socket**, raw bytes over a direct connection (1 hop).
+the transports go **socket to socket**, the library's socket (such as a ZeroMQ socket), not the OS socket, with raw bytes over a direct connection (1 hop).
+Both sides have one message in flight at a time.
 
 | ~1 KB, one way, Linux | Timed span                    | Path                   | Min         | Avg         | P99         |
 |-----------------------|-------------------------------|------------------------|-------------|-------------|-------------|
