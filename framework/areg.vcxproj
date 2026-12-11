@@ -303,6 +303,7 @@
     <ClInclude Include="areg\component\WorkerThread.hpp" />
     <ClInclude Include="areg\base\private\WriteConverter.hpp" />
     <ClInclude Include="areg\base\private\EnvelopeCache.hpp" />
+    <ClInclude Include="areg\base\private\ThreadExitStorage.hpp" />
     <ClInclude Include="areg\base\private\WaitWord.hpp" />
     <ClInclude Include="areg\base\areg_global.h" />
     <ClInclude Include="areg\base\areg_macros.h" />

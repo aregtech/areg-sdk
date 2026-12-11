@@ -86,7 +86,6 @@ This document provides a comprehensive reference for CMake functions and macros 
 | [addStateMachine](#addstatemachine) | Generate state machine (simple) |
 | [addDataTypeEx](#adddatatypeex) | Generate data types (extended) |
 | [addDataType](#adddatatype) | Generate data types (simple) |
-| [removeEmptyDirs](#removeemptydirs) | Remove empty directories |
 | [printAregConfigStatus](#printaregconfigstatus) | Print configuration status |
 
 <div align="right"><kbd><a href="#table-of-contents">↑ Back to top ↑</a></kbd></div>
@@ -887,24 +886,6 @@ addDataTypeEx(fun_library
 **Usage:**
 ```cmake
 addDataType(fun_library "fun/common/SharedTypes.dtml")
-```
-
-<div align="right"><kbd><a href="#cmake-functions">↑ Back to functions ↑</a></kbd></div>
-
----
-
-### removeEmptyDirs
-
-**Syntax:** `removeEmptyDirs(dir_name)`
-
-**Purpose:** Recursively removes empty directories within specified path.
-
-**Parameters:**
-- `dir_name` [in] - Directory path to check and remove
-
-**Usage:**
-```cmake
-removeEmptyDirs("${CMAKE_BINARY_DIR}/temp")
 ```
 
 <div align="right"><kbd><a href="#cmake-functions">↑ Back to functions ↑</a></kbd></div>

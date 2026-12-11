@@ -1814,31 +1814,6 @@ function(addDataType lib_name dtml_path)
 endfunction(addDataType)
 
 # ---------------------------------------------------------------------------
-# Function ...: removeEmptyDirs
-# Purpose ....: Recursively removes empty directories within the specified directory path.
-# Parameters .: ${dir_name} -- Directory path to check and potentially remove.
-# Usage ......: removeEmptyDirs(<dir-path>)
-# ---------------------------------------------------------------------------
-function(removeEmptyDirs dir_name)
-    if (EXISTS "${dir_name}" AND IS_DIRECTORY "${dir_name}")
-        file(GLOB entries "${dir_name}/*")
-        if ("${entries}" STREQUAL "")
-            file(REMOVE_RECURSE "${dir_name}")
-        else()
-            foreach(entry IN LISTS entries)
-                removeEmptyDirs("${entry}")
-            endforeach()
-            
-            # Check again if the directory is empty after recursion.
-            file(GLOB entries "${dir_name}/*")
-            if ("${entries}" STREQUAL "")
-                file(REMOVE_RECURSE "${dir_name}")
-            endif()
-        endif()
-    endif()
-endfunction(removeEmptyDirs)
-
-# ---------------------------------------------------------------------------
 # Macro ......: macro_declare_static_library
 # Purpose ....: Declares a static library with categorized sources, libraries, and resources using 'macro_parse_arguments'.
 # Parameters .: ${lib_name}  -- Name of the static library.

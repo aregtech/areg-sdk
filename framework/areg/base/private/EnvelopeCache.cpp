@@ -13,6 +13,7 @@
  * \brief       Areg Platform, a bounded cache of freed message envelope blocks.
  ************************************************************************/
 #include "areg/base/private/EnvelopeCache.hpp"
+#include "areg/base/private/ThreadExitStorage.hpp"
 
 #include "areg/base/MemoryDefs.hpp"
 #include "areg/base/SyncPrimitives.hpp"
@@ -113,12 +114,21 @@ namespace
         bool        closed                  { false };
     };
 
+#if defined(AREG_THREAD_EXIT_STORAGE)
+    //!< The magazines of one thread on the heap, returned when the thread exits.
+    struct ThreadState
+    {
+        ~ThreadState();
+        ThreadMagazines mags    { };
+    };
+#else   // defined(AREG_THREAD_EXIT_STORAGE)
     //!< Returns the thread's magazines when the thread exits.
     struct ThreadExit
     {
         ~ThreadExit();
         bool        armed   { false };
     };
+#endif  // defined(AREG_THREAD_EXIT_STORAGE)
 
     static_assert(std::is_trivially_destructible_v<Depot>, "The depot must stay usable during static destruction");
     static_assert(std::is_trivially_destructible_v<ThreadMagazines>, "The thread state must have no destructor");
@@ -128,7 +138,25 @@ namespace
     //!< The bytes of blocks in the full magazines of all depots.
     std::atomic<uint32_t>   _depotBytes { 0u };
 
+#if defined(AREG_THREAD_EXIT_STORAGE)
+    //!< The magazines of a thread that released its state: every access takes the closed path.
+    ThreadMagazines _closedMagazines{ { }, { }, true, true };
+
+    //!< Returns the magazines of the calling thread.
+    inline ThreadMagazines & _thread_magazines() noexcept
+    {
+        ThreadState * state{ areg::os::ThreadExitStorage<ThreadState>::get() };
+        return (state != nullptr ? state->mags : _closedMagazines);
+    }
+#else   // defined(AREG_THREAD_EXIT_STORAGE)
     thread_local ThreadMagazines _threadMagazines;
+
+    //!< Returns the magazines of the calling thread.
+    inline ThreadMagazines & _thread_magazines() noexcept
+    {
+        return _threadMagazines;
+    }
+#endif  // defined(AREG_THREAD_EXIT_STORAGE)
 
     inline void _poison(uint8_t * block, uint32_t idx) noexcept
     {
@@ -193,8 +221,10 @@ namespace
     {
         if (mags.armed == false)
         {
+#if !defined(AREG_THREAD_EXIT_STORAGE)
             static thread_local ThreadExit _threadExit;
             _threadExit.armed = true;
+#endif  // !defined(AREG_THREAD_EXIT_STORAGE)
             mags.armed = true;
         }
     }
@@ -229,6 +259,16 @@ namespace
         }
     }
 
+#if defined(AREG_THREAD_EXIT_STORAGE)
+    ThreadState::~ThreadState()
+    {
+        mags.closed = true;
+        for (uint32_t idx = 0u; idx < CLASS_COUNT; ++idx)
+        {
+            _flush_class(mags, idx, true);
+        }
+    }
+#else   // defined(AREG_THREAD_EXIT_STORAGE)
     ThreadExit::~ThreadExit()
     {
         ThreadMagazines & mags{ _threadMagazines };
@@ -238,6 +278,7 @@ namespace
             _flush_class(mags, idx, true);
         }
     }
+#endif  // defined(AREG_THREAD_EXIT_STORAGE)
 
     AREG_ENVELOPE_COLD uint8_t * _take_slow(ThreadMagazines & mags, uint32_t idx) noexcept
     {
@@ -336,7 +377,7 @@ namespace
 
     inline uint8_t * _take(uint32_t idx) noexcept
     {
-        ThreadMagazines & mags{ _threadMagazines };
+        ThreadMagazines & mags{ _thread_magazines() };
         Magazine * loaded{ mags.loaded[idx] };
         uint8_t * block{ ((loaded != nullptr) && (loaded->count != 0u)) ? loaded->blocks[--loaded->count] : _take_slow(mags, idx) };
         if (block != nullptr)
@@ -349,7 +390,7 @@ namespace
 
     inline bool _put(uint32_t idx, uint8_t * block) noexcept
     {
-        ThreadMagazines & mags{ _threadMagazines };
+        ThreadMagazines & mags{ _thread_magazines() };
         Magazine * loaded{ mags.loaded[idx] };
         _poison(block, idx);
         if ((loaded != nullptr) && (loaded->count < CLASS_LIMIT[idx]))
@@ -393,10 +434,13 @@ void areg::release_raw_buffer(areg::RawBuffer * buffer) noexcept
 
 void areg::envelope_cache_trim() noexcept
 {
-    ThreadMagazines & mags{ _threadMagazines };
+    ThreadMagazines & mags{ _thread_magazines() };
     for (uint32_t idx = 0u; idx < CLASS_COUNT; ++idx)
     {
-        _flush_class(mags, idx, false);
+        if (mags.closed == false)
+        {
+            _flush_class(mags, idx, false);
+        }
 
         Depot & depot{ _depots[idx] };
         depot.lock.lock();
@@ -422,7 +466,7 @@ uint32_t areg::envelope_cache_held(uint32_t payload) noexcept
     if (idx == NO_CLASS)
         return 0u;
 
-    const ThreadMagazines & mags{ _threadMagazines };
+    const ThreadMagazines & mags{ _thread_magazines() };
     uint32_t result{ 0u };
     result += (mags.loaded[idx]   != nullptr ? mags.loaded[idx]->count   : 0u);
     result += (mags.previous[idx] != nullptr ? mags.previous[idx]->count : 0u);

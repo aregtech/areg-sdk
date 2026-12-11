@@ -105,6 +105,9 @@ def check_files(prefix, suffix):
     for path in expected:
         report(os.path.exists(path), "installed: " + os.path.relpath(path, prefix))
 
+    empty = [os.path.relpath(path, prefix) for path, dirs, files in os.walk(prefix) if not dirs and not files]
+    report(not empty, "no empty folder in the installation%s" % ((": " + ", ".join(empty[:5])) if empty else ""))
+
     service = os.path.join(share, "service")
     names = sorted(os.listdir(service)) if os.path.isdir(service) else []
     report(len(names) > 0, "service files installed: " + ", ".join(names))

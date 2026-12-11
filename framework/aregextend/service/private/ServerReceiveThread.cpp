@@ -68,7 +68,7 @@ void ServerReceiveThread::_process_connection_event(SOCKETHANDLE hSocket, const 
         _release_handed_over();
     }
 
-    SocketAccepted * served{ mServed.find(hSocket) };
+    ServedSocket * served{ mServed.find(hSocket) };
     if (served == nullptr)
     {
         if ( !addrAccepted.is_valid() )
@@ -85,7 +85,7 @@ void ServerReceiveThread::_process_connection_event(SOCKETHANDLE hSocket, const 
             if ( mConnectHandler.on_client_accepted(newSocket) )
                 return;
 
-            served = &mServed.add(newSocket);
+            served = &mServed.add(newSocket, mConnection.cookie(newSocket));
         }
         else if (newSocket.is_alive())
         {
@@ -100,7 +100,7 @@ void ServerReceiveThread::_process_connection_event(SOCKETHANDLE hSocket, const 
         }
     }
 
-    SocketAccepted & clientSocket{ *served };
+    ServedSocket & clientSocket{ *served };
 
     int32_t received{ 0 };
     {
@@ -113,7 +113,7 @@ void ServerReceiveThread::_process_connection_event(SOCKETHANDLE hSocket, const 
     {
         PausedSources::discard();
 
-        mRemoteService.failed_receive_message(clientSocket);
+        mRemoteService.failed_receive_message(clientSocket.socket);
         _drop_socket(hSocket);
     }
     else
@@ -196,7 +196,7 @@ void ServerReceiveThread::_service_cached_socket(areg::MessageEnvelope & msgRece
     if (areg::recv_data_available(rxCache) == 0u)
         return;
 
-    areg::SocketAccepted * clientSocket{ mServed.find(hSocket) };
+    ServedSocket * clientSocket{ mServed.find(hSocket) };
     if (clientSocket == nullptr)
         return;
 
@@ -207,7 +207,7 @@ void ServerReceiveThread::_service_cached_socket(areg::MessageEnvelope & msgRece
     if (drained < 0)
     {
         PausedSources::discard();
-        mRemoteService.failed_receive_message(*clientSocket);
+        mRemoteService.failed_receive_message(clientSocket->socket);
         _drop_socket(hSocket);
     }
     else

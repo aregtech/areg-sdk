@@ -250,6 +250,29 @@ void StubBase::prepare_request( Listener & listener, const SequenceNumber & seqN
     mCurrIndex  = subVec->size() - 1;
 }
 
+bool StubBase::_admit_request( Listener & listener, const SequenceNumber & seqNr, uint32_t respIndex )
+{
+    Lock lock(mListenerLock);
+    const uint32_t slot{ _slot(areg::CallType::Response, respIndex) };
+    ListenerSlotList * subVec{ mListeners.at(slot) };
+    if (subVec == nullptr)
+        return true;
+
+    for (uint32_t i = 0; i < subVec->size(); ++i)
+    {
+        if (subVec->value_at(i).is_request())
+            return false;
+    }
+
+    listener.mSlot      = static_cast<uint16_t>(slot);
+    listener.mSequenceNr= seqNr;
+    listener.mFlags     = 0u;
+    subVec->add(listener);
+    mCurrSlot   = slot;
+    mCurrIndex  = subVec->size() - 1;
+    return true;
+}
+
 uint32_t StubBase::find_listeners( areg::CallType kind, uint32_t index, StubListenerList & listeners ) const
 {
     const uint32_t slot{ kind == areg::CallType::Request ? _slot(areg::CallType::Response, mInterface.response_index(index)) : _slot(kind, index) };
@@ -704,19 +727,12 @@ bool StubBase::can_execute_request( Listener & whichListener, uint32_t respIndex
         return false;
     }
 
-    bool result = false;
-    if (is_busy(respIndex))
-    {
-        whichListener.mSequenceNr   = seqNr;
-        send_busy_response(whichListener);
-    }
-    else
-    {
-        prepare_request(whichListener, seqNr, respIndex);
-        result = true;
-    }
+    if (_admit_request(whichListener, seqNr, respIndex))
+        return true;
 
-    return result;
+    whichListener.mSequenceNr = seqNr;
+    send_busy_response(whichListener);
+    return false;
 }
 
 bool StubBase::exist( areg::CallType kind, uint32_t index, const ProxyAddress & notifySource ) const noexcept

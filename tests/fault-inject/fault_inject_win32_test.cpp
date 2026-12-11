@@ -64,6 +64,12 @@
     #endif  // __has_feature(address_sanitizer)
 #endif  // defined(__SANITIZE_ADDRESS__)
 
+#if defined(__MINGW32__)
+    #define AREG_SKIP_ON_MINGW( )   GTEST_SKIP( ) << "MinGW imports this call from a library the fault library does not replace"
+#else   // defined(__MINGW32__)
+    #define AREG_SKIP_ON_MINGW( )
+#endif  // defined(__MINGW32__)
+
 #ifndef AREG_SKIP_WITHOUT_ALLOCATION_FAULT
     #define AREG_SKIP_WITHOUT_ALLOCATION_FAULT( )
 #endif  // AREG_SKIP_WITHOUT_ALLOCATION_FAULT
@@ -1062,6 +1068,7 @@ namespace
 
 TEST( FaultInjectWin32Test, steady_timer_falls_back_to_a_plain_timer_and_is_fatal_without_any )
 {
+    AREG_SKIP_ON_MINGW( );
     AREG_EXPECT_IN_CHILD( steady_timer_falls_back_to_a_plain_timer_and_is_fatal_without_any( ) );
 }
 
@@ -1106,6 +1113,7 @@ namespace
 
 TEST( FaultInjectWin32Test, wait_falls_back_to_a_plain_timer_and_is_fatal_without_any )
 {
+    AREG_SKIP_ON_MINGW( );
     AREG_EXPECT_IN_CHILD( wait_falls_back_to_a_plain_timer_and_is_fatal_without_any( ) );
 }
 
@@ -1465,6 +1473,7 @@ namespace
 
 TEST( FaultInjectWin32Test, inline_write_without_memory_for_its_waiting_write_fails_and_keeps_the_buffer )
 {
+    AREG_SKIP_ON_MINGW( );
     AREG_EXPECT_IN_CHILD( inline_write_without_memory_for_its_waiting_write_fails_and_keeps_the_buffer( ) );
 }
 
@@ -1502,6 +1511,7 @@ namespace
 
 TEST( FaultInjectWin32Test, inline_write_without_memory_after_its_waiting_write_is_recorded_fails )
 {
+    AREG_SKIP_ON_MINGW( );
     AREG_EXPECT_IN_CHILD( inline_write_without_memory_after_its_waiting_write_is_recorded_fails( ) );
 }
 
@@ -1551,6 +1561,7 @@ namespace
 
 TEST( FaultInjectWin32Test, inline_write_whose_message_cannot_be_kept_cancels_its_waiting_write_and_fails )
 {
+    AREG_SKIP_ON_MINGW( );
     AREG_EXPECT_IN_CHILD( inline_write_whose_message_cannot_be_kept_cancels_its_waiting_write_and_fails( ) );
 }
 

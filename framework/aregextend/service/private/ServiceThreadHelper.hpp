@@ -307,7 +307,28 @@ inline void run_send_batch( ThreadT & thread
 }
 
 /**
- * \brief   Drains the read-ahead receive cache for \a clientSocket.
+ * \brief   A socket a receive thread serves, with the cookie of its client.
+ **/
+struct ServedSocket
+{
+    areg::SocketAccepted    socket;     //!< The socket, with a reference that keeps it open.
+    uint32_t                cookie;     //!< The cookie of the client, as it appears in a message source.
+};
+
+/**
+ * \brief   Passes a received message to the handler. A service interface call whose source is
+ *          not the cookie of the client that sent it is dropped.
+ **/
+inline void dispatch_received(areg::RemoteMessageHandler & handler, areg::MessageEnvelope & msgReceived, ServedSocket & served)
+{
+    if ( (areg::is_interface_call(msgReceived.call_type()) == false) || (msgReceived.source() == served.cookie) )
+    {
+        handler.process_received_message(msgReceived, served.socket);
+    }
+}
+
+/**
+ * \brief   Drains the read-ahead receive cache of the socket in \a served.
  *
  *          A fill of the cache may pull more than one message from the socket.
  *          Those bytes are invisible to the kernel multiplexer (epoll / kqueue /
@@ -328,8 +349,8 @@ inline void run_send_batch( ThreadT & thread
  *
  * \param   handler         Remote message handler (process callback).
  * \param   maxDrain        Maximum number of cached messages to drain.
- * \param   clientSocket    Socket whose read-ahead cache to drain.
- * \param   rxCache         The read-ahead cache of \a clientSocket in the calling thread.
+ * \param   served          The socket whose read-ahead cache to drain, and its cookie.
+ * \param   rxCache         The read-ahead cache of the socket in the calling thread.
  * \param   msgReceived     Reusable message buffer; overwritten on each call.
  * \param   accum           Callable(uint64_t bytes, uint32_t msgs) on success.
  * \return  The number of messages drained, or -1 on receive failure.
@@ -337,7 +358,7 @@ inline void run_send_batch( ThreadT & thread
 template<typename AccumFn>
 inline int32_t drain_recv_cache( areg::RemoteMessageHandler & handler
                                , uint32_t maxDrain
-                               , areg::SocketAccepted & clientSocket
+                               , ServedSocket & served
                                , areg::ThreadCache & rxCache
                                , areg::MessageEnvelope & msgReceived
                                , AccumFn && accum )
@@ -349,7 +370,7 @@ inline int32_t drain_recv_cache( areg::RemoteMessageHandler & handler
         if ( cached <= 0 )
             return -1;
 
-        handler.process_received_message(msgReceived, clientSocket);
+        dispatch_received(handler, msgReceived, served);
         accum(static_cast<uint64_t>(cached), 1u);
         ++drain;
         if ( is_receive_paused() )
@@ -417,16 +438,16 @@ class ServedSockets
 {
 public:
     //!< Returns the served socket, or nullptr if the thread does not serve it.
-    inline areg::SocketAccepted * find(SOCKETHANDLE hSocket) noexcept
+    inline ServedSocket * find(SOCKETHANDLE hSocket) noexcept
     {
         auto pos{ mSockets.find(hSocket) };
         return (pos != mSockets.end() ? &pos->second : nullptr);
     }
 
-    //!< Starts serving the socket and returns the served object.
-    inline areg::SocketAccepted & add(const areg::SocketAccepted & socket)
+    //!< Starts serving the socket of the client with the given cookie and returns the served object.
+    inline ServedSocket & add(const areg::SocketAccepted & socket, ITEM_ID cookie)
     {
-        return (mSockets[socket.handle()] = socket);
+        return (mSockets[socket.handle()] = ServedSocket{ socket, static_cast<uint32_t>(cookie) });
     }
 
     //!< Stops serving the socket and drops the reference to it.
@@ -442,7 +463,7 @@ public:
     }
 
 private:
-    std::unordered_map<SOCKETHANDLE, areg::SocketAccepted>  mSockets;   //!< The served sockets, by handle.
+    std::unordered_map<SOCKETHANDLE, ServedSocket>  mSockets;   //!< The served sockets, by handle.
 };
 
 /**
@@ -452,7 +473,7 @@ private:
  *
  * \param   handler         Remote message handler (process callback).
  * \param   maxDrain        Maximum number of messages to dispatch.
- * \param   clientSocket    The ready socket.
+ * \param   served          The ready socket and the cookie of its client.
  * \param   msgReceived     Reusable message buffer; overwritten on each message.
  * \param   parts           The messages of the thread that do not fit the cache.
  * \param   accum           Callable(uint64_t bytes, uint32_t msgs) on each message.
@@ -464,12 +485,12 @@ private:
 template<typename AccumFn>
 inline int32_t receive_ready_socket( areg::RemoteMessageHandler & handler
                                    , uint32_t maxDrain
-                                   , areg::SocketAccepted & clientSocket
+                                   , ServedSocket & served
                                    , areg::MessageEnvelope & msgReceived
                                    , ReceiveParts & parts
                                    , AccumFn && accum )
 {
-    const SOCKETHANDLE hSocket{ clientSocket.handle() };
+    const SOCKETHANDLE hSocket{ served.socket.handle() };
     areg::ThreadCache & rxCache{ areg::thread_rx_cache(hSocket) };
     int32_t completed{ 0 };
 
@@ -488,7 +509,7 @@ inline int32_t receive_ready_socket( areg::RemoteMessageHandler & handler
             msgReceived.move_to_begin();
             const uint64_t bytes{ static_cast<uint64_t>(areg::WIRE_HEADER_SIZE) + part.size };
             parts.drop(hSocket);
-            handler.process_received_message(msgReceived, clientSocket);
+            dispatch_received(handler, msgReceived, served);
             accum(bytes, 1u);
             ++completed;
         }
@@ -508,7 +529,7 @@ inline int32_t receive_ready_socket( areg::RemoteMessageHandler & handler
     // A cache that holds a complete message is drained before it is filled.
     const bool ended{ (areg::recv_data_available(rxCache) == 0u) && (areg::recv_fill_nowait(hSocket, rxCache) < 0) };
     const uint32_t ceiling{ maxDrain - static_cast<uint32_t>(completed) };
-    const int32_t drained{ areg::ext::drain_recv_cache(handler, ceiling, clientSocket, rxCache, msgReceived, accum) };
+    const int32_t drained{ areg::ext::drain_recv_cache(handler, ceiling, served, rxCache, msgReceived, accum) };
     if ( drained < 0 )
         return -1;
 
