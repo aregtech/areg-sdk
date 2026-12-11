@@ -22,6 +22,7 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Solution Items", "Solution 
 		nuget.config = nuget.config
 		README.md = README.md
 		Releases.md = Releases.md
+		SECURITY.md = SECURITY.md
 	EndProjectSection
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tools", "tools", "{7D57975F-814D-4F13-9F2F-87B667937FC7}"
@@ -140,7 +141,7 @@ EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "03_helloservice", "03_helloservice", "{2DF9C20F-08BB-475B-8901-C1A64D88BA8A}"
 	ProjectSection(SolutionItems) = preProject
 		examples\03_helloservice\CMakeLists.txt = examples\03_helloservice\CMakeLists.txt
-		examples\03_helloservice\ReadMe.md = examples\03_helloservice\ReadMe.md
+		examples\03_helloservice\README.md = examples\03_helloservice\README.md
 	EndProjectSection
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "03_generated", "examples\03_helloservice\03_generated.vcxproj", "{92CF6BFF-1A9A-455A-9252-BF6D120C3CC9}"
@@ -226,7 +227,7 @@ EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "13_locsvc", "13_locsvc", "{F99F67DA-37F9-46DD-A416-64C930758DE5}"
 	ProjectSection(SolutionItems) = preProject
 		examples\13_locsvc\CMakeLists.txt = examples\13_locsvc\CMakeLists.txt
-		examples\13_locsvc\ReadMe.md = examples\13_locsvc\ReadMe.md
+		examples\13_locsvc\README.md = examples\13_locsvc\README.md
 	EndProjectSection
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "services", "services", "{B3924215-AD6D-45DA-81D7-FE5D406A677B}"
@@ -248,7 +249,7 @@ EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "14_locmesh", "14_locmesh", "{35133FDA-2CD3-4BAD-9C54-145DC4DC787A}"
 	ProjectSection(SolutionItems) = preProject
 		examples\14_locmesh\CMakeLists.txt = examples\14_locmesh\CMakeLists.txt
-		examples\14_locmesh\ReadMe.md = examples\14_locmesh\ReadMe.md
+		examples\14_locmesh\README.md = examples\14_locmesh\README.md
 	EndProjectSection
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "services", "services", "{FBEE67BE-BFF5-43BB-A9DB-2E8A65734B3D}"
@@ -270,7 +271,7 @@ EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "15_pubsvc", "15_pubsvc", "{13F637CA-7D9B-4218-8B55-D415897B8DE0}"
 	ProjectSection(SolutionItems) = preProject
 		examples\15_pubsvc\CMakeLists.txt = examples\15_pubsvc\CMakeLists.txt
-		examples\15_pubsvc\ReadMe.md = examples\15_pubsvc\ReadMe.md
+		examples\15_pubsvc\README.md = examples\15_pubsvc\README.md
 	EndProjectSection
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "services", "services", "{9235A909-A2F2-4C90-977A-DA514B76BBE5}"
@@ -298,7 +299,7 @@ EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "16_pubmesh", "16_pubmesh", "{BB26B4E2-9A39-4CD5-8BE0-A14BA7BE2D5D}"
 	ProjectSection(SolutionItems) = preProject
 		examples\16_pubmesh\CMakeLists.txt = examples\16_pubmesh\CMakeLists.txt
-		examples\16_pubmesh\ReadMe.md = examples\16_pubmesh\ReadMe.md
+		examples\16_pubmesh\README.md = examples\16_pubmesh\README.md
 	EndProjectSection
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "services", "services", "{08364AF0-D407-4FEC-A759-A4499EE45A59}"
@@ -337,7 +338,7 @@ EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "17_pubtraffic", "17_pubtraffic", "{5EB605B1-44A1-4C33-B5BA-23AFEA531487}"
 	ProjectSection(SolutionItems) = preProject
 		examples\17_pubtraffic\CMakeLists.txt = examples\17_pubtraffic\CMakeLists.txt
-		examples\17_pubtraffic\ReadMe.md = examples\17_pubtraffic\ReadMe.md
+		examples\17_pubtraffic\README.md = examples\17_pubtraffic\README.md
 	EndProjectSection
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "services", "services", "{0AC9ECDD-CCF4-4E61-BAD3-EF379002EDCE}"
@@ -367,7 +368,7 @@ EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "18_pubworker", "18_pubworker", "{5EE61717-AD86-46E4-B4D0-5AA9280B0E09}"
 	ProjectSection(SolutionItems) = preProject
 		examples\18_pubworker\CMakeLists.txt = examples\18_pubworker\CMakeLists.txt
-		examples\18_pubworker\ReadMe.md = examples\18_pubworker\ReadMe.md
+		examples\18_pubworker\README.md = examples\18_pubworker\README.md
 	EndProjectSection
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "services", "services", "{8B53447D-2482-4219-93DA-D33C2F899B71}"
@@ -395,7 +396,7 @@ EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "19_pubfsm", "19_pubfsm", "{7955A5EE-8C1E-4BE2-BE4F-55839EDC4E3C}"
 	ProjectSection(SolutionItems) = preProject
 		examples\19_pubfsm\CMakeLists.txt = examples\19_pubfsm\CMakeLists.txt
-		examples\19_pubfsm\ReadMe.md = examples\19_pubfsm\ReadMe.md
+		examples\19_pubfsm\README.md = examples\19_pubfsm\README.md
 	EndProjectSection
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "services", "services", "{58982601-1D8A-4F81-A69E-1D148C667937}"
@@ -424,7 +425,7 @@ EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "20_winchat", "20_winchat", "{503FAC02-04F9-466D-B783-4608413BDFBA}"
 	ProjectSection(SolutionItems) = preProject
 		examples\20_winchat\CMakeLists.txt = examples\20_winchat\CMakeLists.txt
-		examples\20_winchat\ReadMe.md = examples\20_winchat\ReadMe.md
+		examples\20_winchat\README.md = examples\20_winchat\README.md
 	EndProjectSection
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "services", "services", "{DF308E31-0D12-4B57-93CE-770B2D538DB1}"
@@ -455,7 +456,7 @@ EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "21_locwatchdog", "21_locwatchdog", "{83821483-D719-475B-88E3-F548C267E3AB}"
 	ProjectSection(SolutionItems) = preProject
 		examples\21_locwatchdog\CMakeLists.txt = examples\21_locwatchdog\CMakeLists.txt
-		examples\21_locwatchdog\ReadMe.md = examples\21_locwatchdog\ReadMe.md
+		examples\21_locwatchdog\README.md = examples\21_locwatchdog\README.md
 	EndProjectSection
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "21_generated", "examples\21_locwatchdog\21_generated.vcxproj", "{38A88D1E-B86C-48E2-9B9E-68F672388734}"
@@ -472,7 +473,7 @@ EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "22_pubwatchdog", "22_pubwatchdog", "{E5D433F5-DBA3-45D5-8A7A-32A10566AA8E}"
 	ProjectSection(SolutionItems) = preProject
 		examples\22_pubwatchdog\CMakeLists.txt = examples\22_pubwatchdog\CMakeLists.txt
-		examples\22_pubwatchdog\ReadMe.md = examples\22_pubwatchdog\ReadMe.md
+		examples\22_pubwatchdog\README.md = examples\22_pubwatchdog\README.md
 	EndProjectSection
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "22_generated", "examples\22_pubwatchdog\22_generated.vcxproj", "{F6570975-AE13-41EB-8465-066A6766C211}"
@@ -495,7 +496,7 @@ EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "23_pubdatarate", "23_pubdatarate", "{840A1C6C-5940-4464-AF58-DBA24484C64F}"
 	ProjectSection(SolutionItems) = preProject
 		examples\23_pubdatarate\CMakeLists.txt = examples\23_pubdatarate\CMakeLists.txt
-		examples\23_pubdatarate\ReadMe.md = examples\23_pubdatarate\ReadMe.md
+		examples\23_pubdatarate\README.md = examples\23_pubdatarate\README.md
 	EndProjectSection
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "multiprocess", "multiprocess", "{9DFC39D1-06B5-4E91-972D-1749CE02ED7F}"
@@ -546,7 +547,7 @@ EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "24_pubunblock", "24_pubunblock", "{967610F9-FBB0-4793-9E76-F500C4167FCE}"
 	ProjectSection(SolutionItems) = preProject
 		examples\24_pubunblock\CMakeLists.txt = examples\24_pubunblock\CMakeLists.txt
-		examples\24_pubunblock\ReadMe.md = examples\24_pubunblock\ReadMe.md
+		examples\24_pubunblock\README.md = examples\24_pubunblock\README.md
 	EndProjectSection
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "24_generated", "examples\24_pubunblock\24_generated.vcxproj", "{EB228067-EA4D-452C-91FC-91DB3B445C31}"
@@ -658,7 +659,7 @@ EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "25_pubsub", "25_pubsub", "{285E5D8D-7561-4FA9-9B90-89054E8EE93F}"
 	ProjectSection(SolutionItems) = preProject
 		examples\25_pubsub\CMakeLists.txt = examples\25_pubsub\CMakeLists.txt
-		examples\25_pubsub\ReadMe.md = examples\25_pubsub\ReadMe.md
+		examples\25_pubsub\README.md = examples\25_pubsub\README.md
 	EndProjectSection
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "services", "services", "{29121F55-3BA7-4701-9C44-2B1BA5103A5F}"
@@ -683,7 +684,7 @@ EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "26_pubsubmix", "26_pubsubmix", "{5CB52248-C396-4985-BB18-266DACF7838C}"
 	ProjectSection(SolutionItems) = preProject
 		examples\26_pubsubmix\CMakeLists.txt = examples\26_pubsubmix\CMakeLists.txt
-		examples\26_pubsubmix\ReadMe.md = examples\26_pubsubmix\ReadMe.md
+		examples\26_pubsubmix\README.md = examples\26_pubsubmix\README.md
 	EndProjectSection
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "26_generated", "examples\26_pubsubmix\26_generated.vcxproj", "{D6A76B16-C1F9-4FCC-B625-74471FA47BD6}"
@@ -720,7 +721,7 @@ EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "27_pubsubmulti", "27_pubsubmulti", "{7B7FB883-C82B-45F1-BCEA-0E97E8BAD476}"
 	ProjectSection(SolutionItems) = preProject
 		examples\27_pubsubmulti\CMakeLists.txt = examples\27_pubsubmulti\CMakeLists.txt
-		examples\27_pubsubmulti\ReadMe.md = examples\27_pubsubmulti\ReadMe.md
+		examples\27_pubsubmulti\README.md = examples\27_pubsubmulti\README.md
 	EndProjectSection
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "27_generated", "examples\27_pubsubmulti\27_generated.vcxproj", "{76479E1B-8BD5-4143-897F-F1E93DC1C64B}"
@@ -876,7 +877,7 @@ EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "02_minimalipc", "02_minimalipc", "{02EA681E-C7D8-13C7-8484-4AC65E1B71E8}"
 	ProjectSection(SolutionItems) = preProject
 		examples\02_minimalipc\CMakeLists.txt = examples\02_minimalipc\CMakeLists.txt
-		examples\02_minimalipc\ReadMe.md = examples\02_minimalipc\ReadMe.md
+		examples\02_minimalipc\README.md = examples\02_minimalipc\README.md
 	EndProjectSection
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "02_consumeripc", "examples\02_minimalipc\02_consumeripc.vcxproj", "{BD9615AA-7202-4D22-8C0E-78160756D9D4}"
@@ -899,7 +900,7 @@ EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "01_minimalrpc", "01_minimalrpc", "{B7A439E5-E0F9-4BD3-9668-76DC4C398045}"
 	ProjectSection(SolutionItems) = preProject
 		examples\01_minimalrpc\CMakeLists.txt = examples\01_minimalrpc\CMakeLists.txt
-		examples\01_minimalrpc\ReadMe.md = examples\01_minimalrpc\ReadMe.md
+		examples\01_minimalrpc\README.md = examples\01_minimalrpc\README.md
 	EndProjectSection
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "01_generated", "examples\01_minimalrpc\01_generated.vcxproj", "{ECE372F3-6511-4EDB-BEFC-18E5675093E2}"
@@ -955,7 +956,7 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "30_publatency", "30_publate
 	ProjectSection(SolutionItems) = preProject
 		docs\wiki\areg-latency-benchmark-linux-20261207.csv = docs\wiki\areg-latency-benchmark-linux-20261207.csv
 		examples\30_publatency\CMakeLists.txt = examples\30_publatency\CMakeLists.txt
-		examples\30_publatency\ReadMe.md = examples\30_publatency\ReadMe.md
+		examples\30_publatency\README.md = examples\30_publatency\README.md
 	EndProjectSection
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "30_generated", "examples\30_publatency\30_generated.vcxproj", "{79F26804-27E3-40AE-BBD9-34A708B4BFD5}"
@@ -1001,7 +1002,7 @@ EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "31_loclatency", "31_loclatency", "{E642B48A-9C0B-4AA4-AC2A-51AEBE5B90B9}"
 	ProjectSection(SolutionItems) = preProject
 		examples\31_loclatency\CMakeLists.txt = examples\31_loclatency\CMakeLists.txt
-		examples\31_loclatency\ReadMe.md = examples\31_loclatency\ReadMe.md
+		examples\31_loclatency\README.md = examples\31_loclatency\README.md
 	EndProjectSection
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "31_generated", "examples\31_loclatency\31_generated.vcxproj", "{4DF013A6-BCA4-43BD-9088-315DA065212F}"
@@ -1019,7 +1020,7 @@ EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "32_pubmixed", "32_pubmixed", "{D1ADEDBE-246B-443B-B215-699B90F2E71B}"
 	ProjectSection(SolutionItems) = preProject
 		examples\32_pubmixed\CMakeLists.txt = examples\32_pubmixed\CMakeLists.txt
-		examples\32_pubmixed\ReadMe.md = examples\32_pubmixed\ReadMe.md
+		examples\32_pubmixed\README.md = examples\32_pubmixed\README.md
 	EndProjectSection
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "32_generated", "examples\32_pubmixed\32_generated.vcxproj", "{625163DE-17D6-4AAC-B230-7D6B7411CB35}"

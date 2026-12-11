@@ -109,6 +109,8 @@ if ("${CMAKE_GENERATOR}" MATCHES "^Visual Studio")
             set(CMAKE_GENERATOR_PLATFORM Win32 CACHE INTERNAL "Force 32-bit compilation")
         elseif ("${AREG_ARCH}" STREQUAL "${_proc_x64}")
             set(CMAKE_GENERATOR_PLATFORM x64 CACHE INTERNAL "Force 64-bit compilation")
+        elseif ("${AREG_ARCH}" STREQUAL "${_proc_arm64}")
+            set(CMAKE_GENERATOR_PLATFORM ARM64 CACHE INTERNAL "Force ARM64 compilation")
         endif()
     endif()
 

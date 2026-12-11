@@ -232,10 +232,85 @@ jobs:
           file "${BIN_DIR}/libareg.so" | grep -q 'ARM' || { echo "libareg.so is not an ARM binary" >&2; exit 1; }
           arm-linux-gnueabihf-size "${BIN_DIR}"/*.so "${BIN_DIR}"/*.elf
 
+  toolchains:
+    # Every toolchain file the SDK ships and the standard ways to select a processor:
+    # configures, builds the library and the router, and checks the processor of the binaries.
+    name: arch-${{matrix.config.name}}
+    needs: plan
+    if: needs.plan.outputs.run == 'true'
+    runs-on: ${{matrix.config.os}}
+    timeout-minutes: 45
+
+    strategy:
+      fail-fast: false
+      matrix:
+        config:
+          - { name: gnu-linux-x64,     os: ubuntu-latest,  bits: 64, expect: 'ELF 64-bit.*x86-64',  pkgs: '',                                                        args: '-DCMAKE_TOOLCHAIN_FILE=./conf/toolchains/gnu-linux-x64.cmake' }
+          - { name: gnu-linux-x86,     os: ubuntu-latest,  bits: 32, expect: 'ELF 32-bit.*Intel',   pkgs: 'gcc-multilib g++-multilib',                               args: '-DCMAKE_TOOLCHAIN_FILE=./conf/toolchains/gnu-linux-x86.cmake' }
+          - { name: gnu-linux-arm32,   os: ubuntu-latest,  bits: 32, expect: 'ELF 32-bit.*ARM',     pkgs: 'gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf',         args: '-DCMAKE_TOOLCHAIN_FILE=./conf/toolchains/gnu-linux-arm32.cmake' }
+          - { name: gnu-linux-arm64,   os: ubuntu-latest,  bits: 64, expect: 'ELF 64-bit.*aarch64', pkgs: 'gcc-aarch64-linux-gnu g++-aarch64-linux-gnu',             args: '-DCMAKE_TOOLCHAIN_FILE=./conf/toolchains/gnu-linux-arm64.cmake' }
+          - { name: clang-linux-x64,   os: ubuntu-latest,  bits: 64, expect: 'ELF 64-bit.*x86-64',  pkgs: 'clang',                                                   args: '-DCMAKE_TOOLCHAIN_FILE=./conf/toolchains/clang-linux-x64.cmake' }
+          - { name: clang-linux-x86,   os: ubuntu-latest,  bits: 32, expect: 'ELF 32-bit.*Intel',   pkgs: 'clang gcc-multilib g++-multilib',                         args: '-DCMAKE_TOOLCHAIN_FILE=./conf/toolchains/clang-linux-x86.cmake' }
+          - { name: clang-linux-arm32, os: ubuntu-latest,  bits: 32, expect: 'ELF 32-bit.*ARM',     pkgs: 'clang gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf',   args: '-DCMAKE_TOOLCHAIN_FILE=./conf/toolchains/clang-linux-arm32.cmake' }
+          - { name: clang-linux-arm64, os: ubuntu-latest,  bits: 64, expect: 'ELF 64-bit.*aarch64', pkgs: 'clang gcc-aarch64-linux-gnu g++-aarch64-linux-gnu',       args: '-DCMAKE_TOOLCHAIN_FILE=./conf/toolchains/clang-linux-arm64.cmake' }
+          - { name: clang-macos-arm64, os: macos-latest,   bits: 64, expect: 'arm64',               pkgs: '',                                                        args: '-DCMAKE_TOOLCHAIN_FILE=./conf/toolchains/clang-macos-arm64.cmake' }
+          - { name: clang-macos-x64,   os: macos-latest,   bits: 64, expect: 'x86_64',              pkgs: '',                                                        args: '-DCMAKE_TOOLCHAIN_FILE=./conf/toolchains/clang-macos-x64.cmake' }
+          - { name: msvc-win-x64,      os: windows-latest, bits: 64, expect: '8664 machine',        pkgs: '',                                                        args: '-DCMAKE_TOOLCHAIN_FILE=./conf/toolchains/msvc-win-x64.cmake' }
+          - { name: msvc-win-x86,      os: windows-latest, bits: 32, expect: '14C machine',         pkgs: '',                                                        args: '-DCMAKE_TOOLCHAIN_FILE=./conf/toolchains/msvc-win-x86.cmake' }
+          - { name: clang-win-x64,     os: windows-latest, bits: 64, expect: '8664 machine',        pkgs: '',                                                        args: '-DCMAKE_TOOLCHAIN_FILE=./conf/toolchains/clang-win-x64.cmake' }
+          - { name: clang-win-x86,     os: windows-latest, bits: 32, expect: '14C machine',         pkgs: '',                                                        args: '-DCMAKE_TOOLCHAIN_FILE=./conf/toolchains/clang-win-x86.cmake' }
+          - { name: msvc-win-A-Win32,  os: windows-latest, bits: 32, expect: '14C machine',         pkgs: '',                                                        args: '-A Win32' }
+          - { name: msvc-win-A-ARM64,  os: windows-latest, bits: 64, expect: 'AA64 machine',        pkgs: '',                                                        args: '-A ARM64' }
+          - { name: clang-macos-arch-x64, os: macos-latest,   bits: 64, expect: 'x86_64',              pkgs: '',                                                        args: '-DAREG_ARCH=x64' }
+          - { name: gcc-linux-arch-arm64, os: ubuntu-latest,  bits: 64, expect: 'ELF 64-bit.*aarch64', pkgs: 'gcc-aarch64-linux-gnu g++-aarch64-linux-gnu',             args: '-DAREG_ARCH=aarch64' }
+
+    env:
+      CACHE_DEST: ./product/cache/toolchain
+
+    steps:
+
+      - name: Checkout Areg SDK source codes
+        uses: actions/checkout@v7
+
+      - name: Install the compilers
+        if: matrix.config.pkgs != ''
+        run: sudo apt-get install -y -qq ${{matrix.config.pkgs}} || { sudo apt-get update -qq && sudo apt-get install -y -qq ${{matrix.config.pkgs}}; }
+
+      - name: Configure CMake for the processor
+        working-directory: ${{github.workspace}}
+        shell: bash
+        run: |
+          cmake -B ${{env.CACHE_DEST}} ${{matrix.config.args}} -DCMAKE_BUILD_TYPE=${{env.BUILD_TYPE}} -DAREG_EXAMPLES:BOOL=OFF -DAREG_TESTS:BOOL=OFF -DAREG_INSTALL:BOOL=OFF 2>&1 | tee configure.log
+          test "${PIPESTATUS[0]}" = "0"
+          grep -q "Build Environment ..: System '[A-Za-z]*', ${{matrix.config.bits}}-bit" configure.log || { echo "::error::the configuration does not report ${{matrix.config.bits}}-bit"; exit 1; }
+
+      - name: Build the library and the router
+        working-directory: ${{github.workspace}}
+        run: cmake --build ${{env.CACHE_DEST}} --config ${{env.BUILD_TYPE}} --target areg mtrouter -j8
+
+      - name: Check the processor of the binaries
+        working-directory: ${{github.workspace}}
+        shell: bash
+        run: |
+          BIN_DIR="${{env.CACHE_DEST}}/bin"
+          case "${{runner.os}}" in
+            Windows)
+              VSWHERE="/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe"
+              VS="$("${VSWHERE}" -latest -property installationPath)"
+              DUMPBIN="$(find "${VS}/VC/Tools/MSVC" -path '*Hostx64/x64/dumpbin.exe' | head -1)"
+              INFO="$("${DUMPBIN}" -headers "${BIN_DIR}/areg.dll" "${BIN_DIR}/mtrouter.exe" | grep 'machine (')" ;;
+            macOS)
+              INFO="$(lipo -info "${BIN_DIR}/libareg.dylib" "${BIN_DIR}/mtrouter.mac")" ;;
+            *)
+              INFO="$(file -L "${BIN_DIR}/libareg.so" "${BIN_DIR}/mtrouter.elf")" ;;
+          esac
+          echo "${INFO}"
+          test "$(echo "${INFO}" | grep -cE '${{matrix.config.expect}}')" = "2" || { echo "::error::the binaries are not built for the toolchain processor"; exit 1; }
+
   result:
     name: Platforms result
     if: always()
-    needs: [plan, linux-x86, cross-arm32]
+    needs: [plan, linux-x86, cross-arm32, toolchains]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

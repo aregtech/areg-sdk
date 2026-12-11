@@ -37,7 +37,7 @@
 #include <limits>
 
 #ifdef _MSC_VER
-    #include <intrin.h>     // _mm_pause() for Thread::cpu_pause()
+    #include <intrin.h>     // _mm_pause() or __yield() for Thread::cpu_pause()
 #endif  // _MSC_VER
 
 /************************************************************************
@@ -1013,8 +1013,10 @@ inline void Thread::switch_thread() noexcept
 
 inline void Thread::cpu_pause() noexcept
 {
-#if defined(_MSC_VER)
+#if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
     _mm_pause();
+#elif defined(_MSC_VER) && (defined(_M_ARM64) || defined(_M_ARM))
+    __yield();
 #elif defined(__x86_64__) || defined(__i386__)
     __builtin_ia32_pause();
 #elif defined(__aarch64__) || defined(__arm__)

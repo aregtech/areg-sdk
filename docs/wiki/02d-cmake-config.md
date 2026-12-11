@@ -307,7 +307,9 @@ cmake -B ./build -DAREG_NO_EXCEPTIONS=ON
 cmake -B ./build -DAREG_ARCH=x86
 ```
 
-Without `CMAKE_CXX_COMPILER`, `AREG_COMPILER_FAMILY` or a toolchain file, `AREG_ARCH` selects the default compiler family of the host: `gnu` on Linux, `llvm` on macOS. With `gnu`, `arm` builds with `arm-linux-gnueabihf-g++` and `aarch64` with `aarch64-linux-gnu-g++`.
+Without `CMAKE_CXX_COMPILER`, `AREG_COMPILER_FAMILY` or a toolchain file, `AREG_ARCH` selects the default compiler family of the host: `gnu` on Linux, `llvm` on macOS. With `gnu`, `arm` builds with `arm-linux-gnueabihf-g++` and `aarch64` with `aarch64-linux-gnu-g++`, and `x86` adds `-m32`. With `llvm` on Linux it is passed as the target triple, on macOS as `CMAKE_OSX_ARCHITECTURES`, and with Visual Studio as `-A`.
+
+The compiler has the last word. When `-A`, a toolchain file, `CMAKE_CXX_COMPILER` or the developer prompt selects another processor, that one is built and the configuration warns that `AREG_ARCH` is ignored. To change the processor, configure a new build directory.
 
 x86 and x64 Release builds with GNU or Clang use the portable SSE4.2 baseline (`-msse4.2`) when the build host supports it, for the hardware CRC32C. To tune the binaries for the build machine instead, pass `-DCMAKE_CXX_FLAGS=-march=native`; such binaries may not run on another CPU.
 

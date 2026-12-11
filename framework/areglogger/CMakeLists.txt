@@ -22,7 +22,7 @@ if (AREG_LOGGER_LIB_TYPE MATCHES "shared")
     addSharedLibEx(areglogger ${AREG_PACKAGE_NAME} "${areglogger_SRC}" "${AREG_SQLITE_LIB_REF}")
     target_compile_options(areglogger PRIVATE "${AREG_OPT_DISABLE_WARN_TOOLS}")
     # log observer API shared library
-    target_compile_definitions(areglogger PRIVATE EXP_LOGGER_DLL)
+    target_compile_definitions(areglogger PRIVATE EXP_LOGGER_DLL INTERFACE IMP_LOGGER_DLL)
 
 else()
 
@@ -30,6 +30,9 @@ else()
     addStaticLibEx(areglogger ${AREG_PACKAGE_NAME} "${areglogger_SRC}" "${AREG_PACKAGE_NAME}::aregextend;${AREG_PACKAGE_NAME}::areg")
     target_compile_options(areglogger PRIVATE "${AREG_OPT_DISABLE_WARN_TOOLS}")
     # log observer API static library
-    target_compile_definitions(areglogger PRIVATE EXP_LOGGER_LIB)
+    target_compile_definitions(areglogger PRIVATE EXP_LOGGER_LIB INTERFACE IMP_LOGGER_LIB)
 
 endif(AREG_LOGGER_LIB_TYPE MATCHES "shared")
+
+target_compile_definitions(areglogger INTERFACE ${AREG_USAGE_DEFINITIONS})
+target_include_directories(areglogger PUBLIC $<BUILD_INTERFACE:${AREG_FRAMEWORK}>)

@@ -21,7 +21,7 @@ include(${AREG_CMAKE_CONFIG_DIR}/setup.cmake)
 
 # Areg SDK project name and version
 set(AREG_PROJECT_NAME "areg-sdk")
-set(AREG_PROJECT_VERSION "1.9.99.111")
+set(AREG_PROJECT_VERSION "2.0.0")
 
 # Project's properties
 set(PROJECT_NAME ${AREG_PROJECT_NAME})
@@ -33,7 +33,8 @@ project("${PROJECT_NAME}"
         LANGUAGES    CXX C)
 
 set(CMAKE_CXX_STANDARD 17)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)# The 'common.cmake' file should be included after 'project' call
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+# The 'common.cmake' file should be included after 'project' call
 include(${AREG_CMAKE_CONFIG_DIR}/common.cmake)
 
 # Create output build directories at configure time so they exist before any
@@ -56,6 +57,30 @@ endif()
 # build Areg Framework software
 include(${AREG_FRAMEWORK}/CMakeLists.txt)
 add_dependencies(areg areg-dummy)
+
+# With the MSVC runtime, the Debug libraries get the suffix 'd', so that Debug and Release builds
+# share one directory. A Debug build ignores a '#pragma comment(lib)' naming the unsuffixed library.
+if (MSVC OR ("${CMAKE_CXX_SIMULATE_ID}" STREQUAL "MSVC"))
+    set(AREG_MSVC_RUNTIME TRUE)
+    set(_areg_libs areg aregextend areglogger)
+    if (NOT AREG_SQLITE_FOUND)
+        list(APPEND _areg_libs aregsqlite3)
+    endif()
+    foreach(_lib ${_areg_libs})
+        set_target_properties(${_lib} PROPERTIES DEBUG_POSTFIX "d")
+        target_link_options(${_lib} INTERFACE "$<$<CONFIG:Debug>:LINKER:/NODEFAULTLIB:${_lib}.lib>")
+    endforeach()
+else()
+    set(AREG_MSVC_RUNTIME FALSE)
+endif()
+
+# The examples and the unit tests run the code generator, which needs Java.
+if (NOT Java_FOUND AND (AREG_EXAMPLES OR AREG_TESTS))
+    message(WARNING "Areg: >>> Java 17 or newer is not found, the examples and the unit tests are not built. "
+                    "The libraries and the tools are. Install Java to build the examples and the unit tests.")
+    set(AREG_EXAMPLES OFF)
+    set(AREG_TESTS    OFF)
+endif()
 
 # build optional Areg project examples, if required
 if(AREG_EXAMPLES)

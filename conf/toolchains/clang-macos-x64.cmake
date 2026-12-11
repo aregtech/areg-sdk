@@ -7,8 +7,11 @@
 #
 # On Apple Silicon, this produces an x86-64 binary that runs under Rosetta 2.
 
-set(CMAKE_SYSTEM_NAME      Darwin)
-set(CMAKE_SYSTEM_PROCESSOR x86_64)
+# Cross-compiling only from another system. On macOS CMAKE_OSX_ARCHITECTURES selects the processor.
+if (NOT "${CMAKE_HOST_SYSTEM_NAME}" STREQUAL "Darwin")
+    set(CMAKE_SYSTEM_NAME      Darwin)
+    set(CMAKE_SYSTEM_PROCESSOR x86_64)
+endif()
 
 set(CMAKE_C_COMPILER   clang)
 set(CMAKE_CXX_COMPILER clang++)

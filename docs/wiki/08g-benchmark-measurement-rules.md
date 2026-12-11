@@ -179,7 +179,7 @@ publishing.
 ### 3.3 Published values
 
 The recorded summary row of each test holds the columns used here. Their meaning is in
-[Recording the Rates to a File](../../examples/23_pubdatarate/ReadMe.md#recording-the-rates-to-a-file).
+[Recording the Rates to a File](../../examples/23_pubdatarate/README.md#recording-the-rates-to-a-file).
 For the data rate read the `bytes_s_*` columns, for the message rate the `msg_s_*` columns.
 
 | Value | Rule |
@@ -266,8 +266,8 @@ Every published dataset has its raw data file in `docs/wiki/`.
   | [Framework Rankings](./08d-areg-framework-rankings.md) | areg-sdk rows, ratios computed from them, sources |
   | [areg-sdk on Windows](./08h-areg-windows-comparison.md) | Windows only: areg-sdk rows and the ratios computed from them |
   | [areg-sdk on Linux](./08i-areg-linux-comparison.md) | Linux only: areg-sdk rows and the ratios computed from them |
-  | [`30_publatency`](../../examples/30_publatency/ReadMe.md) | latency tables |
-  | [`23_pubdatarate`](../../examples/23_pubdatarate/ReadMe.md) | rate tables and their footnotes |
+  | [`30_publatency`](../../examples/30_publatency/README.md) | latency tables |
+  | [`23_pubdatarate`](../../examples/23_pubdatarate/README.md) | rate tables and their footnotes |
   | [Network Tuning](./07d-troubleshooting-network-tunning.md) | figures quoted for the platform |
 
 - ✔️ **Recompute every derived figure**: ratios between platforms, differences to other

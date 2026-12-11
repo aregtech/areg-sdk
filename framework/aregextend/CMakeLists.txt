@@ -12,3 +12,5 @@ endif()
 # build areg extended static library
 addStaticLibEx(aregextend ${AREG_PACKAGE_NAME} "${aregextend_SRC}" "${AREG_SQLITE_LIB_REF}")
 target_compile_options(aregextend PRIVATE "${AREG_OPT_DISABLE_WARN_TOOLS}")
+target_compile_definitions(aregextend INTERFACE ${AREG_USAGE_DEFINITIONS})
+target_include_directories(aregextend PUBLIC $<BUILD_INTERFACE:${AREG_FRAMEWORK}>)

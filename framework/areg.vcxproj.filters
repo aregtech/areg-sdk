@@ -1086,7 +1086,7 @@
     </ResourceCompile>
   </ItemGroup>
   <ItemGroup>
-    <None Include="areg\Readme.md">
+    <None Include="areg\README.md">
       <Filter>Resource Files</Filter>
     </None>
     <None Include="areg\resources\areg.init">

@@ -45,6 +45,22 @@ if (NOT ${AREG_DEVELOP_ENV} MATCHES "Win32" OR MINGW)
     target_compile_options(areg PRIVATE -fPIC)
 endif()
 target_compile_options(areg PRIVATE "${AREG_OPT_DISABLE_WARN_COMMON}" "${AREG_OPT_DISABLE_WARN_FRAMEWORK}")
+# Every target linking 'areg' compiles with C++17 or newer.
+target_compile_features(areg PUBLIC cxx_std_${AREG_CXX_STANDARD})
+
+# A target linking an Areg library gets its headers and the switches it was built with.
+if (AREG_LIB_TYPE MATCHES "shared")
+    set(AREG_USAGE_DEFINITIONS IMP_AREG_DLL)
+else()
+    set(AREG_USAGE_DEFINITIONS IMP_AREG_LIB)
+endif()
+if (AREG_LOGGING)
+    list(APPEND AREG_USAGE_DEFINITIONS AREG_LOGGING=1)
+else()
+    list(APPEND AREG_USAGE_DEFINITIONS AREG_LOGGING=0)
+endif()
+target_compile_definitions(areg INTERFACE ${AREG_USAGE_DEFINITIONS})
+target_include_directories(areg PUBLIC $<BUILD_INTERFACE:${AREG_FRAMEWORK}>)
 
 # Linker options
 target_link_libraries(areg PRIVATE ${AREG_LDFLAGS})

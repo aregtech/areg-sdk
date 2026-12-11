@@ -40,11 +40,11 @@
     #endif  // _WIN32
 #endif // (defined(_WINDOWS) || defined(WINDOWS))
 
-#if defined(BIT64) || defined(_BIT64) || defined(WIN64) || defined(_WIN64)
+// The bitness of the target comes from the compiler: '_WIN64' is set for x64 and ARM64.
+#if defined(_WIN64)
 
     #if defined(BIT32) || defined(_BIT32)
-        #undef  BIT32
-        #undef  _BIT32
+        #error  BIT32 is defined for a 64-bit target. Remove the definition, the bitness is taken from the compiler.
     #endif // defined(BIT32) || defined(_BIT32)
 
     #ifndef BIT64
@@ -55,17 +55,15 @@
         #define _BIT64
     #endif // !_BIT64
 
-    #if !defined(WIN64) || (WIN64 != 1)
-        #undef  WIN64
+    #ifndef WIN64
         #define WIN64       1
-    #endif  // !defined(WIN64) || (WIN64 != 1)
+    #endif  // !WIN64
 
-    #if !defined(_WIN64) || (_WIN64 != 1)
-        #undef  _WIN64
-        #define _WIN64       1
-    #endif  // !defined(_WIN64) || (_WIN64 != 1)
+#elif defined(_WIN32)
 
-#elif defined(BIT32) || defined(_BIT32)
+    #if defined(BIT64) || defined(_BIT64) || defined(WIN64)
+        #error  BIT64 or WIN64 is defined for a 32-bit target. Remove the definition, the bitness is taken from the compiler.
+    #endif // defined(BIT64) || defined(_BIT64) || defined(WIN64)
 
     #ifndef BIT32
         #define BIT32
@@ -75,41 +73,11 @@
         #define _BIT32
     #endif // !_BIT32
 
-#elif defined(_M_X64) || defined(_Wp64) || defined(_M_AMD64) || defined(__x86_64__)
-
-    #ifndef BIT64
-        #define BIT64
-    #endif // !BIT64
-
-    #ifndef _BIT64
-        #define _BIT64
-    #endif // !_BIT64
-
-    #if !defined(WIN64) || (WIN64 != 1)
-        #undef  WIN64
-        #define WIN64       1
-    #endif  // !defined(WIN64) || (WIN64 != 1)
-
-    #if !defined(_WIN64) || (_WIN64 != 1)
-        #undef  _WIN64
-        #define _WIN64       1
-    #endif  // !defined(_WIN64) || (_WIN64 != 1)
-
-#elif defined(_M_IX86) || defined(_M_IX86_FP) || defined(__i386__)
-
-    #ifndef BIT32
-        #define BIT32
-    #endif // !BIT32
-
-    #ifndef _BIT32
-        #define _BIT32
-    #endif // !_BIT32
-
-#else   // defined(_M_IX86) || defined(_M_IX86_FP) || defined(__i386__)
+#else   // defined(_WIN32)
 
     #error  Cannot detect the target bitness
 
-#endif  // defined(BIT64) || defined(_BIT64) || defined(WIN64) || defined(_WIN64)
+#endif  // defined(_WIN64)
 
 
 // Modify the following defines if you have to target a platform prior to the ones specified below.

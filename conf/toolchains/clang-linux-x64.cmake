@@ -5,8 +5,11 @@
 #   cmake -B ./build -DCMAKE_TOOLCHAIN_FILE=./conf/toolchains/clang-linux-x64.cmake
 #   cmake --build ./build -j$(nproc)
 
-set(CMAKE_SYSTEM_NAME      Linux)
-set(CMAKE_SYSTEM_PROCESSOR x86_64)
+# Cross-compiling only when the build machine cannot run the binaries.
+if (NOT "${CMAKE_HOST_SYSTEM_NAME}" STREQUAL "Linux" OR NOT "${CMAKE_HOST_SYSTEM_PROCESSOR}" MATCHES "^(x86_64|amd64|AMD64)$")
+    set(CMAKE_SYSTEM_NAME      Linux)
+    set(CMAKE_SYSTEM_PROCESSOR x86_64)
+endif()
 
 set(CMAKE_C_COMPILER   clang)
 set(CMAKE_CXX_COMPILER clang++)

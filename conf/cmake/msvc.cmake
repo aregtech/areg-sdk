@@ -9,9 +9,6 @@ message(STATUS "Areg: >>> Preparing settings for MSVC compiler under \'${AREG_OS
 set(AREG_DEVELOP_ENV "Win32")
 
 add_definitions(-DWINDOWS -D_WINDOWS -DWIN32 -D_WIN32)
-if (AREG_BITNESS EQUAL 64)
-    add_definitions(-DWIN64 -D_WIN64)
-endif()
 
 # Match the conformance mode of the Visual Studio projects, so that both build systems
 # accept and reject the same code.
@@ -39,22 +36,20 @@ if (_areg_multi_config)
     unset(_areg_cfg_opt)
     unset(_areg_cfg_name)
     list(APPEND AREG_COMPILER_OPTIONS
-        $<$<NOT:$<CONFIG:Debug>>:/GL>
         $<$<NOT:$<CONFIG:Debug>>:/Gy>
         $<$<NOT:$<CONFIG:Debug>>:/fp:fast>
         $<$<CONFIG:Debug>:/RTC1>
-        /c
     )
 else()
     # Single-config generator (Ninja, NMake): CMAKE_BUILD_TYPE is reliable.
     string(TOUPPER "${CMAKE_BUILD_TYPE}" _areg_cfg_name)
     if (AREG_BUILD_OPTIMIZED)
-        list(APPEND AREG_COMPILER_OPTIONS ${AREG_OPTIMIZATION} /GL /Gy /fp:fast /c)
+        list(APPEND AREG_COMPILER_OPTIONS ${AREG_OPTIMIZATION} /Gy /fp:fast)
         set(CMAKE_INTERPROCEDURAL_OPTIMIZATION TRUE)
         set(CMAKE_EXE_LINKER_FLAGS_${_areg_cfg_name}    "${CMAKE_EXE_LINKER_FLAGS_${_areg_cfg_name}} /OPT:REF /OPT:ICF")
         set(CMAKE_SHARED_LINKER_FLAGS_${_areg_cfg_name} "${CMAKE_SHARED_LINKER_FLAGS_${_areg_cfg_name}} /OPT:REF /OPT:ICF")
     else()
-        list(APPEND AREG_COMPILER_OPTIONS ${AREG_OPTIMIZATION} /RTC1 /c)
+        list(APPEND AREG_COMPILER_OPTIONS ${AREG_OPTIMIZATION} /RTC1)
     endif()
     unset(_areg_cfg_name)
 endif()

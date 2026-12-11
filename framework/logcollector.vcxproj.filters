@@ -59,7 +59,7 @@
     <None Include="logcollector\resources\logcollector_post_build.bat">
       <Filter>Resource Files</Filter>
     </None>
-    <None Include="logcollector\Readme.md">
+    <None Include="logcollector\README.md">
       <Filter>Resource Files</Filter>
     </None>
     <None Include="logcollector\resources\tech.areg.logcollector.plist" />
@@ -105,7 +105,7 @@
     <Text Include="logcollector\CMakeLists.txt">
       <Filter>Resource Files</Filter>
     </Text>
-    <Text Include="logcollector\resources\Readme.md">
+    <Text Include="logcollector\resources\README.md">
       <Filter>Resource Files</Filter>
     </Text>
   </ItemGroup>

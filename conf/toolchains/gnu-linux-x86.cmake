@@ -5,13 +5,18 @@
 #   cmake -B ./build -DCMAKE_TOOLCHAIN_FILE=./conf/toolchains/gnu-linux-x86.cmake
 #   cmake --build ./build -j$(nproc)
 #
-# areg-sdk detects i386 and automatically adds -m32 to compiler and linker flags.
+# gcc builds 32-bit code with -m32, which this file passes to the compiler and the linker.
 
-set(CMAKE_SYSTEM_NAME      Linux)
-set(CMAKE_SYSTEM_PROCESSOR i386)
+# Cross-compiling only when the build machine cannot run the binaries.
+if (NOT "${CMAKE_HOST_SYSTEM_NAME}" STREQUAL "Linux" OR NOT "${CMAKE_HOST_SYSTEM_PROCESSOR}" MATCHES "^(x86_64|amd64|AMD64|i[3-6]86)$")
+    set(CMAKE_SYSTEM_NAME      Linux)
+    set(CMAKE_SYSTEM_PROCESSOR i386)
+endif()
 
 set(CMAKE_C_COMPILER   gcc)
 set(CMAKE_CXX_COMPILER g++)
+set(CMAKE_C_FLAGS_INIT   -m32)
+set(CMAKE_CXX_FLAGS_INIT -m32)
 
 # Tell areg-sdk to apply its GNU compiler settings
 set(AREG_COMPILER_FAMILY "gnu")

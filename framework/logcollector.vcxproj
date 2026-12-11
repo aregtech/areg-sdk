@@ -59,7 +59,7 @@
     <ResourceCompile Include="logcollector\resources\logcollector.rc" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="logcollector\Readme.md" />
+    <None Include="logcollector\README.md" />
     <None Include="logcollector\resources\logcollector.ico" />
     <None Include="logcollector\resources\logcollector.service" />
     <None Include="logcollector\resources\logcollector_post_build.bat" />
@@ -71,7 +71,7 @@
   <ItemGroup>
     <Text Include="logcollector\app\private\CMakeLists.txt" />
     <Text Include="logcollector\CMakeLists.txt" />
-    <Text Include="logcollector\resources\Readme.md" />
+    <Text Include="logcollector\resources\README.md" />
     <Text Include="logcollector\service\private\CMakeLists.txt" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

@@ -440,7 +440,7 @@ Edit `msvc_setup.props`:
 ### BIT32
 
 **Purpose:** Configures build for 32-bit systems.  
-**Auto-set:** Yes (based on compiler and platform selection)  
+**Auto-set:** Yes, by the Areg headers from the compiler (the size of a pointer). A `BIT32` defined for a 64-bit compiler stops the build with an error.  
 **When to use:**
 - Building for 32-bit systems
 - Legacy system support
@@ -461,7 +461,7 @@ cmake -B ./build -DAREG_ARCH=x86
 ### BIT64
 
 **Purpose:** Configures build for 64-bit systems.  
-**Auto-set:** Yes (based on compiler and platform selection)  
+**Auto-set:** Yes, by the Areg headers from the compiler (the size of a pointer, `_WIN64` on Windows). A `BIT64` defined for a 32-bit compiler stops the build with an error.  
 **When to use:**
 - Building for 64-bit systems (recommended)
 - Modern system deployment

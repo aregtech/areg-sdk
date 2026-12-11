@@ -611,6 +611,62 @@ macro(macro_system_bitness var_bitness)
 endmacro(macro_system_bitness)
 
 # ---------------------------------------------------------------------------
+# Macro ......: macro_compiler_processor
+# Purpose ....: Sets the processor and the bitness the compiler builds for. Called after
+#               'project()', when CMake has probed the compiler.
+# Parameters .: ${var_arch}    [out] -- Name of the variable to set the processor, like 'x86_64'.
+#               ${var_bitness} [out] -- Name of the variable to set the bitness, 32 or 64.
+# Usage ......: macro_compiler_processor(<arch-var> <bitness-var>)
+# Note .......: The sources are, in this order: the target of MSVC and clang-cl, the macOS
+#               architecture, the compiler target triple, the name of a cross compiler, and the
+#               system processor. The size of a pointer then selects the 32-bit or the 64-bit
+#               variant, which is what '-m32' changes.
+# ---------------------------------------------------------------------------
+macro(macro_compiler_processor var_arch var_bitness)
+    set(_cp_name "")
+    if (NOT "${MSVC_CXX_ARCHITECTURE_ID}" STREQUAL "")
+        set(_cp_name "${MSVC_CXX_ARCHITECTURE_ID}")
+    elseif (APPLE AND NOT "${CMAKE_OSX_ARCHITECTURES}" STREQUAL "")
+        list(GET CMAKE_OSX_ARCHITECTURES 0 _cp_name)
+    elseif (NOT "${CMAKE_CXX_COMPILER_TARGET}" STREQUAL "")
+        string(REGEX MATCH "^[^-]+" _cp_name "${CMAKE_CXX_COMPILER_TARGET}")
+    else()
+        cmake_path(GET CMAKE_CXX_COMPILER FILENAME _cp_file)
+        macro_guess_processor_architecture("${_cp_file}" _cp_name _cp_bits)
+        if ("${_cp_name}" STREQUAL "")
+            set(_cp_name "${CMAKE_SYSTEM_PROCESSOR}")
+        endif()
+    endif()
+
+    macro_get_processor("${_cp_name}" ${var_arch} ${var_bitness} _cp_found)
+    if (NOT _cp_found)
+        set(${var_arch} "${_cp_name}")
+        set(${var_bitness} 0)
+    endif()
+
+    if (CMAKE_SIZEOF_VOID_P EQUAL 4)
+        set(${var_bitness} 32)
+        if ("${${var_arch}}" STREQUAL "${_proc_x64}")
+            set(${var_arch} "${_proc_x86}")
+        elseif ("${${var_arch}}" STREQUAL "${_proc_arm64}")
+            set(${var_arch} "${_proc_arm32}")
+        endif()
+    elseif (CMAKE_SIZEOF_VOID_P EQUAL 8)
+        set(${var_bitness} 64)
+        if ("${${var_arch}}" STREQUAL "${_proc_x86}")
+            set(${var_arch} "${_proc_x64}")
+        endif()
+    elseif ("${${var_bitness}}" STREQUAL "0")
+        macro_system_bitness(${var_bitness})
+    endif()
+
+    unset(_cp_name)
+    unset(_cp_file)
+    unset(_cp_bits)
+    unset(_cp_found)
+endmacro(macro_compiler_processor)
+
+# ---------------------------------------------------------------------------
 # Macro .......: macro_default_target
 # Purpose .....: Configures the default compiler target based on the specified processor architecture.
 #                The configured target is also used to determine the library architecture for linking.
@@ -1028,7 +1084,6 @@ function(setStaticLibOptions target_name library_list)
 
     # Apply common compile definitions and options for static libraries
     target_compile_definitions(${target_name} PRIVATE ${COMMON_COMPILE_DEF} _LIB)
-    target_compile_options(${target_name} PRIVATE ${AREG_COMPILER_VERSION})
     target_compile_options(${target_name} PRIVATE "${AREG_OPT_DISABLE_WARN_COMMON}")
 
     # Position-independent code is required on non-Windows platforms so that static
@@ -1913,11 +1968,17 @@ function(printAregConfigStatus var_make_print var_prefix var_header var_footer)
     message(STATUS "=======================================================================================")
 
     # Print detailed configuration status, each with the defined prefix
-    message(STATUS "${var_prefix}: >>> CMAKE_SOURCE_DIR    = '${CMAKE_SOURCE_DIR}', build type '${CMAKE_BUILD_TYPE}'")
+    get_property(_areg_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+    if (_areg_multi_config)
+        set(_areg_build_types "configurations '${CMAKE_CONFIGURATION_TYPES}', chosen with 'cmake --build --config'")
+    else()
+        set(_areg_build_types "build type '${CMAKE_BUILD_TYPE}'")
+    endif()
+    message(STATUS "${var_prefix}: >>> CMAKE_SOURCE_DIR    = '${CMAKE_SOURCE_DIR}', ${_areg_build_types}")
     message(STATUS "${var_prefix}: >>> Build Environment ..: System '${CMAKE_SYSTEM_NAME}', ${AREG_BITNESS}-bit '${AREG_ARCH}' platform, Env '${AREG_DEVELOP_ENV}'")
     message(STATUS "${var_prefix}: >>> Used CXX-Compiler ..: '${CMAKE_CXX_COMPILER}'")
     message(STATUS "${var_prefix}: >>> Used C-Compiler ....: '${CMAKE_C_COMPILER}'")
-    message(STATUS "${var_prefix}: >>> Compiler Version ...: C++ standard 'c++${CMAKE_CXX_STANDARD}', compiler family '${AREG_COMPILER_FAMILY}', target '${CMAKE_CXX_COMPILER_TARGET}'")
+    message(STATUS "${var_prefix}: >>> Compiler Version ...: C++ standard 'c++${CMAKE_CXX_STANDARD}', compiler family '${AREG_COMPILER_FAMILY}', target '${AREG_TARGET}'")
     message(STATUS "${var_prefix}: >>> Areg SDK Root ......: '${AREG_SDK_ROOT}'")
     message(STATUS "${var_prefix}: >>> CMake Build Dir ....: '${CMAKE_BINARY_DIR}'")
     message(STATUS "${var_prefix}: >>> Binary Output Dir ..: '${CMAKE_RUNTIME_OUTPUT_DIRECTORY}'")

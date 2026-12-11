@@ -5,10 +5,16 @@
 
 set(AREG_PACKAGE_NAME   "areg")
 
-# Set processor, if not identified yet.
-if ("${AREG_ARCH}" STREQUAL "")
-    set(AREG_ARCH ${CMAKE_SYSTEM_PROCESSOR})
+# The processor and the bitness are the ones the compiler builds for. A requested AREG_ARCH that
+# the compiler does not follow is reported and replaced.
+set(_areg_requested_arch "${AREG_ARCH}")
+macro_compiler_processor(AREG_ARCH AREG_BITNESS)
+if (NOT "${_areg_requested_arch}" STREQUAL "" AND NOT "${_areg_requested_arch}" STREQUAL "${AREG_ARCH}")
+    message(WARNING "Areg: >>> AREG_ARCH '${_areg_requested_arch}' is ignored, the compiler builds for '${AREG_ARCH}'. "
+                    "It follows '-A', the toolchain file, CMAKE_CXX_COMPILER or the developer prompt. "
+                    "To build for another processor, configure a new build directory.")
 endif()
+unset(_areg_requested_arch)
 
 # Detect target platform
 set(AREG_PLATFORM_LINUX     FALSE)
@@ -47,7 +53,10 @@ endif()
 # Identify compiler short name
 if ("${AREG_COMPILER_FAMILY}" STREQUAL "")
 
-    macro_setup_compilers_data("${CMAKE_CXX_COMPILER}" AREG_COMPILER_FAMILY AREG_COMPILER_SHORT AREG_CXX_COMPILER AREG_C_COMPILER AREG_TARGET AREG_ARCH AREG_BITNESS _compiler_found)
+    set(_compiler_arch "${AREG_ARCH}")
+    macro_setup_compilers_data("${CMAKE_CXX_COMPILER}" AREG_COMPILER_FAMILY AREG_COMPILER_SHORT AREG_CXX_COMPILER AREG_C_COMPILER AREG_TARGET _compiler_arch _compiler_bitness _compiler_found)
+    unset(_compiler_arch)
+    unset(_compiler_bitness)
     if (_compiler_found)
         message(STATUS "Areg: >>> Use system default settings:")
         message(STATUS "Areg: ... Compiler family = '${AREG_COMPILER_FAMILY}'")
@@ -86,25 +95,25 @@ endif()
 
 # Set identified OS
 set(AREG_OS ${CMAKE_SYSTEM_NAME})
-# Set bitness, if not identified yet.
-if ("${AREG_BITNESS}" STREQUAL "" OR AREG_BITNESS EQUAL 0)
-    macro_system_bitness(AREG_BITNESS)
-endif()
 
-# Setup for find_xxx() calls
-if ("${AREG_TARGET}" STREQUAL "")
-    macro_default_target(${AREG_ARCH} AREG_TARGET)
+# The target name of the compiler, used to find libraries of the same processor.
+if (NOT "${CMAKE_CXX_COMPILER_TARGET}" STREQUAL "")
+    set(AREG_TARGET ${CMAKE_CXX_COMPILER_TARGET})
+else()
+    string(REGEX MATCH "^[^-]+" _areg_target_cpu "${AREG_TARGET}")
+    macro_get_processor("${_areg_target_cpu}" _areg_target_arch _areg_target_bits _areg_target_found)
+    if ("${AREG_TARGET}" STREQUAL "" OR NOT "${_areg_target_arch}" STREQUAL "${AREG_ARCH}")
+        macro_default_target(${AREG_ARCH} AREG_TARGET)
+    endif()
+    unset(_areg_target_cpu)
+    unset(_areg_target_arch)
+    unset(_areg_target_bits)
+    unset(_areg_target_found)
 endif()
 
 set(CMAKE_FIND_PACKAGE_RESOLVE_SYMLINKS TRUE)
-if ("${CMAKE_CXX_COMPILER_TARGET}" STREQUAL "")
-    set(CMAKE_CXX_COMPILER_TARGET   ${AREG_TARGET})
-    set(CMAKE_C_COMPILER_TARGET     ${AREG_TARGET})
-    if (NOT MSVC)
-        set(CMAKE_LIBRARY_ARCHITECTURE  ${AREG_TARGET})
-    endif()
-else()
-    set(AREG_TARGET ${CMAKE_CXX_COMPILER_TARGET})
+if (AREG_PLATFORM_LINUX AND NOT "${AREG_TARGET}" STREQUAL "")
+    set(CMAKE_LIBRARY_ARCHITECTURE  ${AREG_TARGET})
 endif()
 if (AREG_BITNESS EQUAL 32)
     set_property(GLOBAL PROPERTY FIND_LIBRARY_USE_LIB64_PATHS OFF)
@@ -127,8 +136,6 @@ set(AREG_LDFLAGS)
 set(AREG_LDFLAGS_STR "")
 # The compiler options
 set(AREG_COMPILER_OPTIONS)
-# set areg compiler version
-set(AREG_COMPILER_VERSION)
 set(AREG_TARGET_COMPILER_OPTIONS)
 # Set the SQLite library reference
 set(AREG_SQLITE_LIB_REF)
@@ -201,12 +208,6 @@ if (AREG_LOGGING)
     add_definitions(-DAREG_LOGGING=1)
 else()
     add_definitions(-DAREG_LOGGING=0)
-endif()
-
-if (AREG_BITNESS EQUAL 32)
-    add_definitions(-DBIT32)
-else()
-    add_definitions(-DBIT64)
 endif()
 
 # -------------------------------------------------------

@@ -264,15 +264,19 @@ Install Areg SDK libraries and headers system-wide for use in other projects.
 sudo cmake --install ./build
 ```
 
-**Windows (run as Administrator):**
+**Windows (run as Administrator):** build and install both configurations, so that Debug and
+Release applications find matching libraries. The Debug libraries end in `d` (`aregd.dll`):
 ```powershell
-cmake --install ./build
+cmake --build ./build --config Release -j
+cmake --build ./build --config Debug -j
+cmake --install ./build --config Release
+cmake --install ./build --config Debug
 ```
 
 **Default installation locations:**
 - **Linux:** `/usr/local/lib/`, `/usr/local/include/`
 - **macOS:** `/usr/local/lib/`, `/usr/local/include/`
-- **Windows:** `C:\Program Files (x86)\areg\`
+- **Windows:** `C:\Program Files\areg-sdk\`; a 32-bit build installs to `C:\Program Files (x86)\areg-sdk\`
 
 **Custom installation prefix:**
 ```bash
@@ -297,10 +301,19 @@ Cross-compilation enables building Areg SDK for architectures different from you
 | **GCC**           | Linux             | POSIX         | x86, x86_64, arm, aarch64     |
 | **Apple Clang**   | macOS             | POSIX         | x86_64, arm64 (Apple Silicon) |
 | **Clang**         | Linux, Windows    | POSIX, Win32  | x86, x86_64, arm, aarch64     |
-| **MSVC**          | Windows           | Win32         | x86, x86_64                   |
+| **MSVC**          | Windows           | Win32         | x86, x86_64, arm64            |
 | **Cygwin GCC**    | Windows           | POSIX         | x86, x86_64                   |
 
 ### Important Considerations
+
+**Choosing the processor:**
+
+The compiler decides which processor the binaries are for. It is chosen by `-A Win32`, `-A x64`
+or `-A ARM64` with Visual Studio, by a toolchain file, by `CMAKE_CXX_COMPILER`, or by the developer
+prompt with Ninja. `AREG_ARCH` is a shortcut that asks for a processor when none of these does:
+Areg passes it on as `-A`, as `-m32`/`-m64` to GCC, as a target triple to Clang, or as the cross
+compiler `arm-linux-gnueabihf-g++` / `aarch64-linux-gnu-g++`. When both are given and differ, the
+standard setting wins and Areg prints a warning. A new processor needs a new build directory.
 
 **Dependencies:**
 

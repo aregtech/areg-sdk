@@ -39,7 +39,7 @@ jobs:
         shell: bash
         env:
           EVENT: ${{ github.event_name }}
-          PATTERN: '^(framework|examples|tests|thirdparty|conf)/|(^|/)CMakeLists\.txt$|\.cmake$|^tools/(codegen\.jar|schema/)|^tools/intern/(run-all-examples\.py|hang-watchdog\.sh|report-ctest\.py|check_invariants\.py|check_inline_virtuals\.py|ci-changes\.sh)$|^\.github/(actions/compiler-cache/|ci/|workflows/cmake\.yml)'
+          PATTERN: '^(framework|examples|tests|thirdparty|conf)/|(^|/)CMakeLists\.txt$|\.cmake$|^tools/(codegen\.jar|schema/)|^tools/intern/(run-all-examples\.py|hang-watchdog\.sh|report-ctest\.py|check-install\.py|check_invariants\.py|check_inline_virtuals\.py|ci-changes\.sh)$|^\.github/(actions/compiler-cache/|ci/|workflows/cmake\.yml)'
           MATRIX: '.github/ci/cmake-matrix.json'
         run: |
           case "${EVENT}" in
@@ -325,6 +325,19 @@ jobs:
       - name: Install with CMake
         working-directory: ${{github.workspace}}
         run: cmake --install ${{env.CACHE_DEST}} --config ${{matrix.config.btype || env.BUILD_TYPE}}
+
+      - name: Check the installed package
+        # Builds the shipped example with find_package(areg) and the toolchain of this build,
+        # runs it, and starts and stops the installed mtrouter and logcollector.
+        if: matrix.config.family != 'cygwin' && matrix.config.norun != 'ON'
+        working-directory: ${{github.workspace}}
+        shell: bash
+        timeout-minutes: 15
+        run: |
+          PY="${PY:-$(command -v python3 || command -v python)}"
+          "${PY}" tools/intern/check-install.py --prefix "${{env.INSTALL_DEST}}" \
+                  --config ${{matrix.config.btype || env.BUILD_TYPE}} --build-dir "${{env.CACHE_DEST}}" \
+                  --work "./product/install-check/${{matrix.config.name}}"
 
       - name: Write core dumps into the workspace
         # A crash leaves a core next to the binaries. ptrace_scope is lowered so the

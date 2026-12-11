@@ -16,7 +16,7 @@ costs a different amount of time. This example measures the two cheapest cases:
 
 The difference between the two rows is the price of **one thread wake-up**.
 
-Example [30_publatency](../30_publatency/ReadMe.md) measures the same messages between two
+Example [30_publatency](../30_publatency/README.md) measures the same messages between two
 **processes**. The difference between example 30 and the `cross` row of example 31 is the
 price of **leaving the process**: two sockets and the message router.
 
@@ -251,7 +251,7 @@ small share, so subtract it when you compare very small numbers.
 
 - **One thread wake-up costs ~1.4 μs:** `cross` minus `same`, for example bc0 P50 1.53 − 0.16 μs.
 - **Leaving the process costs ~6 μs one way:** the same `bc0` message takes 7.7 μs between two
-  processes ([example 30](../30_publatency/ReadMe.md)) against 1.53 μs between two threads.
+  processes ([example 30](../30_publatency/README.md)) against 1.53 μs between two threads.
 
 ### Windows 11 – Intel i7-13700H (mobile), 32 GB DDR5-5200
 
@@ -288,7 +288,7 @@ small share, so subtract it when you compare very small numbers.
 - **Crossing to another thread costs ~0.2 μs one way:** `cross` minus `same`, bc0 P50
   0.40 − 0.20 μs, much less than the ~1.4 μs on Linux.
 - **Leaving the process costs ~27 μs one way:** the same `bc0` message takes 27.3 μs between two
-  processes ([example 30](../30_publatency/ReadMe.md)) against 0.40 μs between two threads.
+  processes ([example 30](../30_publatency/README.md)) against 0.40 μs between two threads.
 
 macOS: not measured yet.
 

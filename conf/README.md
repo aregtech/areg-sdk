@@ -135,7 +135,7 @@ The [./exports](./exports/) directory contains templates and examples required f
 The `example/` subdirectory contains:
 - `CMakeLists.txt` - Example CMake project using Areg SDK
 - `example.cpp` - Sample application source code
-- `ReadMe.md` - Example project documentation
+- `README.md` - Example project documentation
 - `toolchains/` - Copies of the toolchain files from `conf/toolchains/`, adapted for use from the example project root
 
 See [conf/toolchains/](../toolchains/) for the full list of toolchain files and their descriptions.

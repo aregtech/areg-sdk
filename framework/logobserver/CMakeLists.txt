@@ -12,10 +12,8 @@ endif()
 # ##################################################################
 if (AREG_LOGGER_LIB_TYPE MATCHES "shared")
     addExecutableEx(logobserver ${AREG_PACKAGE_NAME} "${logobserver_SRC}" areglogger)
-    target_compile_definitions(logobserver PRIVATE IMP_LOGGER_DLL)
 else ()
     addExecutableEx(logobserver ${AREG_PACKAGE_NAME} "${logobserver_SRC}" areglogger ${AREG_SQLITE_LIB_REF})
-    target_compile_definitions(logobserver PRIVATE IMP_LOGGER_LIB)
 endif()
 
 target_compile_options(logobserver PRIVATE "${AREG_OPT_DISABLE_WARN_TOOLS}")

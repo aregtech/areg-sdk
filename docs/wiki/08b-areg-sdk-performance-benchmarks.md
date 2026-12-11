@@ -23,10 +23,10 @@ Four examples measure performance. The figures in this page come from the first 
 
 | Example            | Measures                                               | Needs `mtrouter` | Guide                                                         |
 |--------------------|--------------------------------------------------------|------------------|---------------------------------------------------------------|
-| **30_publatency**  | OWT and RTT latency between processes, all payload sizes | yes            | [30_publatency](./../../examples/30_publatency/ReadMe.md)     |
-| **23_pubdatarate** | Message rate and data rate                             | yes              | [23_pubdatarate](./../../examples/23_pubdatarate/ReadMe.md)   |
-| **31_loclatency**  | Latency inside one process: same thread, cross thread  | no               | [31_loclatency](./../../examples/31_loclatency/ReadMe.md)     |
-| **35_loglatency**  | Log call time, log trip time, delivered and lost logs  | no, `logcollector` | [35_loglatency](./../../examples/35_loglatency/ReadMe.md)   |
+| **30_publatency**  | OWT and RTT latency between processes, all payload sizes | yes            | [30_publatency](./../../examples/30_publatency/README.md)     |
+| **23_pubdatarate** | Message rate and data rate                             | yes              | [23_pubdatarate](./../../examples/23_pubdatarate/README.md)   |
+| **31_loclatency**  | Latency inside one process: same thread, cross thread  | no               | [31_loclatency](./../../examples/31_loclatency/README.md)     |
+| **35_loglatency**  | Log call time, log trip time, delivered and lost logs  | no, `logcollector` | [35_loglatency](./../../examples/35_loglatency/README.md)   |
 
 How every published figure is measured: [Benchmark Measurement Rules](./08g-benchmark-measurement-rules.md).
 Results of `35_loglatency`: [Logging Performance](./04f-logging-performance.md).
@@ -369,7 +369,7 @@ visible share.
 >   two processes (§4.1) against 1.53 μs between two threads; pp0 15.0 μs (§5.1) against 3.05 μs.
 > - `bc512` and `pp512` are slower than `bc1024` and `pp1024`: up to 512 bytes the payload is
 >   nested structures with text, from 1024 bytes one block of memory
->   ([example ReadMe](./../../examples/31_loclatency/ReadMe.md#things-to-keep-in-mind-when-you-compare-numbers)).
+>   ([example ReadMe](./../../examples/31_loclatency/README.md#things-to-keep-in-mind-when-you-compare-numbers)).
 
 ### 6.2 Windows 11 – same i7-13700H, 32 GB DDR5-5200
 
@@ -971,7 +971,7 @@ Raw datasets (December 2026, same machine):
 To record the rates the consumer receives into CSV files, as in the published datasets, start
 the consumer with `-f=auto`: every provider setting gets a file of its own,
 `<YYYYmmdd>-datarate-<W>x<H>-l<L>-t<T>-c<C>.csv`. The columns are described in
-[Recording the Rates to a File](./../../examples/23_pubdatarate/ReadMe.md#recording-the-rates-to-a-file).
+[Recording the Rates to a File](./../../examples/23_pubdatarate/README.md#recording-the-rates-to-a-file).
 
 ```bash
 .\23_pubclient.exe -f=auto

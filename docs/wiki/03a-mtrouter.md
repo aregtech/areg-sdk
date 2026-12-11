@@ -180,6 +180,9 @@ cmake --build ./build
 sudo cmake --install ./build
 ```
 
+On Windows, build and install the Release and the Debug configuration, as shown in
+[Installing Areg SDK as a Package](./01a-areg-package.md#build-and-install).
+
 **Default installation locations:**
 
 **Linux:**
@@ -196,12 +199,12 @@ sudo cmake --install ./build
 - Config: `/usr/local/share/areg/areg.init`
 - Service files: `/usr/local/share/areg/service/`
 
-**Windows:**
-- Executables: `C:\Program Files\areg\tools\areg\mtrouter.exe`
-- Libraries: `C:\Program Files\areg\bin\areg.dll`
-- Headers: `C:\Program Files\areg\include\areg\`
-- Config: `C:\Program Files\areg\share\areg\areg.init`
-- Service files: `C:\Program Files\areg\share\areg\service\`
+**Windows** (`<prefix>` is `C:\Program Files\areg-sdk` by default):
+- Executables: `<prefix>\tools\areg\mtrouter.exe`
+- Libraries: `<prefix>\bin\areg.dll` (Debug: `aregd.dll`)
+- Headers: `<prefix>\include\areg\`
+- Config: `<prefix>\share\areg\areg.init`
+- Service files: `<prefix>\share\areg\service\`
 
 **Custom installation prefix:**
 
@@ -626,8 +629,9 @@ sudo rm /Library/LaunchDaemons/tech.areg.mtrouter.plist
 
 ```powershell
 # Open PowerShell as Administrator
-# Install Areg SDK
-cmake --install .\build --prefix "C:\Program Files\areg"
+# Build and install the Release configuration of Areg SDK
+cmake --build .\build --config Release
+cmake --install .\build --config Release --prefix "C:\Program Files\areg"
 
 # Service installation script location
 dir "C:\Program Files\areg\share\areg\service\mtrouter.service.install.bat"

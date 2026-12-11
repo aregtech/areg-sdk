@@ -62,11 +62,11 @@
     <ResourceCompile Include="mtrouter\resources\mtrouter.rc" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="mtrouter\Readme.md" />
+    <None Include="mtrouter\README.md" />
     <None Include="mtrouter\resources\mtrouter.service" />
     <None Include="mtrouter\resources\mtrouter.ico" />
     <None Include="mtrouter\resources\mtrouter_post_build.bat" />
-    <None Include="mtrouter\resources\Readme.md" />
+    <None Include="mtrouter\resources\README.md" />
     <None Include="mtrouter\resources\small.ico" />
     <None Include="mtrouter\resources\mtrouter.service.install.bat" />
     <None Include="mtrouter\resources\mtrouter.service.uninstall.bat" />

@@ -191,7 +191,7 @@ On Windows the timer of the source fires about every 10 ms, so `-p=1` writes its
 | Trip time of a quiet system | `-p=1 -b=1 -c=10000` | `-c=11000` (adds the 1 000 warm-up messages) |
 | Cost of a log call at full speed | `-c=100000` | `-c=101000` |
 
-For more load, start several sources at once and give the sink their sum. All options: [example ReadMe](../../examples/35_loglatency/ReadMe.md).
+For more load, start several sources at once and give the sink their sum. All options: [example ReadMe](../../examples/35_loglatency/README.md).
 
 <div align="right"><kbd><a href="#table-of-contents">↑ Back to top ↑</a></kbd></div>
 

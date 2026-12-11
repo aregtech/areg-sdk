@@ -265,7 +265,7 @@ belongs to the run of the result file with the same `run` and `timestamp`.
 - 🕒 `timestamp` is the local time the run ended, `YYYY-MM-DD HH:MM:SS.mmm`.
 - 🏷️ `label` is the text of `-l`, at most 32 characters, no comma or quote; empty without `-l`.
 - 🔗 The latency columns have the same names as in
-  [31_loclatency](../31_loclatency/ReadMe.md), so the files of both can be read by one script.
+  [31_loclatency](../31_loclatency/README.md), so the files of both can be read by one script.
 
 ### Running All Modes with the Script
 

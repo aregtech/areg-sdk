@@ -179,8 +179,11 @@ sudo cmake --install ./build
 
 # Log Observer location
 /usr/local/tools/areg/logobserver  # Linux
-C:\Program Files\areg\tools\areg\logobserver.exe  # Windows
+<prefix>\tools\areg\logobserver.exe  # Windows
 ```
+
+On Windows, build and install the Release and the Debug configuration, as shown in
+[Installing Areg SDK as a Package](./01a-areg-package.md#build-and-install).
 
 ---
 

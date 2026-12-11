@@ -293,9 +293,9 @@ domain socket, 1 hop, takes ~116 µs median round trip, against Areg's ~15 µs t
 <a id="measure-your-machine"></a>
 ### Measure your machine
 
-**Step-by-step guides:** **[latency between processes](./examples/30_publatency/ReadMe.md)** ·
-**[throughput](./examples/23_pubdatarate/ReadMe.md)** · **[latency inside one process](./examples/31_loclatency/ReadMe.md)** ·
-**[logging cost](./examples/35_loglatency/ReadMe.md)** · **[how every published figure is measured](./docs/wiki/08g-benchmark-measurement-rules.md)**
+**Step-by-step guides:** **[latency between processes](./examples/30_publatency/README.md)** ·
+**[throughput](./examples/23_pubdatarate/README.md)** · **[latency inside one process](./examples/31_loclatency/README.md)** ·
+**[logging cost](./examples/35_loglatency/README.md)** · **[how every published figure is measured](./docs/wiki/08g-benchmark-measurement-rules.md)**
 
 How fast is your PC? The short version: build the two benchmarks without logging, then start the router and leave its console visible:
 

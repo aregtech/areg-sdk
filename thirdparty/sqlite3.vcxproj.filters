@@ -33,6 +33,6 @@
     <Text Include="CMakeLists.txt" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="sqlite3\Readme.md" />
+    <None Include="sqlite3\README.md" />
   </ItemGroup>
 </Project>
