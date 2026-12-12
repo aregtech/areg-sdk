@@ -60,7 +60,7 @@ IS_CYGWIN  = platform.system().startswith('CYGWIN')
 if IS_WINDOWS or IS_CYGWIN:
     EXE_SUFFIXES = ('.exe', '')
 else:
-    EXE_SUFFIXES = ('', '.elf', '.mac', '.out')
+    EXE_SUFFIXES = ('',)
 
 if IS_WINDOWS:
     pty = None

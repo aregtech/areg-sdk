@@ -19,7 +19,7 @@ This guide covers building Areg SDK on Linux, macOS, Windows, and Cygwin using C
 
 ### Required Tools
 
-- **CMake 3.20+** - Build system generator
+- **CMake 3.25+** - Build system generator
 - **Git** - Version control
 - **C++17 Compiler** - GCC, Clang/LLVM, or MSVC
 - **Java 17+** - For code generation tools
@@ -112,11 +112,6 @@ java -version
 - `cmake` - Build system
 - `openjdk@17` - Java runtime for code generator
 
-> [!NOTE]
-> macOS executables have `.mac` extension (e.g., `mtrouter.mac`). 
-> Change `CMAKE_EXECUTABLE_SUFFIX` after including Areg specific CMake scripts in your own
-> if you don't want to have `.mac` suffix for macOS, or `.elf` for Linux.
-
 #### Windows
 
 1. **Install Visual Studio:**
@@ -172,7 +167,7 @@ cmake -B ./build
 
 ```bash
 cmake -B ./build \
-  -DAREG_BUILD_TYPE=Debug \
+  -DCMAKE_BUILD_TYPE=Debug \
   -DAREG_EXAMPLES=OFF \
   -DAREG_TESTS=OFF
 ```
@@ -313,10 +308,9 @@ Cross-compilation enables building Areg SDK for architectures different from you
 
 The compiler decides which processor the binaries are for. It is chosen by `-A Win32`, `-A x64`
 or `-A ARM64` with Visual Studio, by a toolchain file, by `CMAKE_CXX_COMPILER`, or by the developer
-prompt with Ninja. `AREG_ARCH` is a shortcut that asks for a processor when none of these does:
-Areg passes it on as `-A`, as `-m32`/`-m64` to GCC, as a target triple to Clang, or as the cross
-compiler `arm-linux-gnueabihf-g++` / `aarch64-linux-gnu-g++`. When both are given and differ, the
-standard setting wins and Areg prints a warning. A new processor needs a new build directory.
+prompt with Ninja. Ready toolchain files for GCC and Clang on Linux and macOS, and for MSVC and
+clang-cl on Windows, are in [conf/toolchains](../../conf/toolchains/). A new processor needs a new
+build directory.
 
 **Dependencies:**
 
@@ -325,12 +319,8 @@ The core Areg Framework has no external dependencies. The extended library (`are
 `./thirdparty` subdirectory:
 
 ```bash
-cmake -B ./build -DAREG_ARCH=arm
+cmake -B ./build -DCMAKE_TOOLCHAIN_FILE=./conf/toolchains/gnu-linux-arm32.cmake
 ```
-
-**Binary Compatibility:**
-
-Use `aregCheckModuleArchitecture` in your CMake scripts to validate library compatibility with target architecture. See [CMake Functions Guide](./02e-cmake-functions.md#aregcheckmodulearchitecture).
 
 **Toolchain Files:**
 
@@ -347,7 +337,7 @@ sudo apt-get install -y gcc-multilib g++-multilib
 **2. Configure for 32-bit:**
 
 ```bash
-cmake -B ./build -DAREG_ARCH=x86 -DAREG_COMPILER_FAMILY=llvm
+cmake -B ./build -DCMAKE_TOOLCHAIN_FILE=./conf/toolchains/clang-linux-x86.cmake
 ```
 
 **3. Build:**
@@ -396,7 +386,7 @@ sudo apt-get install -y gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf binutils
 **2. Configure for ARM:**
 
 ```bash
-cmake -B ./build -DAREG_ARCH=arm -DAREG_COMPILER_FAMILY=gnu
+cmake -B ./build -DCMAKE_TOOLCHAIN_FILE=./conf/toolchains/gnu-linux-arm32.cmake
 ```
 
 **3. Build:**
@@ -428,7 +418,7 @@ sudo apt-get install -y gcc-aarch64-linux-gnu g++-aarch64-linux-gnu binutils-aar
 **2. Configure for AArch64:**
 
 ```bash
-cmake -B ./build -DAREG_ARCH=aarch64 -DAREG_COMPILER_FAMILY=gnu
+cmake -B ./build -DCMAKE_TOOLCHAIN_FILE=./conf/toolchains/gnu-linux-arm64.cmake
 ```
 
 **3. Build:**

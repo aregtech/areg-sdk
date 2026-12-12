@@ -39,8 +39,7 @@ COLLECTOR_PORT = 8282       #!< logcollector, the port every logging recipe conn
 
 # Process names a checker is allowed to reap. Exact names, never a prefix: an
 # application of the user's that merely mentions the router is not ours to kill.
-OWNED_PROCESSES = ('mtrouter', 'mtrouter.elf', 'mtrouter.exe',
-                   'logcollector', 'logcollector.elf', 'logcollector.exe')
+OWNED_PROCESSES = ('mtrouter', 'mtrouter.exe', 'logcollector', 'logcollector.exe')
 
 
 def is_listening(port, host='127.0.0.1'):

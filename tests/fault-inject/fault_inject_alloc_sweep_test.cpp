@@ -96,7 +96,7 @@ namespace
 
 #if defined(AREG_FAULT_SWEEP_TESTS)
     //!< The allocations the sweep fails, one per child; a lifecycle makes no more.
-    constexpr uint32_t      SWEEP_COUNT     { 64u };
+    constexpr uint32_t      SWEEP_COUNT     { 72u };
 
     //!< The allocations of one request that are failed in turn; a request makes no more.
     constexpr uint32_t      REQUEST_COUNT   { 16u };
@@ -671,8 +671,8 @@ TEST( FaultInjectSweepTest, model_whose_thread_cannot_be_created_fails_to_load_a
 /**
  * \brief   Reproduces the defect: each nothrow allocation of a model lifecycle fails in turn, one
  *          per child. The load may fail, but no lifecycle event is lost: the process neither
- *          crashes, nor hangs, nor is ended by the failure policy. A synchronization object
- *          that cannot be allocated ends it with its fatal error.
+ *          crashes, nor hangs, nor is ended by the failure policy. A synchronization object or a
+ *          command of the router connection that cannot be allocated ends it with its fatal error.
  **/
 TEST( FaultInjectSweepTest, every_failed_allocation_of_a_model_lifecycle_is_survived )
 {
@@ -686,7 +686,7 @@ TEST( FaultInjectSweepTest, every_failed_allocation_of_a_model_lifecycle_is_surv
         SCOPED_TRACE( "failed allocation " + std::to_string( index ) + " of " + std::to_string( allocations ) );
         ::testing::GTEST_FLAG( death_test_style ) = "threadsafe";
         EXPECT_EXIT( {
-            areg_sweep::accept_fatal( { areg_sweep::FATAL_MUTEX, areg_sweep::FATAL_SYNC_EVENT } );
+            areg_sweep::accept_fatal( { areg_sweep::FATAL_MUTEX, areg_sweep::FATAL_SYNC_EVENT, areg_sweep::FATAL_REMOTE_CONNECTION } );
             areg_fault::FaultScope faults;
             AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::Allocation, 0, index, 1u ) );
             _lifecycle( );
@@ -699,7 +699,8 @@ TEST( FaultInjectSweepTest, every_failed_allocation_of_a_model_lifecycle_is_surv
  * \brief   Reproduces the defect: an allocation that fails while the deadline guard is created or
  *          armed left a hung thread without a deadline, and the load never returned. Each
  *          allocation of the setup and the load fails in turn, and the load always ends, or a
- *          synchronization object that cannot be allocated ends the process with its fatal error.
+ *          synchronization object or a command of the router connection that cannot be allocated
+ *          ends the process with its fatal error.
  **/
 TEST( FaultInjectSweepTest, failed_allocation_never_leaves_a_hung_thread_without_a_deadline )
 {
@@ -709,7 +710,7 @@ TEST( FaultInjectSweepTest, failed_allocation_never_leaves_a_hung_thread_without
         SCOPED_TRACE( "failed allocation " + std::to_string( index ) );
         ::testing::GTEST_FLAG( death_test_style ) = "threadsafe";
         EXPECT_EXIT( {
-            areg_sweep::accept_fatal( { areg_sweep::FATAL_MUTEX, areg_sweep::FATAL_SYNC_EVENT } );
+            areg_sweep::accept_fatal( { areg_sweep::FATAL_MUTEX, areg_sweep::FATAL_SYNC_EVENT, areg_sweep::FATAL_REMOTE_CONNECTION } );
             _hang_lifecycle( index );
             ::areg_child::pass( );
         }, areg_sweep::survived_or_fatal, "" );
@@ -1518,12 +1519,12 @@ namespace
  *          proxy, the records and the events of the service manager), one per child. A proxy
  *          without its state tables was used, and a service manager request without its data
  *          registered an empty address. Expected: a failed load leaves no thread, and the next
- *          load is served.
+ *          load is served; a proxy without memory ends the process with its out of memory fatal error.
  **/
 TEST( FaultInjectSweepTest, bug_917_every_failed_allocation_of_a_service_model_lifecycle_leaves_the_next_round_served )
 {
     ASSERT_TRUE( _register_service_model( ) );
-    areg_sweep::sweep_in_children( SERVICE_ATTEMPTS, StepResult::Refused, { areg_sweep::FATAL_MUTEX, areg_sweep::FATAL_SYNC_EVENT, areg_sweep::FATAL_CONNECTION_NOTICE }, [] ( uint32_t skip ) { return _service_lifecycle_step( areg_fault::FaultPoint::Allocation, skip ); } );
+    areg_sweep::sweep_in_children( SERVICE_ATTEMPTS, StepResult::Refused, { areg_sweep::FATAL_MUTEX, areg_sweep::FATAL_SYNC_EVENT, areg_sweep::FATAL_CONNECTION_NOTICE, areg_sweep::FATAL_SERVICE_CONSUMER }, [] ( uint32_t skip ) { return _service_lifecycle_step( areg_fault::FaultPoint::Allocation, skip ); } );
 }
 
 namespace

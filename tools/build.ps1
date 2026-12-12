@@ -199,7 +199,7 @@ if (-not $Source) {
     if (Test-Path -LiteralPath 'CMakeLists.txt' -PathType Leaf) {
         $Source = '.'
     } elseif ((Test-Path (Join-Path $Here '..\CMakeLists.txt') -PathType Leaf) -and
-              (Test-Path (Join-Path $Here '..\conf\cmake\setup.cmake') -PathType Leaf)) {
+              (Test-Path (Join-Path $Here '..\conf\cmake\areg-functions.cmake') -PathType Leaf)) {
         $Source = Join-Path $Here '..'
     } else {
         Stop-Build 'no CMakeLists.txt in the current directory; give the project with --source'
@@ -247,8 +247,16 @@ if ($VisualStudio) {
 $Configure += "-DCMAKE_BUILD_TYPE=$CMakeType"
 # A multi-configuration generator builds only the chosen type, so the binaries go to '<build-dir>\bin'.
 if ($MultiConfig) { $Configure += "-DCMAKE_CONFIGURATION_TYPES=$CMakeType" }
-if ($Family) { $Configure += "-DAREG_COMPILER_FAMILY=$Family" }
-if ($Arch -and -not $VisualStudio) { $Configure += "-DAREG_ARCH=$Arch" }
+# Without Visual Studio the family names the compiler, and the developer environment
+# decides the processor it builds for.
+if (-not $VisualStudio) {
+    $Compilers = @{ 'msvc' = @('cl', 'cl'); 'llvm' = @('clang-cl', 'clang-cl'); 'mingw' = @('gcc', 'g++') }
+    if ($Family) { $Configure += @("-DCMAKE_C_COMPILER=$($Compilers[$Family][0])", "-DCMAKE_CXX_COMPILER=$($Compilers[$Family][1])") }
+    $EnvArch = "$env:VSCMD_ARG_TGT_ARCH".ToLowerInvariant()
+    if ($Arch -and $EnvArch -and ($Family -ne 'mingw') -and $ArchNames.ContainsKey($EnvArch) -and ($ArchNames[$EnvArch] -ne $Arch)) {
+        Stop-Build "the developer environment builds for '$($ArchNames[$EnvArch])', not '$Arch'; open the one for '$Arch'"
+    }
+}
 if ($Static) { $Configure += '-DAREG_LIB_TYPE=static' }
 $Configure += $Extra
 

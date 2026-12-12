@@ -3,29 +3,19 @@ set(logger_SRC)
 include("${AREG_FRAMEWORK}/logcollector/app/private/CMakeLists.txt")
 include("${AREG_FRAMEWORK}/logcollector/service/private/CMakeLists.txt")
 
-set(_resourses  "${AREG_FRAMEWORK}/logcollector/resources")
-set(_config     "${AREG_TYPE_BIN_DIR}/config")
-
-if ((${AREG_DEVELOP_ENV} MATCHES "Win32") AND (NOT MINGW))
-    set_source_files_properties("${_resourses}/logcollector.rc" PROPERTIES LANGUAGE RC)
-    list(APPEND logger_SRC "${_resourses}/logcollector.rc")
+set(_resources "${AREG_FRAMEWORK}/logcollector/resources")
+if (WIN32 AND NOT MINGW)
+    list(APPEND logger_SRC "${_resources}/logcollector.rc")
 endif()
 
-# build logcollector executable, links SQLite to save the collected logs in the database
-addExecutableEx(logcollector ${AREG_PACKAGE_NAME} "${logger_SRC}" "${AREG_SQLITE_LIB_REF}")
+addExecutable(logcollector ${logger_SRC} ${AREG_SQLITE_LIB_REF})
+add_executable(areg::logcollector ALIAS logcollector)
 target_compile_options(logcollector PRIVATE "${AREG_OPT_DISABLE_WARN_TOOLS}")
 
-# Copy 'logcollector' service running scripts
-if("${AREG_DEVELOP_ENV}" STREQUAL "Win32" OR CYGWIN OR MINGW)
-    add_custom_command( TARGET logcollector POST_BUILD
-                        COMMAND ${CMAKE_COMMAND} -E copy "${_resourses}/logcollector.service.install.bat"   "${_config}/logcollector.service.install.bat"
-                        COMMAND ${CMAKE_COMMAND} -E copy "${_resourses}/logcollector.service.uninstall.bat" "${_config}/logcollector.service.uninstall.bat"
-                        VERBATIM)
+# The scripts that register the log collector as a system service.
+if (WIN32 OR CYGWIN)
+    aregDeployConfig(logcollector "${_resources}/logcollector.service.install.bat" "${_resources}/logcollector.service.uninstall.bat")
 else()
-    add_custom_command( TARGET logcollector POST_BUILD
-                        COMMAND ${CMAKE_COMMAND} -E copy "${_resourses}/logcollector.service" "${_config}/logcollector.service"
-                        VERBATIM)
+    aregDeployConfig(logcollector "${_resources}/logcollector.service")
 endif()
-
-unset(_resourses)
-unset(_config)
+unset(_resources)

@@ -2,50 +2,17 @@
 include(CMakeFindDependencyMacro)
 
 # ##################################################
-# Set Areg SDK essentials
+# The installed Areg SDK: targets 'areg::areg', 'areg::aregextend',
+# 'areg::areglogger' and the functions of 'areg-functions.cmake'.
 # ##################################################
 
-# Root folder of the SDK
-set(AREG_SDK_ROOT           "${PACKAGE_PREFIX_DIR}")
-# Location of 'areg', 'aregextend' and 'areglogger' header files
-set(AREG_FRAMEWORK          "@PACKAGE_CMAKE_INSTALL_FULL_INCLUDEDIR@")
-# Location of configuration, initialization and other shared files of Areg SDK
-set(AREG_SHARE_DIR          "${PACKAGE_PREFIX_DIR}/share/@AREG_PACKAGE_NAME@")
-# Location of initialization file to copy as a template in the processes
-set(AREG_SHARE_INIT         "${AREG_SHARE_DIR}/areg.init")
-# Location of cmake configuration directory
-set(AREG_CMAKE_CONFIG_DIR   "${AREG_SHARE_DIR}/conf/cmake")
-# Location of Areg SDK tools.
-set(AREG_SDK_TOOLS          "${PACKAGE_PREFIX_DIR}/tools/@AREG_PACKAGE_NAME@")
-# Location of the Areg SDK code generator
-set(AREG_TOOL_CODEGEN       "${AREG_SDK_TOOLS}/codegen.jar")
-# Full path to 'areg.cmake' to include in projects
-set(AREG_CMAKE              "${AREG_SHARE_DIR}/areg.cmake")
-
-# The library type of 'areg'. Static or dynamic
-set(AREG_LIB_TYPE             @AREG_LIB_TYPE@)
-# The library type of 'areglogger'. Static or dynamic.
-set(AREG_LOGGER_LIB_TYPE      @AREG_LOGGER_LIB_TYPE@)
-
-# set platform specific variables.
-set(AREG_OS             @AREG_OS@)
-set(AREG_DEVELOP_ENV    @AREG_DEVELOP_ENV@)
-set(AREG_BITNESS        @AREG_BITNESS@)
-set(AREG_ARCH      @AREG_ARCH@)
-
-# target platforms
-set(AREG_PLATFORM_LINUX     @AREG_PLATFORM_LINUX@)
-set(AREG_PLATFORM_MACOS     @AREG_PLATFORM_MACOS@)
-set(AREG_PLATFORM_WINDOWS   @AREG_PLATFORM_WINDOWS@)
-set(AREG_PLATFORM_POSIX     @AREG_PLATFORM_POSIX@)
-
 # The switches the libraries were built with. The targets pass them to every target linking them.
-set(AREG_LOGGING        @AREG_LOGGING@)
-set(AREG_SYSTEM_SQLITE  @AREG_SYSTEM_SQLITE@)
-set(AREG_CXX_STANDARD   @AREG_CXX_STANDARD@)
+set(AREG_LIB_TYPE           @AREG_LIB_TYPE@)
+set(AREG_LOGGER_LIB_TYPE    @AREG_LOGGER_LIB_TYPE@)
+set(AREG_LOGGING            @AREG_LOGGING@)
 
 # The system SQLite3 package, which 'aregextend' links
-if (@USE_SQLITE_PACKAGE@)
+if (@AREG_SQLITE_FOUND@)
     find_dependency(SQLite3)
 endif()
 
@@ -103,6 +70,10 @@ if (AREG_MSVC_RUNTIME)
     unset(_areg_map)
 endif()
 
-# initialize SQLite3 library reference and type
-set(AREG_SQLITE_LIB_REF @AREG_SQLITE_LIB_REF@)
-set(AREG_SQLITE_LIB     @AREG_SQLITE_LIB@)
+# Where the SDK files are, for the functions a project uses.
+set_property(GLOBAL PROPERTY AREG_SDK_ROOT        "${PACKAGE_PREFIX_DIR}")
+set_property(GLOBAL PROPERTY AREG_SDK_HEADERS     "@PACKAGE_CMAKE_INSTALL_INCLUDEDIR@")
+set_property(GLOBAL PROPERTY AREG_SDK_AGENT_DIR   "${PACKAGE_PREFIX_DIR}/share/@AREG_PACKAGE_NAME@/sdk")
+set_property(GLOBAL PROPERTY AREG_SDK_CODEGEN     "${PACKAGE_PREFIX_DIR}/tools/@AREG_PACKAGE_NAME@/codegen.jar")
+set_property(GLOBAL PROPERTY AREG_SDK_CONFIG_FILE "${CMAKE_CURRENT_LIST_DIR}/areg.init")
+include("${CMAKE_CURRENT_LIST_DIR}/areg-functions.cmake")

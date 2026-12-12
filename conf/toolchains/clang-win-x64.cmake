@@ -18,8 +18,6 @@ endif()
 set(CMAKE_C_COMPILER   clang-cl)
 set(CMAKE_CXX_COMPILER clang-cl)
 
-# Tell areg-sdk to apply its LLVM/Clang compiler settings
-set(AREG_COMPILER_FAMILY "llvm")
 
 # Visual Studio generator: select 64-bit platform and ClangCL toolset. With Ninja the developer prompt selects it.
 if ("${CMAKE_GENERATOR}" MATCHES "^Visual Studio")

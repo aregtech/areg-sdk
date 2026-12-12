@@ -25,16 +25,10 @@ The Multitarget Router enables inter-process and networked communication between
 
 ### Run mtrouter in 10 Seconds
 
-**Linux:**
+**Linux and macOS:**
 ```bash
 cd areg-sdk
-./build/bin/mtrouter.elf --console
-```
-
-**macOS:**
-```bash
-cd areg-sdk
-./build/bin/mtrouter.mac --console
+./build/bin/mtrouter --console
 ```
 
 **Windows:**
@@ -147,14 +141,9 @@ After building Areg SDK, `mtrouter` is available in the build output directory.
 
 **Default build paths:**
 
-**Linux:**
+**Linux and macOS:**
 ```bash
-./build/bin/mtrouter.elf
-```
-
-**macOS:**
-```bash
-./build/bin/mtrouter.mac
+./build/bin/mtrouter
 ```
 
 **Windows:**
@@ -186,14 +175,14 @@ On Windows, build and install the Release and the Debug configuration, as shown 
 **Default installation locations:**
 
 **Linux:**
-- Executables: `/usr/local/tools/areg/mtrouter.elf`
+- Executables: `/usr/local/tools/areg/mtrouter`
 - Libraries: `/usr/local/lib/libareg.so`
 - Headers: `/usr/local/include/areg/`
 - Config: `/usr/local/share/areg/areg.init`
 - Service files: `/usr/local/share/areg/service/`
 
 **macOS:**
-- Executables: `/usr/local/tools/areg/mtrouter.mac`
+- Executables: `/usr/local/tools/areg/mtrouter`
 - Libraries: `/usr/local/lib/libareg.dylib`
 - Headers: `/usr/local/include/areg/`
 - Config: `/usr/local/share/areg/areg.init`
@@ -249,7 +238,7 @@ cmake --install ./build --prefix /opt/areg
 
 **Linux/macOS:**
 ```bash
-./build/bin/mtrouter.elf --console
+./build/bin/mtrouter --console
 ```
 
 **Windows:**
@@ -349,7 +338,7 @@ Type '-q' or '--quit' to quit the application ...:
 **Load custom configuration file:**
 
 ```bash
-./mtrouter.elf --console --load="./config/custom.init"
+./mtrouter --console --load="./config/custom.init"
 ```
 
 <div align="right"><kbd><a href="#table-of-contents">↑ Back to top ↑</a></kbd></div>
@@ -376,7 +365,7 @@ ls -l /usr/local/share/areg/service/mtrouter.service
 
 ```bash
 # Copy executable
-sudo cp ./build/bin/mtrouter.elf /usr/local/bin/mtrouter
+sudo cp ./build/bin/mtrouter /usr/local/bin/mtrouter
 
 # Copy library (if shared build)
 sudo cp ./build/bin/libareg.so /usr/lib/libareg.so
@@ -521,18 +510,18 @@ ls -l /usr/local/share/areg/service/tech.areg.mtrouter.plist
 
 ```bash
 # Copy executable
-sudo cp ./build/bin/mtrouter.mac /usr/local/bin/
+sudo cp ./build/bin/mtrouter /usr/local/bin/
 
 # Copy library (if shared build)
 sudo cp ./build/bin/libareg.dylib /usr/local/lib/
 
 # Make executable
-sudo chmod +x /usr/local/bin/mtrouter.mac
+sudo chmod +x /usr/local/bin/mtrouter
 ```
 
 **Verify:**
 ```bash
-/usr/local/bin/mtrouter.mac --help
+/usr/local/bin/mtrouter --help
 ```
 
 #### Step 2: Install Service File
@@ -1170,10 +1159,10 @@ cat areg.init | grep router
 
 ```bash
 # Make executable
-chmod +x mtrouter.elf
+chmod +x mtrouter
 
 # Check file permissions
-ls -l mtrouter.elf
+ls -l mtrouter
 ```
 
 ---

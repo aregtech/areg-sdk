@@ -90,7 +90,7 @@ cannot be scripted.
 2. Run it with the modes, the count and a CSV file:
 
    ```bash
-   ./31_loclatency.elf -t=cross -m=all -c=100000 -w=10000 -r=3 -o=/home/me/loc.csv -l=baseline
+   ./31_loclatency -t=cross -m=all -c=100000 -w=10000 -r=3 -o=/home/me/loc.csv -l=baseline
    ```
 
 3. Read the table it prints (see [Reading the result table](#reading-the-result-table)). The exit

@@ -22,8 +22,6 @@ set(CMAKE_CXX_COMPILER clang++)
 set(CMAKE_C_COMPILER_TARGET   aarch64-linux-gnu)
 set(CMAKE_CXX_COMPILER_TARGET aarch64-linux-gnu)
 
-# Tell areg-sdk to apply its LLVM/Clang compiler settings
-set(AREG_COMPILER_FAMILY "llvm")
 
 # Restrict search paths to the target sysroot (set CMAKE_SYSROOT to override /usr)
 set(CMAKE_FIND_ROOT_PATH              /usr)

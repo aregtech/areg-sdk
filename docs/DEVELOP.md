@@ -74,8 +74,8 @@ To hold several build types in one Visual Studio, Xcode or Ninja Multi-Config tr
 `-DCMAKE_CONFIGURATION_TYPES="Debug;Release"`. Each type then writes `build/<type>/bin` and
 `build/<type>/lib`, for example `build/debug/bin`.
 
-`-DAREG_OUTPUT_DIR=<dir>` moves only `bin/` and `lib/` to `<dir>`; a relative path is relative to
-the build directory. `generate/` stays in the build directory.
+`-DCMAKE_RUNTIME_OUTPUT_DIRECTORY=<dir>` and `-DCMAKE_ARCHIVE_OUTPUT_DIRECTORY=<dir>` move the
+binaries and the static libraries elsewhere. `generate/` stays in the build directory.
 
 ### Several Builds Side by Side
 
@@ -84,10 +84,10 @@ Keep every build in its own directory under `product/build/`, named
 at once with `product/`, and each one is restored by configuring and building it again:
 
 ```bash
-cmake -B product/build/linux-gnu-x86-64-release  -DAREG_COMPILER_FAMILY=gnu  -DCMAKE_BUILD_TYPE=Release
-cmake -B product/build/linux-llvm-x86-64-release -DAREG_COMPILER_FAMILY=llvm -DCMAKE_BUILD_TYPE=Release
-cmake -B product/build/linux-gnu-x86-32-debug    -DAREG_COMPILER_FAMILY=gnu  -DCMAKE_BUILD_TYPE=Debug -DAREG_ARCH=x86
-cmake -B product/build/linux-gnu-x86-64-release-static -DAREG_COMPILER_FAMILY=gnu -DAREG_LIB_TYPE=static
+cmake -B product/build/linux-gnu-x86-64-release  -DCMAKE_CXX_COMPILER=g++ -DCMAKE_C_COMPILER=gcc  -DCMAKE_BUILD_TYPE=Release
+cmake -B product/build/linux-llvm-x86-64-release -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=clang -DCMAKE_BUILD_TYPE=Release
+cmake -B product/build/linux-gnu-x86-32-debug    -DCMAKE_TOOLCHAIN_FILE=conf/toolchains/gnu-linux-x86.cmake -DCMAKE_BUILD_TYPE=Debug
+cmake -B product/build/linux-gnu-x86-64-release-static -DCMAKE_CXX_COMPILER=g++ -DCMAKE_C_COMPILER=gcc -DAREG_LIB_TYPE=static
 cmake --build product/build/linux-llvm-x86-64-release -j
 ```
 
@@ -96,9 +96,9 @@ example `sh tools/build.sh -c llvm -t debug` for `product/build/linux-llvm-x86-6
 the options.
 
 A binary built by one compiler can be run against a router built by another, for example
-`product/build/linux-llvm-x86-64-release/bin/mtrouter.elf` with the applications of
-`product/build/linux-gnu-x86-64-release/bin/`. Never point two builds at the same `AREG_OUTPUT_DIR`: libraries
-of the same name replace each other.
+`product/build/linux-llvm-x86-64-release/bin/mtrouter` with the applications of
+`product/build/linux-gnu-x86-64-release/bin/`. Never point two builds at the same output directory:
+libraries of the same name replace each other.
 
 On Windows the Visual Studio generator and Ninja behave the same way, one build type per directory:
 

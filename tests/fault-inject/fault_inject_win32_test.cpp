@@ -756,21 +756,14 @@ TEST( FaultInjectWin32Test, buffer_sizes_fall_back_when_the_socket_option_cannot
 
 namespace
 {
-    void socket_alive_is_false_when_the_poll_fails_and_with_unread_data_depends_on_the_peek( )
+    void socket_alive_with_unread_data_is_false_after_a_reset( )
     {
         LoopPair pair;
         AREG_CHILD_CHECK( pair.open( ) );
         areg_fault::FaultScope faults;
-        AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::Poll, WSAENOBUFS ) );
-        AREG_CHILD_CHECK( areg::is_socket_alive( pair.client ) == false );
-        AREG_CHILD_CHECK( areg_fault::failed( areg_fault::FaultPoint::Poll ) == 1u && NOT_REPLACED );
-        AREG_CHILD_CHECK( areg::is_socket_alive( pair.client ) );
-
         const uint8_t data[1]{ 1u };
         AREG_CHILD_CHECK( areg::send_data( pair.server, data, 1u ) == 1 );
         AREG_CHILD_CHECK( wait_readable( pair.client ) );
-        AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::SocketRecv, WSAEWOULDBLOCK ) );
-        AREG_CHILD_CHECK( areg::is_socket_alive( pair.client ) );
         AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::SocketRecv, WSAECONNRESET ) );
         AREG_CHILD_CHECK( areg::is_socket_alive( pair.client ) == false );
         AREG_CHILD_CHECK( areg_fault::failed( areg_fault::FaultPoint::SocketRecv ) == 1u && NOT_REPLACED );
@@ -779,9 +772,50 @@ namespace
     }
 }
 
-TEST( FaultInjectWin32Test, socket_alive_is_false_when_the_poll_fails_and_with_unread_data_depends_on_the_peek )
+TEST( FaultInjectWin32Test, socket_alive_with_unread_data_is_false_after_a_reset )
 {
-    AREG_EXPECT_IN_CHILD( socket_alive_is_false_when_the_poll_fails_and_with_unread_data_depends_on_the_peek( ) );
+    AREG_EXPECT_IN_CHILD( socket_alive_with_unread_data_is_false_after_a_reset( ) );
+}
+
+namespace
+{
+    void socket_alive_is_false_when_the_poll_fails( )
+    {
+        LoopPair pair;
+        AREG_CHILD_CHECK( pair.open( ) );
+        areg_fault::FaultScope faults;
+        AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::Poll, WSAENOBUFS ) );
+        AREG_CHILD_CHECK( areg::is_socket_alive( pair.client ) == false );
+        AREG_CHILD_CHECK( areg_fault::failed( areg_fault::FaultPoint::Poll ) == 1u && NOT_REPLACED );
+        AREG_CHILD_CHECK( areg::is_socket_alive( pair.client ) );
+    }
+
+    void socket_alive_with_unread_data_is_true_when_the_peek_would_block( )
+    {
+        LoopPair pair;
+        AREG_CHILD_CHECK( pair.open( ) );
+        const uint8_t data[1]{ 1u };
+        AREG_CHILD_CHECK( areg::send_data( pair.server, data, 1u ) == 1 );
+        AREG_CHILD_CHECK( wait_readable( pair.client ) );
+        areg_fault::FaultScope faults;
+        AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::SocketRecv, WSAEWOULDBLOCK ) );
+        AREG_CHILD_CHECK( areg::is_socket_alive( pair.client ) );
+        AREG_CHILD_CHECK( areg_fault::failed( areg_fault::FaultPoint::SocketRecv ) == 1u && NOT_REPLACED );
+    }
+}
+
+// Fits the code, not a contract: the documentation of is_socket_alive() does not say what a check
+// that cannot read the state of the socket returns. Keep it; it covers the failed poll.
+TEST( FaultInjectWin32Test, socket_alive_is_false_when_the_poll_fails )
+{
+    AREG_EXPECT_IN_CHILD( socket_alive_is_false_when_the_poll_fails( ) );
+}
+
+// Fits the code, not a contract: the documentation of is_socket_alive() does not say what a check
+// whose peek would block returns while data waits. Keep it; it covers that branch of the peek.
+TEST( FaultInjectWin32Test, socket_alive_with_unread_data_is_true_when_the_peek_would_block )
+{
+    AREG_EXPECT_IN_CHILD( socket_alive_with_unread_data_is_true_when_the_peek_would_block( ) );
 }
 
 namespace

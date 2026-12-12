@@ -46,7 +46,7 @@ PATTERN = re.compile(r'`([A-Za-z0-9_./-]+\.(?:' + EXTENSIONS + r')|[A-Za-z0-9_./
 # a path into the SDK and is resolved from the repository root.
 TOP_LEVEL = {'framework', 'examples', 'docs', 'tools', 'conf', 'tests', 'thirdparty',
              'AGENTS.md', 'CODEBASE.md', 'README.md', 'CONTRIBUTING.md',
-             'CMakeLists.txt', 'areg.cmake'}
+             'CMakeLists.txt'}
 
 
 # examples/ is optional: it is not installed with the SDK and a clone may not

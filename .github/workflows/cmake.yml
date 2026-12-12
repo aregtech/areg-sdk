@@ -71,7 +71,6 @@ jobs:
   # '*-nolog' builds and installs with AREG_LOGGING=OFF; '*-nolog-test' also runs the tests.
   # 'noexc: ON' ('*-noexcept-*') compiles the framework without exceptions and RTTI.
   # 'btype' replaces BUILD_TYPE: MinSizeRel and RelWithDebInfo.
-  # 'select: compiler' configures with CMAKE_CXX_COMPILER instead of AREG_COMPILER_FAMILY.
   # 'java: 17' runs the code generator on Java 17, its minimum; other legs use the image default.
   build-tests:
     name: ${{matrix.config.name}}
@@ -158,15 +157,27 @@ jobs:
           echo "PY=${PY}" >> "${GITHUB_ENV}"
           echo "example driver interpreter: ${PY} ($("${PY}" --version 2>&1))"
 
-      - name: Configure CMake by selecting compiler family
-        if: matrix.config.select != 'compiler' && matrix.config.family != 'cygwin'
+      # Visual Studio builds with MSVC by default and with clang-cl through its ClangCL toolset.
+      # Every other leg names its compilers.
+      - name: Select the compiler
+        shell: bash
+        run: |
+          case "${{matrix.config.cxx}}" in
+            cl)       ARGS="" ;;
+            clang-cl) ARGS="-T ClangCL" ;;
+            *)        ARGS="-DCMAKE_C_COMPILER=${{matrix.config.cc}} -DCMAKE_CXX_COMPILER=${{matrix.config.cxx}}" ;;
+          esac
+          echo "COMPILER_ARGS=${ARGS}" >> "${GITHUB_ENV}"
+
+      - name: Configure CMake
+        if: matrix.config.family != 'cygwin'
         working-directory: ${{github.workspace}}
         timeout-minutes: 15
         run: |
-          cmake -B ${{env.CACHE_DEST}} -DAREG_COMPILER_FAMILY=${{matrix.config.family}} -DCMAKE_BUILD_TYPE=${{matrix.config.btype || env.BUILD_TYPE}} -DAREG_LIB_TYPE=${{matrix.config.lib}} -DAREG_LOGGING:BOOL=${{matrix.config.logs}} -DAREG_EXAMPLES:BOOL=${{matrix.config.test}} -DAREG_TESTS:BOOL=${{matrix.config.test}} -DAREG_NO_EXCEPTIONS:BOOL=${{matrix.config.noexc || 'OFF'}} -DAREG_INSTALL:BOOL=ON -DCMAKE_INSTALL_PREFIX:PATH="${{env.INSTALL_DEST}}"
+          cmake -B ${{env.CACHE_DEST}} ${{env.COMPILER_ARGS}} -DCMAKE_BUILD_TYPE=${{matrix.config.btype || env.BUILD_TYPE}} -DAREG_LIB_TYPE=${{matrix.config.lib}} -DAREG_LOGGING:BOOL=${{matrix.config.logs}} -DAREG_EXAMPLES:BOOL=${{matrix.config.test}} -DAREG_TESTS:BOOL=${{matrix.config.test}} -DAREG_NO_EXCEPTIONS:BOOL=${{matrix.config.noexc || 'OFF'}} -DAREG_INSTALL:BOOL=ON -DCMAKE_INSTALL_PREFIX:PATH="${{env.INSTALL_DEST}}"
 
-      - name: Configure CMake by selecting compiler family, watched (cygwin)
-        if: matrix.config.select != 'compiler' && matrix.config.family == 'cygwin'
+      - name: Configure CMake, watched (cygwin)
+        if: matrix.config.family == 'cygwin'
         working-directory: ${{github.workspace}}
         shell: pwsh
         timeout-minutes: 15
@@ -176,17 +187,10 @@ jobs:
           New-Item -ItemType Directory -Force product | Out-Null
           Remove-Item -Force -ErrorAction SilentlyContinue product/configure.done
           Start-Process -NoNewWindow -FilePath C:\cygwin\bin\bash.exe -ArgumentList 'tools/intern/hang-watchdog.sh product/configure.done 300 cmake java cygpath'
-          cmake -B ${{env.CACHE_DEST}} -DAREG_COMPILER_FAMILY=${{matrix.config.family}} -DCMAKE_BUILD_TYPE=${{matrix.config.btype || env.BUILD_TYPE}} -DAREG_LIB_TYPE=${{matrix.config.lib}} -DAREG_LOGGING:BOOL=${{matrix.config.logs}} -DAREG_EXAMPLES:BOOL=${{matrix.config.test}} -DAREG_TESTS:BOOL=${{matrix.config.test}} -DAREG_NO_EXCEPTIONS:BOOL=${{matrix.config.noexc || 'OFF'}} -DAREG_INSTALL:BOOL=ON -DCMAKE_INSTALL_PREFIX:PATH="${{env.INSTALL_DEST}}"
+          cmake -B ${{env.CACHE_DEST}} ${{env.COMPILER_ARGS}} -DCMAKE_BUILD_TYPE=${{matrix.config.btype || env.BUILD_TYPE}} -DAREG_LIB_TYPE=${{matrix.config.lib}} -DAREG_LOGGING:BOOL=${{matrix.config.logs}} -DAREG_EXAMPLES:BOOL=${{matrix.config.test}} -DAREG_TESTS:BOOL=${{matrix.config.test}} -DAREG_NO_EXCEPTIONS:BOOL=${{matrix.config.noexc || 'OFF'}} -DAREG_INSTALL:BOOL=ON -DCMAKE_INSTALL_PREFIX:PATH="${{env.INSTALL_DEST}}"
           $rc = $LASTEXITCODE
           New-Item -ItemType File -Force product/configure.done | Out-Null
           exit $rc
-
-      - name: Configure CMake by selecting compiler name
-        if: matrix.config.select == 'compiler'
-        working-directory: ${{github.workspace}}
-        timeout-minutes: 15
-        run: |
-          cmake -B ${{env.CACHE_DEST}} -DCMAKE_CXX_COMPILER=${{matrix.config.cxx}} -DCMAKE_BUILD_TYPE=${{matrix.config.btype || env.BUILD_TYPE}} -DAREG_LIB_TYPE=${{matrix.config.lib}} -DAREG_LOGGING:BOOL=${{matrix.config.logs}} -DAREG_EXAMPLES:BOOL=${{matrix.config.test}} -DAREG_TESTS:BOOL=${{matrix.config.test}} -DAREG_NO_EXCEPTIONS:BOOL=${{matrix.config.noexc || 'OFF'}} -DAREG_INSTALL:BOOL=ON -DCMAKE_INSTALL_PREFIX:PATH="${{env.INSTALL_DEST}}"
 
       - name: Check that a clang-cl leg is compiled by clang-cl
         if: matrix.config.cxx == 'clang-cl'

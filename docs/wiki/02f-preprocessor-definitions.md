@@ -76,7 +76,7 @@ These define groups are mutually exclusive (only one can be set):
 - Building on Cygwin (Windows POSIX environment)
 **CMake example:**
 ```bash
-cmake -B ./build -DAREG_COMPILER_FAMILY=gnu
+cmake -B ./build -DCMAKE_CXX_COMPILER=g++ -DCMAKE_C_COMPILER=gcc
 ```
 **Compilers:**
 - GCC (`g++`)
@@ -99,7 +99,7 @@ cmake -B ./build -DAREG_COMPILER_FAMILY=gnu
 - Building with Clang for Windows (`clang-cl`)
 **CMake example:**
 ```bash
-cmake -B ./build -DAREG_COMPILER_FAMILY=msvc
+cmake -B ./build -DCMAKE_CXX_COMPILER=cl -DCMAKE_C_COMPILER=cl
 ```
 **Visual Studio:** Automatically set when building with Visual Studio.  
 **Compilers:**
@@ -124,7 +124,7 @@ cmake -B ./build -DAREG_COMPILER_FAMILY=msvc
 - Analyzing issues
 **CMake example:**
 ```bash
-cmake -B ./build -DAREG_BUILD_TYPE=Debug
+cmake -B ./build -DCMAKE_BUILD_TYPE=Debug
 # or
 cmake -B ./build -DCMAKE_BUILD_TYPE=Debug
 ```
@@ -152,7 +152,7 @@ cmake -B ./build -DCMAKE_BUILD_TYPE=Debug
 - Final binary distribution
 **CMake example:**
 ```bash
-cmake -B ./build -DAREG_BUILD_TYPE=Release
+cmake -B ./build -DCMAKE_BUILD_TYPE=Release
 # or
 cmake -B ./build -DCMAKE_BUILD_TYPE=Release
 ```
@@ -447,7 +447,7 @@ Edit `msvc_setup.props`:
 
 **CMake example:**
 ```bash
-cmake -B ./build -DAREG_ARCH=x86
+cmake -B ./build -DCMAKE_TOOLCHAIN_FILE=./conf/toolchains/gnu-linux-x86.cmake
 ```
 
 **Visual Studio:** Select **Win32** platform.
@@ -468,7 +468,7 @@ cmake -B ./build -DAREG_ARCH=x86
 
 **CMake example:**
 ```bash
-cmake -B ./build -DAREG_ARCH=x64
+cmake -B ./build -DCMAKE_TOOLCHAIN_FILE=./conf/toolchains/gnu-linux-x64.cmake
 ```
 
 **Visual Studio:** Select **x64** platform.
@@ -541,7 +541,7 @@ target_link_libraries(myapp PRIVATE areg::areg)
 **CMake:**
 ```bash
 cmake -B ./build \
-  -DAREG_BUILD_TYPE=Release \
+  -DCMAKE_BUILD_TYPE=Release \
   -DAREG_LOGGING=OFF \
   -DAREG_LIB_TYPE=shared
 ```
@@ -561,7 +561,7 @@ cmake -B ./build \
 
 **CMakeLists.txt:**
 ```cmake
-cmake_minimum_required(VERSION 3.20)
+cmake_minimum_required(VERSION 3.25)
 project(myapp)
 
 # Platform-specific handling
@@ -615,7 +615,7 @@ cmake -B ./build -DAREG_LIB_TYPE=static
 - [Visual Studio Integration](./02c-msvc-integrate.md) - MSVC setup
 
 **Configuration Files:**
-- [user.cmake](../../conf/cmake/user.cmake) - CMake configuration
+- [options.cmake](../../conf/cmake/options.cmake) - CMake options
 - [msvc_setup.props](../../msvc_setup.props) - Visual Studio properties
 
 **Build Guides:**

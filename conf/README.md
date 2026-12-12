@@ -56,20 +56,25 @@ cmake -B ./build \
 
 ## CMake
 
-The [./cmake](./cmake/) directory contains project-wide and developer-specific settings for building with CMake.
+The [./cmake](./cmake/) directory contains the CMake scripts of Areg. The files named `areg-*.cmake` are
+installed with the package and loaded by every project that uses Areg; the other files build Areg itself
+and are never installed.
 
 | File | Purpose |
 |------|---------|
-| `setup.cmake` | Main setup and initialization |
-| `user.cmake` | User-configurable build options |
-| `common.cmake` | Common settings across all platforms |
-| `functions.cmake` | CMake utility functions and macros |
+| `options.cmake` | The `AREG_*` options, each with its default |
+| `build.cmake` | Areg's own build settings: paths, output folders, compiler flags |
+| `helpers.cmake` | Internal helpers of the build |
 | `gnu.cmake` | GCC compiler settings |
 | `clang.cmake` | Clang/Apple Clang compiler settings |
 | `msvc.cmake` | Microsoft Visual C++ settings |
+| `areg-functions.cmake` | The public functions (`addExecutable`, `addServiceInterface`, `aregDeployConfig`, ...), installed with the package |
+| `areg-deploy.cmake` | The post-build step that copies the shared libraries and `config/` beside an executable |
 | `install.cmake` | Installation and packaging rules |
 
-Direct modifications to files within this directory are generally unnecessary. Instead, use the options in [user.cmake](./cmake/user.cmake) to customize the build configuration.
+Areg's own settings apply to Areg's targets only and never reach a project that includes it.
+Configure the build with the options in [options.cmake](./cmake/options.cmake) and with the standard
+CMake variables (`CMAKE_BUILD_TYPE`, `CMAKE_CXX_COMPILER`, `CMAKE_TOOLCHAIN_FILE`, ...).
 
 ---
 
@@ -136,10 +141,9 @@ The `example/` subdirectory contains:
 - `CMakeLists.txt` - Example CMake project using Areg SDK
 - `example.cpp` - Sample application source code
 - `README.md` - Example project documentation
-- `toolchains/` - Copies of the toolchain files from `conf/toolchains/`, adapted for use from the example project root
 
-See [conf/toolchains/](../toolchains/) for the full list of toolchain files and their descriptions.
-These copies differ only in the usage path shown in comments (`./toolchains/` vs `./conf/toolchains/`).
+The toolchain files of [conf/toolchains/](./toolchains/) are installed with the package in
+`share/areg/toolchains`, so a project built against an installed Areg can use them for cross-compilation.
 
 ---
 

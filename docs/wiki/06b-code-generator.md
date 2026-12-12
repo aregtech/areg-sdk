@@ -130,7 +130,7 @@ Displays all available command-line options and usage information.
 
 ### Automated Integration with CMake
 
-Areg SDK provides CMake functions in [functions.cmake](./../../conf/cmake/functions.cmake) to seamlessly integrate code generation into the build process:
+Areg SDK provides CMake functions in [areg-functions.cmake](./../../conf/cmake/areg-functions.cmake) that run the code generator as part of the build. `find_package(areg)` or `FetchContent_MakeAvailable(areg)` makes them available:
 
 #### `addServiceInterface`
 
@@ -215,8 +215,7 @@ Define `services/HelloService.siml` following the [Service Interface structure](
 In your `CMakeLists.txt`:
 
 ```cmake
-# Include Areg SDK
-include(<areg-sdk-path>/areg.cmake)
+# Areg SDK: find_package(areg) or FetchContent_MakeAvailable(areg) before this line
 
 # Generate service interface code and create static library
 addServiceInterface(HelloServiceLib ./services/HelloService.siml)

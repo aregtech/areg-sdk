@@ -46,7 +46,7 @@ def tool_suffix():
     system = platform.system()
     if system == "Windows" or system.startswith("CYGWIN") or system.startswith("MINGW"):
         return ".exe"
-    return ".mac" if system == "Darwin" else ".elf"
+    return ""
 
 
 def read_cache(build_dir):

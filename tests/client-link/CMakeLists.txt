@@ -11,7 +11,7 @@
 
 set(AREG_CLIENT_LINK_PROJECT "areg-client-link-test")
 
-addExecutableEx(${AREG_CLIENT_LINK_PROJECT} ""
+addExecutable(${AREG_CLIENT_LINK_PROJECT}
     "${AREG_TESTS_DIR}/client-link/client_link_test.cpp"
     "")
 

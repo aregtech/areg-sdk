@@ -27,7 +27,7 @@ and is not installed: it is not for use by a project.
 ### Do I need Python?
 
 **No.** Generating, building and running an Areg application needs a C++17 compiler,
-CMake 3.20+ and a Java 17+ runtime -- nothing else. Every tool in `tools/agent/` is
+CMake 3.25+ and a Java 17+ runtime -- nothing else. Every tool in `tools/agent/` is
 Python, and every one of them is optional.
 
 The two places a developer might reach for Python have a Python-free equivalent:
@@ -307,7 +307,7 @@ addExecutable(
 
 The executable automatically links against Areg and the generated service code.
 
-📌 **Reference:** See `conf/cmake/functions.cmake` for full details on `addServiceInterface()` and related functions.
+📌 **Reference:** See `conf/cmake/areg-functions.cmake` for full details on `addServiceInterface()` and related functions.
 
 ---
 
@@ -477,7 +477,7 @@ clang++ -print-file-name=libclang_rt.asan-x86_64.so   # for --compiler llvm
 If a command echoes the bare file name, the runtime package is missing — install it
 from the table above.
 
-**2. CMake 3.20+ (required)** — the same version the SDK already needs. No extra
+**2. CMake 3.25+ (required)** — the same version the SDK already needs. No extra
 build dependency is introduced by the script.
 
 **3. Profilers (optional, only for the `perf` / `heaptrack` / `callgrind` modes).**

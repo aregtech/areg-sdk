@@ -72,7 +72,6 @@ StubBase::StubBase( Component & masterComp, const areg::InterfaceData & siData )
     , mComponent            (masterComp)
     , mInterface            (siData)
     , mAddress              (siData, masterComp.address().role_name(), masterComp.address().thread_address().name())
-    , mConnectionStatus     ( areg::ServiceConnectionState::Disconnected )
     , mIsStarted            ( false )
     , mListeners            ( areg::listener_slot_count(siData) )
     , mCurrSlot             ( INVALID_SLOT )
@@ -855,29 +854,6 @@ void StubBase::process_connect_event( const ProxyAddress & proxyAddress, areg::S
 bool StubBase::can_process_requests( ) const
 {
     return mIsStarted;
-}
-
-void StubBase::process_registered_event(const StubAddress & stubTarget, areg::ServiceConnectionState status )
-{
-    if ( areg::is_service_connected( status) )
-    {
-        ASSERT( stubTarget.is_valid() );
-        MapProviderResource & providers{ map_providers() };
-        Lock lock(providers.lockable());
-        const bool registered{ providers.find_resource_object(static_cast<uint32_t>(mAddress)) == this };
-        if (registered)
-        {
-            static_cast<void>(providers.unregister_resource_object(static_cast<uint32_t>(mAddress)));
-        }
-
-        mAddress = stubTarget;
-        if (registered)
-        {
-            providers.register_resource_object(static_cast<uint32_t>(mAddress), this);
-        }
-    }
-
-    mConnectionStatus = status;
 }
 
 const Version & StubBase::impl_version() const noexcept

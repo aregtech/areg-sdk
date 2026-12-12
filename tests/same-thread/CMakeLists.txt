@@ -10,7 +10,7 @@
 
 set(AREG_SAME_THREAD_PROJECT "areg-same-thread-test")
 
-addExecutableEx(${AREG_SAME_THREAD_PROJECT} ""
+addExecutable(${AREG_SAME_THREAD_PROJECT}
     "${AREG_TESTS_DIR}/same-thread/same_thread_test.cpp"
     "02_generated")
 

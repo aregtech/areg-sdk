@@ -3,12 +3,9 @@
 # Copyright 2022-2026 Aregtech (Artak Avetyan)
 # ###########################################################################
 
-message(STATUS "Areg: >>> Preparing settings for CLang compiler under \'${AREG_OS}\' platform, WIN32 = \'${WIN32}\'")
+message(STATUS "Areg: >>> Preparing settings for CLang compiler under \'${CMAKE_SYSTEM_NAME}\' platform, WIN32 = \'${WIN32}\'")
 
-if (AREG_PLATFORM_WINDOWS)
-
-    # AREG_ARCH holds the name of the system, like AMD64.
-    aregGetProcessor("${AREG_ARCH}" _areg_cpu _areg_cpu_bitness _areg_cpu_found)
+if (WIN32)
 
     get_property(_areg_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
     if (_areg_multi_config)
@@ -34,12 +31,10 @@ if (AREG_PLATFORM_WINDOWS)
             $<$<CONFIG:Debug>:-RTC1>
         )
         if (NOT CMAKE_CROSSCOMPILING)
-            if ("${_areg_cpu}" STREQUAL "${_proc_x86}" OR "${_areg_cpu}" STREQUAL "${_proc_x64}")
-                # Portable SSE4.2 baseline, keeps hardware CRC32C (MathDefs.hpp).
-                aregCheckSse42(AREG_SSE42_HW)
-                if (AREG_SSE42_HW)
-                    list(APPEND AREG_COMPILER_OPTIONS $<$<NOT:$<CONFIG:Debug>>:-msse4.2>)
-                endif()
+            # Portable SSE4.2 baseline, keeps hardware CRC32C (MathDefs.hpp).
+            aregCheckSse42(AREG_SSE42_HW)
+            if (AREG_SSE42_HW)
+                list(APPEND AREG_COMPILER_OPTIONS $<$<NOT:$<CONFIG:Debug>>:-msse4.2>)
             endif()
         endif()
         set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
@@ -55,12 +50,10 @@ if (AREG_PLATFORM_WINDOWS)
         if (AREG_BUILD_OPTIMIZED)
             list(APPEND AREG_COMPILER_OPTIONS ${_areg_cl_opt} -Gy -Gw)
             if (NOT CMAKE_CROSSCOMPILING)
-                if ("${_areg_cpu}" STREQUAL "${_proc_x86}" OR "${_areg_cpu}" STREQUAL "${_proc_x64}")
-                    # Portable SSE4.2 baseline, keeps hardware CRC32C (MathDefs.hpp).
-                    aregCheckSse42(AREG_SSE42_HW)
-                    if (AREG_SSE42_HW)
-                        list(APPEND AREG_COMPILER_OPTIONS -msse4.2)
-                    endif()
+                # Portable SSE4.2 baseline, keeps hardware CRC32C (MathDefs.hpp).
+                aregCheckSse42(AREG_SSE42_HW)
+                if (AREG_SSE42_HW)
+                    list(APPEND AREG_COMPILER_OPTIONS -msse4.2)
                 endif()
             endif()
             set(CMAKE_INTERPROCEDURAL_OPTIMIZATION TRUE)
@@ -70,12 +63,7 @@ if (AREG_PLATFORM_WINDOWS)
         unset(_areg_cl_opt)
     endif()
 
-    unset(_areg_cpu)
-    unset(_areg_cpu_bitness)
-    unset(_areg_cpu_found)
-
     # Win32 API
-    set(AREG_DEVELOP_ENV "Win32")
     add_definitions(-DWINDOWS -D_WINDOWS -DWIN32 -D_WIN32)
 
     # Clang compile options. For clang-cl '-W3' is '-Wall', and '-Wall' is '-Weverything'.
@@ -89,12 +77,10 @@ else()
     if (AREG_BUILD_OPTIMIZED)
         list(APPEND AREG_COMPILER_OPTIONS ${AREG_OPTIMIZATION} -ffunction-sections -fdata-sections -fvisibility=hidden "$<$<COMPILE_LANGUAGE:CXX>:-fvisibility-inlines-hidden>")
         if (NOT CMAKE_CROSSCOMPILING)
-            if ("${AREG_ARCH}" STREQUAL "${_proc_x86}" OR "${AREG_ARCH}" STREQUAL "${_proc_x64}")
-                # Portable SSE4.2 baseline, keeps hardware CRC32C (MathDefs.hpp).
-                aregCheckSse42(AREG_SSE42_HW)
-                if (AREG_SSE42_HW)
-                    list(APPEND AREG_COMPILER_OPTIONS -msse4.2)
-                endif()
+            # Portable SSE4.2 baseline, keeps hardware CRC32C (MathDefs.hpp).
+            aregCheckSse42(AREG_SSE42_HW)
+            if (AREG_SSE42_HW)
+                list(APPEND AREG_COMPILER_OPTIONS -msse4.2)
             endif()
         endif()
         set(CMAKE_INTERPROCEDURAL_OPTIMIZATION TRUE)
@@ -103,7 +89,6 @@ else()
     endif()
 
     # POSIX API
-    set(AREG_DEVELOP_ENV "Posix")
     add_definitions(-DPOSIX)
     # 64-bit file sizes and inode numbers in 32-bit builds.
     add_definitions(-D_FILE_OFFSET_BITS=64)
@@ -111,7 +96,7 @@ else()
     # Clang compile options
     list(APPEND AREG_COMPILER_OPTIONS -pthread -Wall -fmessage-length=0)
     # Linker flags (-l is not necessary)
-    if (AREG_PLATFORM_MACOS)
+    if (APPLE)
         if (AREG_BUILD_OPTIMIZED)
             list(APPEND AREG_LDFLAGS -Wl,-dead_strip m pthread)
             set(AREG_LDFLAGS_STR  "-Wl,-dead_strip -lm -lpthread")

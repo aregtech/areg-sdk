@@ -37,7 +37,7 @@ PROFILES = {
     'full':  {'args': ['-c=100000', '-w=1000'], 'expected': 101000},
     'burst': {'args': ['-c=200000', '-w=0', '-p=10', '-b=400'], 'expected': 200000},
 }
-SUFFIXES = ('.exe', '.elf', '.mac', '')
+SUFFIXES = ('.exe', '')
 RUN_TIMEOUT = 300
 CONNECT_TIMEOUT = 20.0
 RE_RECEIVED = re.compile(r'received (\d+) \| lost (\d+)')

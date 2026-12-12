@@ -14,5 +14,3 @@ endif()
 set(CMAKE_C_COMPILER   gcc)
 set(CMAKE_CXX_COMPILER g++)
 
-# Tell areg-sdk to apply its GNU compiler settings
-set(AREG_COMPILER_FAMILY "gnu")

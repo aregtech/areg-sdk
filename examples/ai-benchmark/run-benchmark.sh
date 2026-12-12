@@ -259,7 +259,7 @@ installed_areg()
 {
     local probe; probe="$(mktemp -d)"
     cat > "${probe}/CMakeLists.txt" <<'PROBE'
-cmake_minimum_required(VERSION 3.20)
+cmake_minimum_required(VERSION 3.25)
 project(probe NONE)
 find_package(areg CONFIG QUIET)
 if (areg_FOUND)
@@ -546,11 +546,11 @@ ${stray}"
         case "${TASK_ABS}" in "${SDK}/"*) [ -f "${SNAP}/${TASK_ABS#"${SDK}/"}" ] || TASK_OWN=1 ;; *) TASK_OWN=1 ;; esac
         [ -z "${TASK_OWN}" ] || cp "${TASK_ABS}" "${SNAP}/task.md"
         if [ "${LAYER}" = "off" ]; then
-            ( cd "${SNAP}" && md5sum scenario-runner/*.py conf/cmake/functions.cmake task.md ) > "${MD5F}"
+            ( cd "${SNAP}" && md5sum scenario-runner/*.py conf/cmake/areg-functions.cmake task.md ) > "${MD5F}"
         else
             ( cd "${SNAP}" && md5sum AGENTS.md docs/agent/*.md docs/agent/*.json docs/agent/.budgets \
                                    tools/agent/*.py tools/intern/evals/tasks.json \
-                                   conf/cmake/functions.cmake examples/ai-benchmark/*.md \
+                                   conf/cmake/areg-functions.cmake examples/ai-benchmark/*.md \
                                    examples/ai-benchmark/*.txt ${TASK_OWN:+task.md} ) > "${MD5F}"
         fi
     fi

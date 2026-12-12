@@ -47,7 +47,7 @@ FAILURE_LIMIT = 6
 
 
 def service_binary(lib, name):
-    for suffix in ('.elf', '', '.exe'):
+    for suffix in ('', '.exe'):
         candidate = os.path.join(lib, name + suffix)
         if os.path.isfile(candidate):
             return candidate

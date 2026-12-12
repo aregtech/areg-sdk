@@ -6,7 +6,7 @@ CMake. The fastest correct start is the setup script:
 ```bash
 python3 <areg-sdk>/tools/agent/setup_project.py --name myapp --root . --mode local
 python3 <areg-sdk>/tools/agent/build_project.py
-./build/bin/myapp.elf
+./build/bin/myapp
 ```
 
 The project root is the directory the session started in: scaffold into `.`, never
@@ -14,7 +14,7 @@ create a directory for the project and never `cd`. If that directory is inside t
 or already holds a project, stop and report it.
 
 On Windows the same three commands are `python` instead of `python3` and
-`build\bin\myapp.exe` instead of the last line. Needed before any of it: CMake 3.20+,
+`build\bin\myapp.exe` instead of the last line. Needed before any of it: CMake 3.25+,
 a Java 17+ runtime and a C++17 compiler. Without Python, copy a recipe from
 `recipes/` by hand instead; they are ordinary project files.
 
@@ -69,42 +69,32 @@ and one `src/main.cpp` holding the one model.
 ## 2. Top level `CMakeLists.txt`
 
 ```cmake
-cmake_minimum_required(VERSION 3.20)
+cmake_minimum_required(VERSION 3.25)
 
-set(PROJECT_NAME    "myproject")
-set(PROJECT_VERSION "1.0.0")
-
-# One build type per build directory: build/bin with every generator.
-if (NOT DEFINED CMAKE_CONFIGURATION_TYPES)
-    if (NOT CMAKE_BUILD_TYPE)
-        set(CMAKE_BUILD_TYPE Release)
-    endif()
-    set(CMAKE_CONFIGURATION_TYPES ${CMAKE_BUILD_TYPE} CACHE STRING "")
+# Release unless a build type is given.
+if (NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "The build type")
 endif()
 
-project(${PROJECT_NAME} VERSION ${PROJECT_VERSION} LANGUAGES C CXX)
+project(myproject VERSION 1.0.0 LANGUAGES C CXX)
 
-find_package(areg CONFIG)
+# Every program is built into build/bin, with every generator: the generator expression
+# keeps out a per-configuration folder.
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "$<1:${CMAKE_BINARY_DIR}/bin>")
 
-if (NOT areg_FOUND)
-    include(FetchContent)
-    set(FETCHCONTENT_BASE_DIR "${CMAKE_BINARY_DIR}/packages")
-    FetchContent_Declare(areg
-        GIT_REPOSITORY https://github.com/aregtech/areg-sdk.git
-        GIT_TAG "master")           # 2.0.0 and newer; do not pin 1.5.0 or earlier
-    FetchContent_MakeAvailable(areg)
-
-    set(AREG_SDK_ROOT         "${areg_SOURCE_DIR}")
-    set(AREG_CMAKE_CONFIG_DIR "${AREG_SDK_ROOT}/conf/cmake")
-    set(AREG_CMAKE            "${AREG_SDK_ROOT}/areg.cmake")
-endif()
-
-include(${AREG_CMAKE})
+# The Areg SDK: its libraries, its tools and its CMake functions.
+include(FetchContent)
+FetchContent_Declare(areg
+    GIT_REPOSITORY https://github.com/aregtech/areg-sdk.git
+    GIT_TAG "master"            # 2.0.0 and newer; do not pin 1.5.0 or earlier
+    FIND_PACKAGE_ARGS CONFIG)
+FetchContent_MakeAvailable(areg)
 
 add_subdirectory(src)
 ```
 
-Fetched into a project, areg builds neither its examples nor its tests.
+Installed or fetched, the project gets the same targets and functions. Fetched, areg
+builds neither its examples nor its tests, and puts its programs in `build/bin`.
 
 `master` is the ref to fetch: 2.0.0 is not tagged yet and it is the only revision
 whose API matches these pages. **Never pin 1.5.0 or earlier.** The 2.0.0 rename
@@ -112,16 +102,17 @@ removed the `NE`, `TE` and `IE` prefixes and moved everything public into namesp
 `areg`, so an older tag compiles against none of the names written here.
 `docs/agent/api.json` states the ref under `sdk`, and CI holds every recipe to it.
 
-`include(${AREG_CMAKE})` also writes `build/areg-sdk.paths`, which names where the
-SDK landed on this machine -- `sdk_root`, `headers`, `agent_docs`, `agents_md` and
-`codegen`, one `key = path` per line. Read it instead of guessing the path; it is
-correct whether areg was found, fetched or installed.
+Configuring also writes `build/areg-sdk.paths`, which names where the SDK landed on
+this machine -- `sdk_root`, `headers`, `agent_docs`, `agents_md`, `codegen` and
+`schema`, one `key = path` per line. Read it instead of guessing the path; it is
+correct whether areg was fetched or installed.
 
 ---
 
 ## 3. `src/CMakeLists.txt`
 
-Two kinds of line, and nothing else.
+Two kinds of line, and a third, `aregDeployConfig`, when the project has its own
+configuration file (`36-config.md`).
 
 ```cmake
 addServiceInterface(gen_myproject src/services/HelloService.siml)
@@ -140,7 +131,8 @@ Splitting a component into its own `.cpp` is what usually leaves one behind, so
 | Function | What it does |
 |---|---|
 | `addServiceInterface(<target> <path.siml>)` | Generates the document's code into a static library named `<target>`. |
-| `addExecutable(<name> <sources, targets, resources...>)` | Declares an executable. The arguments after the name, in any order: its hand-written sources, the generated target and other libraries, resources. |
+| `addExecutable(<name> <sources, targets, resources...>)` | Declares an executable. The arguments after the name, in any order: its hand-written sources, the generated target and other libraries, resources. After each build it copies the areg libraries it loads and the default `config/areg.init` beside it. |
+| `aregDeployConfig(<name> <files...>)` | Copies the project's configuration files into `config/` beside the executable after each build. A file named `areg.init` replaces the default one. |
 
 You never call the generator by hand and never add generated files to a source list.
 
@@ -166,8 +158,8 @@ python3 <areg-sdk>/tools/agent/build_project.py
 
 It configures, builds, and works the job count out itself.
 
-Binaries are written to `<project-root>/build/bin/`, with a platform suffix: `.elf`
-on Linux, `.mac` on macOS, `.exe` on Windows. The framework libraries and `mtrouter`
+Binaries are written to `<project-root>/build/bin/`, with the suffix `.exe`
+on Windows and none on Linux and macOS. The framework libraries and `mtrouter`
 are placed there too, so a multi process project needs nothing installed.
 
 **Single process:** run the executable.
@@ -176,7 +168,7 @@ are placed there too, so a multi process project needs nothing installed.
 Consumers may start before providers; they wait and connect.
 
 ```bash
-./build/bin/mtrouter.elf --service &      # POSIX: background it
+./build/bin/mtrouter --service &      # POSIX: background it
 ```
 
 ```bat
@@ -187,7 +179,7 @@ start "" build\bin\mtrouter.exe
 
 ## 6. Before you move on
 
-- [ ] `find_package` / FetchContent block is present.
+- [ ] The FetchContent block is present.
 - [ ] Every `.siml` has an `addServiceInterface` line.
 - [ ] Every executable is declared with `addExecutable` and names its
       generated target.

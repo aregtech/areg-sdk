@@ -16,6 +16,7 @@
 #include "areg/component/StubBase.hpp"
 
 #include <atomic>
+#include <csignal>
 #include <chrono>
 #include <functional>
 #include <future>
@@ -24,6 +25,10 @@
 #include <tuple>
 #include <utility>
 #include <vector>
+
+#if !defined(_WIN32)
+    #include <sys/resource.h>
+#endif  // !defined(_WIN32)
 
 namespace
 {
@@ -302,24 +307,37 @@ TEST(ProxyBaseContractTest, registry_shares_one_proxy_and_duplicate_acquire_does
     });
 }
 
-TEST(ProxyBaseContractTest, null_factory_reports_failure_without_registering_a_proxy)
+#if GTEST_HAS_DEATH_TEST
+
+namespace
 {
-    on_proxy_thread([](DispatcherThread& owner)
+    //!< Acquires a proxy whose factory returns no object, as when the proxy cannot be allocated.
+    void acquire_proxy_without_memory()
     {
-        ContractListener listener;
-        uint32_t calls = 0;
-        const auto proxy = ProxyBase::acquire_proxy(String("ProxyContractMissingFactory"), INTERFACE, listener
-            , [&calls](const String&, DispatcherThread*) -> ProxyBase*
-            {
-                ++calls;
-                return nullptr;
-            }, owner);
-        EXPECT_EQ(nullptr, proxy);
-        EXPECT_EQ(1u, calls);
-        ArrayList<std::shared_ptr<ProxyBase>> proxies;
-        EXPECT_EQ(0, ProxyBase::find_thread_proxies(owner, proxies));
-    });
+        static_cast<void>(std::signal(SIGABRT, SIG_DFL));
+#if !defined(_WIN32)
+        const struct rlimit noCore{ 0, 0 };
+        static_cast<void>(::setrlimit(RLIMIT_CORE, &noCore));
+#endif  // !defined(_WIN32)
+        on_proxy_thread([](DispatcherThread& owner)
+        {
+            ContractListener listener;
+            static_cast<void>(ProxyBase::acquire_proxy(String("ProxyContractMissingFactory"), INTERFACE, listener
+                , [](const String&, DispatcherThread*) -> ProxyBase* { return nullptr; }, owner));
+        });
+    }
 }
+
+/**
+ * \brief   A proxy that cannot be allocated ends the process with the out of memory fatal error.
+ **/
+TEST(ProxyBaseContractTest, proxy_that_cannot_be_allocated_ends_the_process)
+{
+    ::testing::GTEST_FLAG(death_test_style) = "threadsafe";
+    EXPECT_DEATH(acquire_proxy_without_memory(), "areg fatal error: out of memory: a service consumer cannot be created");
+}
+
+#endif  // GTEST_HAS_DEATH_TEST
 
 /**
  * \brief   The response and the attribute of index 0 have listener lists of their own, and the

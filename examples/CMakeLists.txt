@@ -48,7 +48,7 @@ if(AREG_EXAMPLES)
         include(${AREG_EXAMPLES_DIR}/35_loglatency/CMakeLists.txt)
     endif()
 
-    if (AREG_DEVELOP_ENV MATCHES "Win32")
+    if (WIN32)
         # This projects are based either on MFC (Microsoft Foundation Classes)
         # or are compiled only under Windows. So that, they are available
         # only when compile with Microsoft Visual Studio.

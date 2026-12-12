@@ -10,9 +10,9 @@
 
 set(AREG_FATAL_CREATE_PROJECT "areg-fatal-create-test")
 
-addExecutableEx(${AREG_FATAL_CREATE_PROJECT} ""
-    "${AREG_TESTS_DIR}/fatal-create/fatal_create_test.cpp"
-    "${CMAKE_DL_LIBS}")
+addExecutable(${AREG_FATAL_CREATE_PROJECT}
+    "${AREG_TESTS_DIR}/fatal-create/fatal_create_test.cpp")
+target_link_libraries(${AREG_FATAL_CREATE_PROJECT} PRIVATE ${CMAKE_DL_LIBS})
 
 add_test(NAME ${AREG_FATAL_CREATE_PROJECT} COMMAND ${AREG_FATAL_CREATE_PROJECT})
 set_tests_properties(${AREG_FATAL_CREATE_PROJECT} PROPERTIES TIMEOUT 300)

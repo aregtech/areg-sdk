@@ -352,15 +352,6 @@ protected:
     inline bool is_connection_started() const noexcept;
 
     /**
-     * \brief   Queues a service command event with optional priority.
-     *
-     * \param   cmd             The command to send and process.
-     * \param   eventPrio       The priority of the event. High by default: a command is never dropped
-     *                          and never waits for a full queue.
-     **/
-    inline void send_command(ServiceEventData::ServiceCommand cmd, areg::EventPriority eventPrio = areg::EventPriority::HighPrio );
-
-    /**
      * \brief   Writes the message into the connection socket on the calling thread, instead of
      *          handing it to the send thread, which saves one thread wake-up.
      *
@@ -438,10 +429,8 @@ protected:
      *          The connection is torn down for good (no reconnect) only when the developer explicitly
      *          stops it via on_service_stop() / disconnect_service_host(), or when servicing becomes
      *          unavailable while the application is closing.
-     *
-     * \param   eventPrio   The priority of the queued lost-connection command. High by default.
      **/
-    void notify_connection_lost( areg::EventPriority eventPrio = areg::EventPriority::HighPrio );
+    void notify_connection_lost( );
 
     /**
      * \brief   Sets the client socket connection state.
@@ -565,6 +554,14 @@ private:
     areg::ClientSendThread          mThreadSend;
     //!< Guards the lazy start of the send thread, see ensure_send_thread().
     areg::Mutex                     mSendStartLock;
+    //!< The command that the connection stopped, built with the object.
+    areg::Event                     mStoppedEvent;
+    //!< The command to restart the connection, built with the object.
+    areg::Event                     mRestartEvent;
+    //!< The command to end the connection for good, built with the object.
+    areg::Event                     mExitEvent;
+    //!< The command that the connection is lost, built with the object.
+    areg::Event                     mLostEvent;
 
 #if defined(_MSC_VER)
     #pragma warning(pop)
@@ -665,15 +662,6 @@ inline void ServiceClientConnectionBase::set_connection_state(const ServiceClien
 inline ServiceClientConnectionBase::ConnectionPhase ServiceClientConnectionBase::connection_state() const noexcept
 {
     return mConnectionState.load(std::memory_order_acquire);
-}
-
-inline void ServiceClientConnectionBase::send_command( ServiceEventData::ServiceCommand cmd
-                                                    , areg::EventPriority eventPrio /*= areg::EventPriority::HighPrio*/ )
-{
-    ServiceClientEvent::send_event( ServiceEventData( cmd )
-                                 , static_cast<ServiceClientEventConsumer &>(mEventConsumer)
-                                 , mMessageDispatcher
-                                 , eventPrio );
 }
 
 inline bool ServiceClientConnectionBase::send_message(const MessageEnvelope & data, areg::EventPriority eventPrio /*= areg::EventPriority::NormalPrio*/ )

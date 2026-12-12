@@ -29,11 +29,11 @@ cmake -B ./build -DCMAKE_BUILD_TYPE=Release -DAREG_BENCHMARKS=ON -DAREG_TESTS=OF
 cmake --build ./build --target areg-benchmarks -j
 ```
 
-The executable is placed in `./build/bin/areg-benchmarks.elf`.
+The executable is placed in `./build/bin/areg-benchmarks`.
 Run it to execute the complete suite:
 
 ```bash
-./build/bin/areg-benchmarks.elf
+./build/bin/areg-benchmarks
 ```
 
 Google Benchmark filters are supported, for example
@@ -50,7 +50,7 @@ cmake -B ./build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS=-g \
       -DAREG_BENCHMARKS=ON -DAREG_TESTS=OFF -DAREG_EXAMPLES=OFF \
       -DCODSPEED_MODE=simulation
 cmake --build ./build --target areg-benchmarks -j
-codspeed run --mode simulation -- ./build/bin/areg-benchmarks.elf
+codspeed run --mode simulation -- ./build/bin/areg-benchmarks
 ```
 
 ## Continuous integration

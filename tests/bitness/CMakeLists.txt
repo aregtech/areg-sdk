@@ -13,6 +13,6 @@ set(AREG_BITNESS_PROJECT "areg-bitness-test")
 
 addServiceInterface(bitness_generated tests/bitness/services/BitnessCheck.siml)
 
-addExecutableEx(${AREG_BITNESS_PROJECT} ""
+addExecutable(${AREG_BITNESS_PROJECT}
     "${AREG_TESTS_DIR}/bitness/bitness_test.cpp"
     "bitness_generated")

@@ -208,7 +208,6 @@ configure_build() {
     if [[ ${KEEP} -eq 0 || ! -d "${build_dir}" ]]; then
         info "Configuring ${build_dir} (compiler=${FAMILY}, lib=${LIBTYPE}, examples=${EXAMPLES})"
         cmake -B "${build_dir}" -S "${ROOT_DIR}" \
-            -DAREG_COMPILER_FAMILY="${FAMILY}" \
             -DCMAKE_C_COMPILER="${CC_BIN}" \
             -DCMAKE_CXX_COMPILER="${CXX_BIN}" \
             -DCMAKE_BUILD_TYPE="${CONFIG}" \
@@ -361,7 +360,7 @@ case "${MODE}" in
         # Profile an optimized build, not an instrumented one.
         if [[ ${KEEP} -eq 0 || ! -d "${BUILD_DIR}" ]]; then
             info "Configuring optimized build for profiling"
-            cmake -B "${BUILD_DIR}" -S "${ROOT_DIR}" -DAREG_COMPILER_FAMILY="${FAMILY}" \
+            cmake -B "${BUILD_DIR}" -S "${ROOT_DIR}" \
                 -DCMAKE_C_COMPILER="${CC_BIN}" -DCMAKE_CXX_COMPILER="${CXX_BIN}" \
                 -DCMAKE_BUILD_TYPE=RelWithDebInfo -DAREG_LIB_TYPE="${LIBTYPE}" \
                 -DAREG_EXAMPLES="${EXAMPLES}" -DCMAKE_CXX_FLAGS="-fno-omit-frame-pointer"
@@ -374,7 +373,7 @@ case "${MODE}" in
     heaptrack)
         require_tool heaptrack heaptrack
         BUILD_DIR="${ROOT_DIR}/build-perf"
-        cmake -B "${BUILD_DIR}" -S "${ROOT_DIR}" -DAREG_COMPILER_FAMILY="${FAMILY}" \
+        cmake -B "${BUILD_DIR}" -S "${ROOT_DIR}" \
             -DCMAKE_C_COMPILER="${CC_BIN}" -DCMAKE_CXX_COMPILER="${CXX_BIN}" \
             -DCMAKE_BUILD_TYPE=RelWithDebInfo -DAREG_LIB_TYPE="${LIBTYPE}" \
             -DAREG_EXAMPLES="${EXAMPLES}" >/dev/null
@@ -386,7 +385,7 @@ case "${MODE}" in
     callgrind)
         require_tool valgrind valgrind
         BUILD_DIR="${ROOT_DIR}/build-perf"
-        cmake -B "${BUILD_DIR}" -S "${ROOT_DIR}" -DAREG_COMPILER_FAMILY="${FAMILY}" \
+        cmake -B "${BUILD_DIR}" -S "${ROOT_DIR}" \
             -DCMAKE_C_COMPILER="${CC_BIN}" -DCMAKE_CXX_COMPILER="${CXX_BIN}" \
             -DCMAKE_BUILD_TYPE=RelWithDebInfo -DAREG_LIB_TYPE="${LIBTYPE}" \
             -DAREG_EXAMPLES="${EXAMPLES}" >/dev/null

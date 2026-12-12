@@ -85,7 +85,7 @@ For C++ on devices, desktops and servers in private networks. Not for web servic
 ## Quick start[![](./docs/img/pin.svg)](#quick-start)
 
 Build [`03_helloservice`](./examples/03_helloservice/): one provider and one consumer, compiled into three deployments.
-You need Git, a C++17 compiler, CMake 3.20+ and Java 17+ ([details](#getting-started)).  
+You need Git, a C++17 compiler, CMake 3.25+ and Java 17+ ([details](#getting-started)).  
 To build all, run this in a terminal:
 ```bash
 git clone https://github.com/aregtech/areg-sdk.git && cd areg-sdk
@@ -96,8 +96,8 @@ cmake --build build --config Release -j16
 **1. One process.** Run the one-thread and the two-thread deployment:
 
 ```bash
-./build/bin/03_onethread.elf
-./build/bin/03_twothreads.elf
+./build/bin/03_onethread
+./build/bin/03_twothreads
 ```
 
 Both print the same round trip:
@@ -110,13 +110,13 @@ Succeeded to output message.
 **2. Two processes.** Same classes, now through the router:
 
 ```bash
-./build/bin/mtrouter.elf        # the router, in the background
-./build/bin/03_pubservice.elf   # the provider
-./build/bin/03_pubclient.elf    # the consumer
+./build/bin/mtrouter        # the router, in the background
+./build/bin/03_pubservice   # the provider
+./build/bin/03_pubclient    # the consumer
 ```
 
 The greeting crosses the process boundary. Start the provider and the consumer in any order; on Windows, use one terminal
-for each of the three programs. For two machines, set the router address in `areg.init`. Binaries end in `.elf` on Linux, `.mac` on macOS and `.exe` on Windows.
+for each of the three programs. For two machines, set the router address in `areg.init`. On Windows the binaries end in `.exe`.
 
 **3. See what changed.** Only the model:
 [one thread](./examples/03_helloservice/onethread/src/main.cpp) ·
@@ -302,14 +302,14 @@ How fast is your PC? The short version: build the two benchmarks without logging
 ```bash
 cmake -B build -DAREG_LOGGING=OFF
 cmake --build build --config Release -j16 --target mtrouter 30_pubprovider 30_pubconsumer 23_pubservice 23_pubclient
-cd build/bin && ./mtrouter.elf --console                    # terminal 1
+cd build/bin && ./mtrouter --console                    # terminal 1
 ```
 
 **Latency**, [`30_publatency`](./examples/30_publatency/): three runs of 20 000 messages, then both programs exit.
 
 ```bash
-./30_pubprovider.elf -n &                                   # terminal 2
-./30_pubconsumer.elf -m=bc64 -c=20000 -w=2000 -s=3          # one-way; -m=pp64 for the round trip
+./30_pubprovider -n &                                   # terminal 2
+./30_pubconsumer -m=bc64 -c=20000 -w=2000 -s=3          # one-way; -m=pp64 for the round trip
 ```
 
 Each run prints one line: min, p50, p95, p99 and max in microseconds, and the message rate.
@@ -317,8 +317,8 @@ Each run prints one line: min, p50, p95, p99 and max in microseconds, and the me
 **Throughput**, [`23_pubdatarate`](./examples/23_pubdatarate/): ~3 MB frames; the `mtrouter` console shows the live data rate.
 
 ```bash
-./23_pubclient.elf                                              # terminal 2
-./23_pubservice.elf -w=1024 -h=1024 -l=1024 -t=25 -c=20 -s      # terminal 3: starts at ~2.4 GB/s; raise -c
+./23_pubclient                                              # terminal 2
+./23_pubservice -w=1024 -h=1024 -l=1024 -t=25 -c=20 -s      # terminal 3: starts at ~2.4 GB/s; raise -c
 ```
 
 These settings are a starting load, not the limit: raise `-c` step by step. Type `-q` in the provider to stop. Past your machine's ceiling the consumer's memory grows: that point is the result.
@@ -447,7 +447,7 @@ Areg adds generated interfaces, discovery by name and IPC.
 | **Compilers**         | GCC, Clang, MSVC                   | on Windows also clang-cl, Cygwin GCC and MinGW       |
 | **Operating systems** | Linux, macOS, Windows 10+          | embedded Linux included                              |
 | **CPU**               | x86, x86_64, ARMv7 (32-bit), ARM64 | ARM64 includes Apple Silicon                         |
-| **Build system**      | CMake 3.20+                        | or the Visual Studio 2019+ solution                  |
+| **Build system**      | CMake 3.25+                        | or the Visual Studio 2019+ solution                  |
 | **Java**              | 17+                                | build time only: runs the bundled code generator     |
 | **Python**            | 3.10+                              | **agentic coding only**; not needed to build or run  |
 
@@ -463,7 +463,7 @@ ARMv7 cross-built), macOS (Clang, Apple Silicon) and Windows (MSVC, clang-cl, Cy
 ```bash
 sh areg-sdk/tools/setup-project.sh --name myapp --root myapp --mode local --sdk-root areg-sdk
 cd myapp && cmake -B build && cmake --build build -j
-./build/bin/myapp.elf
+./build/bin/myapp
 ```
 
 `--mode ipc` creates the provider and the consumer as two processes with a `run.sh` that starts them with `mtrouter`.

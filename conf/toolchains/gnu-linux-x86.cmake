@@ -5,7 +5,8 @@
 #   cmake -B ./build -DCMAKE_TOOLCHAIN_FILE=./conf/toolchains/gnu-linux-x86.cmake
 #   cmake --build ./build -j$(nproc)
 #
-# gcc builds 32-bit code with -m32, which this file passes to the compiler and the linker.
+# gcc builds 32-bit code with -m32. It is part of the compiler command, so it reaches every
+# compile and link step and stays when CMAKE_C_FLAGS or CMAKE_CXX_FLAGS are given.
 
 # Cross-compiling only when the build machine cannot run the binaries.
 if (NOT "${CMAKE_HOST_SYSTEM_NAME}" STREQUAL "Linux" OR NOT "${CMAKE_HOST_SYSTEM_PROCESSOR}" MATCHES "^(x86_64|amd64|AMD64|i[3-6]86)$")
@@ -13,13 +14,9 @@ if (NOT "${CMAKE_HOST_SYSTEM_NAME}" STREQUAL "Linux" OR NOT "${CMAKE_HOST_SYSTEM
     set(CMAKE_SYSTEM_PROCESSOR i386)
 endif()
 
-set(CMAKE_C_COMPILER   gcc)
-set(CMAKE_CXX_COMPILER g++)
-set(CMAKE_C_FLAGS_INIT   -m32)
-set(CMAKE_CXX_FLAGS_INIT -m32)
+set(CMAKE_C_COMPILER   gcc -m32)
+set(CMAKE_CXX_COMPILER g++ -m32)
 
-# Tell areg-sdk to apply its GNU compiler settings
-set(AREG_COMPILER_FAMILY "gnu")
 
 # On a 64-bit host the default library search paths include 64-bit multilib
 # directories (e.g. /usr/lib/x86_64-linux-gnu/).  The settings below steer

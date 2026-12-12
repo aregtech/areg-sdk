@@ -66,7 +66,7 @@ search.
 
 ## 3. What must be installed
 
-CMake 3.20+, a Java 17+ runtime for `tools/codegen.jar` (the code generator), and a
+CMake 3.25+, a Java 17+ runtime for `tools/codegen.jar` (the code generator), and a
 C++17 compiler -- GCC, Clang, MSVC or MinGW, on Linux and other POSIX, macOS, Windows
 or Cygwin. Python 3 is needed only for the tools of section 5, never to build or run
 an application. `tools/check-env.sh` (`.bat`) checks all of it without an interpreter
@@ -88,7 +88,7 @@ values accepted), a spelling `tools/schema_help.py <name>`; never read
 `tools/schema/*.xsd`.
 
 **On Windows**, every page here means `python x.py` for `python3 x.py`,
-`build\bin\n.exe` for `./build/bin/n.elf`, and `start "" prog` for `prog --service &`
+`build\bin\n.exe` for `./build/bin/n`, and `start "" prog` for `prog --service &`
 (no `--service`: on Windows it means the Service Control Manager and fails from a
 command line). Nothing else differs. A build command written by hand uses `-j8`, never
 `$(nproc)`, which macOS does not have.

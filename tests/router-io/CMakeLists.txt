@@ -9,7 +9,7 @@
 
 set(AREG_ROUTER_IO_PROJECT "areg-router-io-test")
 
-addExecutableEx(${AREG_ROUTER_IO_PROJECT} ""
+addExecutable(${AREG_ROUTER_IO_PROJECT}
     "${AREG_TESTS_DIR}/router-io/router_io_test.cpp;${AREG_FRAMEWORK}/mtrouter/service/private/ListServiceProxies.cpp;${AREG_FRAMEWORK}/mtrouter/service/private/RouterServerService.cpp;${AREG_FRAMEWORK}/mtrouter/service/private/ServiceProxy.cpp;${AREG_FRAMEWORK}/mtrouter/service/private/ServiceRegistry.cpp;${AREG_FRAMEWORK}/mtrouter/service/private/ServiceStub.cpp"
     "")
 target_compile_options(${AREG_ROUTER_IO_PROJECT} PRIVATE "${AREG_OPT_DISABLE_WARN_TOOLS}")

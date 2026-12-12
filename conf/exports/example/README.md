@@ -31,5 +31,5 @@ cmake --build ./build
 ```
 
 Run the `example` binary in `./build` (with a multi-configuration generator such as Visual Studio,
-in `./build/Debug` or `./build/Release`). On Windows, `<prefix>/bin` must be on `PATH`, so that
-`areg.dll` (Debug: `aregd.dll`) is found.
+in `./build/Debug` or `./build/Release`). `aregDeployRuntime(example)` copies the Areg shared
+libraries (on Windows `areg.dll`, Debug `aregd.dll`) and `config/areg.init` beside it after each build.

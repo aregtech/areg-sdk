@@ -175,7 +175,7 @@ esac
 if [ -z "$SOURCE" ]; then
     if [ -f "./CMakeLists.txt" ]; then
         SOURCE=.
-    elif [ -f "$HERE/../CMakeLists.txt" ] && [ -f "$HERE/../conf/cmake/setup.cmake" ]; then
+    elif [ -f "$HERE/../CMakeLists.txt" ] && [ -f "$HERE/../conf/cmake/areg-functions.cmake" ]; then
         SOURCE=$HERE/..
     else
         fail "no CMakeLists.txt in the current directory; give the project with --source"
@@ -258,8 +258,40 @@ esac
 # The configure arguments: the options of this script first, then the caller's.
 [ "$MULTI_CONFIG" -eq 1 ] && set -- "-DCMAKE_CONFIGURATION_TYPES=$CMAKE_TYPE" "$@"
 [ "$STATIC" -eq 1 ] && set -- -DAREG_LIB_TYPE=static "$@"
-[ -n "$ARCH" ] && set -- "-DAREG_ARCH=$ARCH" "$@"
-[ -n "$FAMILY" ] && set -- "-DAREG_COMPILER_FAMILY=$FAMILY" "$@"
+# Another processor than the host's is built with the toolchain file of the SDK,
+# which also names the compiler. Otherwise the family names the compiler.
+if [ -n "$ARCH" ] && [ "$ARCH" != "$HOST_ARCH" ] && [ "$CUSTOM_COMPILER" -eq 0 ]; then
+    case "$HOST_OS" in
+        Linux)   TC_OS=linux ;;
+        Darwin)  TC_OS=macos ;;
+        *)       fail "no toolchain file for '$ARCH' on $HOST_OS; pass -DCMAKE_TOOLCHAIN_FILE=<file>" ;;
+    esac
+    case "${FAMILY:-$HOST_FAMILY}" in
+        gnu)     TC_CC=gnu ;;
+        llvm)    TC_CC=clang ;;
+        *)       fail "no toolchain file for the '${FAMILY:-$HOST_FAMILY}' compilers; pass -DCMAKE_TOOLCHAIN_FILE=<file>" ;;
+    esac
+    case "$ARCH" in
+        x86)     TC_CPU=x86 ;;
+        x64)     TC_CPU=x64 ;;
+        arm)     TC_CPU=arm32 ;;
+        aarch64) TC_CPU=arm64 ;;
+    esac
+    TOOLCHAIN=""
+    for dir in "$HERE/../conf/toolchains" "$HERE/../../share/areg/toolchains"; do
+        if [ -f "$dir/$TC_CC-$TC_OS-$TC_CPU.cmake" ]; then
+            TOOLCHAIN=$(cd "$dir" && pwd -P)/$TC_CC-$TC_OS-$TC_CPU.cmake
+            break
+        fi
+    done
+    [ -n "$TOOLCHAIN" ] || fail "no toolchain file $TC_CC-$TC_OS-$TC_CPU.cmake; pass -DCMAKE_TOOLCHAIN_FILE=<file>"
+    set -- "-DCMAKE_TOOLCHAIN_FILE=$TOOLCHAIN" "$@"
+elif [ -n "$FAMILY" ]; then
+    case "$FAMILY" in
+        llvm)    set -- -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ "$@" ;;
+        *)       set -- -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ "$@" ;;
+    esac
+fi
 set -- -S "$SOURCE" -B "$BUILD_DIR" "-DCMAKE_BUILD_TYPE=$CMAKE_TYPE" "$@"
 
 if [ "$CONFIGURE" -eq 1 ]; then

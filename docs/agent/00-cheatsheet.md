@@ -101,4 +101,4 @@ Without `--spec` it reads `areg-project.json`. A `design.json` change rewrites `
 every `bodies.txt` body; code outside a marker keeps `src/` until `--regenerate` drops it.
 
 On Windows the interpreter is `python` and a binary is `build\bin\name.exe`; nothing
-else differs. Needs CMake 3.20+, a Java 17+ runtime, a C++17 compiler.
+else differs. Needs CMake 3.25+, a Java 17+ runtime, a C++17 compiler.

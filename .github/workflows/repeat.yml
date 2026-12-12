@@ -80,9 +80,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-latest, cmake: '-DAREG_COMPILER_FAMILY=msvc' }
+          - { os: windows-latest, cmake: '' }
           - { os: macos-latest,   cmake: '-DCMAKE_CXX_COMPILER=clang++' }
-          - { os: ubuntu-latest,  cmake: '-DAREG_COMPILER_FAMILY=gnu' }
+          - { os: ubuntu-latest,  cmake: '-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++' }
 
     steps:
 
@@ -118,7 +118,7 @@ jobs:
         run: |
           cmake --build build --config ${{env.BUILD_TYPE}} --parallel 4 \
                 --target areg-unit-tests areg-router-io-test logcollector 35_logsink 35_logsource
-          BIN="$(find build -type f \( -name logcollector.exe -o -name logcollector.elf -o -name logcollector.mac \) -print -quit)"
+          BIN="$(find build -type f \( -name logcollector.exe -o -name logcollector \) -print -quit)"
           if [ -z "${BIN}" ]; then echo "logcollector not found under build" >&2; exit 1; fi
           echo "BIN_DIR=$(dirname "${BIN}")" >> "${GITHUB_ENV}"
 

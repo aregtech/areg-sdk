@@ -20,7 +20,6 @@ This directory contains the source code for the Multitarget Router (`mtrouter`),
 
 - **macOS**:
   The `mtrouter` runs as a console or OS-managed service application (launchd). On macOS:
-  - Executables have `.mac` extension (e.g., `mtrouter.mac`)
   - Service management uses `launchctl` with `.plist` configuration files
   - Service files are installed to `/Library/LaunchDaemons/`
 
@@ -42,15 +41,15 @@ To configure and run the `mtrouter` application as a Linux-managed service, foll
    - Copy the `mtrouter.service` file to the `/etc/systemd/system/` directory.
 
 2. **Copy the Executable**:
-   - Copy the built `mtrouter.elf` executable to the desired location, such as `/usr/local/bin`.
+   - Copy the built `mtrouter` executable to the desired location, such as `/usr/local/bin`.
 
 3. **Ensure Library Access (if applicable)**:
    - If the Areg Framework was built as a shared library, ensure that `mtrouter` has access to the `libareg.so` library (e.g., located in `/usr/lib`).
 
 4. **Edit the Service Configuration**:
-   - Open the `mtrouter.service` file and verify that the `ExecStart` path points to the correct location of the `mtrouter.elf` executable. For example:
+   - Open the `mtrouter.service` file and verify that the `ExecStart` path points to the correct location of the `mtrouter` executable. For example:
      ```plaintext
-     ExecStart=/usr/local/bin/mtrouter.elf --service
+     ExecStart=/usr/local/bin/mtrouter --service
      ```
    - Ensure the `ExecStart` line includes the `--service` (or `-s`) as a command line option.
 
@@ -78,7 +77,7 @@ To configure and run the `mtrouter` application as a Linux-managed service, foll
 To configure and run the `mtrouter` application as a macOS-managed service, follow these steps:
 
 1. **Copy the Executable**:
-   - Copy the built `mtrouter.mac` executable to the desired location, such as `/usr/local/bin`.
+   - Copy the built `mtrouter` executable to the desired location, such as `/usr/local/bin`.
 
 2. **Ensure Library Access (if applicable)**:
    - If the Areg Framework was built as a shared library, ensure that `mtrouter` has access to the `libareg.dylib` library (e.g., located in `/usr/local/lib`).

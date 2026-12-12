@@ -187,14 +187,6 @@ protected:
     virtual void process_generic_event( Event & eventElem ) = 0;
 
     /**
-     * \brief   Processes a notification that the stub has been registered with the service.
-     *
-     * \param   stubTarget      Address of the registered service provider.
-     * \param   status          Connection status (Connected on success).
-     **/
-    virtual void process_registered_event( const StubAddress & stubTarget, areg::ServiceConnectionState status ) = 0;
-
-    /**
      * \brief   Returns true if the service provider is registered and may process requests.
      **/
     [[nodiscard]]
@@ -210,6 +202,7 @@ protected:
 
     /**
      * \brief   Processes a notification that a client is requesting connection or disconnection.
+     *          A notification without a valid consumer address is ignored.
      *
      * \param   proxyAddress    Address of the service consumer proxy.
      * \param   status          Service consumer connection status.

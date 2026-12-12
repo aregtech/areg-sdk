@@ -2,9 +2,47 @@
 # Configuration file to install Areg SDK modules.
 # Copyright 2022-2026 Aregtech (Artak Avetyan)
 # ###########################################################################
+#
+# As the top level project, Areg installs the SDK: libraries, headers, tools, the CMake
+# package and the agent documentation. As a subproject it installs only what the programs
+# of the including project load at run time: the shared libraries, the tools and
+# 'config/areg.init', beside the programs in CMAKE_INSTALL_BINDIR.
+# ###########################################################################
+
+include(GNUInstallDirs)
+
+if (NOT PROJECT_IS_TOP_LEVEL)
+    set(_areg_runtime mtrouter logcollector logobserver)
+    if (AREG_LIB_TYPE STREQUAL "shared")
+        list(APPEND _areg_runtime areg)
+    endif()
+    if (AREG_LOGGER_LIB_TYPE STREQUAL "shared")
+        list(APPEND _areg_runtime areglogger)
+    endif()
+    # The installed tools load the libraries from the library folder, unless the project sets its own path.
+    if (NOT DEFINED CMAKE_INSTALL_RPATH)
+        file(RELATIVE_PATH _areg_rpath "/${CMAKE_INSTALL_BINDIR}" "/${CMAKE_INSTALL_LIBDIR}")
+        if (APPLE)
+            set_target_properties(mtrouter logcollector logobserver PROPERTIES INSTALL_RPATH "@loader_path/${_areg_rpath}")
+        elseif (UNIX)
+            set_target_properties(mtrouter logcollector logobserver PROPERTIES INSTALL_RPATH "$ORIGIN/${_areg_rpath}")
+        endif()
+        unset(_areg_rpath)
+    endif()
+    install(TARGETS ${_areg_runtime}
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}  COMPONENT Runtime
+        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}  COMPONENT Runtime  NAMELINK_SKIP
+    )
+    install(FILES "${AREG_FRAMEWORK}/areg/resources/areg.init"
+            DESTINATION ${CMAKE_INSTALL_BINDIR}/config
+            COMPONENT Runtime
+    )
+    unset(_areg_runtime)
+    return()
+endif()
 
 # On 64-bit Windows the default location is the 64-bit 'Program Files', also without '-A x64'.
-if (CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT AND "${CMAKE_SOURCE_DIR}" STREQUAL "${AREG_SDK_ROOT}"
+if (CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT
     AND WIN32 AND NOT CYGWIN AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND NOT "$ENV{ProgramW6432}" STREQUAL "")
     file(TO_CMAKE_PATH "$ENV{ProgramW6432}/${PROJECT_NAME}" _areg_prefix)
     set(CMAKE_INSTALL_PREFIX "${_areg_prefix}" CACHE PATH "Install path prefix, prepended onto install directories." FORCE)
@@ -13,9 +51,15 @@ endif()
 
 message(STATUS "Areg: >>> Preparing Areg SDK installation settings, Package name = '${AREG_PACKAGE_NAME}', Destination = '${CMAKE_INSTALL_PREFIX}'")
 
-include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
-set(AREG_EXPORTS_DIR "${AREG_CMAKE_CONFIG_DIR}/../exports")
+set(AREG_EXPORTS_DIR "${AREG_SDK_ROOT}/conf/exports")
+
+# With the MSVC runtime, a Debug and a Release build install libraries of different names.
+if (MSVC)
+    set(AREG_MSVC_RUNTIME TRUE)
+else()
+    set(AREG_MSVC_RUNTIME FALSE)
+endif()
 
 # The libraries are found by the installed headers.
 target_include_directories(areg         PUBLIC $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
@@ -95,17 +139,18 @@ install(FILES LICENSE.txt
             PERMISSIONS OWNER_READ OWNER_WRITE GROUP_READ WORLD_READ
 )
 
-# Copy all CMake and MSVC configuration files.
-install(DIRECTORY ${AREG_SDK_ROOT}/conf/
-            DESTINATION share/${AREG_PACKAGE_NAME}/conf
-            COMPONENT Development
-)
-
-# Copy 'areg.cmake' configuration file.
-install(FILES ${AREG_SDK_ROOT}/areg.cmake
-            DESTINATION share/${AREG_PACKAGE_NAME}/
+# The functions for projects that use Areg, loaded by the package configuration.
+install(FILES "${AREG_SDK_ROOT}/conf/cmake/areg-functions.cmake"
+              "${AREG_SDK_ROOT}/conf/cmake/areg-deploy.cmake"
+            DESTINATION share/${AREG_PACKAGE_NAME}
             COMPONENT Development
             PERMISSIONS OWNER_READ OWNER_WRITE GROUP_READ WORLD_READ
+)
+
+# The toolchain files, for a project that builds for another processor.
+install(DIRECTORY "${AREG_SDK_ROOT}/conf/toolchains/"
+            DESTINATION share/${AREG_PACKAGE_NAME}/toolchains
+            COMPONENT Development
 )
 
 # Copy the tools a project built on areg uses. tools/intern/ holds the tools for
@@ -216,11 +261,11 @@ install(CODE "
     " COMPONENT Runtime)
 
 # Create and export 'cmake' configuration and version files.
-write_basic_package_version_file(exports/${AREG_PACKAGE_NAME}-config-version.cmake VERSION ${AREG_PROJECT_VERSION} COMPATIBILITY AnyNewerVersion)
+write_basic_package_version_file(exports/${AREG_PACKAGE_NAME}-config-version.cmake VERSION ${PROJECT_VERSION} COMPATIBILITY SameMajorVersion)
 configure_package_config_file("${AREG_EXPORTS_DIR}/config.cmake.in"
                               "${CMAKE_CURRENT_BINARY_DIR}/exports/${AREG_PACKAGE_NAME}-config.cmake"
                               INSTALL_DESTINATION share/${AREG_PACKAGE_NAME}
-                              PATH_VARS CMAKE_INSTALL_FULL_INCLUDEDIR)
+                              PATH_VARS CMAKE_INSTALL_INCLUDEDIR)
 
 export(TARGETS ${AREG_INSTALL_LIBRARIES}
             NAMESPACE ${AREG_PACKAGE_NAME}::

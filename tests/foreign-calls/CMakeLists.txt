@@ -5,7 +5,7 @@
 
 set(AREG_FOREIGN_CALLS_PROJECT "areg-foreign-calls-test")
 
-addExecutableEx(${AREG_FOREIGN_CALLS_PROJECT} ""
+addExecutable(${AREG_FOREIGN_CALLS_PROJECT}
     "${AREG_TESTS_DIR}/foreign-calls/foreign_calls_test.cpp;${AREG_TESTS_DIR}/foreign-calls/foreign_provider.cpp"
     "33_generated")
 

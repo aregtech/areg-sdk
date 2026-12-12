@@ -6,7 +6,7 @@ This guide installs Areg SDK once on a machine, so that other CMake projects fin
 > [!NOTE]
 > **No vcpkg package yet.** A vcpkg port is in preparation and not published; `vcpkg install areg`
 > does not work today. Until it is available, install Areg from source as shown below, or let
-> each project fetch it with [CMake FetchContent](./02b-cmake-integrate.md#method-2-fetchcontent).
+> each project fetch it with [CMake FetchContent](./02b-cmake-integrate.md#fetchcontent).
 
 ---
 
@@ -22,7 +22,7 @@ This guide installs Areg SDK once on a machine, so that other CMake projects fin
 
 ## Prerequisites
 
-- **CMake 3.20+**
+- **CMake 3.25+**
 - **C++17 compiler:** GCC, Clang/LLVM or MSVC
 - **Java 17+:** runs the bundled code generator at build time
 
@@ -76,7 +76,7 @@ Build options, default locations and cross-compilation:
 ## Use the Installed Package
 
 ```cmake
-cmake_minimum_required(VERSION 3.20)
+cmake_minimum_required(VERSION 3.25)
 project(myapp)
 
 find_package(areg CONFIG REQUIRED)

@@ -95,9 +95,9 @@ SERVICE_DIRS = []
 
 def fingerprint(sdk_root):
     """What the installed framework is made of: every file under framework/ and
-    conf/cmake/, and the top CMake files, by name, time and size."""
+    conf/cmake/, and the top CMakeLists.txt, by name, time and size."""
     digest = hashlib.sha1()
-    paths = [os.path.join(sdk_root, name) for name in ('CMakeLists.txt', 'areg.cmake')]
+    paths = [os.path.join(sdk_root, 'CMakeLists.txt')]
     for top in ('framework', os.path.join('conf', 'cmake')):
         for root, dirs, names in os.walk(os.path.join(sdk_root, top)):
             dirs.sort()

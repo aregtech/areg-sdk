@@ -625,17 +625,13 @@ TEST( FaultInjectOsTest, buffer_sizes_are_the_default_when_the_socket_option_can
 
 namespace
 {
-    void socket_alive_repeats_interrupted_calls_and_is_false_when_the_poll_fails( )
+    void socket_alive_repeats_interrupted_calls( )
     {
         LoopPair pair;
         AREG_CHILD_CHECK( pair.open( ) );
         areg_fault::FaultScope faults;
         AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::Poll, EINTR ) );
         AREG_CHILD_CHECK( areg::is_socket_alive( pair.client ) );
-        AREG_CHILD_CHECK( areg_fault::failed( areg_fault::FaultPoint::Poll ) == 1u && NOT_REPLACED );
-
-        AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::Poll, ENOMEM ) );
-        AREG_CHILD_CHECK( areg::is_socket_alive( pair.client ) == false );
         AREG_CHILD_CHECK( areg_fault::failed( areg_fault::FaultPoint::Poll ) == 1u && NOT_REPLACED );
 
         const uint8_t data[1]{ 1u };
@@ -647,9 +643,30 @@ namespace
     }
 }
 
-TEST( FaultInjectOsTest, socket_alive_repeats_interrupted_calls_and_is_false_when_the_poll_fails )
+TEST( FaultInjectOsTest, socket_alive_repeats_interrupted_calls )
 {
-    AREG_EXPECT_IN_CHILD( socket_alive_repeats_interrupted_calls_and_is_false_when_the_poll_fails( ) );
+    AREG_EXPECT_IN_CHILD( socket_alive_repeats_interrupted_calls( ) );
+}
+
+namespace
+{
+    void socket_alive_is_false_when_the_poll_fails( )
+    {
+        LoopPair pair;
+        AREG_CHILD_CHECK( pair.open( ) );
+        areg_fault::FaultScope faults;
+        AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::Poll, ENOMEM ) );
+        AREG_CHILD_CHECK( areg::is_socket_alive( pair.client ) == false );
+        AREG_CHILD_CHECK( areg_fault::failed( areg_fault::FaultPoint::Poll ) == 1u && NOT_REPLACED );
+        AREG_CHILD_CHECK( areg::is_socket_alive( pair.client ) );
+    }
+}
+
+// Fits the code, not a contract: the documentation of is_socket_alive() does not say what a check
+// that cannot read the state of the socket returns. Keep it; it covers the failed poll.
+TEST( FaultInjectOsTest, socket_alive_is_false_when_the_poll_fails )
+{
+    AREG_EXPECT_IN_CHILD( socket_alive_is_false_when_the_poll_fails( ) );
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -952,15 +969,13 @@ namespace
         areg::socket_close( client );
     }
 
-    void socket_alive_with_unread_data_depends_on_the_peek( )
+    void socket_alive_with_unread_data_is_false_after_a_reset( )
     {
         LoopPair pair;
         AREG_CHILD_CHECK( pair.open( ) );
         const uint8_t data[1]{ 1u };
         AREG_CHILD_CHECK( areg::send_data( pair.server, data, 1u ) == 1 );
         areg_fault::FaultScope faults;
-        AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::SocketRecv, EAGAIN ) );
-        AREG_CHILD_CHECK( areg::is_socket_alive( pair.client ) );
         AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::SocketRecv, ECONNRESET ) );
         AREG_CHILD_CHECK( areg::is_socket_alive( pair.client ) == false );
         AREG_CHILD_CHECK( areg_fault::failed( areg_fault::FaultPoint::SocketRecv ) == 1u && NOT_REPLACED );
@@ -1057,9 +1072,31 @@ TEST( FaultInjectOsTest, client_connect_fails_when_the_wait_for_the_connection_f
     AREG_EXPECT_IN_CHILD( client_connect_fails_when_the_wait_for_the_connection_fails( ) );
 }
 
-TEST( FaultInjectOsTest, socket_alive_with_unread_data_depends_on_the_peek )
+TEST( FaultInjectOsTest, socket_alive_with_unread_data_is_false_after_a_reset )
 {
-    AREG_EXPECT_IN_CHILD( socket_alive_with_unread_data_depends_on_the_peek( ) );
+    AREG_EXPECT_IN_CHILD( socket_alive_with_unread_data_is_false_after_a_reset( ) );
+}
+
+namespace
+{
+    void socket_alive_with_unread_data_is_true_when_the_peek_would_block( )
+    {
+        LoopPair pair;
+        AREG_CHILD_CHECK( pair.open( ) );
+        const uint8_t data[1]{ 1u };
+        AREG_CHILD_CHECK( areg::send_data( pair.server, data, 1u ) == 1 );
+        areg_fault::FaultScope faults;
+        AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::SocketRecv, EAGAIN ) );
+        AREG_CHILD_CHECK( areg::is_socket_alive( pair.client ) );
+        AREG_CHILD_CHECK( areg_fault::failed( areg_fault::FaultPoint::SocketRecv ) == 1u && NOT_REPLACED );
+    }
+}
+
+// Fits the code, not a contract: the documentation of is_socket_alive() does not say what a check
+// whose peek would block returns while data waits. Keep it; it covers that branch of the peek.
+TEST( FaultInjectOsTest, socket_alive_with_unread_data_is_true_when_the_peek_would_block )
+{
+    AREG_EXPECT_IN_CHILD( socket_alive_with_unread_data_is_true_when_the_peek_would_block( ) );
 }
 
 TEST( FaultInjectOsTest, cached_small_receive_waits_on_a_non_blocking_socket_and_fails_on_an_error )

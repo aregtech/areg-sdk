@@ -35,7 +35,7 @@ Examples 30 and 23 require **mtrouter** to be running, there is no startup order
 Build with logging disabled for clean measurements:
 
 ```bash
-cmake -B ./build -DCMAKE_BUILD_TYPE=Release -DAREG_COMPILER_FAMILY=gnu -DAREG_LOGGING=OFF
+cmake -B ./build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++ -DCMAKE_C_COMPILER=gcc -DAREG_LOGGING=OFF
 cmake --build ./build -j$(nproc)
 ```
 
@@ -923,13 +923,13 @@ full procedure is in the [rules](./08g-benchmark-measurement-rules.md#22-procedu
 
 ```bash
 # Terminal 1
-./mtrouter.elf                   # Linux; mtrouter.mac on macOS, .\mtrouter.exe on Windows
+./mtrouter                       # Linux and macOS; .\mtrouter.exe on Windows
 
 # Terminal 2
-./30_pubprovider.elf -n
+./30_pubprovider -n
 
 # Terminal 3: every mode, ten runs of 5000 messages each, one CSV line per run, then both programs exit
-./30_pubconsumer.elf -m=all -c=5000 -w=1000 -s=10 -f    # or a list, -m=bc64,pp64
+./30_pubconsumer -m=all -c=5000 -w=1000 -s=10 -f    # or a list, -m=bc64,pp64
 ```
 
 Each published value is the median of the ten runs of its mode.
@@ -943,8 +943,8 @@ Raw datasets (December 2026, same machine):
 No router is needed. Both topologies, every mode, ten repeats, appended to one CSV file:
 
 ```bash
-./31_loclatency.elf -t=same  -m=all -c=5000 -w=1000 -r=10 -o=/tmp/local.csv
-./31_loclatency.elf -t=cross -m=all -c=5000 -w=1000 -r=10 -o=/tmp/local.csv
+./31_loclatency -t=same  -m=all -c=5000 -w=1000 -r=10 -o=/tmp/local.csv
+./31_loclatency -t=cross -m=all -c=5000 -w=1000 -r=10 -o=/tmp/local.csv
 ```
 
 ```powershell
@@ -964,8 +964,8 @@ Raw datasets (December 2026, same machine):
 
 ```bash
 # Terminal 1: mtrouter
-# Terminal 2: 23_pubclient.elf
-# Terminal 3: 23_pubservice.elf
+# Terminal 2: 23_pubclient
+# Terminal 3: 23_pubservice
 ```
 
 To record the rates the consumer receives into CSV files, as in the published datasets, start

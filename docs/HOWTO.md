@@ -36,7 +36,7 @@ For a complete list of defines and usage examples, see the [Preprocessor Definit
 ### Requirements
 
 - **C++ Standard**: C++17 or later
-- **Build Tools**: CMake 3.20+ or Microsoft Visual Studio
+- **Build Tools**: CMake 3.25+ or Microsoft Visual Studio
 - **Code Generator**: Java 17+ (for generating service interface code)
 
 ### Supported Platforms

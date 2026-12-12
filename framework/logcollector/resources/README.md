@@ -14,7 +14,7 @@ logcollector --service
 
 Before installing `logcollector` under Linux, make sure that the location of the `logcollector` executable
 is properly set in the `logcollector.service` file.
-Check the script `ExecStart=/usr/local/bin/logcollector.elf --service`.
+Check the script `ExecStart=/usr/local/bin/logcollector --service`.
 Change the path if you have another location. Make sure that `config/areg.init` is
 in the same directory with `logcollector`.
 
@@ -45,7 +45,7 @@ sudo systemctl stop logcollector.service
 
 macOS uses `launchd` instead of `systemd` for managing system services. The service configuration is stored in a `.plist` file.
 
-Before installing `logcollector` under macOS, make sure that the location of the `logcollector` executable is properly set in the `tech.areg.logcollector.plist` file. The default path is `/usr/local/bin/logcollector.mac`.
+Before installing `logcollector` under macOS, make sure that the location of the `logcollector` executable is properly set in the `tech.areg.logcollector.plist` file. The default path is `/usr/local/bin/logcollector`.
 
 To install `logcollector` under macOS, use `tech.areg.logcollector.plist` file and perform the following steps:
 

@@ -337,7 +337,7 @@ function Find-InstalledAreg
     $probe = Join-Path ([IO.Path]::GetTempPath()) ('areg-probe-' + [Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $probe | Out-Null
     Write-Text (Join-Path $probe 'CMakeLists.txt') @'
-cmake_minimum_required(VERSION 3.20)
+cmake_minimum_required(VERSION 3.25)
 project(probe NONE)
 find_package(areg CONFIG QUIET)
 if (areg_FOUND)
@@ -606,10 +606,10 @@ function Invoke-OneRun
             (Test-Path -LiteralPath (Join-Path $Snap $TaskAbs.Substring($sdkPrefix.Length)) -PathType Leaf)) { $taskOwn = @() }
         if ($taskOwn.Count) { Copy-Item -LiteralPath $TaskAbs -Destination (Join-Path $Snap 'task.md') }
         $patterns = @('AGENTS.md', 'docs/agent/*.md', 'docs/agent/*.json', 'docs/agent/.budgets',
-                      'tools/agent/*.py', 'tools/intern/evals/tasks.json', 'conf/cmake/functions.cmake',
+                      'tools/agent/*.py', 'tools/intern/evals/tasks.json', 'conf/cmake/areg-functions.cmake',
                       'examples/ai-benchmark/*.md', 'examples/ai-benchmark/*.txt') + $taskOwn
         if ($Layer -eq 'off') {
-            $patterns = @('scenario-runner/*.py', 'conf/cmake/functions.cmake') + $taskOwn
+            $patterns = @('scenario-runner/*.py', 'conf/cmake/areg-functions.cmake') + $taskOwn
         }
         Invoke-Helper manifest $Snap $manifestPath @patterns | Out-Null
     }

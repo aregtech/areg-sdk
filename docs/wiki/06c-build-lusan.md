@@ -82,7 +82,7 @@ If Areg SDK is not installed locally, the build system automatically:
 | Component | Version | Notes |
 |-----------|---------|-------|
 | **C++ Compiler** | C++17 compatible | GCC, Clang, MSVC, or MinGW |
-| **CMake** | 3.20 or newer | Build system generator |
+| **CMake** | 3.25 or newer | Build system generator |
 | **Qt Framework** | 5.x or 6.x | GUI toolkit (Qt 6 recommended) |
 | **Git** | Any recent version | For cloning repositories |
 
@@ -380,7 +380,7 @@ Lusan is a self-contained graphical tool built on Areg and Qt frameworks. The bu
 ### Build Checklist
 
 - ✅ C++17 compiler installed
-- ✅ CMake 3.20+ available
+- ✅ CMake 3.25+ available
 - ✅ Qt 5.x or 6.x installed
 - ✅ Internet access for initial build
 - ✅ 4+ GB RAM for parallel builds

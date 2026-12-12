@@ -577,18 +577,9 @@ protected:
     void process_attribute_event( areg::ServiceRequestEvent & eventElem ) override = 0;
 
     /**
-     * \brief   Called when the stub is registered in the service registry. The status indicates success or failure.
-     *
-     * \param   stubTarget      The address of this registered stub.
-     * \param   status          The registration status. Connected indicates successful registration.
-     **/
-    void process_registered_event( const areg::StubAddress & stubTarget, areg::ServiceConnectionState status ) override;
-
-    /**
-     * \brief   Returns true if this provider is registered and may process requests, which is
-     *          the case only when its connection status is 'Connected'. Before the registration,
-     *          while it is in progress, and after the provider unregistered, a request is refused
-     *          and answered with a failure instead of being served.
+     * \brief   Returns true if this provider may process requests, which is the case between
+     *          startup_service_interface() and shutdown_service_interface(). Outside of that, a
+     *          request is refused and answered with a failure instead of being served.
      **/
     [[nodiscard]]
     bool can_process_requests( ) const override;
@@ -997,10 +988,6 @@ protected:
      **/
     StubAddress                     mAddress;
 
-    /**
-     * \brief   The service connection status
-     **/
-    areg::ServiceConnectionState    mConnectionStatus;
     /**
      * \brief   True if started (between startup_service_interface() and shutdown_service_interface())
      **/

@@ -3,10 +3,9 @@
 # Copyright 2022-2026 Aregtech (Artak Avetyan)
 # ###########################################################################
 
-message(STATUS "Areg: >>> Preparing settings for MSVC compiler under \'${AREG_OS}\' platform, WIN32 = \'${WIN32}\'")
+message(STATUS "Areg: >>> Preparing settings for MSVC compiler under \'${CMAKE_SYSTEM_NAME}\' platform, WIN32 = \'${WIN32}\'")
 
 # Visual Studio C++, Windows / Win32 API
-set(AREG_DEVELOP_ENV "Win32")
 
 add_definitions(-DWINDOWS -D_WINDOWS -DWIN32 -D_WIN32)
 

@@ -35,7 +35,7 @@ Before proceeding, ensure the following requirements are met:
 | Requirement | Version | Notes |
 |-------------|---------|-------|
 | **Areg SDK Source Code** | Latest | Clone from [GitHub repository](https://github.com/aregtech/areg-sdk) |
-| **CMake** | 3.20 or newer | Build system generator |
+| **CMake** | 3.25 or newer | Build system generator |
 | **Java** | 17 or newer | Required for code generation |
 | **C++ Compiler** | C++17 compatible | GCC, Clang, MSVC, or MinGW |
 | **Build Environment** | Terminal/Command Prompt | With necessary development tools |
@@ -131,7 +131,7 @@ Run the `cmake` command with appropriate options.
 
 ```bash
 cmake -B ./build \
-  -DAREG_COMPILER_FAMILY=llvm \
+  -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=clang \
   -DAREG_TESTS=OFF \
   -DAREG_EXAMPLES=ON
 ```

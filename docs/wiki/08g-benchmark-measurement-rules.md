@@ -84,13 +84,13 @@ The other options of `30_pubconsumer` (`-d`, paced runs) are not used for publis
    the modes with fewer than ten lines again, in a new session: `-m=<mode>,<mode>,...`.
 5. Stop `mtrouter`.
 
-**Linux and macOS** (use `.mac` instead of `.elf` on macOS), from the `bin/` directory of the build:
+**Linux and macOS**, from the `bin/` directory of the build:
 
 ```bash
-./mtrouter.elf & router=$!
+./mtrouter & router=$!
 sleep 1
-./30_pubprovider.elf -n &
-./30_pubconsumer.elf -m=all -c=5000 -w=1000 -s=10 -f || echo "a mode failed: measure it again"
+./30_pubprovider -n &
+./30_pubconsumer -m=all -c=5000 -w=1000 -s=10 -f || echo "a mode failed: measure it again"
 kill $router; wait $router 2>/dev/null
 ```
 

@@ -13,7 +13,7 @@ of what the tool printed.
 | The message contains | Cause | Go to |
 |---|---|---|
 | `is not recognized`, or `command not found`, for `java`, `cmake` or a compiler | a prerequisite is missing | `../../AGENTS.md` section 3 |
-| `CMake 3.20 or higher is required` | CMake is too old | `../../AGENTS.md` section 3 |
+| `CMake 3.25 or higher is required` | CMake is too old | `../../AGENTS.md` section 3 |
 | `Could not find a package configuration file provided by "areg"` | the project does not find the SDK | `10-new-project.md`, or `../wiki/02b-cmake-integrate.md` |
 | `Unknown CMake command "addServiceInterface"` | the areg CMake package was never included | `../wiki/02b-cmake-integrate.md` |
 | `Nothing is generated`, or `Nothing was generated from the document`, before the compiler ran | the generator refused the document | "The generator refused the document" below |
@@ -65,7 +65,7 @@ Take these in order. Each one costs less than the one after it.
 6. **Compare with something that works.** Copy the nearest `recipes/` recipe, confirm
    it runs, then move your document into it one piece at a time.
 
-Every command here has a Windows form: `python` for `python3`, `.exe` for `.elf`.
+Every command here has a Windows form: `python` for `python3`, and `.exe` after a program name.
 
 ---
 

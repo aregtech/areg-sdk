@@ -51,9 +51,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 if sys.platform == 'win32':
     OS_TAG, EXE_SUFFIXES = 'win', ('.exe',)
 elif sys.platform == 'darwin':
-    OS_TAG, EXE_SUFFIXES = 'macos', ('.mac', '', '.elf')
+    OS_TAG, EXE_SUFFIXES = 'macos', ('',)
 else:
-    OS_TAG, EXE_SUFFIXES = 'linux', ('.elf', '', '.out')
+    OS_TAG, EXE_SUFFIXES = 'linux', ('',)
 
 ROUTER_PORT = 8181
 LOGGER_PORT = 8282

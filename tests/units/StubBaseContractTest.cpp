@@ -4,6 +4,7 @@
  * Areg SDK is dual-licensed under Apache 2.0 and commercial licenses.
  ************************************************************************/
 #include "units/GUnitTest.hpp"
+#include "units/EventTestSupport.hpp"
 #include "units/TestMessageTable.hpp"
 #include "areg/base/SharedBuffer.hpp"
 #include "areg/component/Component.hpp"
@@ -67,12 +68,6 @@ namespace
             , mErrors()
             , mResponseAttempts()
         {
-            // Explicit endpoint identities keep these registry-only fixtures independent of live dispatchers.
-            const ServiceAddress service{ static_cast<const ServiceAddress&>(address()) };
-            const uint32_t threadNumber = static_cast<uint32_t>(component.master_thread().address());
-            StubAddress registered(service, threadNumber, static_cast<uint32_t>(service));
-            registered.set_source(threadNumber);
-            process_registered_event(registered, ServiceConnectionState::Connected);
         }
 
         using StubBase::Listener;
@@ -251,11 +246,25 @@ namespace
         }
     };
 
+    //!< A running dispatcher named as the component thread, so that the stubs of the test get a valid address.
+    class RunningThread final : public EventTestDispatcher
+    {
+    public:
+        explicit RunningThread(const String & name)
+            : EventTestDispatcher(name)
+            , mStarted(start_ready())
+        {
+        }
+
+        const bool  mStarted;
+    };
+
     class StubBaseContractTest : public testing::Test
     {
     protected:
         StubBaseContractTest()
-            : mThread(String("StubContractThread"))
+            : mRunning(String("StubContractThread"))
+            , mThread(String("StubContractThread"))
             , mComponent(String("StubContractProvider"), mThread)
             , mStub(mComponent)
             , mFirst(consumer_address(mStub.address(), "StubContractConsumerA"))
@@ -265,6 +274,7 @@ namespace
 
         void SetUp() override
         {
+            ASSERT_TRUE(mRunning.mStarted);
             ASSERT_TRUE(mStub.address().is_valid());
             ASSERT_TRUE(mFirst.is_valid());
             ASSERT_TRUE(mSecond.is_valid());
@@ -273,6 +283,7 @@ namespace
             ASSERT_NE(static_cast<uint32_t>(mFirst), static_cast<uint32_t>(mSecond));
         }
 
+        RunningThread mRunning;
         ComponentThread mThread;
         Component mComponent;
         ContractStub mStub;

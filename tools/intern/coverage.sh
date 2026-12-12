@@ -130,6 +130,10 @@ if [ -z "${GCOVR:-}" ]; then
 fi
 NPROC=$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)
 FAMILY=${AREG_COV_FAMILY:-gnu}
+case "$FAMILY" in
+  llvm) CC_BIN=clang; CXX_BIN=clang++ ;;
+  *)    CC_BIN=gcc;   CXX_BIN=g++ ;;
+esac
 GCOV=${AREG_COV_GCOV:-}
 GENERATOR=${AREG_COV_GENERATOR:-}
 COV_FLAGS=${AREG_COV_FLAGS:---coverage -fprofile-update=atomic -fno-exceptions}
@@ -263,7 +267,7 @@ step_build() {
   # OUTPUT_DEBUG builds the debug log target.
   local flags="$COV_FLAGS -DOUTPUT_DEBUG=1" gen=()
   [ -n "$GENERATOR" ] && gen=(-G "$GENERATOR")
-  cmake -S "$SRC" -B "$BUILD" ${gen[@]+"${gen[@]}"} -DAREG_COMPILER_FAMILY="$FAMILY" -DCMAKE_BUILD_TYPE=Debug -DAREG_LIB_TYPE=shared \
+  cmake -S "$SRC" -B "$BUILD" ${gen[@]+"${gen[@]}"} -DCMAKE_C_COMPILER="$CC_BIN" -DCMAKE_CXX_COMPILER="$CXX_BIN" -DCMAKE_BUILD_TYPE=Debug -DAREG_LIB_TYPE=shared \
         -DAREG_LOGGING:BOOL=ON -DAREG_EXAMPLES:BOOL=ON -DAREG_TESTS:BOOL=ON \
         -DCMAKE_C_FLAGS="$flags" -DCMAKE_CXX_FLAGS="$flags" \
         -DCMAKE_EXE_LINKER_FLAGS="$COV_LDFLAGS" -DCMAKE_SHARED_LINKER_FLAGS="$COV_LDFLAGS" \

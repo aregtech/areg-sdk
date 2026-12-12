@@ -55,7 +55,7 @@ jobs:
           fi
 
   linux-x86:
-    # 32-bit x86 Linux, selected with AREG_ARCH=x86. Builds, runs every example and the
+    # 32-bit x86 Linux, built with the gnu-linux-x86 toolchain file. Builds, runs every example and the
     # unit tests on the x86_64 runner.
     name: linux-x86-gcc-shared-test
     needs: plan
@@ -86,7 +86,7 @@ jobs:
       - name: Configure CMake for 32-bit x86
         working-directory: ${{github.workspace}}
         run: |
-          cmake -B ${{env.CACHE_DEST}} -DAREG_ARCH=x86 -DAREG_COMPILER_FAMILY=gnu -DCMAKE_BUILD_TYPE=${{env.BUILD_TYPE}} -DAREG_LIB_TYPE=shared -DAREG_LOGGING:BOOL=ON -DAREG_EXAMPLES:BOOL=ON -DAREG_TESTS:BOOL=ON -DAREG_SYSTEM_SQLITE:BOOL=OFF -DAREG_SYSTEM_GTEST:BOOL=OFF -DAREG_INSTALL:BOOL=OFF
+          cmake -B ${{env.CACHE_DEST}} -DCMAKE_TOOLCHAIN_FILE=./conf/toolchains/gnu-linux-x86.cmake -DCMAKE_BUILD_TYPE=${{env.BUILD_TYPE}} -DAREG_LIB_TYPE=shared -DAREG_LOGGING:BOOL=ON -DAREG_EXAMPLES:BOOL=ON -DAREG_TESTS:BOOL=ON -DAREG_SYSTEM_SQLITE:BOOL=OFF -DAREG_SYSTEM_GTEST:BOOL=OFF -DAREG_INSTALL:BOOL=OFF
 
       - name: Dump the CMake logs of a failed configuration
         if: failure()
@@ -144,7 +144,7 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         working-directory: ${{github.workspace}}
         run: |
-          cmake -B ./product/cache/x64 -DAREG_COMPILER_FAMILY=gnu -DCMAKE_BUILD_TYPE=${{env.BUILD_TYPE}} -DAREG_LIB_TYPE=shared -DAREG_LOGGING:BOOL=ON -DAREG_EXAMPLES:BOOL=OFF -DAREG_TESTS:BOOL=ON -DAREG_SYSTEM_SQLITE:BOOL=OFF -DAREG_SYSTEM_GTEST:BOOL=OFF -DAREG_INSTALL:BOOL=OFF
+          cmake -B ./product/cache/x64 -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=${{env.BUILD_TYPE}} -DAREG_LIB_TYPE=shared -DAREG_LOGGING:BOOL=ON -DAREG_EXAMPLES:BOOL=OFF -DAREG_TESTS:BOOL=ON -DAREG_SYSTEM_SQLITE:BOOL=OFF -DAREG_SYSTEM_GTEST:BOOL=OFF -DAREG_INSTALL:BOOL=OFF
           cmake --build ./product/cache/x64 --target areg-bitness-test mtrouter -j16
 
       - name: Run the 32-bit and 64-bit processes together
@@ -231,7 +231,7 @@ jobs:
           BIN_DIR=./product/cache/arm32/bin
           file "${BIN_DIR}/libareg.so"
           file "${BIN_DIR}/libareg.so" | grep -q 'ARM' || { echo "libareg.so is not an ARM binary" >&2; exit 1; }
-          arm-linux-gnueabihf-size "${BIN_DIR}"/*.so "${BIN_DIR}"/*.elf
+          arm-linux-gnueabihf-size "${BIN_DIR}"/*.so "${BIN_DIR}"/mtrouter "${BIN_DIR}"/logcollector
 
   toolchains:
     # Every toolchain file the SDK ships and the standard ways to select a processor:
@@ -262,8 +262,6 @@ jobs:
           - { name: clang-win-x86,     os: windows-latest, bits: 32, expect: '14C machine',         pkgs: '',                                                        args: '-DCMAKE_TOOLCHAIN_FILE=./conf/toolchains/clang-win-x86.cmake' }
           - { name: msvc-win-A-Win32,  os: windows-latest, bits: 32, expect: '14C machine',         pkgs: '',                                                        args: '-A Win32' }
           - { name: msvc-win-A-ARM64,  os: windows-latest, bits: 64, expect: 'AA64 machine',        pkgs: '',                                                        args: '-A ARM64' }
-          - { name: clang-macos-arch-x64, os: macos-latest,   bits: 64, expect: 'x86_64',              pkgs: '',                                                        args: '-DAREG_ARCH=x64' }
-          - { name: gcc-linux-arch-arm64, os: ubuntu-latest,  bits: 64, expect: 'ELF 64-bit.*aarch64', pkgs: 'gcc-aarch64-linux-gnu g++-aarch64-linux-gnu',             args: '-DAREG_ARCH=aarch64' }
 
     env:
       CACHE_DEST: ./product/cache/toolchain
@@ -306,9 +304,9 @@ jobs:
             Windows)
               INFO="$(dumpbin -headers "${BIN_DIR}/areg.dll" "${BIN_DIR}/mtrouter.exe" | grep 'machine (')" ;;
             macOS)
-              INFO="$(lipo -info "${BIN_DIR}/libareg.dylib" "${BIN_DIR}/mtrouter.mac")" ;;
+              INFO="$(lipo -info "${BIN_DIR}/libareg.dylib" "${BIN_DIR}/mtrouter")" ;;
             *)
-              INFO="$(file -L "${BIN_DIR}/libareg.so" "${BIN_DIR}/mtrouter.elf")" ;;
+              INFO="$(file -L "${BIN_DIR}/libareg.so" "${BIN_DIR}/mtrouter")" ;;
           esac
           echo "${INFO}"
           test "$(echo "${INFO}" | grep -cE '${{matrix.config.expect}}')" = "2" || { echo "::error::the binaries are not built for the toolchain processor"; exit 1; }

@@ -13,7 +13,6 @@ Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "mtrouter", "framework\mtrou
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Solution Items", "Solution Items", "{FD549A95-E734-4E26-A5B2-2330FC310C8D}"
 	ProjectSection(SolutionItems) = preProject
-		areg.cmake = areg.cmake
 		CMakeLists.txt = CMakeLists.txt
 		CODE_OF_CONDUCT.md = CODE_OF_CONDUCT.md
 		CONTRIBUTING.md = CONTRIBUTING.md
@@ -121,14 +120,15 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "img", "img", "{7BD2AAAA-FA5
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "cmake", "cmake", "{5E95D089-DBB0-467A-BC0A-B00B9297023A}"
 	ProjectSection(SolutionItems) = preProject
+		conf\cmake\areg-deploy.cmake = conf\cmake\areg-deploy.cmake
+		conf\cmake\areg-functions.cmake = conf\cmake\areg-functions.cmake
+		conf\cmake\build.cmake = conf\cmake\build.cmake
 		conf\cmake\clang.cmake = conf\cmake\clang.cmake
-		conf\cmake\common.cmake = conf\cmake\common.cmake
-		conf\cmake\functions.cmake = conf\cmake\functions.cmake
 		conf\cmake\gnu.cmake = conf\cmake\gnu.cmake
+		conf\cmake\helpers.cmake = conf\cmake\helpers.cmake
 		conf\cmake\install.cmake = conf\cmake\install.cmake
 		conf\cmake\msvc.cmake = conf\cmake\msvc.cmake
-		conf\cmake\setup.cmake = conf\cmake\setup.cmake
-		conf\cmake\user.cmake = conf\cmake\user.cmake
+		conf\cmake\options.cmake = conf\cmake\options.cmake
 	EndProjectSection
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "examples", "examples", "{07BFF46A-D4BC-4FAD-9727-D959755BFBAC}"

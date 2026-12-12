@@ -28,23 +28,13 @@ your `areg-sdk` clone, without an existing `areg_hello` directory. These command
 that local SDK copy. To compare one implementation across deployments first, see
 [the three-deployment walkthrough](./03-helloservice-walkthrough.md).
 
-**Linux:**
+**Linux and macOS:**
 ```bash
 sh areg-sdk/tools/setup-project.sh --name areg_hello --mode local --sdk-root areg-sdk
 cd areg_hello
 cmake -B build
 cmake --build build -j4
-./build/bin/areg_hello.elf
-cat build/bin/logs/areg_hello_*.log
-```
-
-**macOS:**
-```bash
-sh areg-sdk/tools/setup-project.sh --name areg_hello --mode local --sdk-root areg-sdk
-cd areg_hello
-cmake -B build
-cmake --build build -j4
-./build/bin/areg_hello.mac
+./build/bin/areg_hello
 cat build/bin/logs/areg_hello_*.log
 ```
 
@@ -72,7 +62,7 @@ provider: hello, ServiceConsumer
 consumer: greeted
 ```
 
-Executable names carry a platform suffix: `.elf` on Linux, `.mac` on macOS, `.exe` on Windows.
+On Windows the executable names end in `.exe`; on Linux and macOS they have no suffix.
 
 <div align="right"><kbd><a href="#table-of-contents">↑ Back to top ↑</a></kbd></div>
 
@@ -96,7 +86,7 @@ tool when an AI coding agent writes it; see [Building with an AI Coding Agent](#
 
 ### Prerequisites
 
-- **CMake 3.20+**
+- **CMake 3.25+**
 - **C++17 compiler**: GCC, Clang or MSVC
 - **Java 17+**: runs the code generator during the build
 - **Git**: fetches Areg SDK during the configure step, unless `--sdk-root` names a local copy
@@ -214,33 +204,38 @@ areg_hello/
 ### Top-Level CMakeLists.txt
 
 It uses an installed Areg SDK package when CMake finds one. Otherwise it fetches the SDK
-with `FetchContent`, or uses the local copy given with `--sdk-root`. The build output goes
-to `build/bin/`.
+with `FetchContent`, or uses the local copy given with `--sdk-root`. Either way the project gets
+the Areg targets and the CMake functions such as `addExecutable` and `addServiceInterface`.
+The build output goes to `build/bin/`.
 
 ```cmake
-find_package(areg CONFIG)
+cmake_minimum_required(VERSION 3.25)
 
-if (NOT areg_FOUND)
-    include(FetchContent)
-    set(FETCHCONTENT_BASE_DIR "${CMAKE_BINARY_DIR}/packages")
-    FetchContent_Declare(areg
-        GIT_REPOSITORY https://github.com/aregtech/areg-sdk.git
-        GIT_TAG "master")
-    FetchContent_MakeAvailable(areg)
-
-    set(AREG_SDK_ROOT         "${areg_SOURCE_DIR}")
-    set(AREG_CMAKE_CONFIG_DIR "${AREG_SDK_ROOT}/conf/cmake")
-    set(AREG_CMAKE            "${AREG_SDK_ROOT}/areg.cmake")
+# Release unless a build type is given.
+if (NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "The build type")
 endif()
 
-include(${AREG_CMAKE})
+project(areg_hello VERSION 1.0.0 LANGUAGES C CXX)
+
+# Every program is built into build/bin, with every generator: the generator expression
+# keeps out a per-configuration folder.
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "$<1:${CMAKE_BINARY_DIR}/bin>")
+
+# The Areg SDK: its libraries, its tools and its CMake functions.
+include(FetchContent)
+FetchContent_Declare(areg
+    GIT_REPOSITORY https://github.com/aregtech/areg-sdk.git
+    GIT_TAG "master"
+    FIND_PACKAGE_ARGS CONFIG)
+FetchContent_MakeAvailable(areg)
 
 include_directories("${CMAKE_CURRENT_SOURCE_DIR}")
 add_subdirectory(src)
 ```
 
-With `--sdk-root`, the `FetchContent_Declare` line becomes
-`FetchContent_Declare(areg SOURCE_DIR "/path/to/areg-sdk")`.
+With `--sdk-root`, the `GIT_REPOSITORY` and `GIT_TAG` lines become
+`SOURCE_DIR "/path/to/areg-sdk"`.
 
 ### HelloService.siml
 

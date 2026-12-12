@@ -1670,7 +1670,7 @@ def check_member_shapes(report):
 # ---------------------------------------------------------------------------
 # The file that tells an agent where the SDK is
 #
-# conf/cmake/setup.cmake writes build/areg-sdk.paths, and setup_project.py tells a
+# conf/cmake/areg-functions.cmake writes build/areg-sdk.paths, and setup_project.py tells a
 # created project to read it. A key renamed on one side and not the other leaves the
 # agent reading for something that is not there, and nothing fails until then.
 # ---------------------------------------------------------------------------
@@ -1680,9 +1680,9 @@ PATHS_KEYS = ('sdk_root', 'headers', 'agent_docs', 'agents_md', 'codegen',
 
 
 def check_sdk_paths(report):
-    producer = read('conf', 'cmake', 'setup.cmake')
+    producer = read('conf', 'cmake', 'areg-functions.cmake')
     if PATHS_FILE not in producer:
-        report.fail('sdk-paths', 'conf/cmake/setup.cmake writes no {}, so a project '
+        report.fail('sdk-paths', 'conf/cmake/areg-functions.cmake writes no {}, so a project '
                     'that fetched the SDK cannot find it'.format(PATHS_FILE))
         return
 
@@ -1690,7 +1690,7 @@ def check_sdk_paths(report):
                if re.search(r'^{}\s*='.format(key), producer, re.M)]
     for key in PATHS_KEYS:
         if key not in written:
-            report.fail('sdk-paths', 'conf/cmake/setup.cmake does not write the {} '
+            report.fail('sdk-paths', 'conf/cmake/areg-functions.cmake does not write the {} '
                         'key'.format(key))
 
     told = read('tools', 'agent', 'setup_project.py')
@@ -2534,7 +2534,7 @@ SERVICES = ('mtrouter', 'logcollector')
 # A line whose command word is one of the services, with or without a path, a
 # platform suffix and a Windows "start" prefix in front of it.
 LAUNCH_RE = re.compile(r'^(?:start\s+"[^"]*"\s+)?[\w./\\$-]*?\b(?:'
-                       + '|'.join(SERVICES) + r')(?:\.elf|\.exe|\.mac)?(?:\s|$)')
+                       + '|'.join(SERVICES) + r')(?:\.exe)?(?:\s|$)')
 
 
 def launch_lines(text):
@@ -2702,7 +2702,7 @@ def check_portability(report):
         report.fail('portability', '.gitattributes does not force LF on *.sh and '
                     '*.py, so a Windows checkout produces scripts that will not run')
 
-    posix = re.compile(r'python3 |\.elf|\bcodegenerate\.sh\b')
+    posix = re.compile(r'python3 |\bcodegenerate\.sh\b')
     windows = re.compile(r'\.exe|\.bat|Windows|python tools')
     pages = ['AGENTS.md'] + ['docs/agent/' + p for p in agent_pages()]
     offenders = []
@@ -4886,7 +4886,8 @@ def check_design_request(report):
     try:
         sdk = os.path.join(holder, 'sdk')
         os.makedirs(sdk)
-        open(os.path.join(sdk, 'areg.cmake'), 'w').close()
+        os.makedirs(os.path.join(sdk, 'conf', 'cmake'))
+        open(os.path.join(sdk, 'conf', 'cmake', 'areg-functions.cmake'), 'w').close()
         inner = os.path.join(sdk, 'app')
         done = subprocess.run([sys.executable, os.path.join(tools, 'setup_project.py'),
                                '--name', 'app', '--root', inner, '--mode', 'ipc',

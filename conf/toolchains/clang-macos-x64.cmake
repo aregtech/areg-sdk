@@ -34,5 +34,3 @@ set(CMAKE_OSX_ARCHITECTURES x86_64)
 # Minimum macOS deployment target; adjust for your requirements
 set(CMAKE_OSX_DEPLOYMENT_TARGET "10.15" CACHE STRING "Minimum macOS deployment version")
 
-# Tell areg-sdk to apply its LLVM/Clang compiler settings
-set(AREG_COMPILER_FAMILY "llvm")

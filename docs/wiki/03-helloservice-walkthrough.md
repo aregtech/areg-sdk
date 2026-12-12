@@ -9,7 +9,7 @@ while the application models change.
 
 ## Build the example
 
-Requires Git, CMake 3.20+, a C++17 compiler and Java 17+ for code generation.
+Requires Git, CMake 3.25+, a C++17 compiler and Java 17+ for code generation.
 See [build prerequisites](./01e-build-environment.md). On Windows, use PowerShell
 with a supported Visual Studio C++ installation.
 
@@ -33,21 +33,11 @@ Java is a build dependency, not an application runtime dependency.
 Run both commands for your platform, from the `areg-sdk` directory:
 
 <details open>
-<summary>Linux</summary>
+<summary>Linux and macOS</summary>
 
 ```sh
-./build/bin/03_onethread.elf
-./build/bin/03_twothreads.elf
-```
-
-</details>
-
-<details>
-<summary>macOS</summary>
-
-```sh
-./build/bin/03_onethread.mac
-./build/bin/03_twothreads.mac
+./build/bin/03_onethread
+./build/bin/03_twothreads
 ```
 
 </details>
@@ -83,41 +73,21 @@ first, then the provider, then the consumer. Use an otherwise unused local route
 endpoint; the default is `localhost:8181`.
 
 <details open>
-<summary>Linux</summary>
+<summary>Linux and macOS</summary>
 
 Terminal 1:
 ```sh
-./build/bin/mtrouter.elf --console
+./build/bin/mtrouter --console
 ```
 
 Terminal 2:
 ```sh
-./build/bin/03_pubservice.elf
+./build/bin/03_pubservice
 ```
 
 Terminal 3:
 ```sh
-./build/bin/03_pubclient.elf
-```
-
-</details>
-
-<details>
-<summary>macOS</summary>
-
-Terminal 1:
-```sh
-./build/bin/mtrouter.mac --console
-```
-
-Terminal 2:
-```sh
-./build/bin/03_pubservice.mac
-```
-
-Terminal 3:
-```sh
-./build/bin/03_pubclient.mac
+./build/bin/03_pubclient
 ```
 
 </details>

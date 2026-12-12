@@ -26,12 +26,12 @@ cp -r <areg-sdk>/docs/agent/recipes/01-local-single-process ./myproject
 cd myproject
 cmake -B build
 cmake --build build -j8 --config Release
-./build/bin/hello_local.elf
+./build/bin/hello_local
 ```
 
 On Windows, copy the folder with `xcopy /E /I`, and the last line is
 `build\bin\hello_local.exe`. The two configure and build lines are the same
-everywhere. Copying a recipe needs no Python: CMake 3.20+, a Java 17+ runtime and a
+everywhere. Copying a recipe needs no Python: CMake 3.25+, a Java 17+ runtime and a
 C++17 compiler are the whole requirement.
 
 The top level `CMakeLists.txt` finds an installed areg package, or fetches the SDK
@@ -60,9 +60,9 @@ A service reaching beyond its own process is declared `Category="Public"` and ne
 `mtrouter` running. Start it first, then the provider, then the consumer:
 
 ```bash
-./build/bin/mtrouter.elf --service &     # --service, not the console default
-./build/bin/hello_provider.elf &         # it never ends by itself
-./build/bin/hello_consumer.elf
+./build/bin/mtrouter --service &     # --service, not the console default
+./build/bin/hello_provider &         # it never ends by itself
+./build/bin/hello_consumer
 ```
 
 ```bat
@@ -91,8 +91,8 @@ Only one router can hold port 8181. If one is already running, a second prints i
 banner, binds nothing and routes nothing, so check the port rather than assuming the
 one you just started is the one serving.
 
-Executables land in `build/bin/` with a platform suffix: `.elf` on Linux, `.mac` on
-macOS, `.exe` on Windows. `mtrouter` is built there too.
+Executables land in `build/bin/`, with the suffix `.exe` on Windows and none on Linux
+and macOS. `mtrouter` is built there too.
 
 Consumers may start before providers. They wait and connect when the provider appears.
 

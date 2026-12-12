@@ -11,6 +11,6 @@
 
 set(AREG_CONN_SCENARIO_PROJECT "areg-conn-scenario")
 
-addExecutableEx(${AREG_CONN_SCENARIO_PROJECT} ""
+addExecutable(${AREG_CONN_SCENARIO_PROJECT}
     "${AREG_TESTS_DIR}/conn-scenario/conn_scenario.cpp;${AREG_TESTS_DIR}/conn-scenario/scenario_provider.cpp;${AREG_TESTS_DIR}/conn-scenario/scenario_consumer.cpp"
     "32_generated;25_generated")

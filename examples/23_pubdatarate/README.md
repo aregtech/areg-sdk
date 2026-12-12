@@ -151,7 +151,7 @@ The Areg Framework handles reconnection after process restart and thread dispatc
 
 For best benchmark results, build in `Release` configuration with no logging:
 ```bash
-cmake -B ./build -DCMAKE_BUILD_TYPE=Release -DAREG_COMPILER_FAMILY=gnu -DAREG_LOGGING=OFF -DAREG_TESTS=OFF
+cmake -B ./build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++ -DCMAKE_C_COMPILER=gcc -DAREG_LOGGING=OFF -DAREG_TESTS=OFF
 cmake --build ./build --parallel
 ```
 
@@ -160,8 +160,8 @@ cmake --build ./build --parallel
 ## Running the Benchmark
 
 > [!IMPORTANT]
-> Executable extensions differ by platform: `.exe` on Windows, `.elf` on Linux,
-> `.mac` on macOS. For example: `mtrouter.exe` / `mtrouter.elf` / `mtrouter.mac`.
+> On Windows the executables end in `.exe`, for example `mtrouter.exe`; on Linux and macOS they
+> have no suffix.
 > The commands below include extensions – adjust if your build uses different conventions.
 
 ---
@@ -171,11 +171,8 @@ cmake --build ./build --parallel
 Start the router first. It must be running before provider or consumer attempt to connect.
 
 ```bash
-# Linux
-./mtrouter.elf
-
-# macOS
-./mtrouter.mac
+# Linux and macOS
+./mtrouter
 
 # Windows
 .\mtrouter.exe
@@ -192,11 +189,8 @@ Start one or more consumer instances in separate terminals. The consumer waits
 for the provider to connect and begin broadcasting.
 
 ```bash
-# Linux
-./23_pubclient.elf
-
-# macOS
-./23_pubclient.mac
+# Linux and macOS
+./23_pubclient
 
 # Windows
 .\23_pubclient.exe
@@ -216,11 +210,8 @@ To keep the measured rates in a file, start the consumer with **`-f`** (for exam
 Start the provider in its own terminal. Configure parameters first, then type `-s` to start.
 
 ```bash
-# Linux
-./23_pubservice.elf
-
-# macOS
-./23_pubservice.mac
+# Linux and macOS
+./23_pubservice
 
 # Windows
 .\23_pubservice.exe
@@ -413,9 +404,9 @@ then `cd` into the `bin/` directory of the build.
 **2. Start the three processes** in three terminals, in this order:
 
 ```bash
-./mtrouter.elf
-./23_pubclient.elf
-./23_pubservice.elf -w=1024 -h=1024 -l=1024 -t=25 -c=20 -s
+./mtrouter
+./23_pubclient
+./23_pubservice -w=1024 -h=1024 -l=1024 -t=25 -c=20 -s
 ```
 
 The provider takes the same options on its command line as in its console. With `-s` it
@@ -445,7 +436,7 @@ file holds the screen control sequences as well as the text. The rate lines can 
 from it:
 
 ```bash
-./23_pubclient.elf > client.log
+./23_pubclient > client.log
 # after the run:
 tr -d '\033' < client.log | sed 's/\[[0-9;]*[A-Za-z]//g' | grep -a "Network receive rate"
 ```
@@ -460,7 +451,7 @@ delivered, not what was queued for sending.
 **Start recording** in one of two ways:
 
 ```bash
-./23_pubclient.elf -f          # from the start, on the command line (scripts, Windows, Linux, macOS)
+./23_pubclient -f          # from the start, on the command line (scripts, Windows, Linux, macOS)
 ```
 
 or type `-f` in the consumer's console while it runs.
@@ -584,9 +575,9 @@ read no key, print one line per event and quit on their own. The provider then n
 and `-d`, so every run has a known length.
 
 ```bash
-./mtrouter.elf &
-./23_pubclient.elf -n -f=run1 &
-./23_pubservice.elf -n -w=1024 -h=1024 -l=1024 -t=25 -c=20 -d=180 -s
+./mtrouter &
+./23_pubclient -n -f=run1 &
+./23_pubservice -n -w=1024 -h=1024 -l=1024 -t=25 -c=20 -d=180 -s
 ```
 
 1. ⏳ Both wait up to **30 seconds** for each other.
@@ -607,7 +598,7 @@ second to connect, so the length of a whole series is known before it starts.
 
 > [!NOTE]
 > `mtrouter` quits when its input closes. In a script, keep its input open, for example
-> `sleep 3600 | ./mtrouter.elf &`.
+> `sleep 3600 | ./mtrouter &`.
 
 ### Running a Series with the Script
 

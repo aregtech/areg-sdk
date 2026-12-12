@@ -17,7 +17,6 @@ path = [
   "CONTRIBUTING.md",
   "README.md",
   "Releases.md",
-  "areg.cmake",
   "areg-sdk.sln",
   "msvc_setup.props",
   "nuget.config",

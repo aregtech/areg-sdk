@@ -16,8 +16,11 @@ Code written for 1.x needs changes:
 - New service interface format (`.siml`) and new code generator: regenerate the interface code
 - New syntax of the configuration file `areg.init`
 - CMake options renamed (`AREG_EXAMPLES`, `AREG_TESTS`, `AREG_LOGGING`, ...)
+- CMake integration: `find_package(areg)` or `FetchContent_MakeAvailable(areg)` gives the targets and the CMake functions; there is no `areg.cmake` to include
+- CMake: the compiler, the processor, the C++ standard and the output folders are the project's standard CMake settings (`AREG_COMPILER_FAMILY`, `AREG_ARCH` and `AREG_OUTPUT_DIR` are removed); a fetched Areg SDK builds into the project's output folders
+- Executables have no `.elf` or `.mac` suffix on Linux and macOS
 - Windows (MSVC), CMake build: Debug libraries end in `d` (`aregd.dll`, `aregd.lib`); the Debug and Release packages install side by side
-- The compiler decides the target processor: `-A`, a toolchain file or `CMAKE_CXX_COMPILER` wins over `AREG_ARCH`, with a warning. `BIT32`, `BIT64` and `WIN64` come from the compiler; a definition that contradicts it is an error
+- The compiler decides the target processor: `-A`, a toolchain file or `CMAKE_CXX_COMPILER`. `BIT32`, `BIT64` and `WIN64` come from the compiler; a definition that contradicts it is an error
 - The installed package passes its settings through the targets: link `areg::areg`, nothing else is set in the project
 
 ### New features

@@ -56,23 +56,23 @@ Three terminals are required. Start them in this order.
 
 > [!NOTE]
 > All binaries are placed in the build output `bin/` directory. `cd` into that
-> directory first, or run each binary with its full path. Executable extensions
-> are `.exe` on Windows, `.elf` on Linux, `.mac` on macOS.
+> directory first, or run each binary with its full path. Executables end in
+> `.exe` on Windows and have no suffix on Linux and macOS.
 
 **Terminal 1 -- Start `logcollector`:**
 ```bash
-./logcollector.elf --console
+./logcollector --console
 ```
 
 **Terminal 2 -- Start the sink** with the number of messages to expect
 (the measured ones plus the warm-up, for every thread):
 ```bash
-./35_logsink.elf -c=101000
+./35_logsink -c=101000
 ```
 
 **Terminal 3 -- Start the source:**
 ```bash
-./35_logsource.elf -c=100000 -w=1000
+./35_logsource -c=100000 -w=1000
 ```
 
 When the sink prints `connected`, start the source. The sink ends when the
@@ -161,14 +161,14 @@ measurement.
    `-t` of the source. For the source below that is `(100000 + 1000) x 2 = 202000`:
 
    ```bash
-   ./logcollector.elf --console
-   ./35_logsink.elf -c=202000 -f=sink -l=run1
+   ./logcollector --console
+   ./35_logsink -c=202000 -f=sink -l=run1
    ```
 
 3. When the sink prints `35_logsink: connected`, start the source within 60 seconds:
 
    ```bash
-   ./35_logsource.elf -c=100000 -w=1000 -t=2 -f=source -l=run1
+   ./35_logsource -c=100000 -w=1000 -t=2 -f=source -l=run1
    ```
 
 4. Both end by themselves and append their lines to `sink.csv` and `source.csv`.
@@ -185,9 +185,9 @@ file: two processes appending to one file can overwrite each other's line. The s
 the messages of all sources together:
 
 ```bash
-./35_logsink.elf -c=404000 -f=sink -l=two
-./35_logsource.elf -c=100000 -w=1000 -t=2 -a=<now + 3000 ms> -f=source1 -l=two
-./35_logsource.elf -c=100000 -w=1000 -t=2 -a=<now + 3000 ms> -f=source2 -l=two
+./35_logsink -c=404000 -f=sink -l=two
+./35_logsource -c=100000 -w=1000 -t=2 -a=<now + 3000 ms> -f=source1 -l=two
+./35_logsource -c=100000 -w=1000 -t=2 -a=<now + 3000 ms> -f=source2 -l=two
 ```
 
 The `cookie` column of a source line and the `source` column of a sink line name the same

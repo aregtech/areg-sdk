@@ -9,10 +9,10 @@ them and change what they do while they run. Why an application does not work is
 
 | Process | Needed when | Start | Stop |
 |---|---|---|---|
-| `mtrouter` | provider and consumer are in different processes | `./build/bin/mtrouter.elf --service &` | kill the process |
-| the application | always | `./build/bin/<name>.elf` | its own exit, or Ctrl-C |
-| `logcollector` | you want the logs of several processes in one place | `./build/bin/logcollector.elf --service &` | kill the process |
-| `logobserver` | you want to watch those logs live, or to change a scope | `./build/bin/logobserver.elf -n -q` | its own exit |
+| `mtrouter` | provider and consumer are in different processes | `./build/bin/mtrouter --service &` | kill the process |
+| the application | always | `./build/bin/<name>` | its own exit, or Ctrl-C |
+| `logcollector` | you want the logs of several processes in one place | `./build/bin/logcollector --service &` | kill the process |
+| `logobserver` | you want to watch those logs live, or to change a scope | `./build/bin/logobserver -n -q` | its own exit |
 
 What a project needs follows from the `--mode` it was set up with, and nothing else:
 
@@ -72,7 +72,7 @@ To keep the logs, start the collector with `--log=db`: it writes a SQLite `.sqlo
 the path given next, else `<working dir>/logs/`. Queries: `35-sqlog.md`.
 
 ```bash
-./build/bin/logcollector.elf --service --log=db /tmp/run.sqlog &
+./build/bin/logcollector --service --log=db /tmp/run.sqlog &
 ```
 
 On Windows the same four are `build\bin\<name>.exe`, backgrounded with
@@ -107,8 +107,8 @@ both on its command line and at its prompt:
 | `-q` / `--quit` | leave |
 
 ```bash
-./build/bin/logobserver.elf -n -q                               # list the connected applications
-./build/bin/logobserver.elf -o "*::areg_base_Socket=DEBUG" -q # raise one scope everywhere
+./build/bin/logobserver -n -q                               # list the connected applications
+./build/bin/logobserver -o "*::areg_base_Socket=DEBUG" -q # raise one scope everywhere
 ```
 
 **Use the command line.** The observer connects, waits up to 60 seconds for the

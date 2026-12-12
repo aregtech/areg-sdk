@@ -19,8 +19,6 @@ endif()
 set(CMAKE_C_COMPILER   aarch64-linux-gnu-gcc)
 set(CMAKE_CXX_COMPILER aarch64-linux-gnu-g++)
 
-# Tell areg-sdk to apply its GNU compiler settings
-set(AREG_COMPILER_FAMILY "gnu")
 
 # Restrict search paths to the target sysroot (set CMAKE_SYSROOT to override /usr)
 set(CMAKE_FIND_ROOT_PATH              /usr)

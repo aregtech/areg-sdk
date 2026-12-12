@@ -3,8 +3,8 @@ Description=Areg TCP/IP Multitarget Router Service to automate messaging
 StartLimitIntervalSec=1
 
 [Service]
-# Set the full path to mtrouter.elf file and start with option '--service'
-ExecStart="@AREG_INSTALL_DST@/tools/@AREG_PACKAGE_NAME@/mtrouter.elf" --service
+# Set the full path to mtrouter file and start with option '--service'
+ExecStart="@AREG_INSTALL_DST@/tools/@AREG_PACKAGE_NAME@/mtrouter" --service
 Type=simple
 Restart=on-failure
 RestartSec=1

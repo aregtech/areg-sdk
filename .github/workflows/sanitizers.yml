@@ -193,10 +193,10 @@ jobs:
           } > "${OUT}/provenance.txt"
           BIN_DIR="./build-${{matrix.mode}}/bin"
           for t in areg-release-unload-test areg-timer-churn-test areg-internal-events-test areg-stub-teardown-test areg-router-io-test; do
-            [[ -f "${BIN_DIR}/${t}.elf" ]] || continue
-            cp "${BIN_DIR}/${t}.elf" "${OUT}/bin/"
+            [[ -f "${BIN_DIR}/${t}" ]] || continue
+            cp "${BIN_DIR}/${t}" "${OUT}/bin/"
             echo "--- ldd ${t} ---" >> "${OUT}/provenance.txt"
-            ldd "${BIN_DIR}/${t}.elf" >> "${OUT}/provenance.txt" 2>&1 || true
+            ldd "${BIN_DIR}/${t}" >> "${OUT}/provenance.txt" 2>&1 || true
           done
           # A core of an instrumented process is large. Anything over 3 GB is dropped
           # rather than silently failing the upload.
@@ -271,7 +271,7 @@ jobs:
         shell: bash
         run: |
           cmake -B ./build-plain -S . \
-                -DAREG_COMPILER_FAMILY=gnu \
+                -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ \
                 -DCMAKE_BUILD_TYPE=${{matrix.config}} \
                 -DAREG_LIB_TYPE=static \
                 -DAREG_TESTS=ON \
@@ -311,10 +311,10 @@ jobs:
           } > "${OUT}/provenance.txt"
           BIN_DIR="./build-plain/bin"
           for t in areg-release-unload-test areg-timer-churn-test areg-internal-events-test areg-stub-teardown-test; do
-            [[ -f "${BIN_DIR}/${t}.elf" ]] || continue
-            cp "${BIN_DIR}/${t}.elf" "${OUT}/bin/"
+            [[ -f "${BIN_DIR}/${t}" ]] || continue
+            cp "${BIN_DIR}/${t}" "${OUT}/bin/"
             echo "--- ldd ${t} ---" >> "${OUT}/provenance.txt"
-            ldd "${BIN_DIR}/${t}.elf" >> "${OUT}/provenance.txt" 2>&1 || true
+            ldd "${BIN_DIR}/${t}" >> "${OUT}/provenance.txt" 2>&1 || true
           done
           shopt -s nullglob
           for c in /cores/core.*; do
@@ -392,7 +392,7 @@ jobs:
       - name: Configure CMake with the sanitizer
         working-directory: ${{github.workspace}}
         run: |
-          cmake -B ${{env.EXAMPLES_CACHE}} ${{ matrix.arch == 'x86' && '-DAREG_ARCH=x86' || '' }} -DAREG_COMPILER_FAMILY=gnu -DCMAKE_BUILD_TYPE=Debug \
+          cmake -B ${{env.EXAMPLES_CACHE}} ${{ matrix.arch == 'x86' && '-DCMAKE_TOOLCHAIN_FILE=./conf/toolchains/gnu-linux-x86.cmake' || '-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++' }} -DCMAKE_BUILD_TYPE=Debug \
                 -DAREG_LIB_TYPE=shared -DAREG_LOGGING:BOOL=ON \
                 -DAREG_EXAMPLES:BOOL=ON -DAREG_TESTS:BOOL=OFF \
                 -DCMAKE_CXX_FLAGS="-fsanitize=${{matrix.sanitize}} -O1 -fno-omit-frame-pointer -g" \
@@ -540,7 +540,7 @@ jobs:
                 -- "./build-${{matrix.mode}}/bin/$1" "${@:2}" > "${stacks}/$1.txt" 2>&1 || true
           }
           if [ "${{matrix.mode}}" = tsan ]; then
-            stack areg-fault-inject-test.mac --gtest_list_tests
+            stack areg-fault-inject-test --gtest_list_tests
           fi
           cp -R ~/Library/Logs/DiagnosticReports "${stacks}/" 2>/dev/null || true
 
@@ -579,7 +579,7 @@ jobs:
         shell: pwsh
         run: |
           cmake -S . -B product/asan -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl `
-                -DAREG_COMPILER_FAMILY=msvc -DAREG_LIB_TYPE=static -DAREG_TESTS=ON -DAREG_EXAMPLES=ON `
+                -DAREG_LIB_TYPE=static -DAREG_TESTS=ON -DAREG_EXAMPLES=ON `
                 "-DCMAKE_C_FLAGS=/fsanitize=address /Zi" "-DCMAKE_CXX_FLAGS=/EHsc /GR /fsanitize=address /Zi"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build product/asan -j 4

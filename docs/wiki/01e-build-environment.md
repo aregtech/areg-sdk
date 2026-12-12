@@ -45,7 +45,7 @@ The script is part of the SDK. Without Git yet, download the SDK as a ZIP from
 | Tool | Minimum | Needed for |
 |---|---|---|
 | **C++ compiler** | C++17: GCC, Clang, or MSVC from Visual Studio 2019 | everything; CI tests the compilers of the current GitHub runners |
-| **CMake** | 3.20 | configuring and building (on Windows, the Visual Studio solution is an alternative) |
+| **CMake** | 3.25 | configuring and building (on Windows, the Visual Studio solution is an alternative) |
 | **Java runtime** | 17 | the code generator, at build time only; nothing Java reaches your binaries |
 | **Git** | any recent | cloning Areg, and CMake fetching it into your project |
 | **Python** | 3.10 | agentic coding only; never needed to generate, build or run |
@@ -178,16 +178,16 @@ WSL, follow the [Linux](#linux) steps.
 
 ## 32-bit and ARM Targets
 
-`AREG_ARCH` selects the target CPU. Each target needs its compiler on the host:
+A toolchain file selects the target CPU. Each target needs its compiler on the host:
 
-| Target | Host packages (Ubuntu and Debian) | CMake option |
+| Target | Host packages (Ubuntu and Debian) | Toolchain file in `conf/toolchains` |
 |---|---|---|
-| Linux x86 (32-bit) | `g++-15-multilib` (the version of your `g++`) | `-DAREG_ARCH=x86` |
-| Linux ARMv7 (32-bit) | `g++-arm-linux-gnueabihf` | `-DAREG_ARCH=arm` |
-| Linux ARM64 | `g++-aarch64-linux-gnu` | `-DAREG_ARCH=aarch64` |
+| Linux x86 (32-bit) | `g++-15-multilib` (the version of your `g++`) | `gnu-linux-x86.cmake` |
+| Linux ARMv7 (32-bit) | `g++-arm-linux-gnueabihf` | `gnu-linux-arm32.cmake` |
+| Linux ARM64 | `g++-aarch64-linux-gnu` | `gnu-linux-arm64.cmake` |
 
 ```bash
-cmake -B ./build -DAREG_ARCH=x86 -DAREG_COMPILER_FAMILY=gnu
+cmake -B ./build -DCMAKE_TOOLCHAIN_FILE=./conf/toolchains/gnu-linux-x86.cmake
 cmake --build ./build -j
 ```
 
@@ -211,7 +211,7 @@ Each command must print a version at or above the minimum:
 
 ```bash
 g++ --version        # or: clang++ --version; on Windows, cl in the Developer PowerShell
-cmake --version      # 3.20 or newer
+cmake --version      # 3.25 or newer
 java -version        # 17 or newer
 git --version
 python3 --version    # 3.10 or newer; only for agentic coding (on Windows: python --version)

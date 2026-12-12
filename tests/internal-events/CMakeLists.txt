@@ -5,7 +5,7 @@
 
 set(AREG_INTERNAL_EVENTS_PROJECT "areg-internal-events-test")
 
-addExecutableEx(${AREG_INTERNAL_EVENTS_PROJECT} ""
+addExecutable(${AREG_INTERNAL_EVENTS_PROJECT}
     "${AREG_TESTS_DIR}/internal-events/internal_events_test.cpp"
     "")
 

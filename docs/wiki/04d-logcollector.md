@@ -29,7 +29,7 @@ Log collector is available when building Areg SDK sources. The `logcollector` bi
 
 **Linux:** built with GNU g++ compiler
 ```bash
-./build/bin/logcollector.elf
+./build/bin/logcollector
 ```
 
 **Windows:**
