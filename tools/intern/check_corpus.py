@@ -982,7 +982,7 @@ def recipe_executables(reference):
     names = []
     for part in (('CMakeLists.txt',), ('src', 'CMakeLists.txt')):
         text = read('docs', 'agent', 'recipes', reference, *part)
-        names += re.findall(r'macro_declare_executable\s*\(\s*([A-Za-z0-9_]+)', text)
+        names += re.findall(r'(?:addExecutable|macro_declare_executable)\s*\(\s*([A-Za-z0-9_]+)', text)
     return names
 
 

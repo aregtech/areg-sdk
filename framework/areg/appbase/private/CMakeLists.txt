@@ -1,4 +1,4 @@
-macro_add_source(areg_SRC "${AREG_FRAMEWORK}"
+aregAddSource(areg_SRC "${AREG_FRAMEWORK}"
     areg/appbase/private/AppDefs.cpp 
     areg/appbase/private/Application.cpp
 	areg/appbase/private/configure.cpp

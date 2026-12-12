@@ -1,1 +1,1 @@
-macro_declare_executable(04_hellothread src/main.cpp)
+addExecutable(04_hellothread src/main.cpp)

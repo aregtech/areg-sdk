@@ -54,8 +54,8 @@
         <!-- ********************************************************************************************************************************** -->
         <AregFramework>$(AregSdkRoot)framework\</AregFramework>
         <!-- ********************************************************************************************************************************** -->
-        <!-- Property to set the build directory of a configuration. By default, it is '$(AregOutputRoot)build\<family>-<config>-<processor>\'  -->
-        <!-- in lower case, for example 'product\build\msvc-debug-x64\', the same directory 'tools\build.bat' creates for a CMake build.        -->
+        <!-- Property to set the build directory of a configuration. By default, it is                                                         -->
+        <!-- '$(AregOutputRoot)build\windows-<toolset>-<arch>-<bits>-<config>\' in lower case, for example 'product\build\windows-vc143-x86-64-debug\'. -->
         <!-- ********************************************************************************************************************************** -->
         <AregOutputDir></AregOutputDir>
         <!-- ********************************************************************************************************************************** -->
@@ -63,7 +63,7 @@
         <!-- ********************************************************************************************************************************** -->
         <AregOutputBin></AregOutputBin>
         <!-- ********************************************************************************************************************************** -->
-        <!-- Property to set the library output directory. By default, it is '$(AregOutputDir)lib/'                                             -->
+        <!-- Property to set the library output directory. By default, it is '$(AregOutputDir)lib\'                                             -->
         <!-- ********************************************************************************************************************************** -->
         <AregOutputLib></AregOutputLib>
         <!-- ********************************************************************************************************************************** -->

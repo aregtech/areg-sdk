@@ -1,5 +1,5 @@
 # Adding sources
-macro_add_source(areg_SRC "${AREG_FRAMEWORK}"
+aregAddSource(areg_SRC "${AREG_FRAMEWORK}"
 	areg/base/private/DateTime.cpp
 	areg/base/private/DebugDefs.cpp
 	areg/base/private/EnvelopeCache.cpp

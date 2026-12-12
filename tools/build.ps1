@@ -3,7 +3,7 @@
 #
 #  Configures and builds the Areg SDK, or a CMake project that uses it, in a
 #  build directory of its own per configuration:
-#  <source>\product\build\<family>-<type>-<processor>[-static].
+#  <source>\product\build\<os>-<compiler>-<arch>-<bits>-<type>[-static].
 #  Windows PowerShell 5.1 or PowerShell 7. MSVC, clang-cl and MinGW; Cygwin
 #  builds with build.sh in a Cygwin shell.
 #
@@ -33,7 +33,8 @@ function Show-Usage {
     Write-Output '  -s, --static           build areg as a static library'
     Write-Output '  -S, --source DIR       project to build. Default: the current directory when'
     Write-Output '                         it holds a CMakeLists.txt, else this Areg SDK'
-    Write-Output '  -B, --build-dir DIR    default: <source>\product\build\<family>-<type>-<arch>[-static]'
+    Write-Output '  -B, --build-dir DIR    default: <source>\product\build\<os>-<compiler>-<arch>-<bits>-<type>[-static],'
+    Write-Output '                         for example windows-msvc-x86-64-release'
     Write-Output '  -G, --generator NAME   CMake generator. Default: Visual Studio for msvc and'
     Write-Output '                         llvm, Ninja (else MinGW Makefiles) for mingw. Ninja'
     Write-Output '                         with msvc or llvm needs a Developer PowerShell'
@@ -192,6 +193,7 @@ if (-not $Generator -and $Family -eq 'mingw') {
     if (Test-Tool 'ninja') { $Generator = 'Ninja' } else { $Generator = 'MinGW Makefiles' }
 }
 $VisualStudio = (-not $Generator) -or $Generator.StartsWith('Visual Studio')
+$MultiConfig = $VisualStudio -or ($Generator -match 'Multi-Config|Xcode')
 
 if (-not $Source) {
     if (Test-Path -LiteralPath 'CMakeLists.txt' -PathType Leaf) {
@@ -210,7 +212,8 @@ $ExplicitDir = [bool]$BuildDir
 if (-not $BuildDir) {
     $FamilyName = $Family
     if (-not $FamilyName) { $FamilyName = 'custom' }
-    $Name = "$FamilyName-$Type-$NameArch"
+    $NameBits = @{ 'x86' = 'x86-32'; 'x64' = 'x86-64'; 'arm' = 'arm-32'; 'aarch64' = 'arm-64' }
+    $Name = "windows-$FamilyName-$($NameBits[$NameArch])-$Type"
     if ($Static) { $Name += '-static' }
     $BuildDir = Join-Path $Source "product\build\$Name"
 }
@@ -242,6 +245,8 @@ if ($VisualStudio) {
     if ($Family -eq 'llvm') { $Configure += @('-T', 'ClangCL') }
 }
 $Configure += "-DCMAKE_BUILD_TYPE=$CMakeType"
+# A multi-configuration generator builds only the chosen type, so the binaries go to '<build-dir>\bin'.
+if ($MultiConfig) { $Configure += "-DCMAKE_CONFIGURATION_TYPES=$CMakeType" }
 if ($Family) { $Configure += "-DAREG_COMPILER_FAMILY=$Family" }
 if ($Arch -and -not $VisualStudio) { $Configure += "-DAREG_ARCH=$Arch" }
 if ($Static) { $Configure += '-DAREG_LIB_TYPE=static' }

@@ -39,7 +39,7 @@ macro(macro_add_unit_test test_project)
     endif()
 
     # The tests that start, stop or look for the service processes of the host run alone.
-    set(_serial "ApplicationSetupLocalServiceTest.*:Applications/WindowsServiceTest.*")
+    set(_serial "ServiceKind/ApplicationSetupLocalServiceTest.*:Applications/WindowsServiceTest.*")
     if (CMAKE_VERSION VERSION_GREATER_EQUAL 3.22)
         gtest_discover_tests(${test_project} DISCOVERY_TIMEOUT 60 DISCOVERY_MODE ${_mode} TEST_FILTER "-${_serial}")
         gtest_discover_tests(${test_project} DISCOVERY_TIMEOUT 60 DISCOVERY_MODE ${_mode} TEST_FILTER "${_serial}" PROPERTIES RUN_SERIAL TRUE)

@@ -1,4 +1,4 @@
-macro_add_source(mtrouter_SRC "${AREG_FRAMEWORK}"
+aregAddSource(mtrouter_SRC "${AREG_FRAMEWORK}"
 	mtrouter/service/private/ListServiceProxies.cpp
 	mtrouter/service/private/RouterServerService.cpp
 	mtrouter/service/private/ServiceProxy.cpp

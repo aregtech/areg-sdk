@@ -4,7 +4,7 @@
 #
 #  Configures and builds the Areg SDK, or a CMake project that uses it, in a
 #  build directory of its own per configuration:
-#  <source>/product/build/<family>-<type>-<processor>[-static].
+#  <source>/product/build/<os>-<compiler>-<arch>-<bits>-<type>[-static].
 #  Plain POSIX sh: Linux, macOS, Cygwin and MSYS2. On Windows with MSVC or
 #  clang-cl, use build.ps1 or build.bat.
 #
@@ -36,7 +36,8 @@ Configure and build with CMake, one build directory per configuration.
   -s, --static           build areg as a static library
   -S, --source DIR       project to build. Default: the current directory when
                          it holds a CMakeLists.txt, else this Areg SDK
-  -B, --build-dir DIR    default: <source>/product/build/<family>-<type>-<arch>[-static]
+  -B, --build-dir DIR    default: <source>/product/build/<os>-<compiler>-<arch>-<bits>-<type>[-static],
+                         for example linux-gnu-x86-64-release
   -j, --jobs N           parallel build jobs. Default: all cores
       --target NAME      build only this target; repeat for more
       --test             run the tests with ctest after the build; fails when
@@ -186,7 +187,27 @@ SOURCE=$(cd "$SOURCE" && pwd -P)
 EXPLICIT_DIR=1
 if [ -z "$BUILD_DIR" ]; then
     EXPLICIT_DIR=0
-    NAME="$NAME_FAMILY-$TYPE-${ARCH:-$HOST_ARCH}"
+    case "$NAME_FAMILY" in
+        mingw)   NAME_OS=windows ;;
+        cygwin)  NAME_OS=cygwin; NAME_FAMILY=gnu ;;
+        *)
+            case "$HOST_OS" in
+                Linux)          NAME_OS=linux ;;
+                Darwin)         NAME_OS=macos ;;
+                CYGWIN*)        NAME_OS=cygwin ;;
+                MINGW*|MSYS*)   NAME_OS=windows ;;
+                *)              NAME_OS=$(lower "$HOST_OS") ;;
+            esac
+            ;;
+    esac
+    case "${ARCH:-$HOST_ARCH}" in
+        x86)       NAME_ARCH=x86-32 ;;
+        x64)       NAME_ARCH=x86-64 ;;
+        arm)       NAME_ARCH=arm-32 ;;
+        aarch64)   NAME_ARCH=arm-64 ;;
+        *)         NAME_ARCH="${ARCH:-$HOST_ARCH}-$(getconf LONG_BIT 2>/dev/null || echo 64)" ;;
+    esac
+    NAME="$NAME_OS-$NAME_FAMILY-$NAME_ARCH-$TYPE"
     [ "$STATIC" -eq 1 ] && NAME="$NAME-static"
     BUILD_DIR="$SOURCE/product/build/$NAME"
 fi
@@ -215,7 +236,27 @@ if [ ! -f "$BUILD_DIR/CMakeCache.txt" ] || [ $# -gt 0 ] || [ "$EXPLICIT_DIR" -eq
     CONFIGURE=1
 fi
 
+# A multi-configuration generator builds only the chosen type, so the binaries go to '<build-dir>/bin'.
+GENERATOR=${CMAKE_GENERATOR:-}
+NEXT_IS_GENERATOR=0
+for arg in "$@"; do
+    if [ "$NEXT_IS_GENERATOR" -eq 1 ]; then
+        GENERATOR=$arg
+        NEXT_IS_GENERATOR=0
+        continue
+    fi
+    case "$arg" in
+        -G)   NEXT_IS_GENERATOR=1 ;;
+        -G*)  GENERATOR=${arg#-G} ;;
+    esac
+done
+MULTI_CONFIG=0
+case "$GENERATOR" in
+    *Multi-Config*|Xcode|Visual\ Studio*) MULTI_CONFIG=1 ;;
+esac
+
 # The configure arguments: the options of this script first, then the caller's.
+[ "$MULTI_CONFIG" -eq 1 ] && set -- "-DCMAKE_CONFIGURATION_TYPES=$CMAKE_TYPE" "$@"
 [ "$STATIC" -eq 1 ] && set -- -DAREG_LIB_TYPE=static "$@"
 [ -n "$ARCH" ] && set -- "-DAREG_ARCH=$ARCH" "$@"
 [ -n "$FAMILY" ] && set -- "-DAREG_COMPILER_FAMILY=$FAMILY" "$@"

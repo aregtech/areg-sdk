@@ -23,6 +23,14 @@ include(${AREG_CMAKE_CONFIG_DIR}/setup.cmake)
 set(AREG_PROJECT_NAME "areg-sdk")
 set(AREG_PROJECT_VERSION "2.0.0")
 
+# One build type per build directory when the Areg SDK is the top level project.
+if (("${CMAKE_SOURCE_DIR}" STREQUAL "${CMAKE_CURRENT_SOURCE_DIR}") AND (NOT DEFINED CMAKE_CONFIGURATION_TYPES))
+    if ("${CMAKE_BUILD_TYPE}" STREQUAL "")
+        set(CMAKE_BUILD_TYPE Release)
+    endif()
+    set(CMAKE_CONFIGURATION_TYPES "${CMAKE_BUILD_TYPE}" CACHE STRING "Build types of this build directory")
+endif()
+
 # Project's properties
 set(PROJECT_NAME ${AREG_PROJECT_NAME})
 set(PROJECT_VERSION ${AREG_PROJECT_VERSION})
@@ -39,8 +47,15 @@ include(${AREG_CMAKE_CONFIG_DIR}/common.cmake)
 
 # Create output build directories at configure time so they exist before any
 # compiler or archiver rule runs
-file(MAKE_DIRECTORY "${CMAKE_LIBRARY_OUTPUT_DIRECTORY}")
-file(MAKE_DIRECTORY "${CMAKE_ARCHIVE_OUTPUT_DIRECTORY}")
+if (CMAKE_CONFIGURATION_TYPES)
+    foreach(_config IN LISTS CMAKE_CONFIGURATION_TYPES)
+        string(TOUPPER "${_config}" _config)
+        file(MAKE_DIRECTORY "${CMAKE_LIBRARY_OUTPUT_DIRECTORY_${_config}}" "${CMAKE_ARCHIVE_OUTPUT_DIRECTORY_${_config}}")
+    endforeach()
+    unset(_config)
+else()
+    file(MAKE_DIRECTORY "${CMAKE_LIBRARY_OUTPUT_DIRECTORY}" "${CMAKE_ARCHIVE_OUTPUT_DIRECTORY}")
+endif()
 
 # Dummy target used purely as a dependency anchor
 add_custom_target(areg-dummy ALL)

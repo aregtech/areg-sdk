@@ -69,12 +69,12 @@ target_link_libraries(areg PRIVATE ${AREG_LDFLAGS})
 # OUTPUT + DEPENDS, not POST_BUILD: a POST_BUILD step runs only when the target is relinked,
 # so editing 'areg.init' alone would never reach the build output.
 set(AREG_INIT_SOURCE "${AREG_FRAMEWORK}/areg/resources/areg.init")
-set(AREG_INIT_TARGET "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/config/areg.init")
+set(AREG_INIT_TARGET "${AREG_TYPE_BIN_DIR}/config/areg.init")
 add_custom_command( OUTPUT  "${AREG_INIT_TARGET}"
-                    COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/config"
+                    COMMAND ${CMAKE_COMMAND} -E make_directory "${AREG_TYPE_BIN_DIR}/config"
                     COMMAND ${CMAKE_COMMAND} -E copy_if_different "${AREG_INIT_SOURCE}" "${AREG_INIT_TARGET}"
                     DEPENDS "${AREG_INIT_SOURCE}"
-                    COMMENT "AREG: updating '${AREG_INIT_TARGET}'"
+                    COMMENT "Areg: updating 'config/areg.init' in the binary directory"
                     VERBATIM)
 add_custom_target(areg-config ALL DEPENDS "${AREG_INIT_TARGET}")
 add_dependencies(areg areg-config)

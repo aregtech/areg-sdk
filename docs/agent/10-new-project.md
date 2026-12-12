@@ -73,6 +73,15 @@ cmake_minimum_required(VERSION 3.20)
 
 set(PROJECT_NAME    "myproject")
 set(PROJECT_VERSION "1.0.0")
+
+# One build type per build directory: build/bin with every generator.
+if (NOT DEFINED CMAKE_CONFIGURATION_TYPES)
+    if (NOT CMAKE_BUILD_TYPE)
+        set(CMAKE_BUILD_TYPE Release)
+    endif()
+    set(CMAKE_CONFIGURATION_TYPES ${CMAKE_BUILD_TYPE} CACHE STRING "")
+endif()
+
 project(${PROJECT_NAME} VERSION ${PROJECT_VERSION} LANGUAGES C CXX)
 
 find_package(areg CONFIG)
@@ -95,8 +104,7 @@ include(${AREG_CMAKE})
 add_subdirectory(src)
 ```
 
-Fetched into a project, areg builds neither its examples nor its tests, and its binaries
-land in `build/bin` beside yours.
+Fetched into a project, areg builds neither its examples nor its tests.
 
 `master` is the ref to fetch: 2.0.0 is not tagged yet and it is the only revision
 whose API matches these pages. **Never pin 1.5.0 or earlier.** The 2.0.0 rename
@@ -118,8 +126,8 @@ Two kinds of line, and nothing else.
 ```cmake
 addServiceInterface(gen_myproject src/services/HelloService.siml)
 
-macro_declare_executable(myproject_provider gen_myproject provider/main.cpp provider/HelloProvider.cpp)
-macro_declare_executable(myproject_consumer gen_myproject consumer/main.cpp consumer/HelloConsumer.cpp)
+addExecutable(myproject_provider gen_myproject provider/main.cpp provider/HelloProvider.cpp)
+addExecutable(myproject_consumer gen_myproject consumer/main.cpp consumer/HelloConsumer.cpp)
 ```
 
 **Every hand-written `.cpp` is named on the line of the executable that needs it**,
@@ -131,8 +139,8 @@ Splitting a component into its own `.cpp` is what usually leaves one behind, so
 
 | Function | What it does |
 |---|---|
-| `addServiceInterface(<target> <path.siml>)` | Runs the generator at configure time and builds the generated code into a static library named `<target>`. |
-| `macro_declare_executable(<name> <sources, targets, resources...>)` | Declares an executable. Everything after the name is sorted automatically into source files, libraries to link and resources, in any order. Name the generated target here to link it, and every hand-written source the executable needs. |
+| `addServiceInterface(<target> <path.siml>)` | Generates the document's code into a static library named `<target>`. |
+| `addExecutable(<name> <sources, targets, resources...>)` | Declares an executable. The arguments after the name, in any order: its hand-written sources, the generated target and other libraries, resources. |
 
 You never call the generator by hand and never add generated files to a source list.
 
@@ -165,8 +173,7 @@ are placed there too, so a multi process project needs nothing installed.
 **Single process:** run the executable.
 
 **Several processes:** start `mtrouter` first, then the provider, then the consumer.
-It is built into your own `build/bin/`. Consumers may start before providers; they
-wait and connect.
+Consumers may start before providers; they wait and connect.
 
 ```bash
 ./build/bin/mtrouter.elf --service &      # POSIX: background it
@@ -182,8 +189,8 @@ start "" build\bin\mtrouter.exe
 
 - [ ] `find_package` / FetchContent block is present.
 - [ ] Every `.siml` has an `addServiceInterface` line.
-- [ ] Every executable is declared with `macro_declare_executable` and names its
+- [ ] Every executable is declared with `addExecutable` and names its
       generated target.
-- [ ] Every hand-written `.cpp` is named on a `macro_declare_executable` line.
+- [ ] Every hand-written `.cpp` is named on an `addExecutable` line.
 - [ ] No generated file is listed as a source and none was edited.
 - [ ] The build produced the expected binaries.

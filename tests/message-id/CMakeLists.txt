@@ -65,9 +65,9 @@ addExecutableEx(${AREG_KIND_SHARE} ""
 add_test(NAME ${AREG_KIND_SHARE} COMMAND ${AREG_KIND_SHARE})
 set_tests_properties(${AREG_KIND_SHARE} PROPERTIES TIMEOUT 300)
 
-macro_normalize_path(_msgid_rule_jar    "${AREG_SDK_TOOLS}/codegen.jar")
-macro_normalize_path(_msgid_rule_root   "${AREG_SDK_ROOT}")
-macro_normalize_path(_msgid_rule_target "${CMAKE_CURRENT_BINARY_DIR}/message-id-rule")
+aregNormalizePath(_msgid_rule_jar    "${AREG_SDK_TOOLS}/codegen.jar")
+aregNormalizePath(_msgid_rule_root   "${AREG_SDK_ROOT}")
+aregNormalizePath(_msgid_rule_target "${CMAKE_CURRENT_BINARY_DIR}/message-id-rule")
 add_test(NAME areg-message-id-rule.same-kind-refused
          COMMAND ${Java_JAVA_EXECUTABLE} -jar "${_msgid_rule_jar}"
                  "--root=${_msgid_rule_root}" "--doc=tests/message-id/rule/SameKindClash.siml"

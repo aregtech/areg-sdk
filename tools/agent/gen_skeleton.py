@@ -6139,7 +6139,7 @@ def app_sources(produced, mode):
             [n for n in components if n.endswith('Consumer.cpp')]}
 
 
-EXECUTABLE = re.compile(r'^(\s*macro_declare_executable\(\s*)([^\s)]+)\s+([^\s)]+)([^)]*)(\).*)$')
+EXECUTABLE = re.compile(r'^(\s*(?:addExecutable|macro_declare_executable)\(\s*)([^\s)]+)\s+([^\s)]+)([^)]*)(\).*)$')
 DOCUMENT = re.compile(r'^\s*(addServiceInterface|addStateMachine|addDataType)\(\s*([^\s)]+)\s+([^\s)]+)\s*\)')
 
 

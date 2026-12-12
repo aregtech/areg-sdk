@@ -91,7 +91,7 @@ the actual workflow filters with large diffs and explicit error conditions;
 CMake's invariant job runs them.
 
 Windows, Visual Studio: build `areg-sdk.sln`; the executables are in the `bin` folder of the
-build output (for example `product\build\msvc-v143\windows_nt-x64-release\bin`). From a
+build output (for example `product\build\windows-vc143-x86-64-release\bin`). From a
 command line, the solution targets carry the solution folder:
 
 ```bat

@@ -240,7 +240,7 @@ protected:
     {
     public:
         //!< The number of listeners held without an allocation.
-        static constexpr uint32_t   INLINE_COUNT    { 4u };
+        static constexpr uint32_t   INLINE_COUNT    { 8u };
 
         StubListenerList() noexcept = default;
 

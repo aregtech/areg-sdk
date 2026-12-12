@@ -39,7 +39,7 @@ set(AREG_COMPILER_SHORT)
 
 # A requested processor. The compiler decides in the end, 'common.cmake' reads its choice.
 if (DEFINED AREG_ARCH AND NOT "${AREG_ARCH}" STREQUAL "")
-    macro_get_processor("${AREG_ARCH}" _areg_req_arch _areg_req_bits _found_proc)
+    aregGetProcessor("${AREG_ARCH}" _areg_req_arch _areg_req_bits _found_proc)
     if (_found_proc)
         set(AREG_ARCH    "${_areg_req_arch}")
         set(AREG_BITNESS "${_areg_req_bits}")
@@ -83,7 +83,7 @@ if ((DEFINED CMAKE_CXX_COMPILER OR DEFINED CMAKE_C_COMPILER) AND (NOT "${CMAKE_C
     endif()
 
     # Setup compiler details based on the identified system compiler
-    macro_setup_compilers_data("${_sys_compiler}" _compiler_family _compiler_short _cxx_compiler _c_compiler _sys_target _sys_process _sys_bitness _compiler_found)
+    aregSetupCompilersData("${_sys_compiler}" _compiler_family _compiler_short _cxx_compiler _c_compiler _sys_target _sys_process _sys_bitness _compiler_found)
 
     if (_compiler_found)
         # Check for existing compiler family or specific compiler and issue warnings if necessary
@@ -120,7 +120,7 @@ elseif (DEFINED AREG_COMPILER_FAMILY AND NOT "${AREG_COMPILER_FAMILY}" STREQUAL 
     if ("${AREG_ARCH}" STREQUAL "")
         set(AREG_ARCH ${CMAKE_SYSTEM_PROCESSOR})
     endif()
-    macro_setup_compilers_data_by_family("${AREG_COMPILER_FAMILY}" _compiler_short _cxx_compiler _c_compiler _compiler_target _compiler_found)
+    aregSetupCompilersDataByFamily("${AREG_COMPILER_FAMILY}" _compiler_short _cxx_compiler _c_compiler _compiler_target _compiler_found)
 
     if (_compiler_found)
         # Set the relevant variables for the chosen compiler family
@@ -158,7 +158,7 @@ set(AREG_PROBE_HAS_ARCH ON CACHE INTERNAL "The compiler of this build folder was
 # architecture the caller set is kept and decides instead.
 if (NOT "${AREG_ARCH}" STREQUAL "" AND "${CMAKE_TOOLCHAIN_FILE}" STREQUAL "" AND NOT "${CMAKE_GENERATOR}" MATCHES "^Visual Studio")
     cmake_host_system_information(RESULT _areg_host_cpu QUERY OS_PLATFORM)
-    macro_get_processor("${_areg_host_cpu}" _areg_host_arch _areg_host_bits _areg_host_found)
+    aregGetProcessor("${_areg_host_cpu}" _areg_host_arch _areg_host_bits _areg_host_found)
     set(_areg_x86_family ${_proc_x86} ${_proc_x64})
     if (CMAKE_HOST_APPLE)
         if ("${CMAKE_OSX_ARCHITECTURES}" STREQUAL "")
@@ -237,14 +237,14 @@ else()
     set(_areg_top_level OFF)
 endif()
 
-macro_create_option(AREG_TESTS          ${_areg_top_level} "Build unit tests")
-macro_create_option(AREG_EXAMPLES       ${_areg_top_level} "Build examples")
-macro_create_option(AREG_BENCHMARKS     OFF "Build benchmarks")
-macro_create_option(AREG_LOGGING        ON  "Compile with logs")
-macro_create_option(AREG_INSTALL        ON  "Enable installation")
+aregCreateOption(AREG_TESTS          ${_areg_top_level} "Build unit tests")
+aregCreateOption(AREG_EXAMPLES       ${_areg_top_level} "Build examples")
+aregCreateOption(AREG_BENCHMARKS     OFF "Build benchmarks")
+aregCreateOption(AREG_LOGGING        ON  "Compile with logs")
+aregCreateOption(AREG_INSTALL        ON  "Enable installation")
 # The sources use neither exceptions nor RTTI; required by MISRA C++ and AUTOSAR C++14 projects.
-macro_create_option(AREG_NO_EXCEPTIONS  OFF "Compile without exceptions and RTTI (GNU/Clang only)")
-macro_create_option(AREG_SYSTEM_SQLITE  OFF "Use SQLite3 installed package")
-macro_create_option(AREG_SYSTEM_GTEST   ON  "Use GTest installed package")
+aregCreateOption(AREG_NO_EXCEPTIONS  OFF "Compile without exceptions and RTTI (GNU/Clang only)")
+aregCreateOption(AREG_SYSTEM_SQLITE  OFF "Use SQLite3 installed package")
+aregCreateOption(AREG_SYSTEM_GTEST   ON  "Use GTest installed package")
 
 unset(_areg_top_level)

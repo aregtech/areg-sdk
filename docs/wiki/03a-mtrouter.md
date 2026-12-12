@@ -40,7 +40,7 @@ cd areg-sdk
 **Windows:**
 ```powershell
 cd areg-sdk
-.\product\build\msvc-release-x64\bin\mtrouter.exe --console
+.\product\build\windows-vc143-x86-64-release\bin\mtrouter.exe --console
 ```
 
 **Expected output:**
@@ -159,11 +159,11 @@ After building Areg SDK, `mtrouter` is available in the build output directory.
 
 **Windows:**
 ```powershell
-.\product\build\msvc-release-x64\bin\mtrouter.exe
+.\product\build\windows-vc143-x86-64-release\bin\mtrouter.exe
 ```
 
 > [!NOTE]
-> A CMake build puts the binaries in `build/bin/`; the Visual Studio solution puts them in `product\build\<compiler>\<platform>\bin\`.
+> A CMake build puts the binaries in `build/bin/`; the Visual Studio solution puts them in `product\build\windows-<toolset>-<arch>-<bits>-<config>\bin\`, for example `product\build\windows-vc143-x86-64-release\bin\`.
 
 ---
 
@@ -254,7 +254,7 @@ cmake --install ./build --prefix /opt/areg
 
 **Windows:**
 ```powershell
-.\product\build\msvc-release-x64\bin\mtrouter.exe --console
+.\product\build\windows-vc143-x86-64-release\bin\mtrouter.exe --console
 ```
 
 **From installed location:**
@@ -644,8 +644,8 @@ dir "C:\Program Files\areg\share\areg\service\mtrouter.service.install.bat"
 New-Item -Path "C:\Program Files\areg\tools\areg" -ItemType Directory -Force
 
 # Copy binaries
-Copy-Item .\product\build\msvc-release-x64\bin\mtrouter.exe "C:\Program Files\areg\tools\areg\"
-Copy-Item .\product\build\msvc-release-x64\bin\areg.dll "C:\Program Files\areg\tools\areg\"
+Copy-Item .\product\build\windows-vc143-x86-64-release\bin\mtrouter.exe "C:\Program Files\areg\tools\areg\"
+Copy-Item .\product\build\windows-vc143-x86-64-release\bin\areg.dll "C:\Program Files\areg\tools\areg\"
 ```
 
 **Verify:**

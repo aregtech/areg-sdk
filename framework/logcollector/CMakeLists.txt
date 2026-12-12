@@ -4,7 +4,7 @@ include("${AREG_FRAMEWORK}/logcollector/app/private/CMakeLists.txt")
 include("${AREG_FRAMEWORK}/logcollector/service/private/CMakeLists.txt")
 
 set(_resourses  "${AREG_FRAMEWORK}/logcollector/resources")
-set(_config     "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/config")
+set(_config     "${AREG_TYPE_BIN_DIR}/config")
 
 if ((${AREG_DEVELOP_ENV} MATCHES "Win32") AND (NOT MINGW))
     set_source_files_properties("${_resourses}/logcollector.rc" PROPERTIES LANGUAGE RC)

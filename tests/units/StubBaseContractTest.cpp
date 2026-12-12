@@ -13,6 +13,7 @@
 #include "areg/component/StubBase.hpp"
 
 #include <limits>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -368,6 +369,31 @@ TEST_F(StubBaseContractTest, unsubscribe_compacts_without_removing_other_subscri
     mStub.remove_notification_listener(ATTRIBUTES[0], mSecond);
     EXPECT_TRUE(mStub.add_notification_listener(ATTRIBUTES[0], mFirst));
     EXPECT_TRUE(mStub.exist(ATTRIBUTES[0], mFirst));
+}
+
+//!< Every subscriber is a target, also when there are more than the listener list holds inline.
+TEST_F(StubBaseContractTest, every_subscriber_is_found_past_the_inline_storage)
+{
+    constexpr uint32_t inlineCount{ ContractStub::LIST_INLINE_COUNT };
+    for (const uint32_t count : { inlineCount, inlineCount + 1u, inlineCount * 2u + 1u })
+    {
+        Component other(String("StubContractFanoutProvider"), mThread);
+        ContractStub stub(other);
+        std::vector<ProxyAddress> subscribers;
+        for (uint32_t i = 0u; i < count; ++i)
+        {
+            const std::string name{ "StubContractFanout" + std::to_string(i) };
+            subscribers.push_back(consumer_address(stub.address(), name.c_str()));
+            ASSERT_TRUE(stub.add_notification_listener(ATTRIBUTES[0], subscribers.back()));
+        }
+
+        ContractStub::StubListenerList listeners;
+        ASSERT_EQ(count, stub.find_listeners(ATTRIBUTES[0], listeners));
+        for (uint32_t i = 0u; i < count; ++i)
+        {
+            EXPECT_TRUE(listeners[i].proxy_matches(subscribers[i]));
+        }
+    }
 }
 
 /**
@@ -1157,8 +1183,9 @@ TEST(StubBaseListenerTest, listener_list_moved_to_itself_stays_usable)
 
 TEST(StubBaseListenerTest, listener_list_appends_a_slot_after_its_own_listeners)
 {
+    constexpr uint32_t slotCount{ ContractStub::LIST_INLINE_COUNT };
     ContractStub::ListenerSlotList slot(0u);
-    for (uint32_t i = 0u; i < 6u; ++i)
+    for (uint32_t i = 0u; i < slotCount; ++i)
     {
         slot.add(ContractStub::Listener(i + 10u));
     }
@@ -1167,14 +1194,14 @@ TEST(StubBaseListenerTest, listener_list_appends_a_slot_after_its_own_listeners)
     ASSERT_TRUE(list.add(ContractStub::Listener(1u)));
     ASSERT_TRUE(list.add(ContractStub::Listener(2u)));
     ASSERT_TRUE(list.append(slot));
-    ASSERT_EQ(8u, list.size());
+    ASSERT_EQ(slotCount + 2u, list.size());
     EXPECT_EQ(1u, list[0].mMessageId);
     EXPECT_EQ(2u, list[1].mMessageId);
-    for (uint32_t i = 0u; i < 6u; ++i)
+    for (uint32_t i = 0u; i < slotCount; ++i)
     {
         EXPECT_EQ(i + 10u, list[i + 2u].mMessageId);
     }
 
     ASSERT_TRUE(list.append(ContractStub::ListenerSlotList(0u)));
-    EXPECT_EQ(8u, list.size());
+    EXPECT_EQ(slotCount + 2u, list.size());
 }

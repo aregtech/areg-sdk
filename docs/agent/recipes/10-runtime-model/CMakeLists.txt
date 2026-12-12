@@ -2,6 +2,15 @@ cmake_minimum_required(VERSION 3.20)
 
 set(PROJECT_NAME    "runtime_model")
 set(PROJECT_VERSION "1.0.0")
+
+# One build type per build directory: build/bin with every generator.
+if (NOT DEFINED CMAKE_CONFIGURATION_TYPES)
+    if (NOT CMAKE_BUILD_TYPE)
+        set(CMAKE_BUILD_TYPE Release)
+    endif()
+    set(CMAKE_CONFIGURATION_TYPES ${CMAKE_BUILD_TYPE} CACHE STRING "")
+endif()
+
 project(${PROJECT_NAME} VERSION ${PROJECT_VERSION} LANGUAGES C CXX)
 
 find_package(areg CONFIG)

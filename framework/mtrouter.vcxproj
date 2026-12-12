@@ -28,7 +28,7 @@
       <SubSystem>Console</SubSystem>
     </Link>
     <PostBuildEvent>
-      <Command>$(AregFramewor)mtrouter\resources\mtrouter_post_build.bat "$(AregFramewor)mtrouter\resources\" "$(OutDir)"</Command>
+      <Command>$(AregFramework)mtrouter\resources\mtrouter_post_build.bat "$(AregFramework)mtrouter\resources\" "$(OutDir)"</Command>
       <Message>Call post-build script to copy  mtrouter service install and uninstall scripts to the config directory.</Message>
     </PostBuildEvent>
   </ItemDefinitionGroup>

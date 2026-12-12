@@ -117,7 +117,7 @@ if ("${CMAKE_GENERATOR}" MATCHES "^Visual Studio")
 endif()
 
 # check and fix CXX standard for Areg Framework sources.
-macro_check_fix_areg_cxx_standard()
+aregCheckCxxStandard()
 
 # The relative path for generated files
 if ("${AREG_GENERATE}" STREQUAL "")

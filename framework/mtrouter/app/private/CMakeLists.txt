@@ -1,4 +1,4 @@
-macro_add_source(mtrouter_SRC "${AREG_FRAMEWORK}"
+aregAddSource(mtrouter_SRC "${AREG_FRAMEWORK}"
 	mtrouter/app/private/MultitargetRouter.cpp
 	mtrouter/app/private/MTRouterNames.cpp
     mtrouter/app/private/posix/MultitargetRouterPosix.cpp

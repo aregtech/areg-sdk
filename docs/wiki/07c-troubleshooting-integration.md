@@ -321,9 +321,9 @@ cmake -B build \
 - `arm-linux-gnueabihf` - ARM 32-bit hard-float
 - `aarch64-linux-gnu` - ARM 64-bit
 
-### Solution 2: Use `macro_check_module_architect` to Verify Compatibility
+### Solution 2: Use `aregCheckModuleArchitecture` to Verify Compatibility
 
-In your CMake script, use the `macro_check_module_architect` macro from the `functions.cmake` file to verify the architecture of the located library before linking:
+In your CMake script, use the `aregCheckModuleArchitecture` function from the `functions.cmake` file to verify the architecture of the located library before linking:
 
 ```cmake
 # Include Areg SDK functions
@@ -334,11 +334,11 @@ find_library(SQLITE3_LIB sqlite3)
 
 if(SQLITE3_LIB)
     # Verify architecture compatibility
-    macro_check_module_architect(
+    aregCheckModuleArchitecture(
         "${SQLITE3_LIB}"        # Library path
-        ${AREG_TARGET}           # Target architecture
-        ${AREG_ARCH}        # Processor type
-        _is_compatible           # Output variable
+        "${AREG_TARGET}"        # Target architecture
+        "${AREG_ARCH}"          # Processor type
+        _is_compatible          # Output variable
     )
     
     if(_is_compatible)
@@ -482,7 +482,7 @@ This guide covered three main categories of integration issues when working with
 
 **Dependency Management:**
 - Use package managers (vcpkg, Conan) for target-compatible libraries
-- Verify library architecture with `macro_check_module_architect`
+- Verify library architecture with `aregCheckModuleArchitecture`
 - Control library search paths with `CMAKE_PREFIX_PATH`
 - Use `NO_DEFAULT_PATH` to restrict library search scope
 

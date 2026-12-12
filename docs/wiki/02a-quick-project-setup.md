@@ -323,18 +323,18 @@ processes can run at the same time.
 **`local`:**
 ```cmake
 addServiceInterface(gen_areg_hello src/services/HelloService.siml)
-macro_declare_executable(areg_hello gen_areg_hello main.cpp)
+addExecutable(areg_hello gen_areg_hello main.cpp)
 ```
 
 **`ipc`:**
 ```cmake
 addServiceInterface(gen_areg_hello src/services/HelloService.siml)
-macro_declare_executable(areg_hello_provider gen_areg_hello provider.cpp)
-macro_declare_executable(areg_hello_consumer gen_areg_hello consumer.cpp)
+addExecutable(areg_hello_provider gen_areg_hello provider.cpp)
+addExecutable(areg_hello_consumer gen_areg_hello consumer.cpp)
 ```
 
 `addServiceInterface` generates the code from the `.siml` file, and
-`macro_declare_executable` creates an executable linked with Areg. See the
+`addExecutable` creates an executable linked with Areg. See the
 [CMake Functions Reference](./02e-cmake-functions.md).
 
 <div align="right"><kbd><a href="#table-of-contents">↑ Back to top ↑</a></kbd></div>
@@ -474,7 +474,7 @@ changed document.
 addServiceInterface(gen_areg_hello src/services/HelloService.siml)
 addServiceInterface(gen_areg_hello src/services/ChatService.siml)
 
-macro_declare_executable(areg_hello gen_areg_hello main.cpp chat.cpp)
+addExecutable(areg_hello gen_areg_hello main.cpp chat.cpp)
 ```
 
 One generated library can hold the code of several service interfaces.

@@ -233,7 +233,7 @@ cmake -B ./build -DAREG_LIB_TYPE=static
 **CMake example (auto-set):**
 ```cmake
 # Using Areg CMake functions
-macro_declare_executable(myapp main.cpp)
+addExecutable(myapp main.cpp)
 ```
 
 **CMake example (manual):**
@@ -271,7 +271,7 @@ target_link_libraries(myapp PRIVATE areg::areg)
 option(AREG_LIB_TYPE "areg library type" "static")
 
 # Using Areg CMake functions
-macro_declare_executable(myapp main.cpp)
+addExecutable(myapp main.cpp)
 ```
 
 **CMake example (manual):**

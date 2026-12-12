@@ -1,6 +1,6 @@
 addServiceInterface(gen_observability src/services/HelloService.siml)
-macro_declare_executable(obs_provider gen_observability provider.cpp)
-macro_declare_executable(obs_consumer gen_observability consumer.cpp)
+addExecutable(obs_provider gen_observability provider.cpp)
+addExecutable(obs_consumer gen_observability consumer.cpp)
 
 # Both executables read the same file from their own config/ subdirectory.
 configure_file(

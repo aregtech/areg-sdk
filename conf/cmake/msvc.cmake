@@ -21,7 +21,7 @@ if (_areg_multi_config)
     # Multi-config generator (Visual Studio): scope flags per-configuration using
     # generator expressions so an optimization level never bleeds into a Debug build.
     foreach(_areg_cfg IN ITEMS Release RelWithDebInfo MinSizeRel Debug)
-        macro_optimization_option("${_areg_cfg}" _areg_cfg_opt)
+        aregOptimizationOption("${_areg_cfg}" _areg_cfg_opt)
         if (NOT "${_areg_cfg_opt}" STREQUAL "")
             list(APPEND AREG_COMPILER_OPTIONS $<$<CONFIG:${_areg_cfg}>:${_areg_cfg_opt}>)
         endif()

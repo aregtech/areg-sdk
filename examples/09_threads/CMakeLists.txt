@@ -1,1 +1,1 @@
-macro_declare_executable(09_threads src/main.cpp)
+addExecutable(09_threads src/main.cpp)

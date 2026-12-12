@@ -9,7 +9,7 @@ set(AREG_SQLITE_FOUND FALSE)
 
 if (AREG_SYSTEM_SQLITE)
     # search installed SQLite3 package in the system.
-    macro_find_sqlite_package(AREG_SQLITE_INCLUDES AREG_SQLITE_LIBRARY AREG_SQLITE_FOUND)
+    aregFindSQLitePackage(AREG_SQLITE_INCLUDES AREG_SQLITE_LIBRARY AREG_SQLITE_FOUND)
 endif()
 
 if (AREG_SQLITE_FOUND)

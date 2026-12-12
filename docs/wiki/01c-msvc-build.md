@@ -93,21 +93,21 @@ Time Elapsed 00:02:15.34
 
 **Output location:**
 
-Each configuration builds into its own directory, the same one `tools\build.bat` creates for a CMake build:
+Each configuration builds into its own directory:
 
 ```
-.\product\build\{family}-{config}-{processor}\
+.\product\build\windows-{toolset}-{arch}-{bits}-{config}\
 ├── bin\        executables and DLLs
 ├── lib\        static and import libraries
 ├── generate\   generated service interface code
 └── obj\        intermediate files, one folder per project
 ```
 
-`{family}` is `msvc` (`llvm` with the ClangCL toolset), `{config}` is `debug` or `release`, `{processor}` is `x86` (Win32) or `x64`.
+`{toolset}` is the platform toolset with `v` written `vc` (`vc143` for `v143`), or `clangcl` with the ClangCL toolset. `{arch}-{bits}` is `x86-32` (Win32), `x86-64` (x64) or `arm-64` (ARM64). `{config}` is `debug` or `release`. A CMake build of the same configuration (`tools\build.bat`) uses `windows-msvc-...`, so the two never share a directory.
 
 **Example:**
 ```
-.\product\build\msvc-release-x64\bin\
+.\product\build\windows-vc143-x86-64-release\bin\
 ```
 
 <div align="right"><kbd><a href="#table-of-contents">↑ Back to top ↑</a></kbd></div>

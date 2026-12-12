@@ -360,7 +360,7 @@ include(<areg-sdk-path>/areg.cmake)
 addServiceInterface(MyServiceLib ./services/MyService.siml)
 
 # Link the library with your Service Provider or Consumer
-macro_declare_executable(
+addExecutable(
     MyApplication               # Executable name
     MyServiceLib                # Generated service library
     main.cpp                    # Application sources

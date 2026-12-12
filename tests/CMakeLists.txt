@@ -24,7 +24,7 @@ if (AREG_TESTS)
 
     if (AREG_SYSTEM_GTEST)
         # Check whether the Google Test sources exist.
-        macro_find_gtest_package(AREG_GTEST_INCLUDES AREG_GTEST_LIBRARY AREG_GTEST_FOUND)
+        aregFindGTestPackage(AREG_GTEST_INCLUDES AREG_GTEST_LIBRARY AREG_GTEST_FOUND)
     endif()
 
     if (AREG_GTEST_FOUND)
@@ -83,8 +83,6 @@ if (AREG_TESTS)
             include_directories("${GTEST_INCLUDE_DIRS}")
         endif()
 
-        include(GoogleTest)
-
         # Disable some warnings.
         target_compile_options(gtest PRIVATE "${AREG_OPT_DISABLE_WARN_THIRDPARTY}")
         target_compile_options(gtest_main PRIVATE "${AREG_OPT_DISABLE_WARN_THIRDPARTY}")
@@ -108,6 +106,9 @@ if (AREG_TESTS)
         target_link_libraries(GTest::GTest INTERFACE gtest_main)
 
     endif(AREG_GTEST_FOUND)
+
+    # Defines gtest_discover_tests() in this directory, for the installed and the fetched GTest alike.
+    include(GoogleTest)
 
     # Include Areg SDK unit test directory.
     set(AREG_UNIT_TEST_BASE "${AREG_TESTS_DIR}/units")

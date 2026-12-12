@@ -697,7 +697,7 @@
         "by": "check_contract",
         "rule": "P-15"
       },
-      "teaches": "macro_declare_executable names the sources of its target; a hand-written .cpp that no CMakeLists.txt names is compiled by nothing, and the omission surfaces only as a link error naming a mangled symbol"
+      "teaches": "addExecutable names the sources of its target; a hand-written .cpp that no CMakeLists.txt names is compiled by nothing, and the omission surfaces only as a link error naming a mangled symbol"
     },
     {
       "id": "r27-timer-dispatched-by-name",

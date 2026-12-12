@@ -27,7 +27,7 @@
       <SubSystem>Console</SubSystem>
     </Link>
     <PostBuildEvent>
-      <Command>$(AregFramewor)logcollector\resources\logcollector_post_build.bat "$(AregFramewor)logcollector\resources\" "$(OutDir)"</Command>
+      <Command>$(AregFramework)logcollector\resources\logcollector_post_build.bat "$(AregFramework)logcollector\resources\" "$(OutDir)"</Command>
       <Message>Call post-build script to copy  Log Collector service install and uninstall scripts to the config directory.</Message>
     </PostBuildEvent>
   </ItemDefinitionGroup>

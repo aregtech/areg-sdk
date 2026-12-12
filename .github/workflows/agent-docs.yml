@@ -105,7 +105,7 @@ jobs:
       # CMake with the default Visual Studio generator, which is the MSVC toolchain
       # (cl.exe through vcvars, set up by the generator). Until this ran, every recipe
       # was proven on one compiler family only, and addServiceInterface() and
-      # macro_declare_executable() were never executed by msvc from a recipe.
+      # addExecutable() were never executed by msvc from a recipe.
       # FETCHCONTENT_SOURCE_DIR_AREG points the recipe at this checkout instead of
       # cloning master, so what is built is the change under review.
       - name: Build a recipe with the MSVC toolchain
@@ -279,7 +279,7 @@ jobs:
           python3 tools/agent/check_contract.py "${RUNNER_TEMP}/citest" --strict
 
       # Scaffolding a project is not the same as the project building. This is the
-      # only place addServiceInterface(), macro_declare_executable() and the
+      # only place addServiceInterface(), addExecutable() and the
       # FetchContent block of a *generated* project are executed rather than asserted.
       - name: Build and run the project that was just scaffolded
         run: |

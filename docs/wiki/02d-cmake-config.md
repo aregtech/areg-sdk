@@ -25,7 +25,7 @@ This guide describes the CMake options of Areg SDK: library type, compiler selec
 cmake -B ./build
 cmake --build ./build -j20
 ```
-Executables and shared libraries are in `./build/bin`, static libraries in `./build/lib`.
+Executables and shared libraries are in `./build/bin`, static libraries in `./build/lib`, with every generator: a build directory holds one build type. With several types in one directory (`-DCMAKE_CONFIGURATION_TYPES="Debug;Release"`), each type writes `<type>/bin` and `<type>/lib`.
 
 **2. Debug build with Clang:**
 ```bash
@@ -334,6 +334,7 @@ x86 and x64 Release builds with GNU or Clang use the portable SSE4.2 baseline (`
 
 **Description:** Root directory of the binaries: executables and shared libraries go to `<dir>/bin`, static libraries to `<dir>/lib`. The CMake cache, the object files and the generated code stay in the build directory.
 **Default:** The build directory, so `cmake -B build` puts the binaries in `build/bin`
+**Related:** after `areg.cmake` is included, `AREG_TYPE_BIN_DIR` and `AREG_TYPE_LIB_DIR` name the binary and library directories of the build type being built. Each is a plain path, or a generator expression when one build directory holds several build types; use them in custom commands that copy files beside the executables.
 **Example:**
 ```bash
 cmake -B ./build -DAREG_OUTPUT_DIR=/home/user/my_project/areg

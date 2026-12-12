@@ -149,7 +149,7 @@ addServiceInterface(<static-lib-name> <path-to-siml-file>)
 **Example**:
 ```cmake
 addServiceInterface(HelloServiceLib ./services/HelloService.siml)
-macro_declare_executable(HelloService HelloServiceLib main.cpp provider.cpp)
+addExecutable(HelloService HelloServiceLib main.cpp provider.cpp)
 ```
 
 #### `addServiceInterfaceEx`
@@ -183,15 +183,10 @@ addDataTypeEx(<static-lib-name> <source-root> <dtml-path-relative-to-source-root
 > [!IMPORTANT]
 > A `.dtml` that a `.siml` or a `.fsml` **includes** is generated together with the document that includes it and must not be listed separately. Call `addDataType` only for a data type document that nothing includes.
 
-#### `macro_add_service_interface`
+#### `macro_add_service_interface` (deprecated)
 
-Low-level macro for advanced scenarios:
-
-```cmake
-macro_add_service_interface(<lib-name> <siml-path> <source-root> <generate-root> <output-dir> <codegen-tool>)
-```
-
-Allows specifying a custom code generator location and generate root.
+Kept in Areg 2.x for existing projects, prints a deprecation warning and is removed in Areg 3.0.
+Use `addServiceInterfaceEx` or `addServiceInterface` instead.
 
 ### Integration with Microsoft Visual Studio
 
@@ -227,7 +222,7 @@ include(<areg-sdk-path>/areg.cmake)
 addServiceInterface(HelloServiceLib ./services/HelloService.siml)
 
 # Create executable linking the generated library
-macro_declare_executable(
+addExecutable(
     HelloService                # Executable name
     HelloServiceLib             # Generated service library
     main.cpp                    # Application sources
@@ -306,7 +301,7 @@ Same as CMake workflow–inherit from generated stubs and implement service meth
 - **Automate in build system**: Use CMake functions instead of manual invocation
 - **Version control `.siml` files**: Track interface definitions, not generated code
 - **Exclude generated code from VCS**: Add `generated/` to `.gitignore`
-- **Regenerate on interface changes**: Always rebuild after modifying `.siml` files
+- **Rebuild after interface changes**: `cmake --build` regenerates the code of a changed `.siml` file, and only the files whose content changed are rewritten
 
 ### Project Organization
 

@@ -298,7 +298,7 @@ addServiceInterfaceEx(gen_my_project "/home/dev/shared" "services/HelloService.s
 ### Link Generated Code to Your Executable
 
 ```cmake
-macro_declare_executable(
+addExecutable(
     my_project
     gen_my_project
     src/main.cpp
@@ -307,7 +307,7 @@ macro_declare_executable(
 
 The executable automatically links against Areg and the generated service code.
 
-📌 **Reference:** See `conf/cmake/functions.cmake` for full details on `addServiceInterface()` and related macros.
+📌 **Reference:** See `conf/cmake/functions.cmake` for full details on `addServiceInterface()` and related functions.
 
 ---
 
@@ -399,8 +399,9 @@ This produces a **fully functional Areg RPC example**.
 
 `build.sh` (Linux, macOS, Cygwin, MSYS2) and `build.bat` / `build.ps1` (Windows) do the
 same in one command, for the Areg SDK or for any project that uses it. Each configuration
-gets its own directory, `<source>/product/build/<family>-<type>-<processor>[-static]`, so
-several builds live side by side:
+gets its own directory, `<source>/product/build/<os>-<compiler>-<arch>-<bits>-<type>[-static]`,
+for example `linux-gnu-x86-64-release` or `windows-msvc-x86-64-debug`, so several builds live side by
+side:
 
 ```bash
 sh tools/build.sh                                 # host compiler, release

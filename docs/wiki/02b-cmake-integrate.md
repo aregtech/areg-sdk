@@ -64,6 +64,17 @@ cmake --build ./build
 Hello from Areg SDK!
 ```
 
+> [!TIP]
+> **One build type per build directory.** The Areg SDK, its recipes and the projects its scripts create keep one build type in each build directory, so the binaries are in `build/bin` with every generator, Visual Studio included. Areg never changes the build types of a project that uses it. To get the same in your project, put these lines before `project()`:
+> ```cmake
+> if (NOT DEFINED CMAKE_CONFIGURATION_TYPES)
+>     if (NOT CMAKE_BUILD_TYPE)
+>         set(CMAKE_BUILD_TYPE Release)
+>     endif()
+>     set(CMAKE_CONFIGURATION_TYPES ${CMAKE_BUILD_TYPE} CACHE STRING "")
+> endif()
+> ```
+
 <div align="right"><kbd><a href="#table-of-contents">↑ Back to top ↑</a></kbd></div>
 
 ---
@@ -374,7 +385,7 @@ add_executable(myapp main.cpp)
 target_link_libraries(myapp PRIVATE areg::areg)
 
 # Use:
-macro_declare_executable(myapp main.cpp)
+addExecutable(myapp main.cpp)
 ```
 
 **Generate service interface code:**
@@ -383,7 +394,7 @@ macro_declare_executable(myapp main.cpp)
 addServiceInterface(myservice "services/MyService.siml")
 
 # Use generated service in application
-macro_declare_executable(myapp myservice main.cpp)
+addExecutable(myapp myservice main.cpp)
 ```
 
 **Example with service interface:**
@@ -417,7 +428,7 @@ include("${AREG_SDK_ROOT}/areg.cmake")
 addServiceInterface(greetingservice "services/GreetingService.siml")
 
 # Create application
-macro_declare_executable(myapp greetingservice main.cpp)
+addExecutable(myapp greetingservice main.cpp)
 ```
 
 For complete function reference, see [CMake Functions and Macros](./02e-cmake-functions.md).
@@ -487,7 +498,7 @@ endif()
 include("${AREG_SDK_ROOT}/areg.cmake")
 
 # Create application using Areg macro
-macro_declare_executable(myapp main.cpp)
+addExecutable(myapp main.cpp)
 ```
 
 **Benefits:**
@@ -497,7 +508,7 @@ macro_declare_executable(myapp main.cpp)
 - Uses Areg helper macros
 
 > [!NOTE]
-> When using `macro_declare_executable`, no need to explicitly link with `areg::areg` - it's done automatically.
+> When using `addExecutable`, no need to explicitly link with `areg::areg` - it's done automatically.
 
 <div align="right"><kbd><a href="#table-of-contents">↑ Back to top ↑</a></kbd></div>
 

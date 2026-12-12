@@ -65,6 +65,9 @@ cmake --build ./build -j20
 
 **Binaries location:** `./build/bin/` (executables and shared libraries), `./build/lib/` (static libraries)
 
+> [!NOTE]
+> **One build type per build directory**, with every generator, Visual Studio included. The type is `Release` unless `-DCMAKE_BUILD_TYPE` names another, and a directory keeps the type it was created with. For Debug, configure a second directory: `cmake -B ./build-debug -DCMAKE_BUILD_TYPE=Debug`. To hold several types in one Visual Studio solution, pass `-DCMAKE_CONFIGURATION_TYPES="Debug;Release"`; each type then writes `./build/<type>/bin` and `./build/<type>/lib`, for example `./build/debug/bin`.
+
 <div align="right"><kbd><a href="#table-of-contents">↑ Back to top ↑</a></kbd></div>
 
 ---
@@ -327,7 +330,7 @@ cmake -B ./build -DAREG_ARCH=arm
 
 **Binary Compatibility:**
 
-Use `macro_check_module_architect` in your CMake scripts to validate library compatibility with target architecture. See [CMake Functions Guide](./02e-cmake-functions.md#macro_check_module_architect).
+Use `aregCheckModuleArchitecture` in your CMake scripts to validate library compatibility with target architecture. See [CMake Functions Guide](./02e-cmake-functions.md#aregcheckmodulearchitecture).
 
 **Toolchain Files:**
 
