@@ -37,7 +37,7 @@ jobs:
         shell: bash
         env:
           EVENT: ${{ github.event_name }}
-          PATTERN: '^(framework|examples|tests|thirdparty|conf)/|(^|/)CMakeLists\.txt$|\.cmake$|^tools/(codegen\.jar|schema/)|^tools/intern/(run-all-examples\.py|hang-watchdog\.sh|report-ctest\.py|check_invariants\.py|check_inline_virtuals\.py|ci-changes\.sh)$|^\.github/(actions/compiler-cache/|ci/|workflows/platforms\.yml)|^tests/bitness/'
+          PATTERN: '^(framework|examples|tests|thirdparty|conf)/|(^|/)CMakeLists\.txt$|\.cmake$|^tools/(codegen\.jar|schema/)|^tools/intern/(run-all-examples\.py|hang-watchdog\.sh|report-ctest\.py|check_invariants\.py|check_inline_virtuals\.py|ci-changes\.sh)$|^\.github/(actions/(compiler-cache|setup-host)/|ci/|workflows/platforms\.yml)|^tests/bitness/'
           MATRIX: ''
         run: |
           case "${EVENT}" in
@@ -78,9 +78,10 @@ jobs:
           key: platforms-x86
 
       - name: Install the 32-bit compiler and libraries
-        run: |
-          sudo dpkg --add-architecture i386
-          sudo apt-get install -y -qq gcc-multilib g++-multilib gdb || { sudo apt-get update -qq && sudo apt-get install -y -qq gcc-multilib g++-multilib gdb; }
+        uses: ./.github/actions/setup-host
+        with:
+          apt-architecture: i386
+          apt-packages: gcc-multilib g++-multilib gdb
 
       - name: Configure CMake for 32-bit x86
         working-directory: ${{github.workspace}}
@@ -201,9 +202,9 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Install the armhf cross-compiler
-        run: |
-          PKGS="gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf binutils-arm-linux-gnueabihf"
-          sudo apt-get install -y -qq ${PKGS} || { sudo apt-get update -qq && sudo apt-get install -y -qq ${PKGS}; }
+        uses: ./.github/actions/setup-host
+        with:
+          apt-packages: gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf binutils-arm-linux-gnueabihf
 
       - name: Configure CMake with the arm32 toolchain
         working-directory: ${{github.workspace}}
@@ -274,7 +275,9 @@ jobs:
 
       - name: Install the compilers
         if: matrix.config.pkgs != ''
-        run: sudo apt-get install -y -qq ${{matrix.config.pkgs}} || { sudo apt-get update -qq && sudo apt-get install -y -qq ${{matrix.config.pkgs}}; }
+        uses: ./.github/actions/setup-host
+        with:
+          apt-packages: ${{matrix.config.pkgs}}
 
       - name: Configure CMake for the processor
         working-directory: ${{github.workspace}}
@@ -288,6 +291,12 @@ jobs:
         working-directory: ${{github.workspace}}
         run: cmake --build ${{env.CACHE_DEST}} --config ${{env.BUILD_TYPE}} --target areg mtrouter -j8
 
+      - name: Select the MSVC tools for reading the binaries
+        if: runner.os == 'Windows'
+        uses: ./.github/actions/setup-host
+        with:
+          msvc-env: 'true'
+
       - name: Check the processor of the binaries
         working-directory: ${{github.workspace}}
         shell: bash
@@ -295,10 +304,7 @@ jobs:
           BIN_DIR="${{env.CACHE_DEST}}/bin"
           case "${{runner.os}}" in
             Windows)
-              VSWHERE="/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe"
-              VS="$("${VSWHERE}" -latest -property installationPath)"
-              DUMPBIN="$(find "${VS}/VC/Tools/MSVC" -path '*Hostx64/x64/dumpbin.exe' | head -1)"
-              INFO="$("${DUMPBIN}" -headers "${BIN_DIR}/areg.dll" "${BIN_DIR}/mtrouter.exe" | grep 'machine (')" ;;
+              INFO="$(dumpbin -headers "${BIN_DIR}/areg.dll" "${BIN_DIR}/mtrouter.exe" | grep 'machine (')" ;;
             macOS)
               INFO="$(lipo -info "${BIN_DIR}/libareg.dylib" "${BIN_DIR}/mtrouter.mac")" ;;
             *)

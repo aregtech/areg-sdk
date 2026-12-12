@@ -67,9 +67,28 @@ post-install scripts, which a cache of the archives does not shorten.
 Java comes from the runner image, which carries every LTS JDK and sets `JAVA_HOME`
 to its default; no workflow downloads one. The CMake leg marked `java: 17` switches
 to the image's `JAVA_HOME_17_X64`, the code generator's minimum, and fails if the
-image no longer has it. Python comes from `actions/setup-python`, which selects a
-version already in the image's tool cache. apt installs try the image's package
-lists first and refresh them only when that fails.
+image no longer has it.
+
+## Host setup
+
+Every job sets up its host through the local `setup-host` action, with only the
+options it needs; configure, build and test commands stay in the job.
+
+| Input | Effect |
+|---|---|
+| `python` | `actions/setup-python` with that version, taken from the image's tool cache |
+| `apt-packages`, `apt-architecture` | Linux: adds the dpkg architecture, installs from the image's package lists and refreshes them only when that fails |
+| `cygwin-packages` | Windows: Cygwin in `C:\cygwin`, `PATH` narrowed to Cygwin, the image's Java and Windows, the libuv1 and cygxml2-2 pins |
+| `msvc-env` | Windows: the `vcvars64` environment of the installed Visual Studio, with its own LLVM first on `PATH` |
+
+One Windows rule: every job compiles with the installed Visual Studio. Visual
+Studio generator and MSBuild jobs get it from MSBuild; Ninja jobs (coverage,
+sanitizers) get it from `msvc-env`. No job depends on the order of the image's
+`PATH`, where a standalone LLVM comes first, and no Visual Studio version is
+named. An input a runner cannot serve fails the step.
+
+A planner whose workflow uses a local action re-runs on a change to that action;
+`tests/units/test_ci_plans.py` checks it.
 
 ## Path decisions and failure evidence
 

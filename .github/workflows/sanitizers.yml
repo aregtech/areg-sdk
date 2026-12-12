@@ -49,7 +49,7 @@ jobs:
         shell: bash
         env:
           EVENT: ${{ github.event_name }}
-          PATTERN: '^(framework|examples|tests|thirdparty|conf)/|(^|/)CMakeLists\.txt$|\.cmake$|^tools/(codegen\.jar|schema/)|^tools/intern/(run-all-examples\.py|hang-watchdog\.sh|report-ctest\.py|check_invariants\.py|check_inline_virtuals\.py|ci-changes\.sh)$|^\.github/(actions/compiler-cache/|ci/|workflows/sanitizers\.yml)|^tools/intern/(sanitize\.sh|sanitizer/)'
+          PATTERN: '^(framework|examples|tests|thirdparty|conf)/|(^|/)CMakeLists\.txt$|\.cmake$|^tools/(codegen\.jar|schema/)|^tools/intern/(run-all-examples\.py|hang-watchdog\.sh|report-ctest\.py|check_invariants\.py|check_inline_virtuals\.py|ci-changes\.sh)$|^\.github/(actions/(compiler-cache|setup-host)/|ci/|workflows/sanitizers\.yml)|^tools/intern/(sanitize\.sh|sanitizer/)'
           MATRIX: '.github/ci/sanitizers-matrix.json'
         run: |
           case "${EVENT}" in
@@ -380,9 +380,10 @@ jobs:
 
       - name: Install the 32-bit compiler and libraries
         if: matrix.arch == 'x86'
-        run: |
-          sudo dpkg --add-architecture i386
-          sudo apt-get install -y -qq gcc-multilib g++-multilib || { sudo apt-get update -qq && sudo apt-get install -y -qq gcc-multilib g++-multilib; }
+        uses: ./.github/actions/setup-host
+        with:
+          apt-architecture: i386
+          apt-packages: gcc-multilib g++-multilib
 
       - name: Make room for the sanitizer shadow mapping
         if: matrix.arch == 'x64'
@@ -567,22 +568,11 @@ jobs:
       - name: Checkout Areg SDK source codes
         uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v7
+      - name: Set up the host and the MSVC environment
+        uses: ./.github/actions/setup-host
         with:
-          python-version: '3.12'
-
-      - name: Select the MSVC environment
-        shell: pwsh
-        # The variables vcvars64.bat adds or changes are passed to the next steps.
-        run: |
-          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-          if (-not $vs) { throw 'No Visual Studio with the C++ tools' }
-          cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && set" | ForEach-Object {
-            $name, $value = $_ -split '=', 2
-            if ($value -cne [Environment]::GetEnvironmentVariable($name)) {
-              "$name=$value" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-            }
-          }
+          python: '3.12'
+          msvc-env: 'true'
 
       # MSVC has AddressSanitizer only: no thread sanitizer and no leak checker.
       - name: Build with AddressSanitizer

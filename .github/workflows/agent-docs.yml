@@ -35,7 +35,7 @@ jobs:
         shell: bash
         env:
           EVENT: ${{ github.event_name }}
-          PATTERN: '^(framework|tools|thirdparty|docs/agent|conf)/|^tests/units/test_ci_plans\.py$|(^|/)CMakeLists\.txt$|\.cmake$|^AGENTS\.md$|^CODEBASE\.md$|^\.github/(actions/compiler-cache/|workflows/agent-docs\.yml$)'
+          PATTERN: '^(framework|tools|thirdparty|docs/agent|conf)/|^tests/units/test_ci_plans\.py$|(^|/)CMakeLists\.txt$|\.cmake$|^AGENTS\.md$|^CODEBASE\.md$|^\.github/(actions/(compiler-cache|setup-host)/|workflows/agent-docs\.yml$)'
           MATRIX: ''
         run: |
           case "${EVENT}" in
@@ -63,9 +63,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v7
+      - uses: ./.github/actions/setup-host
         with:
-          python-version: '3.11'
+          python: '3.11'
 
       # The first command AGENTS.md prescribes, in its Windows form. It needs no
       # interpreter, which is the point of it.
@@ -228,9 +228,9 @@ jobs:
         with:
           key: agent-recipes
 
-      - uses: actions/setup-python@v7
+      - uses: ./.github/actions/setup-host
         with:
-          python-version: '3.11'
+          python: '3.11'
 
       # OUTPUT_LAYOUT=OFF puts everything in build/bin, which is what the recipe
       # check links against and where it looks for the router.
@@ -325,9 +325,9 @@ jobs:
         with:
           key: agent-evals
 
-      - uses: actions/setup-python@v7
+      - uses: ./.github/actions/setup-host
         with:
-          python-version: '3.11'
+          python: '3.11'
 
       # Grades the reference answer of every task the way a finished application
       # would be graded. It proves the task is solvable and that the grader works;
@@ -350,9 +350,9 @@ jobs:
         with:
           key: agent-chain
 
-      - uses: actions/setup-python@v7
+      - uses: ./.github/actions/setup-host
         with:
-          python-version: '3.11'
+          python: '3.11'
 
       # build_project.py is the command AGENTS.md and the runbook give every agent,
       # and nothing executed it: check_commands.py reads its --help, while
@@ -395,9 +395,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v7
+      - uses: ./.github/actions/setup-host
         with:
-          python-version: '3.11'
+          python: '3.11'
 
       # Every path named in the documentation must resolve, relative and repository
       # form alike. A broken one makes an agent fail its first tool call.
@@ -477,9 +477,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v7
+      - uses: ./.github/actions/setup-host
         with:
-          python-version: '3.11'
+          python: '3.11'
 
       # run_scenarios.py names a binary <name>.mac on Darwin and <name>.elf on every
       # other POSIX system. That branch decides whether a scenario finds anything to
