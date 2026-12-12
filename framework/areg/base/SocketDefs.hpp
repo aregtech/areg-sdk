@@ -810,6 +810,7 @@ AREG_API void socket_interrupt(SOCKETHANDLE hSocket) noexcept;
 /**
  * \brief   Returns true if \a hSocket is still connected: it has no pending error, and the
  *          peer has not closed the connection, unless unread data is still waiting.
+ *          Returns false when the state of the socket cannot be read.
  *          Does not wait and does not consume the pending error.
  **/
 [[nodiscard]]

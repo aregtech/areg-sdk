@@ -662,8 +662,6 @@ namespace
     }
 }
 
-// Fits the code, not a contract: the documentation of is_socket_alive() does not say what a check
-// that cannot read the state of the socket returns. Keep it; it covers the failed poll.
 TEST( FaultInjectOsTest, socket_alive_is_false_when_the_poll_fails )
 {
     AREG_EXPECT_IN_CHILD( socket_alive_is_false_when_the_poll_fails( ) );
@@ -1092,8 +1090,6 @@ namespace
     }
 }
 
-// Fits the code, not a contract: the documentation of is_socket_alive() does not say what a check
-// whose peek would block returns while data waits. Keep it; it covers that branch of the peek.
 TEST( FaultInjectOsTest, socket_alive_with_unread_data_is_true_when_the_peek_would_block )
 {
     AREG_EXPECT_IN_CHILD( socket_alive_with_unread_data_is_true_when_the_peek_would_block( ) );
