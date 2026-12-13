@@ -118,7 +118,9 @@ def check_files(prefix, suffix):
         quoted = re.findall(r'"([^"]+)"', content) + re.findall(r"<string>([^<]+)</string>", content)
         named = [path for path in quoted if os.path.normcase(path).startswith(os.path.normcase(root))]
         missing = [path for path in named if not os.path.exists(path)]
-        report(len(named) > 0 and not missing,
+        # A macOS uninstall script removes the launchd entry only and names no installed file.
+        required = not (name.endswith(".sh") and ".uninstall." in name)
+        report((len(named) > 0 or not required) and not missing,
                "service file %s names existing paths of the installation%s"
                % (name, (": missing " + ", ".join(missing)) if missing else ""))
 
