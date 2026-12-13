@@ -17,6 +17,7 @@ path = [
   "CONTRIBUTING.md",
   "README.md",
   "Releases.md",
+  "SECURITY.md",
   "areg-sdk.sln",
   "msvc_setup.props",
   "nuget.config",
