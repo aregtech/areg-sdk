@@ -68,7 +68,7 @@ search.
 
 CMake 3.25+, a Java 17+ runtime for `tools/codegen.jar` (the code generator), and a
 C++17 compiler -- GCC, Clang, MSVC or MinGW, on Linux and other POSIX, macOS, Windows
-or Cygwin. Python 3 is needed only for the tools of section 5, never to build or run
+or Cygwin. Python 3.11+ is needed only for the tools of section 5, never to build or run
 an application. `tools/check-env.sh` (`.bat`) checks all of it without an interpreter
 and exits non-zero on a missing one.
 

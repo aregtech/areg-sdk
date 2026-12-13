@@ -449,7 +449,7 @@ Areg adds generated interfaces, discovery by name and IPC.
 | **CPU**               | x86, x86_64, ARMv7 (32-bit), ARM64 | ARM64 includes Apple Silicon                         |
 | **Build system**      | CMake 3.25+                        | or the Visual Studio 2019+ solution                  |
 | **Java**              | 17+                                | build time only: runs the bundled code generator     |
-| **Python**            | 3.10+                              | **agentic coding only**; not needed to build or run  |
+| **Python**            | 3.11+                              | **agentic coding only**; not needed to build or run  |
 
 <sub>CI builds and tests every change on Linux (GCC and Clang on x86_64, GCC on x86 and ARM64;
 ARMv7 cross-built), macOS (Clang, Apple Silicon) and Windows (MSVC, clang-cl, Cygwin GCC; Win32 built with MSBuild).</sub>

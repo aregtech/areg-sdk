@@ -28,7 +28,7 @@ and is not installed: it is not for use by a project.
 
 **No.** Generating, building and running an Areg application needs a C++17 compiler,
 CMake 3.25+ and a Java 17+ runtime -- nothing else. Every tool in `tools/agent/` is
-Python, and every one of them is optional.
+Python (3.11 or newer), and every one of them is optional.
 
 The two places a developer might reach for Python have a Python-free equivalent:
 
