@@ -13,6 +13,8 @@ from test_coverage_paths import find_bash
 
 
 ROOT = Path(__file__).resolve().parents[2]
+# A step that runs an action of this repository, also from a checkout in a subfolder.
+LOCAL_ACTION = re.compile(r'uses: \./(?:[\w.-]+/)*?\.github/actions/([\w-]+)')
 GIT = """#!/usr/bin/env bash
 set -e
 case "$1" in
@@ -37,14 +39,14 @@ class PathFilterTest(unittest.TestCase):
     def setUpClass(cls):
         cls.bash = find_bash()
         cls.plans = {}
-        cls.cache_consumers = set()
+        cls.action_consumers = {}
         for path in (ROOT / '.github' / 'workflows').glob('*.yml'):
             text = path.read_text(encoding='utf-8')
             pattern = re.search(r"^\s+PATTERN: '([^']+)'$", text, re.MULTILINE)
             if not pattern:
                 continue
-            if 'uses: ./.github/actions/compiler-cache' in text:
-                cls.cache_consumers.add(path.name)
+            for action in set(LOCAL_ACTION.findall(text)):
+                cls.action_consumers.setdefault(action, set()).add(path.name)
             body = text.split('      - id: plan\n', 1)[1].split('        run: |\n', 1)[1]
             lines = []
             for line in body.splitlines():
@@ -134,11 +136,18 @@ class PathFilterTest(unittest.TestCase):
                 with self.subTest(workflow=name, path=path):
                     self.assertIsNotNone(re.search(pattern, path))
 
-    def test_cache_action_changes_recheck_its_consumers(self):
-        for name in self.cache_consumers:
-            with self.subTest(workflow=name):
-                self.assertIsNotNone(re.search(
-                    self.plans[name][0], '.github/actions/compiler-cache/action.yml'))
+    def test_local_actions_exist(self):
+        self.assertIn('setup-host', self.action_consumers)
+        for action in self.action_consumers:
+            with self.subTest(action=action):
+                self.assertTrue((ROOT / '.github' / 'actions' / action / 'action.yml').is_file())
+
+    def test_local_action_changes_recheck_their_consumers(self):
+        for action, workflows in self.action_consumers.items():
+            for name in workflows:
+                with self.subTest(action=action, workflow=name):
+                    self.assertIsNotNone(re.search(
+                        self.plans[name][0], '.github/actions/%s/action.yml' % action))
 
 
 class SanitizeScriptTest(unittest.TestCase):

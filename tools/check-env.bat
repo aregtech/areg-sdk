@@ -16,12 +16,12 @@ echo.
 echo AREG environment check
 echo ----------------------
 
-REM --- CMake 3.20+ : required -------------------------------------------------
-REM  A version is compared as two numbers, so 3.9 is older than 3.20. A version
+REM --- CMake 3.25+ : required -------------------------------------------------
+REM  A version is compared as two numbers, so 3.9 is older than 3.25. A version
 REM  this cannot read is reported as present: the build is what finds out.
 where cmake >nul 2>&1
 if errorlevel 1 (
-    echo   [MISSING]  cmake      - required 3.20+
+    echo   [MISSING]  cmake      - required 3.25+
     echo              get it from https://cmake.org/download/ or: winget install Kitware.CMake
     set "FAILED=1"
 ) else (
@@ -35,10 +35,10 @@ if errorlevel 1 (
     )
     if !C_MAJ! GTR 0 (
         if !C_MAJ! LSS 3 set "C_OLD=1"
-        if !C_MAJ! EQU 3 if !C_MIN! LSS 20 set "C_OLD=1"
+        if !C_MAJ! EQU 3 if !C_MIN! LSS 25 set "C_OLD=1"
     )
     if "!C_OLD!"=="1" (
-        echo   [OLD]      cmake      !CMAKE_VER! - required 3.20+
+        echo   [OLD]      cmake      !CMAKE_VER! - required 3.25+
         echo              get it from https://cmake.org/download/ or: winget install Kitware.CMake
         set "FAILED=1"
     ) else (

@@ -25,22 +25,16 @@ The Multitarget Router enables inter-process and networked communication between
 
 ### Run mtrouter in 10 Seconds
 
-**Linux:**
+**Linux and macOS:**
 ```bash
 cd areg-sdk
-./build/bin/mtrouter.elf --console
-```
-
-**macOS:**
-```bash
-cd areg-sdk
-./build/bin/mtrouter.mac --console
+./build/bin/mtrouter --console
 ```
 
 **Windows:**
 ```powershell
 cd areg-sdk
-.\product\build\msvc-release-x64\bin\mtrouter.exe --console
+.\product\build\windows-vc143-x86-64-release\bin\mtrouter.exe --console
 ```
 
 **Expected output:**
@@ -147,23 +141,18 @@ After building Areg SDK, `mtrouter` is available in the build output directory.
 
 **Default build paths:**
 
-**Linux:**
+**Linux and macOS:**
 ```bash
-./build/bin/mtrouter.elf
-```
-
-**macOS:**
-```bash
-./build/bin/mtrouter.mac
+./build/bin/mtrouter
 ```
 
 **Windows:**
 ```powershell
-.\product\build\msvc-release-x64\bin\mtrouter.exe
+.\product\build\windows-vc143-x86-64-release\bin\mtrouter.exe
 ```
 
 > [!NOTE]
-> A CMake build puts the binaries in `build/bin/`; the Visual Studio solution puts them in `product\build\<compiler>\<platform>\bin\`.
+> A CMake build puts the binaries in `build/bin/`; the Visual Studio solution puts them in `product\build\windows-<toolset>-<arch>-<bits>-<config>\bin\`, for example `product\build\windows-vc143-x86-64-release\bin\`.
 
 ---
 
@@ -180,28 +169,31 @@ cmake --build ./build
 sudo cmake --install ./build
 ```
 
+On Windows, build and install the Release and the Debug configuration, as shown in
+[Installing Areg SDK as a Package](./01a-areg-package.md#build-and-install).
+
 **Default installation locations:**
 
 **Linux:**
-- Executables: `/usr/local/tools/areg/mtrouter.elf`
+- Executables: `/usr/local/tools/areg/mtrouter`
 - Libraries: `/usr/local/lib/libareg.so`
 - Headers: `/usr/local/include/areg/`
 - Config: `/usr/local/share/areg/areg.init`
 - Service files: `/usr/local/share/areg/service/`
 
 **macOS:**
-- Executables: `/usr/local/tools/areg/mtrouter.mac`
+- Executables: `/usr/local/tools/areg/mtrouter`
 - Libraries: `/usr/local/lib/libareg.dylib`
 - Headers: `/usr/local/include/areg/`
 - Config: `/usr/local/share/areg/areg.init`
 - Service files: `/usr/local/share/areg/service/`
 
-**Windows:**
-- Executables: `C:\Program Files\areg\tools\areg\mtrouter.exe`
-- Libraries: `C:\Program Files\areg\bin\areg.dll`
-- Headers: `C:\Program Files\areg\include\areg\`
-- Config: `C:\Program Files\areg\share\areg\areg.init`
-- Service files: `C:\Program Files\areg\share\areg\service\`
+**Windows** (`<prefix>` is `C:\Program Files\areg-sdk` by default):
+- Executables: `<prefix>\tools\areg\mtrouter.exe`
+- Libraries: `<prefix>\bin\areg.dll` (Debug: `aregd.dll`)
+- Headers: `<prefix>\include\areg\`
+- Config: `<prefix>\share\areg\areg.init`
+- Service files: `<prefix>\share\areg\service\`
 
 **Custom installation prefix:**
 
@@ -246,12 +238,12 @@ cmake --install ./build --prefix /opt/areg
 
 **Linux/macOS:**
 ```bash
-./build/bin/mtrouter.elf --console
+./build/bin/mtrouter --console
 ```
 
 **Windows:**
 ```powershell
-.\product\build\msvc-release-x64\bin\mtrouter.exe --console
+.\product\build\windows-vc143-x86-64-release\bin\mtrouter.exe --console
 ```
 
 **From installed location:**
@@ -346,7 +338,7 @@ Type '-q' or '--quit' to quit the application ...:
 **Load custom configuration file:**
 
 ```bash
-./mtrouter.elf --console --load="./config/custom.init"
+./mtrouter --console --load="./config/custom.init"
 ```
 
 <div align="right"><kbd><a href="#table-of-contents">↑ Back to top ↑</a></kbd></div>
@@ -373,7 +365,7 @@ ls -l /usr/local/share/areg/service/mtrouter.service
 
 ```bash
 # Copy executable
-sudo cp ./build/bin/mtrouter.elf /usr/local/bin/mtrouter
+sudo cp ./build/bin/mtrouter /usr/local/bin/mtrouter
 
 # Copy library (if shared build)
 sudo cp ./build/bin/libareg.so /usr/lib/libareg.so
@@ -518,18 +510,18 @@ ls -l /usr/local/share/areg/service/tech.areg.mtrouter.plist
 
 ```bash
 # Copy executable
-sudo cp ./build/bin/mtrouter.mac /usr/local/bin/
+sudo cp ./build/bin/mtrouter /usr/local/bin/
 
 # Copy library (if shared build)
 sudo cp ./build/bin/libareg.dylib /usr/local/lib/
 
 # Make executable
-sudo chmod +x /usr/local/bin/mtrouter.mac
+sudo chmod +x /usr/local/bin/mtrouter
 ```
 
 **Verify:**
 ```bash
-/usr/local/bin/mtrouter.mac --help
+/usr/local/bin/mtrouter --help
 ```
 
 #### Step 2: Install Service File
@@ -626,8 +618,9 @@ sudo rm /Library/LaunchDaemons/tech.areg.mtrouter.plist
 
 ```powershell
 # Open PowerShell as Administrator
-# Install Areg SDK
-cmake --install .\build --prefix "C:\Program Files\areg"
+# Build and install the Release configuration of Areg SDK
+cmake --build .\build --config Release
+cmake --install .\build --config Release --prefix "C:\Program Files\areg"
 
 # Service installation script location
 dir "C:\Program Files\areg\share\areg\service\mtrouter.service.install.bat"
@@ -640,8 +633,8 @@ dir "C:\Program Files\areg\share\areg\service\mtrouter.service.install.bat"
 New-Item -Path "C:\Program Files\areg\tools\areg" -ItemType Directory -Force
 
 # Copy binaries
-Copy-Item .\product\build\msvc-release-x64\bin\mtrouter.exe "C:\Program Files\areg\tools\areg\"
-Copy-Item .\product\build\msvc-release-x64\bin\areg.dll "C:\Program Files\areg\tools\areg\"
+Copy-Item .\product\build\windows-vc143-x86-64-release\bin\mtrouter.exe "C:\Program Files\areg\tools\areg\"
+Copy-Item .\product\build\windows-vc143-x86-64-release\bin\areg.dll "C:\Program Files\areg\tools\areg\"
 ```
 
 **Verify:**
@@ -1166,10 +1159,10 @@ cat areg.init | grep router
 
 ```bash
 # Make executable
-chmod +x mtrouter.elf
+chmod +x mtrouter
 
 # Check file permissions
-ls -l mtrouter.elf
+ls -l mtrouter
 ```
 
 ---

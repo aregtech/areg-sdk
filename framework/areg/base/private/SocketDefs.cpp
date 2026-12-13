@@ -18,6 +18,7 @@
 #include "areg/base/SocketMultiplexer.hpp"
 #include "areg/base/Thread.hpp"
 #include "areg/base/private/WaitWord.hpp"
+#include "areg/base/private/ThreadExitStorage.hpp"
 #include "areg/appbase/Application.hpp"
 
 
@@ -220,22 +221,50 @@ namespace
 
     static_assert(std::is_trivially_destructible_v<RxThreadState>, "RxThreadState must need no TLS destructor");
 
+#if defined(AREG_THREAD_EXIT_STORAGE)
+    //!< The socket caches of one thread on the heap, released when the thread exits.
+    struct SocketThreadCaches
+    {
+        RxThreadState                                       state;  //!< Receive state of the thread.
+        std::unordered_map<SOCKETHANDLE, areg::ThreadCache> rx;     //!< RX caches per socket.
+        areg::ThreadCache                                   mono;   //!< RX cache of MonoCache mode.
+        areg::ThreadCache                                   tx;     //!< TX cache.
+    };
+
+    inline SocketThreadCaches& _socket_caches() noexcept
+    {
+        return areg::os::ThreadExitStorage<SocketThreadCaches>::get_always();
+    }
+#endif  // defined(AREG_THREAD_EXIT_STORAGE)
+
     inline RxThreadState& _rx_state(void) noexcept
     {
+#if defined(AREG_THREAD_EXIT_STORAGE)
+        return _socket_caches().state;
+#else   // defined(AREG_THREAD_EXIT_STORAGE)
         static thread_local RxThreadState _state;
         return _state;
+#endif  // defined(AREG_THREAD_EXIT_STORAGE)
     }
 
     inline std::unordered_map<SOCKETHANDLE, areg::ThreadCache>& _thread_local_cache()
     {
+#if defined(AREG_THREAD_EXIT_STORAGE)
+        return _socket_caches().rx;
+#else   // defined(AREG_THREAD_EXIT_STORAGE)
         static thread_local std::unordered_map<SOCKETHANDLE, areg::ThreadCache> _rx_caches;
         return _rx_caches;
+#endif  // defined(AREG_THREAD_EXIT_STORAGE)
     }
 
     inline areg::ThreadCache& _thread_mono_cache() noexcept
     {
+#if defined(AREG_THREAD_EXIT_STORAGE)
+        return _socket_caches().mono;
+#else   // defined(AREG_THREAD_EXIT_STORAGE)
         static thread_local areg::ThreadCache _rx_cache;
         return _rx_cache;
+#endif  // defined(AREG_THREAD_EXIT_STORAGE)
     }
 
     //!< Finds the RX cache of the socket in the thread's storage and remembers it in the state.
@@ -1247,8 +1276,12 @@ AREG_API_IMPL uint16_t areg::extract_port_number(const sockaddr_in& addrHost) no
 
 AREG_API_IMPL areg::ThreadCache& areg::thread_tx_cache() noexcept
 {
+#if defined(AREG_THREAD_EXIT_STORAGE)
+    return _socket_caches().tx;
+#else   // defined(AREG_THREAD_EXIT_STORAGE)
     static thread_local areg::ThreadCache _tx_cache;
     return _tx_cache;
+#endif  // defined(AREG_THREAD_EXIT_STORAGE)
 }
 
 AREG_API_IMPL areg::ThreadCache& areg::thread_rx_cache(SOCKETHANDLE hSocket) noexcept

@@ -5,8 +5,11 @@
 #   cmake -B ./build -DCMAKE_TOOLCHAIN_FILE=./conf/toolchains/clang-macos-arm64.cmake
 #   cmake --build ./build -j$(sysctl -n hw.logicalcpu)
 
-set(CMAKE_SYSTEM_NAME      Darwin)
-set(CMAKE_SYSTEM_PROCESSOR arm64)
+# Cross-compiling only from another system. On macOS CMAKE_OSX_ARCHITECTURES selects the processor.
+if (NOT "${CMAKE_HOST_SYSTEM_NAME}" STREQUAL "Darwin")
+    set(CMAKE_SYSTEM_NAME      Darwin)
+    set(CMAKE_SYSTEM_PROCESSOR arm64)
+endif()
 
 set(CMAKE_C_COMPILER   clang)
 set(CMAKE_CXX_COMPILER clang++)
@@ -29,5 +32,3 @@ set(CMAKE_OSX_ARCHITECTURES arm64)
 # Minimum macOS deployment target; adjust for your requirements
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum macOS deployment version")
 
-# Tell areg-sdk to apply its LLVM/Clang compiler settings
-set(AREG_COMPILER_FAMILY "llvm")

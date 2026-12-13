@@ -7,8 +7,11 @@
 #
 # On Apple Silicon, this produces an x86-64 binary that runs under Rosetta 2.
 
-set(CMAKE_SYSTEM_NAME      Darwin)
-set(CMAKE_SYSTEM_PROCESSOR x86_64)
+# Cross-compiling only from another system. On macOS CMAKE_OSX_ARCHITECTURES selects the processor.
+if (NOT "${CMAKE_HOST_SYSTEM_NAME}" STREQUAL "Darwin")
+    set(CMAKE_SYSTEM_NAME      Darwin)
+    set(CMAKE_SYSTEM_PROCESSOR x86_64)
+endif()
 
 set(CMAKE_C_COMPILER   clang)
 set(CMAKE_CXX_COMPILER clang++)
@@ -31,5 +34,3 @@ set(CMAKE_OSX_ARCHITECTURES x86_64)
 # Minimum macOS deployment target; adjust for your requirements
 set(CMAKE_OSX_DEPLOYMENT_TARGET "10.15" CACHE STRING "Minimum macOS deployment version")
 
-# Tell areg-sdk to apply its LLVM/Clang compiler settings
-set(AREG_COMPILER_FAMILY "llvm")

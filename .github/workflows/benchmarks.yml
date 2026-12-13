@@ -31,7 +31,7 @@ jobs:
         run: |
           cmake -B ./build \
                 -DCMAKE_BUILD_TYPE=Release \
-                -DAREG_COMPILER_FAMILY=gnu \
+                -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ \
                 -DAREG_LIB_TYPE=static \
                 -DAREG_BENCHMARKS=ON \
                 -DAREG_TESTS=OFF \
@@ -41,7 +41,7 @@ jobs:
 
       - name: Run the benchmarks
         run: |
-          ./build/bin/areg-benchmarks.elf \
+          ./build/bin/areg-benchmarks \
                 --benchmark_out=./build/benchmarks.json \
                 --benchmark_out_format=json
 

@@ -7,7 +7,7 @@
 
     <key>ProgramArguments</key>
     <array>
-        <string>@AREG_INSTALL_DST@/tools/@AREG_PACKAGE_NAME@/mtrouter.mac</string>
+        <string>@AREG_INSTALL_DST@/tools/@AREG_PACKAGE_NAME@/mtrouter</string>
         <string>--service</string>
     </array>
 

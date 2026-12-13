@@ -49,7 +49,7 @@ jobs:
         shell: bash
         env:
           EVENT: ${{ github.event_name }}
-          PATTERN: '^(framework|examples|tests|thirdparty|conf)/|(^|/)CMakeLists\.txt$|\.cmake$|^tools/(codegen\.jar|schema/)|^tools/intern/(run-all-examples\.py|hang-watchdog\.sh|report-ctest\.py|check_invariants\.py|check_inline_virtuals\.py|ci-changes\.sh)$|^\.github/(actions/compiler-cache/|ci/|workflows/sanitizers\.yml)|^tools/intern/(sanitize\.sh|sanitizer/)'
+          PATTERN: '^(framework|examples|tests|thirdparty|conf)/|(^|/)CMakeLists\.txt$|\.cmake$|^tools/(codegen\.jar|schema/)|^tools/intern/(run-all-examples\.py|hang-watchdog\.sh|report-ctest\.py|check_invariants\.py|check_inline_virtuals\.py|ci-changes\.sh)$|^\.github/(actions/(compiler-cache|setup-host)/|ci/|workflows/sanitizers\.yml)|^tools/intern/(sanitize\.sh|sanitizer/)'
           MATRIX: '.github/ci/sanitizers-matrix.json'
         run: |
           case "${EVENT}" in
@@ -193,10 +193,10 @@ jobs:
           } > "${OUT}/provenance.txt"
           BIN_DIR="./build-${{matrix.mode}}/bin"
           for t in areg-release-unload-test areg-timer-churn-test areg-internal-events-test areg-stub-teardown-test areg-router-io-test; do
-            [[ -f "${BIN_DIR}/${t}.elf" ]] || continue
-            cp "${BIN_DIR}/${t}.elf" "${OUT}/bin/"
+            [[ -f "${BIN_DIR}/${t}" ]] || continue
+            cp "${BIN_DIR}/${t}" "${OUT}/bin/"
             echo "--- ldd ${t} ---" >> "${OUT}/provenance.txt"
-            ldd "${BIN_DIR}/${t}.elf" >> "${OUT}/provenance.txt" 2>&1 || true
+            ldd "${BIN_DIR}/${t}" >> "${OUT}/provenance.txt" 2>&1 || true
           done
           # A core of an instrumented process is large. Anything over 3 GB is dropped
           # rather than silently failing the upload.
@@ -271,7 +271,7 @@ jobs:
         shell: bash
         run: |
           cmake -B ./build-plain -S . \
-                -DAREG_COMPILER_FAMILY=gnu \
+                -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ \
                 -DCMAKE_BUILD_TYPE=${{matrix.config}} \
                 -DAREG_LIB_TYPE=static \
                 -DAREG_TESTS=ON \
@@ -311,10 +311,10 @@ jobs:
           } > "${OUT}/provenance.txt"
           BIN_DIR="./build-plain/bin"
           for t in areg-release-unload-test areg-timer-churn-test areg-internal-events-test areg-stub-teardown-test; do
-            [[ -f "${BIN_DIR}/${t}.elf" ]] || continue
-            cp "${BIN_DIR}/${t}.elf" "${OUT}/bin/"
+            [[ -f "${BIN_DIR}/${t}" ]] || continue
+            cp "${BIN_DIR}/${t}" "${OUT}/bin/"
             echo "--- ldd ${t} ---" >> "${OUT}/provenance.txt"
-            ldd "${BIN_DIR}/${t}.elf" >> "${OUT}/provenance.txt" 2>&1 || true
+            ldd "${BIN_DIR}/${t}" >> "${OUT}/provenance.txt" 2>&1 || true
           done
           shopt -s nullglob
           for c in /cores/core.*; do
@@ -380,9 +380,10 @@ jobs:
 
       - name: Install the 32-bit compiler and libraries
         if: matrix.arch == 'x86'
-        run: |
-          sudo dpkg --add-architecture i386
-          sudo apt-get install -y -qq gcc-multilib g++-multilib || { sudo apt-get update -qq && sudo apt-get install -y -qq gcc-multilib g++-multilib; }
+        uses: ./.github/actions/setup-host
+        with:
+          apt-architecture: i386
+          apt-packages: gcc-multilib g++-multilib
 
       - name: Make room for the sanitizer shadow mapping
         if: matrix.arch == 'x64'
@@ -391,7 +392,7 @@ jobs:
       - name: Configure CMake with the sanitizer
         working-directory: ${{github.workspace}}
         run: |
-          cmake -B ${{env.EXAMPLES_CACHE}} ${{ matrix.arch == 'x86' && '-DAREG_ARCH=x86' || '' }} -DAREG_COMPILER_FAMILY=gnu -DCMAKE_BUILD_TYPE=Debug \
+          cmake -B ${{env.EXAMPLES_CACHE}} ${{ matrix.arch == 'x86' && '-DCMAKE_TOOLCHAIN_FILE=./conf/toolchains/gnu-linux-x86.cmake' || '-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++' }} -DCMAKE_BUILD_TYPE=Debug \
                 -DAREG_LIB_TYPE=shared -DAREG_LOGGING:BOOL=ON \
                 -DAREG_EXAMPLES:BOOL=ON -DAREG_TESTS:BOOL=OFF \
                 -DCMAKE_CXX_FLAGS="-fsanitize=${{matrix.sanitize}} -O1 -fno-omit-frame-pointer -g" \
@@ -539,7 +540,7 @@ jobs:
                 -- "./build-${{matrix.mode}}/bin/$1" "${@:2}" > "${stacks}/$1.txt" 2>&1 || true
           }
           if [ "${{matrix.mode}}" = tsan ]; then
-            stack areg-fault-inject-test.mac --gtest_list_tests
+            stack areg-fault-inject-test --gtest_list_tests
           fi
           cp -R ~/Library/Logs/DiagnosticReports "${stacks}/" 2>/dev/null || true
 
@@ -567,29 +568,18 @@ jobs:
       - name: Checkout Areg SDK source codes
         uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v7
+      - name: Set up the host and the MSVC environment
+        uses: ./.github/actions/setup-host
         with:
-          python-version: '3.12'
-
-      - name: Select the MSVC environment
-        shell: pwsh
-        # The variables vcvars64.bat adds or changes are passed to the next steps.
-        run: |
-          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-          if (-not $vs) { throw 'No Visual Studio with the C++ tools' }
-          cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && set" | ForEach-Object {
-            $name, $value = $_ -split '=', 2
-            if ($value -cne [Environment]::GetEnvironmentVariable($name)) {
-              "$name=$value" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-            }
-          }
+          python: '3.12'
+          msvc-env: 'true'
 
       # MSVC has AddressSanitizer only: no thread sanitizer and no leak checker.
       - name: Build with AddressSanitizer
         shell: pwsh
         run: |
           cmake -S . -B product/asan -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl `
-                -DAREG_COMPILER_FAMILY=msvc -DAREG_LIB_TYPE=static -DAREG_TESTS=ON -DAREG_EXAMPLES=ON `
+                -DAREG_LIB_TYPE=static -DAREG_TESTS=ON -DAREG_EXAMPLES=ON `
                 "-DCMAKE_C_FLAGS=/fsanitize=address /Zi" "-DCMAKE_CXX_FLAGS=/EHsc /GR /fsanitize=address /Zi"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build product/asan -j 4

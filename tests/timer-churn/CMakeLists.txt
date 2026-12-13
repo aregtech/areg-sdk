@@ -16,7 +16,7 @@
 
 set(AREG_TIMER_CHURN_PROJECT "areg-timer-churn-test")
 
-addExecutableEx(${AREG_TIMER_CHURN_PROJECT} ""
+addExecutable(${AREG_TIMER_CHURN_PROJECT}
     "${AREG_TESTS_DIR}/timer-churn/timer_churn_test.cpp"
     "")
 

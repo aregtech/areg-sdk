@@ -710,6 +710,9 @@
     <ClInclude Include="areg\base\private\EnvelopeCache.hpp">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="areg\base\private\ThreadExitStorage.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="areg\base\private\WaitWord.hpp">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -1086,7 +1089,7 @@
     </ResourceCompile>
   </ItemGroup>
   <ItemGroup>
-    <None Include="areg\Readme.md">
+    <None Include="areg\README.md">
       <Filter>Resource Files</Filter>
     </None>
     <None Include="areg\resources\areg.init">

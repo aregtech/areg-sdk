@@ -159,12 +159,6 @@ namespace
             static_cast<EventConsumer &>(*this).start_event_processing(event);
         }
 
-        //!< Returns the registration state of the stub.
-        ServiceConnectionState status() const noexcept
-        {
-            return mConnectionStatus;
-        }
-
         uint32_t    mRequests   { 0u };
         uint32_t    mAttributes { 0u };
         uint32_t    mStubEvents { 0u };
@@ -947,13 +941,12 @@ namespace
         CORE_CHECK(stub.mStubEvents == 3u);
         CORE_CHECK(stub.mConnects == 0u);
 
-        ServiceRequestEvent registered( ProxyAddress::invalid_proxy_address(), target
+        ServiceRequestEvent noConsumer( ProxyAddress::invalid_proxy_address(), target
                                       , static_cast<uint32_t>(FuncIdRange::ResponseServiceProviderConnection)
                                       , RequestType::ServiceConnection, CallType::Undefined, EventType::EventLocalProviderConnect);
-        CORE_CHECK(registered.header() != nullptr);
-        registered.header()->result = static_cast<uint32_t>(ServiceConnectionState::Pending);
-        stub.deliver(registered);
-        CORE_CHECK(stub.status() == ServiceConnectionState::Pending);
+        CORE_CHECK(noConsumer.header() != nullptr);
+        noConsumer.header()->result = static_cast<uint32_t>(ServiceConnectionState::Connected);
+        stub.deliver(noConsumer);
         CORE_CHECK(stub.address() == target);
         CORE_CHECK(stub.mConnects == 0u);
         CORE_CHECK(stub.mStubEvents == 3u);

@@ -18,9 +18,8 @@ BIN32=""
 TIMEOUT=60
 
 case "$(uname -s)" in
-    Darwin)               EXE=".mac" ;;
     CYGWIN*|MINGW*|MSYS*) EXE=".exe" ;;
-    *)                    EXE=".elf" ;;
+    *)                    EXE="" ;;
 esac
 
 fail() {

@@ -66,46 +66,56 @@ msbuild .
 
 Everything of a build goes to the directory given to `cmake -B`: the CMake cache, the object
 files, the generated code in `generate/`, the binaries in `bin/` and the static libraries in
-`lib/`. `cmake -B build` puts the binaries in `<areg-sdk>/build/bin/`. A build in the Areg SDK
-root itself (`cmake .`) is refused.
+`lib/`. With Make and Ninja, `cmake -B build` puts the binaries in `<areg-sdk>/build/bin/`: a build
+directory holds one build type, `Release` unless `-DCMAKE_BUILD_TYPE` names another, and keeps the type
+it was created with. A build in the Areg SDK root itself (`cmake .`) is refused.
 
-`-DAREG_OUTPUT_DIR=<dir>` moves only `bin/` and `lib/` to `<dir>`; a relative path is relative to
-the build directory. `generate/` stays in the build directory.
+A multi-config generator (Visual Studio, the default on Windows, Xcode, Ninja Multi-Config) keeps all
+its configurations and builds the one `--config` names, `Debug` if none. Each type writes
+`build/<type>/bin` and `build/<type>/lib`: `cmake --build build` gives `build/debug/bin`, and
+`cmake --build build --config Release` gives `build/release/bin`. Pass the same type to `ctest -C`.
+A tree configured with `-DCMAKE_CONFIGURATION_TYPES=Release` holds that one type, writes `build/bin`,
+and is built with `--config Release`.
+
+`-DCMAKE_RUNTIME_OUTPUT_DIRECTORY=<dir>` and `-DCMAKE_ARCHIVE_OUTPUT_DIRECTORY=<dir>` move the
+binaries and the static libraries elsewhere. `generate/` stays in the build directory.
 
 ### Several Builds Side by Side
 
 Keep every build in its own directory under `product/build/`, named
-`<compiler-family>-<build-type>-<processor>[-static]` in lowercase. All builds can then be deleted
+`<os>-<compiler>-<arch>-<bits>-<build-type>[-static]` in lowercase. All builds can then be deleted
 at once with `product/`, and each one is restored by configuring and building it again:
 
 ```bash
-cmake -B product/build/gnu-release-x64   -DAREG_COMPILER_FAMILY=gnu  -DCMAKE_BUILD_TYPE=Release
-cmake -B product/build/llvm-release-x64  -DAREG_COMPILER_FAMILY=llvm -DCMAKE_BUILD_TYPE=Release
-cmake -B product/build/gnu-debug-x86     -DAREG_COMPILER_FAMILY=gnu  -DCMAKE_BUILD_TYPE=Debug -DAREG_ARCH=x86
-cmake -B product/build/gnu-release-x64-static -DAREG_COMPILER_FAMILY=gnu -DAREG_LIB_TYPE=static
-cmake --build product/build/llvm-release-x64 -j
+cmake -B product/build/linux-gnu-x86-64-release  -DCMAKE_CXX_COMPILER=g++ -DCMAKE_C_COMPILER=gcc  -DCMAKE_BUILD_TYPE=Release
+cmake -B product/build/linux-llvm-x86-64-release -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=clang -DCMAKE_BUILD_TYPE=Release
+cmake -B product/build/linux-gnu-x86-32-debug    -DCMAKE_TOOLCHAIN_FILE=conf/toolchains/gnu-linux-x86.cmake -DCMAKE_BUILD_TYPE=Debug
+cmake -B product/build/linux-gnu-x86-64-release-static -DCMAKE_CXX_COMPILER=g++ -DCMAKE_C_COMPILER=gcc -DAREG_LIB_TYPE=static
+cmake --build product/build/linux-llvm-x86-64-release -j
 ```
 
 `sh tools/build.sh` (`tools\build.bat` on Windows) names and fills the directory itself, for
-example `sh tools/build.sh -c llvm -t debug` for `product/build/llvm-debug-x64`; `--help` lists
+example `sh tools/build.sh -c llvm -t debug` for `product/build/linux-llvm-x86-64-debug`; `--help` lists
 the options.
 
 A binary built by one compiler can be run against a router built by another, for example
-`product/build/llvm-release-x64/bin/mtrouter.elf` with the applications of
-`product/build/gnu-release-x64/bin/`. Never point two builds at the same `AREG_OUTPUT_DIR`: libraries
-of the same name replace each other.
+`product/build/linux-llvm-x86-64-release/bin/mtrouter` with the applications of
+`product/build/linux-gnu-x86-64-release/bin/`. Never point two builds at the same output directory:
+libraries of the same name replace each other.
 
-On Windows, use the Ninja generator from a Visual Studio developer prompt, one directory per
-configuration. The Visual Studio generator builds every configuration into the same `bin/`, so a
-Debug build replaces the Release binaries:
+On Windows, Ninja from a developer prompt behaves the same way. With the Visual Studio generator,
+one type per directory is chosen with `CMAKE_CONFIGURATION_TYPES`, and the build names it:
 
 ```powershell
-cmake -B product/build/msvc-debug-x64   -G Ninja -DAREG_COMPILER_FAMILY=msvc -DCMAKE_BUILD_TYPE=Debug
-cmake -B product/build/msvc-release-x64 -G Ninja -DAREG_COMPILER_FAMILY=msvc -DCMAKE_BUILD_TYPE=Release
+cmake -B product/build/windows-msvc-x86-64-debug   -DCMAKE_CONFIGURATION_TYPES=Debug
+cmake --build product/build/windows-msvc-x86-64-debug --config Debug
+cmake -B product/build/windows-msvc-x86-64-release -DCMAKE_CONFIGURATION_TYPES=Release
+cmake --build product/build/windows-msvc-x86-64-release --config Release
 ```
 
-`tools\build.bat` keeps the Visual Studio generator safe the same way: it builds only one
-configuration into each directory, `product/build/msvc-debug-x64` and `product/build/msvc-release-x64`.
+`tools\build.bat` creates the same directories. The Visual Studio solution `areg-sdk.sln` builds into
+`product/build/windows-vc143-x86-64-debug` and the like, named after the toolset instead of `msvc`, so a
+solution build and a CMake build never share a directory.
 
 ### Example Types
 

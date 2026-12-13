@@ -26,28 +26,18 @@ Not `build/bin/areg.init`. A file placed beside the executable instead of inside
 with built-in defaults and logs nothing. Pass a different path as the sixth argument
 of `areg::Application::setup()` to read one from somewhere else.
 
-Nothing copies the file into the build output for you. Keep it in the project as
-`config/areg.init` and add one line to the `CMakeLists.txt` that builds the
-executable, after `include(${AREG_CMAKE})`:
+Every executable made with `addExecutable` gets the default `areg.init` of the SDK.
+To give it your own, keep it in the project as `config/areg.init` and add one line per
+executable to the `CMakeLists.txt` that declares it:
 
 ```cmake
-configure_file(
-    "${CMAKE_CURRENT_SOURCE_DIR}/config/areg.init"
-    "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/config/areg.init"
-    COPYONLY)
+aregDeployConfig(myproject_provider ../config/areg.init)
 ```
 
-`CMAKE_RUNTIME_OUTPUT_DIRECTORY` is the `bin` directory areg already builds into, so
-the file lands where the application looks. Re-run `cmake -B build` after editing it,
-or copy it by hand:
-
-```bash
-mkdir -p build/bin/config && cp config/areg.init build/bin/config/
-```
-
-```bat
-mkdir build\bin\config 2>nul & copy config\areg.init build\bin\config\
-```
+The path is relative to the directory of that `CMakeLists.txt`. After every build the
+file is copied to `config/areg.init` beside the executable, and it replaces the
+default one. Edit the file in the project, not the copy: the next build overwrites the
+copy with the project's file.
 
 `mtrouter`, `logcollector` and `logobserver` read the same file the same way, and
 each also accepts `--load <file>` to read another one.
@@ -124,13 +114,13 @@ crossing the two ports points the application at the wrong one.
 - **Never point `router::` at the collector's port, or `logger::` at the router's.**
 - **Never set `log::<module>::enable::remote = true` for `mtrouter`, `logcollector`
   or `logobserver`.** They would log through themselves.
-- **Never expect an edit to be seen without copying it into `build/bin/config/`.**
-  The build copies it at configure time, not at run time.
+- **Never expect an edit to be seen before the next build.** The build copies the
+  file; a running application reads it once, at start.
 
 ## 6. Before you move on
 
 - [ ] The file is at `build/bin/config/areg.init`, inside `config/`.
-- [ ] `CMakeLists.txt` has the `configure_file` line, or the file was copied by hand.
+- [ ] Every executable that reads the project's file has an `aregDeployConfig` line.
 - [ ] Both `version` keys are present.
 - [ ] Every process of a multi-process application has the same `router::` address
       and port.

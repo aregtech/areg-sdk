@@ -1,4 +1,4 @@
-macro_add_source(areg_SRC "${AREG_FRAMEWORK}"
+aregAddSource(areg_SRC "${AREG_FRAMEWORK}"
 	areg/logging/private/DatabaseLogger.cpp
 	areg/logging/private/DebugOutputLogger.cpp
 	areg/logging/private/FileLogger.cpp

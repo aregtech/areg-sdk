@@ -56,7 +56,7 @@
     <ResourceCompile Include="logobserver\resources\logobserver.rc" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="logobserver\Readme.md" />
+    <None Include="logobserver\README.md" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

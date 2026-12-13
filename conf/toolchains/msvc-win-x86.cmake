@@ -8,14 +8,17 @@
 # CMake selects a Visual Studio generator automatically on Windows.
 # To be explicit about the VS version, add -G "Visual Studio 17 2022".
 
-set(CMAKE_SYSTEM_NAME      Windows)
-set(CMAKE_SYSTEM_PROCESSOR x86)
+# Cross-compiling only from another system. On Windows the compiler selects the processor.
+if (NOT "${CMAKE_HOST_SYSTEM_NAME}" STREQUAL "Windows")
+    set(CMAKE_SYSTEM_NAME      Windows)
+    set(CMAKE_SYSTEM_PROCESSOR x86)
+endif()
 
 set(CMAKE_C_COMPILER   cl)
 set(CMAKE_CXX_COMPILER cl)
 
-# Tell areg-sdk to apply its MSVC compiler settings
-set(AREG_COMPILER_FAMILY "msvc")
 
-# Visual Studio generator: target 32-bit platform
-set(CMAKE_GENERATOR_PLATFORM Win32 CACHE INTERNAL "Target platform: 32-bit")
+# Visual Studio generator: target 32-bit platform. With Ninja the developer prompt selects it.
+if ("${CMAKE_GENERATOR}" MATCHES "^Visual Studio")
+    set(CMAKE_GENERATOR_PLATFORM Win32 CACHE INTERNAL "Target platform: 32-bit")
+endif()

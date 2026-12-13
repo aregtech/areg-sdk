@@ -19,6 +19,7 @@
 #include "areg/component/ExitEvent.hpp"
 #include "areg/component/ProxyBase.hpp"
 #include "areg/base/private/NeverDestroyed.hpp"
+#include "areg/base/private/ThreadExitStorage.hpp"
 
 //////////////////////////////////////////////////////////////////////////
 // class NullDispatcherThread declarations
@@ -47,11 +48,13 @@ namespace {
         areg::DispatcherThread *    mThread;        //!< The result, nullptr when nothing was found.
     };
 
+#if !defined(AREG_THREAD_EXIT_STORAGE)
     //!< The resolved dispatcher threads of the calling thread; private to it, so it needs no lock.
     AREG_THREAD_LOCAL DispatcherCacheEntry  _dispatcherCache[DISPATCHER_CACHE_SIZE]{};
 
     //!< Bit i is set while _dispatcherCache[i] holds a share of its thread.
     AREG_THREAD_LOCAL uint32_t              _dispatcherHeld{ 0u };
+#endif  // !defined(AREG_THREAD_EXIT_STORAGE)
     static_assert(DISPATCHER_CACHE_SIZE <= 32u, "One bit of _dispatcherHeld per cache entry");
 } // namespace
 
@@ -189,18 +192,34 @@ DispatcherThread & DispatcherThread::_null_dispather_thread() noexcept
     return static_cast<DispatcherThread &>(_nullDispatcher.object());
 }
 
-DispatcherThread * DispatcherThread::_find_dispatcher_thread( const UniqueNumber threadNumber ) noexcept
+#if defined(AREG_THREAD_EXIT_STORAGE)
+struct DispatcherThread::CacheGuard
 {
-    const uint32_t generation{ Thread::registry_generation() };
-    const DispatcherCacheEntry & entry{ _dispatcherCache[threadNumber & (DISPATCHER_CACHE_SIZE - 1u)] };
-    if ((entry.mGeneration != generation) || (entry.mNumber != threadNumber))
+    ~CacheGuard()
     {
-        DispatcherThread::_refresh_cache_entry(threadNumber, generation);
+        drop_holds();
     }
 
-    return entry.mThread;
-}
+    //!< Empties the cache and drops the holds of its entries.
+    void drop_holds() noexcept
+    {
+        for (uint32_t i = 0u; i < DISPATCHER_CACHE_SIZE; ++ i)
+        {
+            const uint32_t bit{ 1u << i };
+            DispatcherThread * dispatcher{ (mHeld & bit) != 0u ? mCache[i].mThread : nullptr };
+            mHeld    &= ~bit;
+            mCache[i] = DispatcherCacheEntry{ };
+            if (dispatcher != nullptr)
+            {
+                Thread::_drop_hold(dispatcher);
+            }
+        }
+    }
 
+    DispatcherCacheEntry    mCache[DISPATCHER_CACHE_SIZE]{ };   //!< The resolved dispatcher threads of the thread.
+    uint32_t                mHeld{ 0u };                        //!< Bit i is set while mCache[i] holds a share of its thread.
+};
+#else   // defined(AREG_THREAD_EXIT_STORAGE)
 struct DispatcherThread::CacheGuard
 {
     ~CacheGuard()
@@ -208,6 +227,24 @@ struct DispatcherThread::CacheGuard
         DispatcherThread::_drop_cache_holds();
     }
 };
+#endif  // defined(AREG_THREAD_EXIT_STORAGE)
+
+DispatcherThread * DispatcherThread::_find_dispatcher_thread( const UniqueNumber threadNumber ) noexcept
+{
+    const uint32_t generation{ Thread::registry_generation() };
+#if defined(AREG_THREAD_EXIT_STORAGE)
+    const DispatcherCacheEntry * const cache{ areg::os::ThreadExitStorage<CacheGuard>::get_always().mCache };
+#else   // defined(AREG_THREAD_EXIT_STORAGE)
+    const DispatcherCacheEntry * const cache{ _dispatcherCache };
+#endif  // defined(AREG_THREAD_EXIT_STORAGE)
+    const DispatcherCacheEntry & entry{ cache[threadNumber & (DISPATCHER_CACHE_SIZE - 1u)] };
+    if ((entry.mGeneration != generation) || (entry.mNumber != threadNumber))
+    {
+        DispatcherThread::_refresh_cache_entry(threadNumber, generation);
+    }
+
+    return entry.mThread;
+}
 
 void DispatcherThread::_refresh_cache_entry( const UniqueNumber threadNumber, const uint32_t generation ) noexcept
 {
@@ -221,13 +258,21 @@ void DispatcherThread::_refresh_cache_entry( const UniqueNumber threadNumber, co
     }
 
     // The stale shares are dropped after the new one is taken, so a thread found again stays allocated.
+#if defined(AREG_THREAD_EXIT_STORAGE)
+    CacheGuard & guard{ areg::os::ThreadExitStorage<CacheGuard>::get_always() };
+    DispatcherCacheEntry * const cache{ guard.mCache };
+    uint32_t & cacheHeld{ guard.mHeld };
+#else   // defined(AREG_THREAD_EXIT_STORAGE)
+    DispatcherCacheEntry * const cache{ _dispatcherCache };
+    uint32_t & cacheHeld{ _dispatcherHeld };
+#endif  // defined(AREG_THREAD_EXIT_STORAGE)
     DispatcherThread * stale[DISPATCHER_CACHE_SIZE]{ };
     uint32_t count{ 0u };
     const uint32_t index{ threadNumber & (DISPATCHER_CACHE_SIZE - 1u) };
-    uint32_t heldMask{ _dispatcherHeld };
+    uint32_t heldMask{ cacheHeld };
     for (uint32_t i = 0u; i < DISPATCHER_CACHE_SIZE; ++ i)
     {
-        DispatcherCacheEntry & cached{ _dispatcherCache[i] };
+        DispatcherCacheEntry & cached{ cache[i] };
         if (((heldMask & (1u << i)) != 0u) && ((cached.mGeneration != generation) || (i == index)))
         {
             stale[count ++] = cached.mThread;
@@ -236,16 +281,18 @@ void DispatcherThread::_refresh_cache_entry( const UniqueNumber threadNumber, co
         }
     }
 
-    DispatcherCacheEntry & entry{ _dispatcherCache[index] };
+    DispatcherCacheEntry & entry{ cache[index] };
     entry.mNumber       = threadNumber;
     entry.mGeneration   = generation;
     entry.mThread       = dispatcher;
-    _dispatcherHeld     = held ? (heldMask | (1u << index)) : heldMask;
+    cacheHeld           = held ? (heldMask | (1u << index)) : heldMask;
+#if !defined(AREG_THREAD_EXIT_STORAGE)
     if (held)
     {
         static thread_local CacheGuard _guard;
         static_cast<void>(_guard);
     }
+#endif  // !defined(AREG_THREAD_EXIT_STORAGE)
 
     for (uint32_t i = 0u; i < count; ++ i)
     {
@@ -255,6 +302,13 @@ void DispatcherThread::_refresh_cache_entry( const UniqueNumber threadNumber, co
 
 void DispatcherThread::_drop_cache_holds() noexcept
 {
+#if defined(AREG_THREAD_EXIT_STORAGE)
+    CacheGuard * guard{ areg::os::ThreadExitStorage<CacheGuard>::get() };
+    if (guard != nullptr)
+    {
+        guard->drop_holds();
+    }
+#else   // defined(AREG_THREAD_EXIT_STORAGE)
     for (uint32_t i = 0u; i < DISPATCHER_CACHE_SIZE; ++ i)
     {
         const uint32_t bit{ 1u << i };
@@ -266,6 +320,7 @@ void DispatcherThread::_drop_cache_holds() noexcept
             Thread::_drop_hold(dispatcher);
         }
     }
+#endif  // defined(AREG_THREAD_EXIT_STORAGE)
 }
 
 void DispatcherThread::release_shared( DispatcherThread * dispatcher ) noexcept

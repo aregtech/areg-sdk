@@ -299,7 +299,8 @@ protected:
 public:
     /**
      * \brief   Finds or creates a proxy object, registering it in the current thread or specified
-     *          owner thread, and increments the reference count on subsequent calls.
+     *          owner thread, and increments the reference count on subsequent calls. A proxy that
+     *          cannot be allocated ends the process with an out of memory fatal error.
      *
      * \param   roleName            The role name of the server component.
      * \param   serviceIfData       The service interface data containing name and version.
@@ -317,7 +318,8 @@ public:
 
     /**
      * \brief   Finds or creates a proxy object, registering it in the current thread or specified
-     *          owner thread, and increments the reference count on subsequent calls.
+     *          owner thread, and increments the reference count on subsequent calls. A proxy that
+     *          cannot be allocated ends the process with an out of memory fatal error.
      *
      * \param   roleName            The role name of the server component.
      * \param   serviceIfData       The service interface data containing name and version.
@@ -335,7 +337,8 @@ public:
 
     /**
      * \brief   Finds or creates a proxy object in the specified dispatcher thread, and increments
-     *          the reference count on subsequent calls.
+     *          the reference count on subsequent calls. A proxy that cannot be allocated ends the
+     *          process with an out of memory fatal error.
      *
      * \param   roleName            The role name of the server component.
      * \param   serviceIfData       The service interface data containing name and version.

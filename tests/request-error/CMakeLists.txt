@@ -10,7 +10,7 @@
 
 set(AREG_REQUEST_ERROR_PROJECT "areg-request-error-test")
 
-addExecutableEx(${AREG_REQUEST_ERROR_PROJECT} ""
+addExecutable(${AREG_REQUEST_ERROR_PROJECT}
     "${AREG_TESTS_DIR}/request-error/request_error_test.cpp"
     "24_generated")
 

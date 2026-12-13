@@ -64,6 +64,12 @@
     #endif  // __has_feature(address_sanitizer)
 #endif  // defined(__SANITIZE_ADDRESS__)
 
+#if defined(__MINGW32__)
+    #define AREG_SKIP_ON_MINGW( )   GTEST_SKIP( ) << "MinGW imports this call from a library the fault library does not replace"
+#else   // defined(__MINGW32__)
+    #define AREG_SKIP_ON_MINGW( )
+#endif  // defined(__MINGW32__)
+
 #ifndef AREG_SKIP_WITHOUT_ALLOCATION_FAULT
     #define AREG_SKIP_WITHOUT_ALLOCATION_FAULT( )
 #endif  // AREG_SKIP_WITHOUT_ALLOCATION_FAULT
@@ -750,21 +756,14 @@ TEST( FaultInjectWin32Test, buffer_sizes_fall_back_when_the_socket_option_cannot
 
 namespace
 {
-    void socket_alive_is_false_when_the_poll_fails_and_with_unread_data_depends_on_the_peek( )
+    void socket_alive_with_unread_data_is_false_after_a_reset( )
     {
         LoopPair pair;
         AREG_CHILD_CHECK( pair.open( ) );
         areg_fault::FaultScope faults;
-        AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::Poll, WSAENOBUFS ) );
-        AREG_CHILD_CHECK( areg::is_socket_alive( pair.client ) == false );
-        AREG_CHILD_CHECK( areg_fault::failed( areg_fault::FaultPoint::Poll ) == 1u && NOT_REPLACED );
-        AREG_CHILD_CHECK( areg::is_socket_alive( pair.client ) );
-
         const uint8_t data[1]{ 1u };
         AREG_CHILD_CHECK( areg::send_data( pair.server, data, 1u ) == 1 );
         AREG_CHILD_CHECK( wait_readable( pair.client ) );
-        AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::SocketRecv, WSAEWOULDBLOCK ) );
-        AREG_CHILD_CHECK( areg::is_socket_alive( pair.client ) );
         AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::SocketRecv, WSAECONNRESET ) );
         AREG_CHILD_CHECK( areg::is_socket_alive( pair.client ) == false );
         AREG_CHILD_CHECK( areg_fault::failed( areg_fault::FaultPoint::SocketRecv ) == 1u && NOT_REPLACED );
@@ -773,9 +772,46 @@ namespace
     }
 }
 
-TEST( FaultInjectWin32Test, socket_alive_is_false_when_the_poll_fails_and_with_unread_data_depends_on_the_peek )
+TEST( FaultInjectWin32Test, socket_alive_with_unread_data_is_false_after_a_reset )
 {
-    AREG_EXPECT_IN_CHILD( socket_alive_is_false_when_the_poll_fails_and_with_unread_data_depends_on_the_peek( ) );
+    AREG_EXPECT_IN_CHILD( socket_alive_with_unread_data_is_false_after_a_reset( ) );
+}
+
+namespace
+{
+    void socket_alive_is_false_when_the_poll_fails( )
+    {
+        LoopPair pair;
+        AREG_CHILD_CHECK( pair.open( ) );
+        areg_fault::FaultScope faults;
+        AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::Poll, WSAENOBUFS ) );
+        AREG_CHILD_CHECK( areg::is_socket_alive( pair.client ) == false );
+        AREG_CHILD_CHECK( areg_fault::failed( areg_fault::FaultPoint::Poll ) == 1u && NOT_REPLACED );
+        AREG_CHILD_CHECK( areg::is_socket_alive( pair.client ) );
+    }
+
+    void socket_alive_with_unread_data_is_true_when_the_peek_would_block( )
+    {
+        LoopPair pair;
+        AREG_CHILD_CHECK( pair.open( ) );
+        const uint8_t data[1]{ 1u };
+        AREG_CHILD_CHECK( areg::send_data( pair.server, data, 1u ) == 1 );
+        AREG_CHILD_CHECK( wait_readable( pair.client ) );
+        areg_fault::FaultScope faults;
+        AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::SocketRecv, WSAEWOULDBLOCK ) );
+        AREG_CHILD_CHECK( areg::is_socket_alive( pair.client ) );
+        AREG_CHILD_CHECK( areg_fault::failed( areg_fault::FaultPoint::SocketRecv ) == 1u && NOT_REPLACED );
+    }
+}
+
+TEST( FaultInjectWin32Test, socket_alive_is_false_when_the_poll_fails )
+{
+    AREG_EXPECT_IN_CHILD( socket_alive_is_false_when_the_poll_fails( ) );
+}
+
+TEST( FaultInjectWin32Test, socket_alive_with_unread_data_is_true_when_the_peek_would_block )
+{
+    AREG_EXPECT_IN_CHILD( socket_alive_with_unread_data_is_true_when_the_peek_would_block( ) );
 }
 
 namespace
@@ -1062,6 +1098,7 @@ namespace
 
 TEST( FaultInjectWin32Test, steady_timer_falls_back_to_a_plain_timer_and_is_fatal_without_any )
 {
+    AREG_SKIP_ON_MINGW( );
     AREG_EXPECT_IN_CHILD( steady_timer_falls_back_to_a_plain_timer_and_is_fatal_without_any( ) );
 }
 
@@ -1106,6 +1143,7 @@ namespace
 
 TEST( FaultInjectWin32Test, wait_falls_back_to_a_plain_timer_and_is_fatal_without_any )
 {
+    AREG_SKIP_ON_MINGW( );
     AREG_EXPECT_IN_CHILD( wait_falls_back_to_a_plain_timer_and_is_fatal_without_any( ) );
 }
 
@@ -1465,6 +1503,7 @@ namespace
 
 TEST( FaultInjectWin32Test, inline_write_without_memory_for_its_waiting_write_fails_and_keeps_the_buffer )
 {
+    AREG_SKIP_ON_MINGW( );
     AREG_EXPECT_IN_CHILD( inline_write_without_memory_for_its_waiting_write_fails_and_keeps_the_buffer( ) );
 }
 
@@ -1502,6 +1541,7 @@ namespace
 
 TEST( FaultInjectWin32Test, inline_write_without_memory_after_its_waiting_write_is_recorded_fails )
 {
+    AREG_SKIP_ON_MINGW( );
     AREG_EXPECT_IN_CHILD( inline_write_without_memory_after_its_waiting_write_is_recorded_fails( ) );
 }
 
@@ -1551,6 +1591,7 @@ namespace
 
 TEST( FaultInjectWin32Test, inline_write_whose_message_cannot_be_kept_cancels_its_waiting_write_and_fails )
 {
+    AREG_SKIP_ON_MINGW( );
     AREG_EXPECT_IN_CHILD( inline_write_whose_message_cannot_be_kept_cancels_its_waiting_write_and_fails( ) );
 }
 

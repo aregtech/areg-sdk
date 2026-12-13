@@ -77,7 +77,7 @@ void PoolReceiveThread::_process_pending_sockets()
     for ( const areg::SocketAccepted & sock : mAdded )
     {
         if ( sock.is_valid() && mMux.register_socket(sock.handle(), true) )
-            mServed.add(sock);
+            mServed.add(sock, mConnection.cookie(sock));
     }
 
     for ( const areg::SocketAccepted & sock : mReleased )
@@ -93,14 +93,14 @@ void PoolReceiveThread::_receive_ready_socket( SOCKETHANDLE hSocket, areg::Messa
 {
     _process_pending_sockets();
 
-    areg::SocketAccepted * served{ mServed.find(hSocket) };
+    ServedSocket * served{ mServed.find(hSocket) };
     if ( served == nullptr )
     {
         _drop_socket(hSocket);
         return;
     }
 
-    areg::SocketAccepted & clientSocket{ *served };
+    ServedSocket & clientSocket{ *served };
 
     int32_t received{ 0 };
     {
@@ -113,7 +113,7 @@ void PoolReceiveThread::_receive_ready_socket( SOCKETHANDLE hSocket, areg::Messa
     {
         PausedSources::discard();
 
-        mRemoteService.failed_receive_message(clientSocket);
+        mRemoteService.failed_receive_message(clientSocket.socket);
         _drop_socket(hSocket);
     }
     else
@@ -201,7 +201,7 @@ void PoolReceiveThread::_service_cached_socket( areg::MessageEnvelope & msgRecei
     if ( areg::recv_data_available(rxCache) == 0u )
         return;
 
-    areg::SocketAccepted * clientSocket{ mServed.find(hSocket) };
+    ServedSocket * clientSocket{ mServed.find(hSocket) };
     if ( clientSocket == nullptr )
         return;
 
@@ -212,7 +212,7 @@ void PoolReceiveThread::_service_cached_socket( areg::MessageEnvelope & msgRecei
     if ( drained < 0 )
     {
         PausedSources::discard();
-        mRemoteService.failed_receive_message(*clientSocket);
+        mRemoteService.failed_receive_message(clientSocket->socket);
         _drop_socket(hSocket);
     }
     else

@@ -323,16 +323,6 @@ private:
      **/
     RouterClientOwner &         mOwner;
 
-    /**
-     * \brief   The exit command of the router client, built with the object.
-     **/
-    Event                       mExitEvent;
-
-    /**
-     * \brief   The lost connection command of the router client, built with the object.
-     **/
-    Event                       mLostEvent;
-
 //////////////////////////////////////////////////////////////////////////
 // Forbidden calls
 //////////////////////////////////////////////////////////////////////////

@@ -1,947 +1,196 @@
-# Areg SDK CMake Functions and Macros Reference
+# Areg SDK CMake Functions Reference
 
-This document provides a comprehensive reference for CMake functions and macros defined in [functions.cmake](../../conf/cmake/functions.cmake) for projects built with Areg Framework.
+The CMake functions a project uses to build with Areg: declare executables and libraries, turn
+Service Interface, State Machine and Data Type documents into code, and place the runtime files
+beside each executable. They are defined in
+[areg-functions.cmake](../../conf/cmake/areg-functions.cmake).
 
 > [!IMPORTANT]
-> Include [areg.cmake](../../areg.cmake) (not functions.cmake directly) in your `CMakeLists.txt` after setting `AREG_SDK_ROOT` to the Areg SDK installation directory. See [CMake Integration Guide](./02b-cmake-integrate.md) for details.
+> A project includes nothing. `find_package(areg)` or `FetchContent_MakeAvailable(areg)`
+> loads the targets and the functions together. See the
+> [CMake Integration Guide](./02b-cmake-integrate.md).
 
 ---
 
 ## Table of Contents
 
 1. [Quick Reference](#quick-reference)
-2. [CMake Macros](#cmake-macros)
-3. [CMake Functions](#cmake-functions)
+2. [What Every Function Does the Same Way](#what-every-function-does-the-same-way)
+3. [Targets and Libraries](#targets-and-libraries)
+4. [Code Generation](#code-generation)
+5. [Runtime Files](#runtime-files)
+6. [Plain CMake Instead of the Functions](#plain-cmake-instead-of-the-functions)
 
 ---
 
 ## Quick Reference
 
-### When to Use Macros vs Functions
+| Function | What it does |
+|---|---|
+| `addExecutable(<name> <items>...)` | An executable linking Areg. Copies the Areg shared libraries and `config/areg.init` beside it after each build. |
+| `addStaticLib(<name> <items>...)` | A static library linking Areg. |
+| `addSharedLib(<name> <items>...)` | A shared library linking Areg. |
+| `addServiceInterface(<lib> <file.siml>)` | Generates the code of a Service Interface into the static library `<lib>`. |
+| `addStateMachine(<lib> <file.fsml>)` | Generates the code of a State Machine into the static library `<lib>`. |
+| `addDataType(<lib> <file.dtml>)` | Generates the code of a Data Type document into the static library `<lib>`. |
+| `aregDeployConfig(<target> <files>...)` | Copies the project's configuration files into `config/` beside the executable after each build. |
+| `aregDeployRuntime(<target>)` | What `addExecutable` does after each build, for an executable made with `add_executable`. |
 
-**Macros:**
-- Compiler and architecture detection
-- Path normalization
-- Package discovery
-- Source file management
-- Low-level configuration
+A typical `CMakeLists.txt` of an application:
 
-**Functions:**
-- Creating executables and libraries
-- Setting compilation options
-- Service interface generation
-- High-level project setup
-
-### Most Commonly Used Functions
-
-| Function | Purpose | Typical Use Case |
-|----------|---------|------------------|
-| [addExecutable](#addexecutable) | Create executable | Building applications |
-| [addStaticLib](#addstaticlib) | Create static library | Reusable code modules |
-| [addSharedLib](#addsharedlib) | Create shared library | Dynamic libraries |
-| [addServiceInterface](#addserviceinterface) | Generate service code | ORPC service implementation |
-| [printAregConfigStatus](#printaregconfigstatus) | Print build config | Debugging build issues |
-
-### All Macros Quick Reference
-
-| Macro | One-Line Purpose |
-|-------|------------------|
-| [macro_check_fix_areg_cxx_standard](#macro_check_fix_areg_cxx_standard) | Validate C++ standard compatibility |
-| [macro_normalize_path](#macro_normalize_path) | Convert Windows paths to Cygwin format |
-| [macro_get_processor](#macro_get_processor) | Detect processor architecture |
-| [macro_check_module_architect](#macro_check_module_architect) | Validate binary architecture compatibility |
-| [macro_find_gtest_package](#macro_find_gtest_package) | Locate Google Test package |
-| [macro_find_sqlite_package](#macro_find_sqlite_package) | Locate SQLite3 package |
-| [macro_create_option](#macro_create_option) | Create CMake boolean option |
-| [macro_add_source](#macro_add_source) | Add source files to list |
-| [macro_parse_arguments](#macro_parse_arguments) | Parse sources/libraries/resources |
-| [macro_guess_processor_architecture](#macro_guess_processor_architecture) | Detect architecture from compiler |
-| [macro_system_bitness](#macro_system_bitness) | Get system bitness (32/64) |
-| [macro_default_target](#macro_default_target) | Configure compiler target |
-| [macro_setup_compilers_data](#macro_setup_compilers_data) | Identify compiler family |
-| [macro_setup_compilers_data_by_family](#macro_setup_compilers_data_by_family) | Configure compiler by family |
-| [macro_add_service_interface](#macro_add_service_interface) | Generate service interface code |
-| [macro_declare_static_library](#macro_declare_static_library) | Declare static library |
-| [macro_declare_shared_library](#macro_declare_shared_library) | Declare shared library |
-| [macro_declare_executable](#macro_declare_executable) | Declare executable |
-
-### All Functions Quick Reference
-
-| Function | One-Line Purpose |
-|----------|------------------|
-| [setAppOptions](#setappoptions) | Configure application compilation |
-| [addExecutableEx](#addexecutableex) | Create executable with options |
-| [addExecutable](#addexecutable) | Create simple executable |
-| [setStaticLibOptions](#setstaticliboptions) | Configure static library |
-| [addStaticLibEx](#addstaticlibex) | Create static library with options |
-| [addStaticLib](#addstaticlib) | Create simple static library |
-| [addStaticLibEx_C](#addstaticlibex_c) | Create C static library with options |
-| [addStaticLib_C](#addstaticlib_c) | Create simple C static library |
-| [setSharedLibOptions](#setsharedliboptions) | Configure shared library |
-| [addSharedLibEx](#addsharedlibex) | Create shared library with options |
-| [addSharedLib](#addsharedlib) | Create simple shared library |
-| [addServiceInterfaceEx](#addserviceinterfaceex) | Generate service interface (extended) |
-| [addServiceInterface](#addserviceinterface) | Generate service interface (simple) |
-| [addStateMachineEx](#addstatemachineex) | Generate state machine (extended) |
-| [addStateMachine](#addstatemachine) | Generate state machine (simple) |
-| [addDataTypeEx](#adddatatypeex) | Generate data types (extended) |
-| [addDataType](#adddatatype) | Generate data types (simple) |
-| [removeEmptyDirs](#removeemptydirs) | Remove empty directories |
-| [printAregConfigStatus](#printaregconfigstatus) | Print configuration status |
+```cmake
+addServiceInterface(hello_generated src/services/HelloService.siml)
+addExecutable(hello_provider hello_generated src/provider/main.cpp src/provider/HelloProvider.cpp)
+addExecutable(hello_consumer hello_generated src/consumer/main.cpp src/consumer/HelloConsumer.cpp)
+aregDeployConfig(hello_provider config/hello.init)
+aregDeployConfig(hello_consumer config/hello.init)
+```
 
 <div align="right"><kbd><a href="#table-of-contents">↑ Back to top ↑</a></kbd></div>
 
 ---
 
-## CMake Macros
+## What Every Function Does the Same Way
 
-### macro_check_fix_areg_cxx_standard
+- **The project's settings win.** The functions add no compiler or linker option. A target gets
+  the project's own settings (`CMAKE_CXX_STANDARD`, `CMAKE_RUNTIME_OUTPUT_DIRECTORY`,
+  `CMAKE_POSITION_INDEPENDENT_CODE`, ...) and the usage requirements of `areg::areg`: C++17 or
+  newer, the include path, and the definitions that select the shared or the static Areg library.
+- **Arguments in any order.** After the name, every argument is a source file, a `.rc` resource
+  or a library. A CMake target or an existing library file is linked; any other file is compiled.
+  A library target must be declared before the target that links it, otherwise the
+  configuration stops and names it.
+- **Relative paths** are relative to the directory of the `CMakeLists.txt` that calls the function.
+- **The calling directory is on the include path** of the target, so a header next to the
+  `CMakeLists.txt` is included by its plain name.
+- **Every target links `areg::aregextend`**, which brings `areg::areg`.
 
-**Syntax:** `macro_check_fix_areg_cxx_standard()`
-
-**Purpose:** Validates and sets C++ standard compatibility.
-
-**Details:** Ensures `CMAKE_CXX_STANDARD` matches `AREG_CXX_STANDARD`. Outputs warning if incompatible. Variable `AREG_CXX_STANDARD` must be defined before calling this macro.
-
-**Usage:**
-```cmake
-macro_check_fix_areg_cxx_standard()
-```
-
-<div align="right"><kbd><a href="#cmake-macros">↑ Back to macros ↑</a></kbd></div>
-
----
-
-### macro_normalize_path
-
-**Syntax:** `macro_normalize_path(normal_path os_path)`
-
-**Purpose:** Normalizes Windows paths to Cygwin format if applicable.
-
-**Parameters:**
-- `normal_path` [out] - Variable to hold normalized path
-- `os_path` [in] - Windows-specific path to normalize
-
-> [!NOTE]
-> This macro does not address OS-specific path separator issues.
-
-**Usage:**
-```cmake
-macro_normalize_path(_norm_path "c:\\path\\to\\my\\directory")
-```
-
-<div align="right"><kbd><a href="#cmake-macros">↑ Back to macros ↑</a></kbd></div>
+<div align="right"><kbd><a href="#table-of-contents">↑ Back to top ↑</a></kbd></div>
 
 ---
 
-### macro_get_processor
-
-**Syntax:** `macro_get_processor(processor_name var_processor var_bitness var_found)`
-
-**Purpose:** Detects and validates processor architecture from input name.
-
-**Parameters:**
-- `processor_name` [in] - Input processor architecture name
-- `var_processor` [out] - Canonical processor architecture name
-- `var_bitness` [out] - Processor bitness (32 or 64)
-- `var_found` [out] - Boolean indicating if processor is supported
-
-**Usage:**
-```cmake
-macro_get_processor("arm64" AREG_ARCH AREG_BITNESS _entry_found)
-if(_entry_found)
-    message(STATUS "Processor: ${AREG_ARCH}, Bitness: ${AREG_BITNESS}")
-endif()
-```
-
-<div align="right"><kbd><a href="#cmake-macros">↑ Back to macros ↑</a></kbd></div>
-
----
-
-### macro_check_module_architect
-
-**Syntax:** `macro_check_module_architect(path_module target_name target_proc var_compatible)`
-
-**Purpose:** Validates whether a binary module matches specified processor architecture.
-
-**Parameters:**
-- `path_module` [in] - Full path to binary (executable, shared, or static library)
-- `target_name` [in] - Target name (typically same as AREG_TARGET)
-- `target_proc` [in] - Target processor architecture
-- `var_compatible` [out] - TRUE if binary is compatible, FALSE otherwise
-
-**Usage:**
-```cmake
-find_library(_library NAMES sqlite3)
-if(_library)
-    macro_check_module_architect("${_library}" 
-                                ${AREG_TARGET} 
-                                ${AREG_ARCH} 
-                                _is_compatible)
-    if(_is_compatible)
-        message(STATUS "sqlite3 library is compatible")
-    endif()
-endif()
-```
-
-<div align="right"><kbd><a href="#cmake-macros">↑ Back to macros ↑</a></kbd></div>
-
----
-
-### macro_find_gtest_package
-
-**Syntax:** `macro_find_gtest_package(var_include var_library var_found)`
-
-**Purpose:** Locates Google Test package, headers, and libraries.
-
-**Parameters:**
-- `var_include` [out] - Path to GTest header directory
-- `var_library` [out] - Full path to GTest libraries
-- `var_found` [out] - TRUE if found, FALSE otherwise
-
-**Usage:**
-```cmake
-macro_find_gtest_package(GTEST_INCLUDE GTEST_LIB GTEST_FOUND)
-if(GTEST_FOUND)
-    message(STATUS "Google Test found: ${GTEST_LIB}")
-endif()
-```
-
-<div align="right"><kbd><a href="#cmake-macros">↑ Back to macros ↑</a></kbd></div>
-
----
-
-### macro_find_sqlite_package
-
-**Syntax:** `macro_find_sqlite_package(var_include var_library var_found)`
-
-**Purpose:** Locates SQLite3 package, headers, and libraries.
-
-**Parameters:**
-- `var_include` [out] - Path to SQLite3 header directory
-- `var_library` [out] - Full path to SQLite3 library
-- `var_found` [out] - TRUE if found, FALSE otherwise
-
-**Usage:**
-```cmake
-macro_find_sqlite_package(SQLITE_INCLUDE SQLITE_LIB SQLITE_FOUND)
-if(SQLITE_FOUND)
-    message(STATUS "SQLite3 found: ${SQLITE_LIB}")
-endif()
-```
-
-<div align="right"><kbd><a href="#cmake-macros">↑ Back to macros ↑</a></kbd></div>
-
----
-
-### macro_create_option
-
-**Syntax:** `macro_create_option(var_name var_value var_describe)`
-
-**Purpose:** Creates boolean cache variable with default value.
-
-**Parameters:**
-- `var_name` [out] - Name of boolean variable
-- `var_value` [in] - Default value if not yet defined
-- `var_describe` [in] - Description for CMake cache
-
-**Usage:**
-```cmake
-macro_create_option(ENABLE_LOGGING ON "Enable application logging")
-macro_create_option(BUILD_TESTS OFF "Build unit tests")
-```
-
-<div align="right"><kbd><a href="#cmake-macros">↑ Back to macros ↑</a></kbd></div>
-
----
-
-### macro_add_source
-
-**Syntax:** `macro_add_source(result_list src_base_dir ...)`
-
-**Purpose:** Adds existing source files to a list based on base directory.
-
-**Parameters:**
-- `result_list` [in, out] - Variable containing list of source files
-- `src_base_dir` [in] - Base directory of source files
-- `${ARGN}` [in] - List of source files relative to base directory
-
-**Usage:**
-```cmake
-set(MY_SOURCES)
-macro_add_source(MY_SOURCES 
-                "${PROJECT_SOURCE_DIR}/src"
-                main.cpp
-                util.cpp
-                handler.cpp)
-```
-
-<div align="right"><kbd><a href="#cmake-macros">↑ Back to macros ↑</a></kbd></div>
-
----
-
-### macro_parse_arguments
-
-**Syntax:** `macro_parse_arguments(res_sources res_libs res_resources)`
-
-**Purpose:** Parses files and libraries into separate lists for sources, libraries, and resources.
-
-**Parameters:**
-- `res_sources` [out] - Variable for source files list
-- `res_libs` [out] - Variable for recognized CMake targets
-- `res_resources` [out] - Variable for resource files (`*.rc`)
-- `${ARGN}` [in] - List of files, libraries, or resources
-
-> [!NOTE]
-> Throws error if file doesn't exist. Resource files (`.rc`) are Windows-specific. Library names must match known CMake targets.
-
-**Usage:**
-```cmake
-macro_parse_arguments(SRC_FILES LIB_TARGETS RES_FILES 
-                     mylib 
-                     src/main.cpp 
-                     src/object.cpp 
-                     res/resource.rc)
-```
-
-<div align="right"><kbd><a href="#cmake-macros">↑ Back to macros ↑</a></kbd></div>
-
----
-
-### macro_guess_processor_architecture
-
-**Syntax:** `macro_guess_processor_architecture(compiler_path target_processor target_bitness)`
-
-**Purpose:** Detects processor architecture and bitness from compiler path.
-
-**Parameters:**
-- `compiler_path` [in] - Compiler path
-- `target_processor` [out] - Variable for CPU architecture
-- `target_bitness` [out] - Variable for CPU bitness
-
-**Usage:**
-```cmake
-macro_guess_processor_architecture("arm-linux-gnueabihf-g++" 
-                                   CPU_ARCH 
-                                   CPU_BITS)
-message(STATUS "Architecture: ${CPU_ARCH}, Bitness: ${CPU_BITS}")
-```
-
-<div align="right"><kbd><a href="#cmake-macros">↑ Back to macros ↑</a></kbd></div>
-
----
-
-### macro_system_bitness
-
-**Syntax:** `macro_system_bitness(var_bitness)`
-
-**Purpose:** Extracts system default bitness (32 or 64).
-
-**Parameters:**
-- `var_bitness` [out] - Variable for system bitness
-
-**Usage:**
-```cmake
-macro_system_bitness(_sys_bitness)
-message(STATUS "System bitness: ${_sys_bitness}")
-```
-
-<div align="right"><kbd><a href="#cmake-macros">↑ Back to macros ↑</a></kbd></div>
-
----
-
-### macro_default_target
-
-**Syntax:** `macro_default_target(target_processor var_name_target)`
-
-**Purpose:** Configures default compiler target based on processor architecture.
-
-**Parameters:**
-- `target_processor` [in] - Target processor architecture
-- `var_name_target` [out] - Variable for determined compiler target
-
-**Usage:**
-```cmake
-macro_default_target(AARCH64 AREG_TARGET)
-message(STATUS "Compiler target: ${AREG_TARGET}")
-```
-
-<div align="right"><kbd><a href="#cmake-macros">↑ Back to macros ↑</a></kbd></div>
-
----
-
-### macro_setup_compilers_data
-
-**Syntax:** `macro_setup_compilers_data(compiler_path compiler_family compiler_short compiler_cxx compiler_c var_name_target var_name_arch var_name_bitness is_identified)`
-
-**Purpose:** Identifies and configures compiler family, short names, and paths.
-
-**Parameters:**
-- `compiler_path` [in] - Path to C++ compiler
-- `compiler_family` [out] - Variable for compiler family (`gnu`, `msvc`, `llvm`, `cygwin`)
-- `compiler_short` [out] - Variable for compiler short name (`gcc`, `clang`, `cl`)
-- `compiler_cxx` [out] - Variable for C++ compiler name
-- `compiler_c` [out] - Variable for C compiler path
-- `var_name_target` [out] - Variable for compiler target value
-- `var_name_arch` [in, out] - Variable for processor architecture
-- `var_name_bitness` [out] - Variable for application bitness
-- `is_identified` [out] - Variable for Boolean success flag
-
-> [!NOTE]
-> Compiler families include `gnu`, `llvm`, `msvc`, and `cygwin` (GNU compilers for Cygwin on Windows).
-
-**Usage:**
-```cmake
-macro_setup_compilers_data("${CMAKE_CXX_COMPILER}"
-                          AREG_COMPILER_FAMILY 
-                          AREG_COMPILER_SHORT 
-                          AREG_CXX_COMPILER 
-                          AREG_C_COMPILER 
-                          AREG_TARGET 
-                          AREG_ARCH 
-                          AREG_BITNESS 
-                          _compiler_supports)
-```
-
-<div align="right"><kbd><a href="#cmake-macros">↑ Back to macros ↑</a></kbd></div>
-
----
-
-### macro_setup_compilers_data_by_family
-
-**Syntax:** `macro_setup_compilers_data_by_family(compiler_family compiler_short compiler_cxx compiler_c var_name_target is_identified)`
-
-**Purpose:** Configures compiler names based on family.
-
-**Parameters:**
-- `compiler_family` [in] - Compiler family (`gnu`, `msvc`, `llvm`, `cygwin`)
-- `compiler_short` [out] - Variable for compiler short name
-- `compiler_cxx` [out] - Variable for C++ compiler path
-- `compiler_c` [out] - Variable for C compiler path
-- `var_name_target` [out] - Variable for compiler default target
-- `is_identified` [out] - Variable for Boolean success flag
-
-**Usage:**
-```cmake
-macro_setup_compilers_data_by_family("gnu" 
-                                    AREG_COMPILER_SHORT 
-                                    AREG_CXX_COMPILER 
-                                    AREG_C_COMPILER 
-                                    AREG_TARGET 
-                                    _is_identified)
-```
-
-<div align="right"><kbd><a href="#cmake-macros">↑ Back to macros ↑</a></kbd></div>
-
----
-
-### macro_add_service_interface
-
-**Syntax:** `macro_add_service_interface(lib_name interface_doc source_root codegen_root output_path codegen_tool)`
-
-**Purpose:** Generates and adds service-specific files to static library from Service Interface document (`.siml`).
-
-**Parameters:**
-- `lib_name` [in] - Name of static library
-- `interface_doc` [in] - Full path to Service Interface document (`.siml`)
-- `source_root` [in] - Project root. The code generator resolves every path against it, including the documents a `.siml` includes
-- `codegen_root` [in] - The generate root: one directory for all generated files of the project
-- `output_path` [in] - The document's own parent path relative to `${source_root}`, where its generated files land
-- `codegen_tool` [in] - Full path to code generator (`codegen.jar`)
-
-**Usage:**
-```cmake
-macro_add_service_interface(funlib 
-                           "/home/dev/fun/src/service/HelloWorld.siml" 
-                           "/home/dev/fun/src" 
-                           "/home/dev/fun/product/generate" 
-                           "service" 
-                           "/tools/areg/codegen.jar")
-```
-
-<div align="right"><kbd><a href="#cmake-macros">↑ Back to macros ↑</a></kbd></div>
-
----
-
-### macro_declare_static_library
-
-**Syntax:** `macro_declare_static_library(lib_name ...)`
-
-**Purpose:** Declares static library with categorized sources, libraries, and resources.
-
-**Parameters:**
-- `lib_name` [in] - Name of static library
-- `${ARGN}` [in] - List of source files, libraries, and resources
-
-**Usage:**
-```cmake
-macro_declare_static_library(myStaticLib 
-                            src/main.cpp 
-                            src/util.cpp 
-                            src/resource.rc 
-                            someDependency)
-```
-
-<div align="right"><kbd><a href="#cmake-macros">↑ Back to macros ↑</a></kbd></div>
-
----
-
-### macro_declare_shared_library
-
-**Syntax:** `macro_declare_shared_library(lib_name ...)`
-
-**Purpose:** Declares shared library with categorized sources, libraries, and resources.
-
-**Parameters:**
-- `lib_name` [in] - Name of shared library
-- `${ARGN}` [in] - List of source files, libraries, and resources
-
-**Usage:**
-```cmake
-macro_declare_shared_library(mySharedLib 
-                            src/main.cpp 
-                            src/util.cpp 
-                            src/resource.rc 
-                            someDependency)
-```
-
-<div align="right"><kbd><a href="#cmake-macros">↑ Back to macros ↑</a></kbd></div>
-
----
-
-### macro_declare_executable
-
-**Syntax:** `macro_declare_executable(exe_name ...)`
-
-**Purpose:** Declares executable target with categorized sources, libraries, and resources.
-
-**Parameters:**
-- `exe_name` [in] - Name of executable
-- `${ARGN}` [in] - List of source files, libraries, and resources
-
-**Usage:**
-```cmake
-macro_declare_executable(myApplication 
-                        src/main.cpp 
-                        src/handler.cpp 
-                        src/resource.rc 
-                        someDependency)
-```
-
-<div align="right"><kbd><a href="#cmake-macros">↑ Back to macros ↑</a></kbd></div>
-
----
-
-## CMake Functions
-
-### setAppOptions
-
-**Syntax:** `setAppOptions(target_name library_list)`
-
-**Purpose:** Configures compiler and linker settings for application target, automatically linking Areg Framework library.
-
-**Parameters:**
-- `target_name` [in] - Target application
-- `library_list` [in] - Additional libraries to link
-
-**Usage:**
-```cmake
-setAppOptions(myapp "pthread;dl")
-```
-
-<div align="right"><kbd><a href="#cmake-functions">↑ Back to functions ↑</a></kbd></div>
-
----
-
-### addExecutableEx
-
-**Syntax:** `addExecutableEx(target_name target_namespace source_list library_list)`
-
-**Purpose:** Creates executable target with specified source files and libraries.
-
-**Parameters:**
-- `target_name` [in] - Name of executable
-- `target_namespace` [in] - Namespace for aliasing (can be empty)
-- `source_list` [in] - List of source files
-- `library_list` [in] - Libraries to link
-
-**Usage:**
-```cmake
-addExecutableEx(myapp "myproject" "${SOURCES}" "areg::areg;pthread")
-```
-
-<div align="right"><kbd><a href="#cmake-functions">↑ Back to functions ↑</a></kbd></div>
-
----
+## Targets and Libraries
 
 ### addExecutable
 
-**Syntax:** `addExecutable(target_name source_list)`
-
-**Purpose:** Wrapper for `addExecutableEx` with no aliasing and automatic Areg Framework linking.
-
-**Parameters:**
-- `target_name` [in] - Name of executable
-- `source_list` [in] - List of source files
-
-**Usage:**
 ```cmake
-set(SOURCES main.cpp util.cpp)
-addExecutable(myapp "${SOURCES}")
+addExecutable(<name> <sources, resources and libraries>...)
 ```
 
-<div align="right"><kbd><a href="#cmake-functions">↑ Back to functions ↑</a></kbd></div>
+Creates the executable `<name>`, links Areg and the given libraries `PRIVATE`, and calls
+[`aregDeployRuntime`](#aregdeployruntime) for it.
+
+```cmake
+addExecutable(hello hello_generated src/main.cpp src/HelloService.cpp)
+```
+
+### addStaticLib and addSharedLib
+
+```cmake
+addStaticLib(<name> <sources, resources and libraries>...)
+addSharedLib(<name> <sources, resources and libraries>...)
+```
+
+Create a static or a shared library. Areg and the given libraries are linked `PUBLIC`, so a
+target that links the library gets them too. A static library is built position independent,
+unless the project sets `CMAKE_POSITION_INDEPENDENT_CODE`. Exporting the symbols of a shared
+library is the library's own business.
+
+```cmake
+addStaticLib(hello_common src/common/Utility.cpp)
+addExecutable(hello hello_common src/main.cpp)
+```
+
+<div align="right"><kbd><a href="#table-of-contents">↑ Back to top ↑</a></kbd></div>
 
 ---
 
-### setStaticLibOptions
+## Code Generation
 
-**Syntax:** `setStaticLibOptions(target_name library_list)`
+The code generator (`codegen.jar`, Java 17 or newer) turns a document into C++ sources and
+adds them to a library. It runs while CMake configures, and again when a document changes.
 
-**Purpose:** Configures compiler and linker settings for static library, automatically linking Areg Framework.
-
-**Parameters:**
-- `target_name` [in] - Name of static library
-- `library_list` [in] - List of libraries to link
-
-**Usage:**
 ```cmake
-setStaticLibOptions(mylib "pthread")
+addServiceInterface(<lib> <document.siml>)
+addStateMachine(<lib> <document.fsml>)
+addDataType(<lib> <document.dtml>)
 ```
 
-<div align="right"><kbd><a href="#cmake-functions">↑ Back to functions ↑</a></kbd></div>
+- The document path is relative to `PROJECT_SOURCE_DIR`.
+- `<lib>` is created as a static library if it does not exist; several documents may go into
+  one library.
+- The generated files go to `<AREG_GENERATE_DIR>/<the document's folder>`, where
+  `AREG_GENERATE_DIR` is `<build>/generate` unless the project sets it. Code includes a generated
+  header by the document's folder, for example `#include "src/services/HelloServiceStub.hpp"`.
+- A document imported by a State Machine, or a Data Type document included by another document,
+  needs no call of its own: it is generated together with the document that uses it.
+- The headers of the declaring directory are on the include path of `<lib>`, for a document
+  that includes a project header.
+
+The `Ex` variants take the source root and, optionally, the library type and an export keyword:
+
+```cmake
+addServiceInterfaceEx(<lib> <source-root> <document.siml> [static|shared] [<export-keyword>])
+addStateMachineEx    (<lib> <source-root> <document.fsml> [static|shared] [<export-keyword>])
+addDataTypeEx        (<lib> <source-root> <document.dtml> [static|shared] [<export-keyword>])
+```
+
+<div align="right"><kbd><a href="#table-of-contents">↑ Back to top ↑</a></kbd></div>
 
 ---
 
-### addStaticLibEx
+## Runtime Files
 
-**Syntax:** `addStaticLibEx(target_name target_namespace source_list library_list)`
+An Areg executable reads `config/areg.init` from its own directory. On Windows and Cygwin it
+also needs the Areg DLLs next to it. Both are copied after each build, only when they differ.
 
-**Purpose:** Creates static library with specified source files and options.
+### aregDeployRuntime
 
-**Parameters:**
-- `target_name` [in] - Name of static library
-- `target_namespace` [in] - Namespace for aliasing (can be empty)
-- `source_list` [in] - List of source files
-- `library_list` [in] - Libraries to link
-
-**Usage:**
 ```cmake
-addStaticLibEx(mylib "myproject" "${SOURCES}" "areg::areg")
+aregDeployRuntime(<target>)
 ```
 
-<div align="right"><kbd><a href="#cmake-functions">↑ Back to functions ↑</a></kbd></div>
+Copies the shared libraries the executable loads (on Windows and Cygwin) and the default
+`config/areg.init` of the SDK beside it. The default never replaces a configuration file of the
+project or a file edited by hand; it only replaces an earlier copy of the default.
+`addExecutable` calls it; call it yourself for an executable made with `add_executable`.
+
+### aregDeployConfig
+
+```cmake
+aregDeployConfig(<target> <files>...)
+```
+
+Copies the given files into `config/` beside the executable. A file named `areg.init` replaces
+the default one. Call it for every executable that reads the files; executables built into one
+folder share its `config/`.
+
+```cmake
+aregDeployConfig(hello_provider ../config/areg.init)
+```
+
+`mtrouter` and `logcollector` deploy their service scripts the same way.
+
+<div align="right"><kbd><a href="#table-of-contents">↑ Back to top ↑</a></kbd></div>
 
 ---
 
-### addStaticLib
+## Plain CMake Instead of the Functions
 
-**Syntax:** `addStaticLib(target_name source_list)`
+The functions are a convenience. Plain CMake works as well:
 
-**Purpose:** Wrapper for `addStaticLibEx` with no aliasing and automatic Areg Framework linking.
-
-**Parameters:**
-- `target_name` [in] - Name of static library
-- `source_list` [in] - List of source files
-
-**Usage:**
 ```cmake
-set(LIB_SOURCES service.cpp handler.cpp)
-addStaticLib(mylib "${LIB_SOURCES}")
+add_executable(hello src/main.cpp)
+target_link_libraries(hello PRIVATE areg::areg)     # or areg::aregextend, areg::areglogger
+aregDeployRuntime(hello)                            # the DLLs and config/areg.init beside it
 ```
 
-<div align="right"><kbd><a href="#cmake-functions">↑ Back to functions ↑</a></kbd></div>
-
----
-
-### addStaticLibEx_C
-
-**Syntax:** `addStaticLibEx_C(target_name target_namespace source_list library_list)`
-
-**Purpose:** Creates static library compiled with C compiler.
-
-**Parameters:**
-- `target_name` [in] - Name of static library
-- `target_namespace` [in] - Namespace for aliasing (can be empty)
-- `source_list` [in] - List of C source files
-- `library_list` [in] - Libraries to link
-
-**Usage:**
-```cmake
-addStaticLibEx_C(mylib "myproject" "${C_SOURCES}" "m")
-```
-
-<div align="right"><kbd><a href="#cmake-functions">↑ Back to functions ↑</a></kbd></div>
-
----
-
-### addStaticLib_C
-
-**Syntax:** `addStaticLib_C(target_name source_list)`
-
-**Purpose:** Wrapper for `addStaticLibEx_C` with no aliasing and automatic Areg Framework linking.
-
-**Parameters:**
-- `target_name` [in] - Name of static library
-- `source_list` [in] - List of C source files
-
-**Usage:**
-```cmake
-set(C_SOURCES utils.c helpers.c)
-addStaticLib_C(mylib "${C_SOURCES}")
-```
-
-<div align="right"><kbd><a href="#cmake-functions">↑ Back to functions ↑</a></kbd></div>
-
----
-
-### setSharedLibOptions
-
-**Syntax:** `setSharedLibOptions(target_name library_list)`
-
-**Purpose:** Configures settings for shared library, automatically linking Areg Framework.
-
-**Parameters:**
-- `target_name` [in] - Name of shared library
-- `library_list` [in] - List of libraries to link
-
-**Usage:**
-```cmake
-setSharedLibOptions(mysharedlib "pthread;dl")
-```
-
-<div align="right"><kbd><a href="#cmake-functions">↑ Back to functions ↑</a></kbd></div>
-
----
-
-### addSharedLibEx
-
-**Syntax:** `addSharedLibEx(target_name target_namespace source_list library_list)`
-
-**Purpose:** Creates shared library with specified source files and options.
-
-**Parameters:**
-- `target_name` [in] - Name of shared library
-- `target_namespace` [in] - Namespace for aliasing (can be empty)
-- `source_list` [in] - List of source files
-- `library_list` [in] - Libraries to link
-
-**Usage:**
-```cmake
-addSharedLibEx(mysharedlib "myproject" "${SOURCES}" "areg::areg;pthread")
-```
-
-<div align="right"><kbd><a href="#cmake-functions">↑ Back to functions ↑</a></kbd></div>
-
----
-
-### addSharedLib
-
-**Syntax:** `addSharedLib(target_name source_list)`
-
-**Purpose:** Wrapper for `addSharedLibEx` with no aliasing and automatic Areg Framework linking.
-
-**Parameters:**
-- `target_name` [in] - Name of shared library
-- `source_list` [in] - List of source files
-
-**Usage:**
-```cmake
-set(LIB_SOURCES service.cpp handler.cpp)
-addSharedLib(mysharedlib "${LIB_SOURCES}")
-```
-
-<div align="right"><kbd><a href="#cmake-functions">↑ Back to functions ↑</a></kbd></div>
-
----
-
-### addServiceInterfaceEx
-
-**Syntax:** `addServiceInterfaceEx(lib_name source_root siml_path [lib_type] [export_keyword])`
-
-**Purpose:** Wrapper for `macro_add_service_interface`, generates code for Service Interface document (`.siml`) within static library.
-
-**Parameters:**
-- `lib_name` [in] - Name of static library
-- `source_root` [in] - Root directory containing source files
-- `siml_path` [in] - Path to `.siml` file relative to `${source_root}`
-- `lib_type` [in, optional] - `static` (default) or `shared`
-- `export_keyword` [in, optional] - Symbol export keyword, empty by default
-
-> [!NOTE]
-> Assumes code generator is at `${AREG_SDK_TOOLS}/codegen.jar`.
-
-> [!IMPORTANT]
-> The generated files of a document are placed under `${AREG_GENERATE_DIR}` in the folder the document's own path names, so this function no longer takes a generate path. A call that still passes one stops the configuration with an error.
-
-**Usage:**
-```cmake
-addServiceInterfaceEx(fun_library 
-                     "/home/dev/project/fun/src" 
-                     "fun/service/interfaces/FunService.siml")
-```
-
-<div align="right"><kbd><a href="#cmake-functions">↑ Back to functions ↑</a></kbd></div>
-
----
-
-### addServiceInterface
-
-**Syntax:** `addServiceInterface(lib_name siml_path)`
-
-**Purpose:** Simplified wrapper for `addServiceInterfaceEx`, uses `PROJECT_SOURCE_DIR` as source root.
-
-**Parameters:**
-- `lib_name` [in] - Name of static library
-- `siml_path` [in] - Path to `.siml` file relative to `${PROJECT_SOURCE_DIR}`
-
-**Usage:**
-```cmake
-addServiceInterface(fun_library "fun/service/interface/FunService.siml")
-```
-
-<div align="right"><kbd><a href="#cmake-functions">↑ Back to functions ↑</a></kbd></div>
-
----
-
-### addStateMachineEx
-
-**Syntax:** `addStateMachineEx(lib_name source_root fsml_path [lib_type] [export_keyword])`
-
-**Purpose:** The `.fsml` counterpart of `addServiceInterfaceEx`. Generates code for a State Machine document within a library. Same jar, same generated tree, same rules; only the document type differs.
-
-**Parameters:**
-- `lib_name` [in] - Name of static library
-- `source_root` [in] - Root directory containing source files
-- `fsml_path` [in] - Path to `.fsml` file relative to `${source_root}`
-- `lib_type` [in, optional] - `static` (default) or `shared`
-- `export_keyword` [in, optional] - Symbol export keyword, empty by default
-
-**Usage:**
-```cmake
-addStateMachineEx(fun_library 
-                 "/home/dev/project/fun/src" 
-                 "fun/fsm/TrafficLight.fsml")
-```
-
-<div align="right"><kbd><a href="#cmake-functions">↑ Back to functions ↑</a></kbd></div>
-
----
-
-### addStateMachine
-
-**Syntax:** `addStateMachine(lib_name fsml_path)`
-
-**Purpose:** Simplified wrapper for `addStateMachineEx`, uses `PROJECT_SOURCE_DIR` as source root.
-
-**Parameters:**
-- `lib_name` [in] - Name of static library
-- `fsml_path` [in] - Path to `.fsml` file relative to `${PROJECT_SOURCE_DIR}`
-
-**Usage:**
-```cmake
-addStateMachine(fun_library "fun/fsm/TrafficLight.fsml")
-```
-
-<div align="right"><kbd><a href="#cmake-functions">↑ Back to functions ↑</a></kbd></div>
-
----
-
-### addDataTypeEx
-
-**Syntax:** `addDataTypeEx(lib_name source_root dtml_path [lib_type] [export_keyword])`
-
-**Purpose:** The `.dtml` counterpart of `addServiceInterfaceEx`. Generates the types declared in a Data Type document into a library.
-
-**Parameters:**
-- `lib_name` [in] - Name of static library
-- `source_root` [in] - Root directory containing source files
-- `dtml_path` [in] - Path to `.dtml` file relative to `${source_root}`
-- `lib_type` [in, optional] - `static` (default) or `shared`
-- `export_keyword` [in, optional] - Symbol export keyword, empty by default
-
-> [!IMPORTANT]
-> A `.dtml` that is **included** by a `.siml` or a `.fsml` must not be listed separately: the code generator produces it together with the document that includes it, into the folder the `.dtml`'s own path names. Call this only for a data type document that nothing includes, or to place one in the build ahead of the documents that use it.
-
-**Usage:**
-```cmake
-addDataTypeEx(fun_library 
-             "/home/dev/project/fun/src" 
-             "fun/common/SharedTypes.dtml")
-```
-
-<div align="right"><kbd><a href="#cmake-functions">↑ Back to functions ↑</a></kbd></div>
-
----
-
-### addDataType
-
-**Syntax:** `addDataType(lib_name dtml_path)`
-
-**Purpose:** Simplified wrapper for `addDataTypeEx`, uses `PROJECT_SOURCE_DIR` as source root.
-
-**Parameters:**
-- `lib_name` [in] - Name of static library
-- `dtml_path` [in] - Path to `.dtml` file relative to `${PROJECT_SOURCE_DIR}`
-
-**Usage:**
-```cmake
-addDataType(fun_library "fun/common/SharedTypes.dtml")
-```
-
-<div align="right"><kbd><a href="#cmake-functions">↑ Back to functions ↑</a></kbd></div>
-
----
-
-### removeEmptyDirs
-
-**Syntax:** `removeEmptyDirs(dir_name)`
-
-**Purpose:** Recursively removes empty directories within specified path.
-
-**Parameters:**
-- `dir_name` [in] - Directory path to check and remove
-
-**Usage:**
-```cmake
-removeEmptyDirs("${CMAKE_BINARY_DIR}/temp")
-```
-
-<div align="right"><kbd><a href="#cmake-functions">↑ Back to functions ↑</a></kbd></div>
-
----
-
-### printAregConfigStatus
-
-**Syntax:** `printAregConfigStatus(var_make_print var_prefix var_header var_footer)`
-
-**Purpose:** Prints detailed status of Areg's CMake configuration.
-
-**Parameters:**
-- `var_make_print` [in] - Boolean flag to print (FALSE skips printing)
-- `var_prefix` [in] - Prefix for each line
-- `var_header` [in] - Custom header message
-- `var_footer` [in] - Custom footer message
-
-**Usage:**
-```cmake
-printAregConfigStatus(TRUE 
-                     "Areg"
-                     "--- Areg Configuration Begin ---"
-                     "--- Areg Configuration End ---")
-```
-
-**Example output:**
-```
---- Areg Configuration Begin ---
-Areg: >>> CMAKE_SOURCE_DIR    = '/home/user/project', build type 'Debug'
-Areg: >>> Build Environment ..: System 'Linux', 64-bit 'x86_64' platform
-Areg: >>> Used CXX-Compiler ..: '/usr/bin/clang++'
-Areg: >>> Areg SDK Root ......: '/opt/areg-sdk'
-Areg: >>> Binary Output Dir ..: '/home/user/project/build/bin'
-Areg: >>> Build Modules ......: areg = 'shared', areglogger = 'shared'
---- Areg Configuration End ---
-```
+| Target | What it is |
+|---|---|
+| `areg::areg` | The framework library, shared or static |
+| `areg::aregextend` | The static extension library (console, SQLite, utilities) |
+| `areg::areglogger` | The log observer library, for an application that receives logs |
+| `areg::mtrouter`, `areg::logcollector`, `areg::logobserver` | The tools, as executables |
 
 <div align="right"><kbd><a href="#table-of-contents">↑ Back to top ↑</a></kbd></div>
 
@@ -949,22 +198,14 @@ Areg: >>> Build Modules ......: areg = 'shared', areglogger = 'shared'
 
 ## Additional Resources
 
-**Integration Guides:**
-- [CMake Integration](./02b-cmake-integrate.md) - Using Areg Framework in your projects
-- [CMake Configuration](./02d-cmake-config.md) - Configuration options
-- [CMake Build Guide](./01b-cmake-build.md) - Building Areg SDK
+- [CMake Integration](./02b-cmake-integrate.md): using Areg in a project
+- [CMake Configuration](./02d-cmake-config.md): the `AREG_*` options
+- [CMake Build Guide](./01b-cmake-build.md): building the Areg SDK
+- [areg-functions.cmake](../../conf/cmake/areg-functions.cmake): the source
+- [Areg SDK Examples](../../examples/README.md)
 
-**Configuration Files:**
-- [functions.cmake](../../conf/cmake/functions.cmake) - Source file
-- [areg.cmake](../../areg.cmake) - Main include file
-- [setup.cmake](../../conf/cmake/setup.cmake) - Setup utilities
-
-**Examples:**
-- [Areg SDK Examples](../../examples/README.md) - Sample applications
-- [Areg SDK Demo](https://github.com/aregtech/areg-sdk-demo) - Integration examples
-
-**Help:**
-For questions, open a [discussion](https://github.com/aregtech/areg-sdk/discussions) or [issue](https://github.com/aregtech/areg-sdk/issues) on GitHub.
+For questions, open a [discussion](https://github.com/aregtech/areg-sdk/discussions) or
+[issue](https://github.com/aregtech/areg-sdk/issues) on GitHub.
 
 <div align="right"><kbd><a href="#table-of-contents">↑ Back to top ↑</a></kbd></div>
 

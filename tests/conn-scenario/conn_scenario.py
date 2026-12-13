@@ -47,7 +47,7 @@ import threading
 import time
 
 WINDOWS = sys.platform.startswith('win')
-EXE = '.exe' if WINDOWS else ('.mac' if sys.platform == 'darwin' else '.elf')
+EXE = '.exe' if WINDOWS else ''
 
 
 def binary(bin_dir, name):

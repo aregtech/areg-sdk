@@ -10,6 +10,6 @@
 
 set(AREG_KEEPALIVE_PROBE_PROJECT "areg-keepalive-probe")
 
-addExecutableEx(${AREG_KEEPALIVE_PROBE_PROJECT} ""
+addExecutable(${AREG_KEEPALIVE_PROBE_PROJECT}
     "${AREG_TESTS_DIR}/keepalive-probe/keepalive_probe.cpp"
     "")

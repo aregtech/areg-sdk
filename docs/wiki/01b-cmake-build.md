@@ -19,7 +19,7 @@ This guide covers building Areg SDK on Linux, macOS, Windows, and Cygwin using C
 
 ### Required Tools
 
-- **CMake 3.20+** - Build system generator
+- **CMake 3.25+** - Build system generator
 - **Git** - Version control
 - **C++17 Compiler** - GCC, Clang/LLVM, or MSVC
 - **Java 17+** - For code generation tools
@@ -63,7 +63,10 @@ cmake -B ./build
 cmake --build ./build -j20
 ```
 
-**Binaries location:** `./build/bin/` (executables and shared libraries), `./build/lib/` (static libraries)
+**Binaries location:** `./build/bin/` (executables and shared libraries), `./build/lib/` (static libraries). With the Visual Studio generator, the default on Windows, they are in `./build/<type>/bin/` and `./build/<type>/lib/`, for example `./build/debug/bin/`.
+
+> [!NOTE]
+> **Build types.** Make and Ninja build `Release` unless `-DCMAKE_BUILD_TYPE` names another type, and a build directory keeps the type it was created with. The Visual Studio generator keeps all its configurations and builds the one `--config` names, `Debug` if none: `cmake --build ./build` writes `./build/debug/bin`, and `cmake --build ./build --config Release` writes `./build/release/bin`. Give the same type to `ctest -C <type>` and `cmake --install ./build --config <type>`. To keep one type in a Visual Studio build directory, configure it with `-DCMAKE_CONFIGURATION_TYPES=Release` and build it with `--config Release`; the binaries then go to `./build/bin`.
 
 <div align="right"><kbd><a href="#table-of-contents">↑ Back to top ↑</a></kbd></div>
 
@@ -108,11 +111,6 @@ java -version
 - Xcode Command Line Tools - Apple Clang compiler and tools
 - `cmake` - Build system
 - `openjdk@17` - Java runtime for code generator
-
-> [!NOTE]
-> macOS executables have `.mac` extension (e.g., `mtrouter.mac`). 
-> Change `CMAKE_EXECUTABLE_SUFFIX` after including Areg specific CMake scripts in your own
-> if you don't want to have `.mac` suffix for macOS, or `.elf` for Linux.
 
 #### Windows
 
@@ -169,7 +167,7 @@ cmake -B ./build
 
 ```bash
 cmake -B ./build \
-  -DAREG_BUILD_TYPE=Debug \
+  -DCMAKE_BUILD_TYPE=Debug \
   -DAREG_EXAMPLES=OFF \
   -DAREG_TESTS=OFF
 ```
@@ -264,15 +262,19 @@ Install Areg SDK libraries and headers system-wide for use in other projects.
 sudo cmake --install ./build
 ```
 
-**Windows (run as Administrator):**
+**Windows (run as Administrator):** build and install both configurations, so that Debug and
+Release applications find matching libraries. The Debug libraries end in `d` (`aregd.dll`):
 ```powershell
-cmake --install ./build
+cmake --build ./build --config Release -j
+cmake --build ./build --config Debug -j
+cmake --install ./build --config Release
+cmake --install ./build --config Debug
 ```
 
 **Default installation locations:**
 - **Linux:** `/usr/local/lib/`, `/usr/local/include/`
 - **macOS:** `/usr/local/lib/`, `/usr/local/include/`
-- **Windows:** `C:\Program Files (x86)\areg\`
+- **Windows:** `C:\Program Files\areg-sdk\`; a 32-bit build installs to `C:\Program Files (x86)\areg-sdk\`
 
 **Custom installation prefix:**
 ```bash
@@ -297,10 +299,18 @@ Cross-compilation enables building Areg SDK for architectures different from you
 | **GCC**           | Linux             | POSIX         | x86, x86_64, arm, aarch64     |
 | **Apple Clang**   | macOS             | POSIX         | x86_64, arm64 (Apple Silicon) |
 | **Clang**         | Linux, Windows    | POSIX, Win32  | x86, x86_64, arm, aarch64     |
-| **MSVC**          | Windows           | Win32         | x86, x86_64                   |
+| **MSVC**          | Windows           | Win32         | x86, x86_64, arm64            |
 | **Cygwin GCC**    | Windows           | POSIX         | x86, x86_64                   |
 
 ### Important Considerations
+
+**Choosing the processor:**
+
+The compiler decides which processor the binaries are for. It is chosen by `-A Win32`, `-A x64`
+or `-A ARM64` with Visual Studio, by a toolchain file, by `CMAKE_CXX_COMPILER`, or by the developer
+prompt with Ninja. Ready toolchain files for GCC and Clang on Linux and macOS, and for MSVC and
+clang-cl on Windows, are in [conf/toolchains](../../conf/toolchains/). A new processor needs a new
+build directory.
 
 **Dependencies:**
 
@@ -309,12 +319,8 @@ The core Areg Framework has no external dependencies. The extended library (`are
 `./thirdparty` subdirectory:
 
 ```bash
-cmake -B ./build -DAREG_ARCH=arm
+cmake -B ./build -DCMAKE_TOOLCHAIN_FILE=./conf/toolchains/gnu-linux-arm32.cmake
 ```
-
-**Binary Compatibility:**
-
-Use `macro_check_module_architect` in your CMake scripts to validate library compatibility with target architecture. See [CMake Functions Guide](./02e-cmake-functions.md#macro_check_module_architect).
 
 **Toolchain Files:**
 
@@ -331,7 +337,7 @@ sudo apt-get install -y gcc-multilib g++-multilib
 **2. Configure for 32-bit:**
 
 ```bash
-cmake -B ./build -DAREG_ARCH=x86 -DAREG_COMPILER_FAMILY=llvm
+cmake -B ./build -DCMAKE_TOOLCHAIN_FILE=./conf/toolchains/clang-linux-x86.cmake
 ```
 
 **3. Build:**
@@ -380,7 +386,7 @@ sudo apt-get install -y gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf binutils
 **2. Configure for ARM:**
 
 ```bash
-cmake -B ./build -DAREG_ARCH=arm -DAREG_COMPILER_FAMILY=gnu
+cmake -B ./build -DCMAKE_TOOLCHAIN_FILE=./conf/toolchains/gnu-linux-arm32.cmake
 ```
 
 **3. Build:**
@@ -412,7 +418,7 @@ sudo apt-get install -y gcc-aarch64-linux-gnu g++-aarch64-linux-gnu binutils-aar
 **2. Configure for AArch64:**
 
 ```bash
-cmake -B ./build -DAREG_ARCH=aarch64 -DAREG_COMPILER_FAMILY=gnu
+cmake -B ./build -DCMAKE_TOOLCHAIN_FILE=./conf/toolchains/gnu-linux-arm64.cmake
 ```
 
 **3. Build:**

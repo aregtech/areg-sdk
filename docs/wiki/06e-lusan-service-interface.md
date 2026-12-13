@@ -353,14 +353,13 @@ After saving the Service Interface document (`.siml` file), integrate it into yo
 Add the Service Interface to your CMake build configuration:
 
 ```cmake
-# Include Areg SDK
-include(<areg-sdk-path>/areg.cmake)
+# Areg SDK: find_package(areg) or FetchContent_MakeAvailable(areg) before this line
 
 # Generate service interface code and create static library
 addServiceInterface(MyServiceLib ./services/MyService.siml)
 
 # Link the library with your Service Provider or Consumer
-macro_declare_executable(
+addExecutable(
     MyApplication               # Executable name
     MyServiceLib                # Generated service library
     main.cpp                    # Application sources
@@ -386,7 +385,7 @@ The code generator produces:
 - **Serialization Code**: Data marshaling for IPC communication
 
 **For detailed information**, see:
-- [`addServiceInterface()` CMake function](./02e-cmake-functions.md#addserviceinterface)
+- [`addServiceInterface()` CMake function](./02e-cmake-functions.md#code-generation)
 - [Code Generator documentation](./06b-code-generator.md)
 
 <div align="right"><kbd><a href="#table-of-contents">↑ Back to top ↑</a></kbd></div>

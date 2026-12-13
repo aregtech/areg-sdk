@@ -17,94 +17,41 @@ This guide provides solutions for common issues encountered when integrating the
 
 ### Problem Description
 
-During the build process, values of Areg-specific variables such as `AREG_COMPILER_FAMILY` and `AREG_ARCH` might be ignored.
+An `AREG_*` option, such as `AREG_LIB_TYPE` or `AREG_LOGGING`, has no effect on the build.
 
-**Root Cause**: This typically happens when the Areg SDK is integrated *after* the first call to `project()`, causing these variables to be overwritten by CMake's standard variables (`CMAKE_CXX_COMPILER`, `CMAKE_C_COMPILER`, `CMAKE_BUILD_TYPE`, etc.).
+**Root Cause**: the option was set after Areg SDK was added to the project, or a value cached
+by an earlier configure is used.
 
-### Solution 1: Integrate Areg SDK Before Project Declaration
-
-Ensure the Areg SDK is integrated into your project *before* the first call to `project()`. Additionally, set the values of Areg-specific CMake variables before fetching the SDK sources to avoid conflicts.
-
-**Example CMakeLists.txt:**
+### Solution 1: Set the Option Before Areg SDK Is Added
 
 ```cmake
-cmake_minimum_required(VERSION 3.20)
+cmake_minimum_required(VERSION 3.25)
+project(MyProject LANGUAGES C CXX)
 
-# Set Areg-specific variables BEFORE project()
-set(AREG_COMPILER_FAMILY "gnu")
-set(AREG_ARCH "arm")
+set(AREG_LIB_TYPE static)       # before FetchContent_MakeAvailable or add_subdirectory
+set(AREG_LOGGING OFF)
 
-# Fetch Areg SDK
 include(FetchContent)
-FetchContent_Declare(
-    areg-sdk
+FetchContent_Declare(areg
     GIT_REPOSITORY https://github.com/aregtech/areg-sdk.git
-    GIT_TAG        main
-)
-FetchContent_MakeAvailable(areg-sdk)
-
-# Now declare project
-project(MyProject)
+    GIT_TAG "master")
+FetchContent_MakeAvailable(areg)
 ```
 
-### Solution 2: Use Standard CMake Variables
-
-If integrating the Areg SDK before the `project()` call is not possible, rely on standard CMake variables to configure the build. Pass these variables via the command line when running `cmake`:
-
-**Key Variables:**
-- **`CMAKE_CXX_COMPILER`**: Explicitly define the C++ compiler
-- **`CMAKE_C_COMPILER`**: Explicitly define the C compiler
-- **`CMAKE_BUILD_TYPE`**: Specify the build configuration (`Debug`, `Release`, `RelWithDebInfo`, `MinSizeRel`)
-
-These standard variables are fully compatible with the Areg SDK and help avoid potential conflicts.
-
-**Example: Cross-Compiler Setup**
+### Solution 2: Pass the Option on the Command Line
 
 ```bash
-cmake -B ./product/cache/gnu-arm32 \
-  -DCMAKE_CXX_COMPILER=arm-linux-gnueabihf-g++ \
-  -DCMAKE_C_COMPILER=arm-linux-gnueabihf-gcc \
-  -DCMAKE_BUILD_TYPE=Release
-
-cmake --build ./product/cache/gnu-arm32 -j
+cmake -B ./build -DAREG_LIB_TYPE=static -DAREG_LOGGING=OFF
 ```
 
-**Alternative: Using a Toolchain File of Areg SDK**
+A value on the command line also replaces a cached one. To start from a clean cache, configure
+into a new build directory or run `cmake --fresh -B ./build`.
 
-```bash
-cmake -B ./product/cache/gnu-arm32 \
-  -DCMAKE_TOOLCHAIN_FILE=./conf/toolchains/gnu-linux-arm32.cmake \
-  -DCMAKE_BUILD_TYPE=Release
-```
-
-> [!IMPORTANT]
-> **Critical for SQLite3 Builds**:
->
-> When fetching Areg SDK sources after the first `project()` call, set both `CMAKE_CXX_COMPILER` and `CMAKE_C_COMPILER`. This is especially critical if you are building the `sqlite3` library from sources in the `thirdparty` directory of Areg SDK instead of using a pre-built `sqlite3` package.
->
-> **Not setting both compilers may result in build errors** when compiling SQLite3 or other C-based dependencies.
-
-### Solution 3: Manually Include `<areg-sdk>/areg.cmake`
-
-If using the Areg SDK as a submodule, explicitly include `<areg-sdk>/areg.cmake` in your `CMakeLists.txt` file *before* the `project()` call. This ensures Areg-specific variables are properly initialized:
-
-```cmake
-cmake_minimum_required(VERSION 3.20)
-
-# Include Areg SDK BEFORE project()
-include(<path-to-areg-sdk>/areg.cmake)
-
-# Now declare project
-project(MyProject)
-```
-
-**Example with Submodule:**
-
-```cmake
-# Assuming areg-sdk is in thirdparty/areg-sdk/
-include(${CMAKE_SOURCE_DIR}/thirdparty/areg-sdk/areg.cmake)
-project(MyProject VERSION 1.0.0)
-```
+> [!NOTE]
+> The compiler, the processor, the C++ standard and the output folders are not `AREG_*` options.
+> Choose them the standard CMake way (`CMAKE_CXX_COMPILER`, a toolchain file, `-A`,
+> `CMAKE_CXX_STANDARD`, `CMAKE_RUNTIME_OUTPUT_DIRECTORY`); Areg follows the project's values.
+> Set both `CMAKE_C_COMPILER` and `CMAKE_CXX_COMPILER`: Areg compiles C sources too (SQLite3).
 
 <div align="right"><kbd><a href="#table-of-contents">↑ Back to top ↑</a></kbd></div>
 
@@ -136,19 +83,16 @@ This issue typically arises when source files are compiled using **mismatched co
 
 ### Diagnosing the Issue
 
-Use the `printAregConfigStatus()` function from `functions.cmake` to verify compiler configuration:
+Every configure prints the Areg status report. Its `CXX Compiler`, `C Compiler` and
+`Build Environment` lines show the compilers, their versions and the target processor:
 
-```cmake
-# Add to your CMakeLists.txt
-include(<areg-sdk>/conf/cmake/functions.cmake)
-printAregConfigStatus()
+```
+-- Areg: >>> Build Environment ..: System 'Linux', 32-bit 'arm' processor
+-- Areg: >>> CXX Compiler .......: GNU 13.2.0, C++17, '/usr/bin/arm-linux-gnueabihf-g++'
+-- Areg: >>> C Compiler .........: GNU 13.2.0, '/usr/bin/arm-linux-gnueabihf-gcc'
 ```
 
-This function provides a configuration report showing:
-- Compiler family and versions
-- Target architecture
-- Build type
-- Detected system information
+Both compilers must target the same processor.
 
 ### Solution 1: Clear the CMake Cache
 
@@ -158,7 +102,7 @@ Residual settings in the CMake cache can cause this issue, especially when switc
 
 1. **Clear the Cache**:
    ```bash
-   rm -rf ./product/cache/*
+   rm -rf ./build/CMakeCache.txt ./build/CMakeFiles
    ```
 
 2. **Clean Build Directory** (alternative):
@@ -181,12 +125,12 @@ Residual settings in the CMake cache can cause this issue, especially when switc
 Ensure both the C and C++ compilers are explicitly specified for the target platform. Pass these compilers directly via the command line:
 
 ```bash
-cmake -B ./product/cache/gnu-arm32 \
+cmake -B ./build/gnu-arm32 \
   -DCMAKE_CXX_COMPILER=arm-linux-gnueabihf-g++ \
   -DCMAKE_C_COMPILER=arm-linux-gnueabihf-gcc \
   -DCMAKE_BUILD_TYPE=Release
 
-cmake --build ./product/cache/gnu-arm32 -j
+cmake --build ./build/gnu-arm32 -j
 ```
 
 This ensures consistency across all source files, preventing mismatched binaries.
@@ -267,10 +211,10 @@ set(CMAKE_LIBRARY_ARCHITECTURE arm-linux-gnueabihf)
 **Using the Toolchain File:**
 
 ```bash
-cmake -B ./product/cache/gnu-arm32 \
+cmake -B ./build/gnu-arm32 \
   -DCMAKE_TOOLCHAIN_FILE=toolchain-arm.cmake
 
-cmake --build ./product/cache/gnu-arm32 -j
+cmake --build ./build/gnu-arm32 -j
 ```
 
 > [!TIP]
@@ -321,38 +265,7 @@ cmake -B build \
 - `arm-linux-gnueabihf` - ARM 32-bit hard-float
 - `aarch64-linux-gnu` - ARM 64-bit
 
-### Solution 2: Use `macro_check_module_architect` to Verify Compatibility
-
-In your CMake script, use the `macro_check_module_architect` macro from the `functions.cmake` file to verify the architecture of the located library before linking:
-
-```cmake
-# Include Areg SDK functions
-include(<areg-sdk>/conf/cmake/functions.cmake)
-
-# Find the library
-find_library(SQLITE3_LIB sqlite3)
-
-if(SQLITE3_LIB)
-    # Verify architecture compatibility
-    macro_check_module_architect(
-        "${SQLITE3_LIB}"        # Library path
-        ${AREG_TARGET}           # Target architecture
-        ${AREG_ARCH}        # Processor type
-        _is_compatible           # Output variable
-    )
-    
-    if(_is_compatible)
-        message(STATUS "Library is compatible: ${SQLITE3_LIB}")
-        target_link_libraries(my_target PRIVATE ${SQLITE3_LIB})
-    else()
-        message(FATAL_ERROR "Incompatible library detected for target architecture: ${SQLITE3_LIB}")
-    endif()
-else()
-    message(FATAL_ERROR "Library not found")
-endif()
-```
-
-### Solution 3: Control Library Search Order
+### Solution 2: Control Library Search Order
 
 Restrict the library search scope using the `NO_DEFAULT_PATH` option in `find_package()` or `find_library()` to ensure only compatible libraries are located:
 
@@ -378,7 +291,7 @@ find_library(SQLITE3_LIB sqlite3
 )
 ```
 
-### Solution 4: Verify the Library Path
+### Solution 3: Verify the Library Path
 
 Ensure that the correct version of the library is being linked by explicitly specifying the library path using the `CMAKE_PREFIX_PATH` variable:
 
@@ -410,7 +323,7 @@ file /usr/lib/x86_64-linux-gnu/libsqlite3.so
 # Expected: ELF 64-bit LSB shared object, x86-64
 ```
 
-### Solution 5: Use Toolchain Files
+### Solution 4: Use Toolchain Files
 
 When cross-compiling, leverage toolchain files to enforce the correct target architecture. These files help define essential compiler and architecture settings.
 
@@ -455,13 +368,13 @@ cmake -B build \
 
 This guide covered three main categories of integration issues when working with Areg SDK:
 
-1. **Variable Configuration**: Areg-specific variables being overwritten by CMake defaults
+1. **Variable Configuration**: `AREG_*` options set too late
 2. **Compiler Mismatch**: Cross-compilation with inconsistent compilers causing linking errors
 3. **Architecture Incompatibility**: Libraries for wrong target architecture being linked
 
 ### Key Takeaways
 
-- ✅ Integrate Areg SDK before `project()` declaration when possible
+- ✅ Set `AREG_*` options before Areg SDK is added
 - ✅ Always set both C and C++ compilers explicitly for cross-compilation
 - ✅ Use toolchain files for consistent cross-compilation environments
 - ✅ Verify library architecture compatibility before linking
@@ -470,33 +383,32 @@ This guide covered three main categories of integration issues when working with
 ### Best Practices
 
 **Integration:**
-- Include `areg.cmake` before `project()` call
-- Set Areg-specific variables before SDK integration
-- Use standard CMake variables when late integration is necessary
+- Set `AREG_*` options before `FetchContent_MakeAvailable(areg)` or on the command line
+- Choose the compiler, the processor and the C++ standard with the standard CMake variables
 
 **Cross-Compilation:**
 - Create and use toolchain files for each target platform
 - Set both `CMAKE_C_COMPILER` and `CMAKE_CXX_COMPILER`
-- Verify compiler configuration with `printAregConfigStatus()`
+- Verify the compiler in the Areg status report printed by every configure
 - Clear CMake cache when changing target platforms
 
 **Dependency Management:**
 - Use package managers (vcpkg, Conan) for target-compatible libraries
-- Verify library architecture with `macro_check_module_architect`
+- Verify library architecture with the `file` command
 - Control library search paths with `CMAKE_PREFIX_PATH`
 - Use `NO_DEFAULT_PATH` to restrict library search scope
 
 ### Troubleshooting Checklist
 
 **Before Building:**
-1. ☑ Verify Areg SDK is integrated before `project()` (if possible)
+1. ☑ Verify `AREG_*` options are set before Areg SDK is added
 2. ☑ Check `CMAKE_CXX_COMPILER` and `CMAKE_C_COMPILER` are set correctly
 3. ☑ Confirm `CMAKE_BUILD_TYPE` matches intended build configuration
 4. ☑ Verify toolchain file (if cross-compiling) has correct settings
 
 **When Errors Occur:**
-1. ☑ Clear CMake cache: `rm -rf build/`
-2. ☑ Run `printAregConfigStatus()` to verify configuration
+1. ☑ Clear CMake cache: `cmake --fresh -B build`
+2. ☑ Read the Areg status report of the configure
 3. ☑ Check library architecture with `file` command
 4. ☑ Verify compiler is being used correctly (`CMAKE_VERBOSE_MAKEFILE=ON`)
 

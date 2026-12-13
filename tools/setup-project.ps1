@@ -119,7 +119,7 @@ if ($Name -cnotmatch '^[A-Za-z_][A-Za-z0-9_]*$') {
 }
 
 if ($SdkRoot) {
-    if (-not (Test-Path (Join-Path $SdkRoot 'areg.cmake') -PathType Leaf)) { Stop-Setup "no areg.cmake under --sdk-root $SdkRoot" }
+    if (-not (Test-Path (Join-Path $SdkRoot 'conf/cmake/areg-functions.cmake') -PathType Leaf)) { Stop-Setup "no conf/cmake/areg-functions.cmake under --sdk-root $SdkRoot" }
     $SdkRoot = ([IO.Path]::GetFullPath((Resolve-Path $SdkRoot).ProviderPath)).TrimEnd('\', '/') -replace '\\', '/'
 }
 
@@ -156,12 +156,12 @@ foreach ($cmake in @((Join-Path $Root 'CMakeLists.txt'), (Join-Path $Root 'src\C
 
 $Top = Join-Path $Root 'CMakeLists.txt'
 $text = Read-Lf $Top
-$old = "    FetchContent_Declare(areg`n        GIT_REPOSITORY https://github.com/aregtech/areg-sdk.git`n        GIT_TAG `"$DefaultTag`")`n    FetchContent_MakeAvailable(areg)"
+$old = "FetchContent_Declare(areg`n    GIT_REPOSITORY https://github.com/aregtech/areg-sdk.git`n    GIT_TAG `"$DefaultTag`"`n    FIND_PACKAGE_ARGS CONFIG)`nFetchContent_MakeAvailable(areg)"
 if (-not $text.Contains($old)) { Stop-Setup 'recipe CMakeLists.txt does not carry the expected FetchContent block' }
 if ($SdkRoot) {
-    $new = "    FetchContent_Declare(areg SOURCE_DIR `"$SdkRoot`")`n    FetchContent_MakeAvailable(areg)"
+    $new = "FetchContent_Declare(areg SOURCE_DIR `"$SdkRoot`")`nFetchContent_MakeAvailable(areg)"
 } else {
-    $new = "    FetchContent_Declare(areg`n        GIT_REPOSITORY https://github.com/aregtech/areg-sdk.git`n        GIT_TAG `"$Tag`")`n    FetchContent_MakeAvailable(areg)"
+    $new = "FetchContent_Declare(areg`n    GIT_REPOSITORY https://github.com/aregtech/areg-sdk.git`n    GIT_TAG `"$Tag`"`n    FIND_PACKAGE_ARGS CONFIG)`nFetchContent_MakeAvailable(areg)"
 }
 $text = $text.Replace($old, $new)
 $include = 'include_directories("${CMAKE_CURRENT_SOURCE_DIR}")'
@@ -181,7 +181,6 @@ if ($Mode -ceq 'ipc') {
 #!/usr/bin/env bash
 # Starts the router and the applications in the order they need.
 set -eu
-case "$(uname -s)" in Darwin) SFX=.mac ;; *) SFX=.elf ;; esac
 BIN=./build/bin
 # Every process this script starts in the background. The consumer runs
 # in the foreground and ends on its own; the router and the provider do
@@ -193,7 +192,7 @@ stop() { [ -n "$STARTED" ] && kill $STARTED 2>/dev/null || true; }
 trap stop EXIT INT TERM
 # --service is the unattended mode; the console default draws a live
 # status display that only makes sense on a terminal.
-"$BIN/mtrouter$SFX" --service &
+"$BIN/mtrouter" --service &
 STARTED="$!"
 # Wait for the router to accept a connection. Only one process can hold
 # 8181, so this also catches one that was already running.
@@ -201,10 +200,10 @@ for _ in $(seq 1 100); do
     (exec 3<>/dev/tcp/127.0.0.1/8181) 2>/dev/null && break
     sleep 0.1
 done
-"$BIN/@PROVIDER@$SFX" &
+"$BIN/@PROVIDER@" &
 STARTED="$STARTED $!"
 sleep 1
-"$BIN/@CONSUMER@$SFX"
+"$BIN/@CONSUMER@"
 '@
     $runBat = @'
 @echo off

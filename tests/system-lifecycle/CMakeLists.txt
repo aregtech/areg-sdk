@@ -10,7 +10,7 @@
 
 set(AREG_SYSTEM_LIFECYCLE_PROJECT "areg-system-lifecycle-test")
 
-addExecutableEx(${AREG_SYSTEM_LIFECYCLE_PROJECT} ""
+addExecutable(${AREG_SYSTEM_LIFECYCLE_PROJECT}
     "${AREG_TESTS_DIR}/system-lifecycle/system_lifecycle_test.cpp"
     "02_generated")
 

@@ -604,7 +604,7 @@ namespace
         //!< Queues the command of the connection.
         void command( areg::ServiceEventData::ServiceCommand cmd )
         {
-            send_command( cmd );
+            areg::ServiceClientEvent::send_event( areg::ServiceEventData( cmd ), static_cast<areg::ServiceClientEventConsumer &>( mEventConsumer ), mMessageDispatcher, areg::EventPriority::HighPrio );
         }
 
         //!< Waits until the count of messages are reported as not sent. Returns false on timeout.
@@ -2131,6 +2131,46 @@ namespace
         areg::Application::release( );
         return ( failed == 0u ? areg_sweep::StepResult::Done : areg_sweep::StepResult::Survived );
     }
+
+    //!< Accepts the next client and answers it with the notice, without requesting a connection. Returns false on timeout.
+    bool accept_without_request( TestRouter & router, const areg::MessageEnvelope & notice )
+    {
+        pollfd listener{ router.handle, POLLIN, 0 };
+        return ( ::poll( &listener, 1, IO_WAIT_S * 1000 ) > 0 ) && router.answer_raw( notice, ACCEPT_ATTEMPTS );
+    }
+
+    //!< Fails the allocation skip of the point while the router closes the connection; the client connects again by itself.
+    areg_sweep::StepResult lost_and_connected_again_step( areg_fault::FaultPoint point, uint32_t skip )
+    {
+        TestRouter router;
+        AREG_CHILD_CHECK( router.open( ) );
+        const timeval timeout{ IO_WAIT_S, 0 };
+        AREG_CHILD_CHECK( ::setsockopt( router.handle, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof( timeout ) ) == 0 );
+        AREG_CHILD_CHECK( request_connection( router ) );
+        const areg::MessageEnvelope first{ areg::create_connect_notify( areg::COOKIE_ROUTER, areg::COOKIE_REMOTE_SERVICE + 1001u ) };
+        AREG_CHILD_CHECK( first.is_valid( ) );
+        AREG_CHILD_CHECK( accept_requesting_again( router, first ) && wait_connected( ) );
+        const areg::MessageEnvelope notice{ areg::create_connect_notify( areg::COOKIE_ROUTER, areg::COOKIE_REMOTE_SERVICE + 1002u ) };
+        AREG_CHILD_CHECK( notice.is_valid( ) );
+
+        uint32_t failed{ 0u };
+        bool connected{ false };
+        {
+            areg_fault::FaultScope faults;
+            AREG_CHILD_CHECK( trim_caches( ) );
+            AREG_CHILD_CHECK( areg_fault::arm( point, 0, skip, 1u ) );
+            router.close_peer( );
+            connected = accept_without_request( router, notice ) && wait_connected( );
+            failed = areg_fault::failed( point );
+            ::areg_fault_disarm_all( );
+        }
+
+        AREG_CHILD_CHECK( connected );
+        areg::Application::disconnect_router( );
+        AREG_CHILD_CHECK( closed_by_client_raw( router ) );
+        areg::Application::release( );
+        return ( failed == 0u ? areg_sweep::StepResult::Done : areg_sweep::StepResult::Survived );
+    }
 }
 
 /**
@@ -2139,11 +2179,11 @@ namespace
  *          router client and of the registration of a consumer fails in turn, one per child: a
  *          refused request changes nothing and the next one connects, a refused load leaves the
  *          model unloaded and the next load registers it, and a loaded consumer is registered at
- *          the router.
+ *          the router. A proxy without memory ends the process with its out of memory fatal error.
  **/
 TEST( FaultInjectTest, bug_919_every_failed_allocation_of_a_router_connect_and_registration_is_survived )
 {
-    areg_sweep::sweep_in_children( CONNECT_ATTEMPTS, areg_sweep::StepResult::Refused, { areg_sweep::FATAL_MUTEX, areg_sweep::FATAL_SYNC_EVENT, areg_sweep::FATAL_REMOTE_CONNECTION, areg_sweep::FATAL_CONNECTION_REPORT }, [] ( uint32_t skip ) {
+    areg_sweep::sweep_in_children( CONNECT_ATTEMPTS, areg_sweep::StepResult::Refused, { areg_sweep::FATAL_MUTEX, areg_sweep::FATAL_SYNC_EVENT, areg_sweep::FATAL_REMOTE_CONNECTION, areg_sweep::FATAL_CONNECTION_REPORT, areg_sweep::FATAL_SERVICE_CONSUMER }, [] ( uint32_t skip ) {
         return connect_and_register_step( areg_fault::FaultPoint::Allocation, skip );
     } );
 }
@@ -2162,9 +2202,23 @@ TEST( FaultInjectTest, bug_919_every_failed_allocation_of_a_router_disconnect_is
     } );
 }
 
+/**
+ * \brief   Reproduces the defect: the lost connection command of a client was allocated when the
+ *          connection broke, and a failed allocation dropped it, so the client never connected
+ *          again. Each nothrow allocation after the router closed the connection fails in turn,
+ *          one per child: the client connects again by itself, or the process ends with its out of
+ *          memory fatal error.
+ **/
+TEST( FaultInjectTest, bug_919_every_failed_allocation_of_a_lost_connection_is_followed_by_a_connection )
+{
+    areg_sweep::sweep_in_children( CONNECT_ATTEMPTS, areg_sweep::StepResult::Survived, { areg_sweep::FATAL_REMOTE_CONNECTION, areg_sweep::FATAL_CONNECTION_REPORT }, [] ( uint32_t skip ) {
+        return lost_and_connected_again_step( areg_fault::FaultPoint::Allocation, skip );
+    } );
+}
+
 TEST( FaultInjectTest, every_failed_aligned_allocation_of_a_router_connect_and_registration_is_survived )
 {
-    areg_sweep::sweep_in_children( CONNECT_ATTEMPTS, areg_sweep::StepResult::Refused, { areg_sweep::FATAL_MUTEX, areg_sweep::FATAL_SYNC_EVENT, areg_sweep::FATAL_REMOTE_CONNECTION, areg_sweep::FATAL_CONNECTION_REPORT }, [] ( uint32_t skip ) {
+    areg_sweep::sweep_in_children( CONNECT_ATTEMPTS, areg_sweep::StepResult::Refused, { areg_sweep::FATAL_MUTEX, areg_sweep::FATAL_SYNC_EVENT, areg_sweep::FATAL_REMOTE_CONNECTION, areg_sweep::FATAL_CONNECTION_REPORT, areg_sweep::FATAL_SERVICE_CONSUMER }, [] ( uint32_t skip ) {
         return connect_and_register_step( areg_fault::FaultPoint::AlignedAllocation, skip );
     } );
 }
@@ -2783,11 +2837,12 @@ TEST( FaultInjectTest, bug_1231_every_failed_allocation_of_a_connect_registers_t
  *          not be built was lost, and the consumer waited for good. Each nothrow allocation of a
  *          load and an unload fails in turn, one per child: the router receives the registration,
  *          on a new connection if the client dropped the old one, and then the unregistration or
- *          the close of the connection.
+ *          the close of the connection. A proxy without memory ends the process with its out of
+ *          memory fatal error.
  **/
 TEST( FaultInjectTest, bug_1231_every_failed_allocation_of_a_consumer_registration_and_unregistration_reaches_the_router )
 {
-    areg_sweep::sweep_in_children( CONNECT_ATTEMPTS, areg_sweep::StepResult::Survived, { areg_sweep::FATAL_MUTEX, areg_sweep::FATAL_SYNC_EVENT }, [] ( uint32_t skip ) {
+    areg_sweep::sweep_in_children( CONNECT_ATTEMPTS, areg_sweep::StepResult::Survived, { areg_sweep::FATAL_MUTEX, areg_sweep::FATAL_SYNC_EVENT, areg_sweep::FATAL_SERVICE_CONSUMER }, [] ( uint32_t skip ) {
         return register_unregister_step( skip );
     } );
 }

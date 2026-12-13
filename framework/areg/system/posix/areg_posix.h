@@ -32,17 +32,12 @@
     #define _DEFAULT_SOURCE
 #endif	// _DEFAULT_SOURCE
 
-#if defined(BIT32) || defined(_BIT32)
+// The bitness of the target is the size of a pointer, as the compiler reports it.
+#if (defined(__SIZEOF_POINTER__) && (__SIZEOF_POINTER__ == 8)) || defined(__LP64__) || defined(_LP64)
 
-    #ifndef BIT32
-        #define BIT32
-    #endif // !BIT32
-
-    #ifndef _BIT32
-        #define _BIT32
-    #endif // !_BIT32
-
-#elif defined(BIT64) || defined(_BIT64)
+    #if defined(BIT32) || defined(_BIT32)
+        #error  BIT32 is defined for a 64-bit target. Remove the definition, the bitness is taken from the compiler.
+    #endif // defined(BIT32) || defined(_BIT32)
 
     #ifndef BIT64
         #define BIT64
@@ -52,19 +47,25 @@
         #define _BIT64
     #endif // !_BIT64
 
-#else // defined(BIT64) || defined(_BIT64)
+#elif defined(__SIZEOF_POINTER__) && (__SIZEOF_POINTER__ == 4)
 
-    #if defined(__GNUC__) && (__GNUC__)
-        #if __x86_64__ || __ppc64__
-            #define BIT64
-            #define _BIT64
-        #else
-            #define BIT32
-            #define _BIT32
-        #endif
-    #endif  // __GNUC__
+    #if defined(BIT64) || defined(_BIT64)
+        #error  BIT64 is defined for a 32-bit target. Remove the definition, the bitness is taken from the compiler.
+    #endif // defined(BIT64) || defined(_BIT64)
 
-#endif  // defined(BIT32) || defined(_BIT32)
+    #ifndef BIT32
+        #define BIT32
+    #endif // !BIT32
+
+    #ifndef _BIT32
+        #define _BIT32
+    #endif // !_BIT32
+
+#else // __SIZEOF_POINTER__
+
+    #error  Cannot detect the target bitness
+
+#endif // __SIZEOF_POINTER__
 
 #if defined(POSIX) || defined(_POSIX)
 

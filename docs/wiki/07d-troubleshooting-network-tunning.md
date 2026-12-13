@@ -8,7 +8,7 @@ This document provides step-by-step instructions to configure Windows and Native
 
 Linux handles local loopback (localhost) exceptionally well, but its default configurations restrict high-frequency physical network card performance.
 
-The steps below are not needed for the published Linux figures: 5.9 GB/s with ~3 MB messages and 3.8M messages/second with 428-byte messages were measured on Ubuntu 26.04 with default kernel settings, none of these steps applied ([Performance Benchmarks](./08b-areg-sdk-performance-benchmarks.md#71-linux--ubuntu-2604-lts-performance-mode-i7-13700h-32-gb-ddr5-5200-bare-tty)).
+The steps below are not needed for the published Linux figures: 5.9 GB/s with ~3 MB messages and 3.8M messages/second with 428-byte messages were measured on Ubuntu 26.04 with default kernel settings, none of these steps applied ([Performance Benchmarks](./08b-areg-sdk-performance-benchmarks.md#81-linux--ubuntu-2604-lts-performance-mode-i7-13700h-32-gb-ddr5-5200-bare-tty)).
 
 ### Step 1: Open the System Configuration File
 
@@ -97,7 +97,7 @@ sudo sysctl -p
 
 ## Part 2: Windows Optimization
 
-The steps below are for a Windows machine that stays below the rates it should reach. They are not needed for the published Windows figures: 2.4 GB/s with ~3 MB messages and 2.4M messages/second with 428-byte messages were measured on Windows 11 with default settings, none of these steps applied ([Performance Benchmarks](./08b-areg-sdk-performance-benchmarks.md#73-windows-11--i7-13700h-32-gb-ddr5-5200)).
+The steps below are for a Windows machine that stays below the rates it should reach. They are not needed for the published Windows figures: 2.4 GB/s with ~3 MB messages and 2.4M messages/second with 428-byte messages were measured on Windows 11 with default settings, none of these steps applied ([Performance Benchmarks](./08b-areg-sdk-performance-benchmarks.md#83-windows-11--i7-13700h-32-gb-ddr5-5200)).
 
 > **Two shells are used in these steps. Always open the correct one for each step:**
 > - **Command Prompt** – Press `Win+R`, type `cmd`, press `Ctrl+Shift+Enter` to open as Administrator.
@@ -321,7 +321,7 @@ If any value is wrong, re-run the corresponding step above without rebooting –
 
 Windows Defender registers a stream-inspection callout in the Windows Filtering Platform (WFP) named `windefend_stream_v4` / `windefend_stream_v6`, attached to the `FWPM_LAYER_STREAM` layer. That layer inspects the **byte stream of every TCP connection, including loopback (127.0.0.1)**. Because it runs per-byte rather than once per connection, it adds a measurable cost to bulk transfers: on one test machine it reduced single-stream loopback throughput to about a third (2.7x lower).
 
-This is **not a bug and not a misconfiguration** - it is Defender's Network Protection feature doing its job. For everyday development and for production, leave it **enabled**. With default Windows settings and none of the steps of this page applied, `23_pubdatarate` on Windows 11 holds 2.39 GB/s stable with ~3 MB messages, with single seconds up to 3.18 GB/s, and 2.44M messages/second with 428-byte messages, measured by the [benchmark rules](./08g-benchmark-measurement-rules.md) ([data-rate dataset](./areg-datarate-benchmark-win-20261207.csv), [message-rate dataset](./areg-msgrate-benchmark-win-20261207.csv), [per-setting tables](./08b-areg-sdk-performance-benchmarks.md#73-windows-11--i7-13700h-32-gb-ddr5-5200)).
+This is **not a bug and not a misconfiguration** - it is Defender's Network Protection feature doing its job. For everyday development and for production, leave it **enabled**. With default Windows settings and none of the steps of this page applied, `23_pubdatarate` on Windows 11 holds 2.39 GB/s stable with ~3 MB messages, with single seconds up to 3.18 GB/s, and 2.44M messages/second with 428-byte messages, measured by the [benchmark rules](./08g-benchmark-measurement-rules.md) ([data-rate dataset](./areg-datarate-benchmark-win-20261207.csv), [message-rate dataset](./areg-msgrate-benchmark-win-20261207.csv), [per-setting tables](./08b-areg-sdk-performance-benchmarks.md#83-windows-11--i7-13700h-32-gb-ddr5-5200)).
 
 Only if you need the **absolute maximum** throughput on a trusted, isolated benchmark machine should you temporarily disable Defender Network Protection (the component that hosts the `windefend_stream` callout):
 

@@ -61,7 +61,7 @@
     </ResourceCompile>
   </ItemGroup>
   <ItemGroup>
-    <None Include="logobserver\Readme.md">
+    <None Include="logobserver\README.md">
       <Filter>Resource Files</Filter>
     </None>
   </ItemGroup>

@@ -68,7 +68,7 @@
     <None Include="areglogger\resources\areglogger.def">
       <Filter>Source Files</Filter>
     </None>
-    <None Include="areglogger\Readme.md">
+    <None Include="areglogger\README.md">
       <Filter>Resource Files</Filter>
     </None>
   </ItemGroup>

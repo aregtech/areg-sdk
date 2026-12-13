@@ -9,7 +9,7 @@
 
 set(AREG_CONSUMER_DELETE_PROJECT "areg-consumer-delete-test")
 
-addExecutableEx(${AREG_CONSUMER_DELETE_PROJECT} ""
+addExecutable(${AREG_CONSUMER_DELETE_PROJECT}
     "${AREG_TESTS_DIR}/consumer-delete/consumer_delete_test.cpp"
     "25_generated")
 

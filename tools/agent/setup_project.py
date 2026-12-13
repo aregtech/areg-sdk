@@ -49,6 +49,8 @@ def find_agent_docs():
 
 
 SDK_ROOT = os.path.dirname(os.path.dirname(HERE))
+# A file only a source tree of the SDK has.
+SDK_MARKER = os.path.join('conf', 'cmake', 'areg-functions.cmake')
 AGENT_DOCS = find_agent_docs()
 RECIPES = os.path.join(AGENT_DOCS, 'recipes') if AGENT_DOCS else ''
 
@@ -56,7 +58,7 @@ RECIPES = os.path.join(AGENT_DOCS, 'recipes') if AGENT_DOCS else ''
 def installed_docs_root():
     """The directory an installation keeps AGENTS.md in, or None when this tool does not
     run from an installation."""
-    if os.path.isfile(os.path.join(SDK_ROOT, 'areg.cmake')) or not AGENT_DOCS:
+    if os.path.isfile(os.path.join(SDK_ROOT, SDK_MARKER)) or not AGENT_DOCS:
         return None
     return os.path.dirname(os.path.dirname(AGENT_DOCS)).replace('\\', '/')
 
@@ -152,19 +154,21 @@ def ask(prompt, default):
     return answer or default
 
 
-def fetch_block(sdk_root, tag):
-    """The FetchContent lines that bring in the SDK, local copy or GitHub."""
+def fetch_block(sdk_root, tag, hint=None):
+    """The FetchContent lines that bring in the SDK: a local copy, or the installed
+    package with GitHub as the fallback."""
     if sdk_root:
-        return ('    FetchContent_Declare(areg SOURCE_DIR "{}")\n'
-                '    FetchContent_MakeAvailable(areg)'.format(sdk_root.replace('\\', '/')))
-    return ('    FetchContent_Declare(areg\n'
-            '        GIT_REPOSITORY https://github.com/aregtech/areg-sdk.git\n'
-            '        GIT_TAG "{}")\n'
-            '    FetchContent_MakeAvailable(areg)'.format(tag))
+        return ('FetchContent_Declare(areg SOURCE_DIR "{}")\n'
+                'FetchContent_MakeAvailable(areg)'.format(sdk_root.replace('\\', '/')))
+    find = 'FIND_PACKAGE_ARGS CONFIG' + (' HINTS "{}"'.format(hint) if hint else '')
+    return ('FetchContent_Declare(areg\n'
+            '    GIT_REPOSITORY https://github.com/aregtech/areg-sdk.git\n'
+            '    GIT_TAG "{}"\n'
+            '    {})\n'
+            'FetchContent_MakeAvailable(areg)'.format(tag, find))
 
 
 INCLUDE_ROOT = 'include_directories("${CMAKE_CURRENT_SOURCE_DIR}")'
-FIND_PACKAGE = 'find_package(areg CONFIG)'
 
 
 def rewrite_top_cmake(path, name, sdk_root, tag):
@@ -176,13 +180,13 @@ def rewrite_top_cmake(path, name, sdk_root, tag):
     old = fetch_block(None, DEFAULT_TAG)
     if old not in text:
         fail('recipe CMakeLists.txt does not carry the expected FetchContent block')
-    text = text.replace(old, fetch_block(sdk_root, tag))
 
     # Scaffolded from an installation, the project finds that installation first.
+    hint = None
     if installed_docs_root() and not sdk_root:
-        prefix = os.path.normpath(os.path.join(installed_docs_root(), os.pardir, os.pardir,
-                                               os.pardir)).replace('\\', '/')
-        text = text.replace(FIND_PACKAGE, '{} HINTS "{}")'.format(FIND_PACKAGE[:-1], prefix), 1)
+        hint = os.path.normpath(os.path.join(installed_docs_root(), os.pardir, os.pardir,
+                                             os.pardir)).replace('\\', '/')
+    text = text.replace(old, fetch_block(sdk_root, tag, hint))
 
     # The project root on the include path: a header of the project is included as
     # "src/x/Name.hpp" exactly as a generated one is, from any directory of src/.
@@ -411,7 +415,7 @@ def write_redirects(root, name, harnesses):
 
 def write_agents(root, name, mode, sdk_root, binaries):
     """The project's own AGENTS.md: what an agent working here loads first."""
-    sdk = sdk_root or installed_docs_root() or 'build/packages/areg-src'
+    sdk = sdk_root or installed_docs_root() or 'build/_deps/areg-src'
     tools = tools_of(sdk)
     # The SDK lands somewhere different for a clone, a fetch and an installed
     # package, so the project is told how to ask rather than given one answer.
@@ -435,7 +439,7 @@ def write_agents(root, name, mode, sdk_root, binaries):
     else:
         manual = ('\n`./build/bin/{}` alone starts this project outside a scenario '
                   'when it has to be\nwatched live; the check above stays the route '
-                  'that decides whether it works.\n'.format(binaries[0] + '.elf'))
+                  'that decides whether it works.\n'.format(binaries[0]))
 
     text = """# {name}
 
@@ -444,7 +448,7 @@ from a service contract; this project implements only the service logic.
 
 ## What must be installed
 
-CMake 3.20 or newer, a Java 17 or newer runtime (it runs the code generator), and a
+CMake 3.25 or newer, a Java 17 or newer runtime (it runs the code generator), and a
 C++17 or newer compiler: GCC, Clang, MSVC or MinGW. Tested on Linux and other POSIX,
 macOS, Windows and Cygwin. Python 3 is not needed to build or run this project, only
 for the SDK helper scripts listed below.
@@ -478,8 +482,8 @@ report. Every acceptance item a run can show belongs in `scenarios.json`, the pe
 going away as a scenario-level `"stop"`. Never start the processes by hand with `&`,
 `sleep`, `pkill` or `ps`.
 {manual}
-Executables are written to `build/bin/`. The suffix is `.elf` on Linux, `.mac` on
-macOS and `.exe` on Windows.
+Executables are written to `build/bin/`, with the suffix `.exe` on Windows and none
+elsewhere.
 
 ## Layout
 
@@ -631,7 +635,6 @@ def write_run_script(root, name, binaries):
     lines = ['#!/usr/bin/env bash',
              '# Starts the router and the applications in the order they need.',
              'set -eu',
-             'case "$(uname -s)" in Darwin) SFX=.mac ;; *) SFX=.elf ;; esac',
              'BIN=./build/bin',
              '# Every process this script starts in the background. The consumer runs',
              '# in the foreground and ends on its own; the router and the provider do',
@@ -643,7 +646,7 @@ def write_run_script(root, name, binaries):
              'trap stop EXIT INT TERM',
              '# --service is the unattended mode; the console default draws a live',
              '# status display that only makes sense on a terminal.',
-             '"$BIN/mtrouter$SFX" --service &',
+             '"$BIN/mtrouter" --service &',
              'STARTED="$!"',
              '# Wait for the router to accept a connection. Only one process can hold',
              '# 8181, so this also catches one that was already running.',
@@ -651,10 +654,10 @@ def write_run_script(root, name, binaries):
              '    (exec 3<>/dev/tcp/127.0.0.1/8181) 2>/dev/null && break',
              '    sleep 0.1',
              'done']
-    lines += ['"$BIN/{}$SFX" &'.format(binaries[0]),
+    lines += ['"$BIN/{}" &'.format(binaries[0]),
               'STARTED="$STARTED $!"',
               'sleep 1',
-              '"$BIN/{}$SFX"'.format(binaries[1])]
+              '"$BIN/{}"'.format(binaries[1])]
     with open(path, 'w', encoding='utf-8', newline='\n') as handle:
         handle.write('\n'.join(lines) + '\n')
     os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
@@ -756,14 +759,14 @@ def main():
         fail('project name "{}" is not a C identifier; it becomes a CMake target'.format(name))
 
     sdk_root = os.path.abspath(args.sdk_root) if args.sdk_root else None
-    if sdk_root and not os.path.isfile(os.path.join(sdk_root, 'areg.cmake')):
-        fail('no areg.cmake under --sdk-root {}'.format(sdk_root))
+    if sdk_root and not os.path.isfile(os.path.join(sdk_root, SDK_MARKER)):
+        fail('no {} under --sdk-root {}'.format(SDK_MARKER, sdk_root))
 
     check_tools(needs_git=sdk_root is None)
 
     root = os.path.abspath(root)
     for sdk in (sdk_root, SDK_ROOT):
-        if sdk and os.path.isfile(os.path.join(sdk, 'areg.cmake')) and inside(root, sdk):
+        if sdk and os.path.isfile(os.path.join(sdk, SDK_MARKER)) and inside(root, sdk):
             fail('{} is inside the SDK {}. A project is created outside it: run this '
                  'from\n  the project directory with --root .'.format(root, sdk))
     if os.path.isfile(os.path.join(root, 'areg-project.json')) and not args.force:
@@ -821,7 +824,7 @@ def main():
 
     tools = HERE.replace('\\', '/')
     print('created {} ({} mode)'.format(root, mode))
-    if not sdk_root and not args.tag and os.path.isfile(os.path.join(SDK_ROOT, 'areg.cmake')):
+    if not sdk_root and not args.tag and os.path.isfile(os.path.join(SDK_ROOT, SDK_MARKER)):
         print('  The first build fetches areg "{}" from GitHub, not the SDK this tool runs from.'
               .format(DEFAULT_TAG))
         print('  To build against this SDK, offline, run this command again with --force')

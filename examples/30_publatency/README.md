@@ -47,13 +47,12 @@ Base header: 128 (message header) + 4 (method ID) + 8 (sequence) = **140 bytes**
 Build with logging disabled to eliminate background thread noise from measurements:
 
 ```bash
-cmake -B ./build -DCMAKE_BUILD_TYPE=Release -DAREG_COMPILER_FAMILY=gnu -DAREG_LOGGING=OFF
+cmake -B ./build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++ -DCMAKE_C_COMPILER=gcc -DAREG_LOGGING=OFF
 cmake --build ./build
 ```
 
 > [!NOTE]
-> Executable extensions differ by platform: `.exe` on Windows, `.elf` on Linux,
-> `.mac` on macOS.
+> On Windows the executables end in `.exe`; on Linux and macOS they have no suffix.
 
 ---
 
@@ -67,22 +66,19 @@ Three terminals are required. Start them in this order.
 
 **Terminal 1 -- Start `mtrouter`:**
 ```bash
-./mtrouter.elf          # Linux
-./mtrouter.mac          # macOS
+./mtrouter          # Linux and macOS
 .\mtrouter.exe          # Windows
 ```
 
 **Terminal 2 -- Start the provider:**
 ```bash
-./30_pubprovider.elf    # Linux
-./30_pubprovider.mac    # macOS
+./30_pubprovider    # Linux and macOS
 .\30_pubprovider.exe    # Windows
 ```
 
 **Terminal 3 -- Start the consumer:**
 ```bash
-./30_pubconsumer.elf    # Linux
-./30_pubconsumer.mac    # macOS
+./30_pubconsumer    # Linux and macOS
 .\30_pubconsumer.exe    # Windows
 ```
 
@@ -93,9 +89,9 @@ script there is a second way of running, called **headless**: nothing is drawn, 
 read, and both applications end by themselves.
 
 ```bash
-./mtrouter.elf &                                    # still needed: this is an IPC benchmark
-./30_pubprovider.elf -n &                           # -n: no console, just serve
-./30_pubconsumer.elf -m=pp64 -c=20000 -w=2000 -s=3  # measure, print, quit
+./mtrouter &                                    # still needed: this is an IPC benchmark
+./30_pubprovider -n &                           # -n: no console, just serve
+./30_pubconsumer -m=pp64 -c=20000 -w=2000 -s=3  # measure, print, quit
 ```
 
 The consumer takes exactly the text that would be typed into its console (see
@@ -199,15 +195,15 @@ it is the more accurate way, and it ends by itself.
 **2. Start the router and the provider:**
 
 ```bash
-./mtrouter.elf &
-./30_pubprovider.elf -n &
+./mtrouter &
+./30_pubprovider -n &
 ```
 
 **3. Run the consumer** with one mode, a list of modes or `-m=all`, and save what it prints:
 
 ```bash
-./30_pubconsumer.elf -m=pp64 -c=10000 -w=1000 -s=8 > pp64.txt
-./30_pubconsumer.elf -m=pp64,bc64 -c=10000 -w=1000 -s=8 > both.txt   # provider started again
+./30_pubconsumer -m=pp64 -c=10000 -w=1000 -s=8 > pp64.txt
+./30_pubconsumer -m=pp64,bc64 -c=10000 -w=1000 -s=8 > both.txt   # provider started again
 ```
 
 It prints one line per run and then quits, together with the provider. It ends with exit code `0`
@@ -225,8 +221,8 @@ The consumer quits after the last run of the last mode.
 is appended as one line to `<YYYYmmdd>-latency.csv`; with `-f=auto` every mode gets its own file:
 
 ```bash
-./30_pubconsumer.elf -m=all -c=5000 -w=1000 -s=10 -f        # every mode, one file
-./30_pubconsumer.elf -m=all -c=5000 -w=1000 -s=10 -f=auto   # every mode, one file per mode
+./30_pubconsumer -m=all -c=5000 -w=1000 -s=10 -f        # every mode, one file
+./30_pubconsumer -m=all -c=5000 -w=1000 -s=10 -f=auto   # every mode, one file per mode
 ```
 
 **For numbers that can be compared:** use the same `-c` and `-w` on both sides, run every mode in one
@@ -265,7 +261,7 @@ belongs to the run of the result file with the same `run` and `timestamp`.
 - 🕒 `timestamp` is the local time the run ended, `YYYY-MM-DD HH:MM:SS.mmm`.
 - 🏷️ `label` is the text of `-l`, at most 32 characters, no comma or quote; empty without `-l`.
 - 🔗 The latency columns have the same names as in
-  [31_loclatency](../31_loclatency/ReadMe.md), so the files of both can be read by one script.
+  [31_loclatency](../31_loclatency/README.md), so the files of both can be read by one script.
 
 ### Running All Modes with the Script
 

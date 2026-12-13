@@ -3,32 +3,12 @@
 # Copyright 2022-2026 Aregtech (Artak Avetyan)
 # ###########################################################################
 
-message(STATUS "Areg: >>> Preparing settings for GNU compiler under \'${AREG_OS}\' platform, Cygwin = \'${CYGWIN}\', MINGW = \'${MINGW}\'")
-
-if (CYGWIN)
-    set(AREG_COMPILER_FAMILY "cygwin")
-elseif (MINGW)
-    set(AREG_COMPILER_FAMILY "mingw")
-else()
-    set(AREG_COMPILER_FAMILY "gnu")
-endif()
+message(STATUS "Areg: >>> Preparing settings for GNU compiler under \'${CMAKE_SYSTEM_NAME}\' platform, Cygwin = \'${CYGWIN}\', MINGW = \'${MINGW}\'")
 
 if (MINGW)
 
-    set(AREG_DEVELOP_ENV "Win32")
     add_definitions(-DWINDOWS -D_WINDOWS -DWIN32 -D_WIN32)
-    set(AREG_COMPILER_VERSION -std=c++17)
-    list(APPEND AREG_COMPILER_OPTIONS -pthread -Wall -c -fmessage-length=0 -municode -MMD ${AREG_USER_DEFINES})
-
-    if ("${AREG_ARCH}" STREQUAL "${_proc_x86}" OR "${AREG_ARCH}" STREQUAL "${_proc_x64}")
-        if (AREG_BITNESS EQUAL 32)
-            list(APPEND AREG_COMPILER_OPTIONS -m32)
-            list(APPEND AREG_LDFLAGS -m32)
-        else()
-            list(APPEND AREG_COMPILER_OPTIONS -m64)
-            list(APPEND AREG_LDFLAGS -m64)
-        endif()
-    endif()
+    list(APPEND AREG_COMPILER_OPTIONS -pthread -Wall -fmessage-length=0 -municode -MMD ${AREG_USER_DEFINES})
 
     if (AREG_BUILD_OPTIMIZED)
         list(APPEND AREG_COMPILER_OPTIONS ${AREG_OPTIMIZATION} -ffunction-sections -fdata-sections)
@@ -36,12 +16,10 @@ if (MINGW)
         list(APPEND AREG_COMPILER_OPTIONS -fno-ipa-cp-clone)
         list(APPEND AREG_LDFLAGS -fno-ipa-cp-clone)
         if (NOT CMAKE_CROSSCOMPILING)
-            if ("${AREG_ARCH}" STREQUAL "${_proc_x86}" OR "${AREG_ARCH}" STREQUAL "${_proc_x64}")
-                # Portable SSE4.2 baseline, keeps hardware CRC32C (MathDefs.hpp).
-                macro_check_sse42(AREG_SSE42_HW)
-                if (AREG_SSE42_HW)
-                    list(APPEND AREG_COMPILER_OPTIONS -msse4.2)
-                endif()
+            # Portable SSE4.2 baseline, keeps hardware CRC32C (MathDefs.hpp).
+            aregCheckSse42(AREG_SSE42_HW)
+            if (AREG_SSE42_HW)
+                list(APPEND AREG_COMPILER_OPTIONS -msse4.2)
             endif()
         endif()
         # No LTO: the MinGW linker reports the destructor thunks of a multiply inherited class as defined twice.
@@ -56,18 +34,11 @@ if (MINGW)
 else()
 
     # POSIX API
-    set(AREG_DEVELOP_ENV "Posix")
     add_definitions(-DPOSIX)
     # 64-bit file sizes and inode numbers in 32-bit builds.
     add_definitions(-D_FILE_OFFSET_BITS=64)
     # GNU compile options
-    if (CYGWIN)
-        list(APPEND AREG_COMPILER_OPTIONS -pthread -Wall -c -fmessage-length=0 -MMD ${AREG_USER_DEFINES})
-        set(AREG_COMPILER_VERSION  -std=gnu++17)
-    else()
-        list(APPEND AREG_COMPILER_OPTIONS -pthread -Wall -c -fmessage-length=0 -MMD ${AREG_USER_DEFINES})
-        set(AREG_COMPILER_VERSION -std=c++17)
-    endif()
+    list(APPEND AREG_COMPILER_OPTIONS -pthread -Wall -fmessage-length=0 -MMD ${AREG_USER_DEFINES})
 
     if (AREG_BUILD_OPTIMIZED)
         list(APPEND AREG_COMPILER_OPTIONS ${AREG_OPTIMIZATION} -ffunction-sections -fdata-sections)
@@ -80,12 +51,10 @@ else()
             list(APPEND AREG_COMPILER_OPTIONS -fno-semantic-interposition)
         endif()
         if (NOT CMAKE_CROSSCOMPILING AND NOT CYGWIN)
-            if ("${AREG_ARCH}" STREQUAL "${_proc_x86}" OR "${AREG_ARCH}" STREQUAL "${_proc_x64}")
-                # Portable SSE4.2 baseline, keeps hardware CRC32C (MathDefs.hpp).
-                macro_check_sse42(AREG_SSE42_HW)
-                if (AREG_SSE42_HW)
-                    list(APPEND AREG_COMPILER_OPTIONS -msse4.2)
-                endif()
+            # Portable SSE4.2 baseline, keeps hardware CRC32C (MathDefs.hpp).
+            aregCheckSse42(AREG_SSE42_HW)
+            if (AREG_SSE42_HW)
+                list(APPEND AREG_COMPILER_OPTIONS -msse4.2)
             endif()
         endif()
         # LTO is disabled on Cygwin.
@@ -96,12 +65,14 @@ else()
             # dropped, a deque loop reads a stale element. Seen in CI binaries; GCC 15 not shown free of it.
             list(APPEND AREG_COMPILER_OPTIONS -fno-ipa-icf)
             list(APPEND AREG_LDFLAGS -fno-ipa-icf)
+            list(APPEND AREG_LTO_LINK_OPTIONS -fno-ipa-icf)
             message(STATUS "AREG: GCC ${CMAKE_CXX_COMPILER_VERSION} with LTO, identical code folding is switched off")
             # GCC 13 and earlier emit wrong code for a speculatively devirtualized call
             # when link time optimization inlines the target. Fixed in GCC 14.
             if (CMAKE_CXX_COMPILER_VERSION VERSION_LESS 14)
                 list(APPEND AREG_COMPILER_OPTIONS -fno-devirtualize-speculatively)
                 list(APPEND AREG_LDFLAGS -fno-devirtualize-speculatively)
+                list(APPEND AREG_LTO_LINK_OPTIONS -fno-devirtualize-speculatively)
                 message(STATUS "AREG: GCC ${CMAKE_CXX_COMPILER_VERSION} with LTO, speculative devirtualization is switched off")
             endif()
         endif()
@@ -109,18 +80,9 @@ else()
         list(APPEND AREG_COMPILER_OPTIONS ${AREG_OPTIMIZATION} -g3)
     endif()
 
-    if ("${AREG_ARCH}" STREQUAL "${_proc_x86}" OR "${AREG_ARCH}" STREQUAL "${_proc_x64}")
-        if (AREG_BITNESS EQUAL 32)
-            list(APPEND AREG_COMPILER_OPTIONS -m32)
-            list(APPEND AREG_LDFLAGS -m32)
-        else()
-            list(APPEND AREG_COMPILER_OPTIONS -m64)
-            list(APPEND AREG_LDFLAGS -m64)
-        endif()
-    endif()
 
     # Linker flags (-l is not necessary)
-    if (AREG_PLATFORM_MACOS)
+    if (APPLE)
         if (AREG_BUILD_OPTIMIZED)
             list(APPEND AREG_LDFLAGS -Wl,-dead_strip m pthread)
             set(AREG_LDFLAGS_STR "-Wl,-dead_strip -lm -lpthread")

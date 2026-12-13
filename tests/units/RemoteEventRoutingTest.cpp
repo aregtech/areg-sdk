@@ -137,10 +137,6 @@ namespace
             mSeen = current_event();
         }
 
-        void process_registered_event(const areg::StubAddress &, areg::ServiceConnectionState) override
-        {
-        }
-
         bool can_process_requests() const override
         {
             return true;

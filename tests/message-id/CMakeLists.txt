@@ -31,15 +31,15 @@ addServiceInterface(message_id_reverse_generated  tests/message-id/services/Orde
 addServiceInterface(message_id_short_generated    tests/message-id/services/ShortPayload.siml)
 addServiceInterface(message_id_kind_share_generated tests/message-id/services/KindShare.siml)
 
-addExecutableEx(${AREG_MESSAGE_ID_PROJECT} ""
+addExecutable(${AREG_MESSAGE_ID_PROJECT}
     "${AREG_TESTS_DIR}/message-id/message_id_test.cpp"
     "message_id_generated")
 
-addExecutableEx(${AREG_MESSAGE_ID_RATE} ""
+addExecutable(${AREG_MESSAGE_ID_RATE}
     "${AREG_TESTS_DIR}/message-id/wide_rate.cpp"
     "message_id_wide_generated")
 
-addExecutableEx(${AREG_MESSAGE_IDENTITY} ""
+addExecutable(${AREG_MESSAGE_IDENTITY}
     "${AREG_TESTS_DIR}/message-id/message_identity_test.cpp"
     "message_id_forward_generated;message_id_reverse_generated;GTest::gtest_main;GTest::gtest")
 gtest_discover_tests(${AREG_MESSAGE_IDENTITY} DISCOVERY_TIMEOUT 60 DISCOVERY_MODE PRE_TEST)
@@ -49,7 +49,7 @@ foreach(_msgid_case shared-busy shared-cancel shared-error-request shared-error-
     set_tests_properties(${AREG_MESSAGE_ID_PROJECT}.${_msgid_case} PROPERTIES TIMEOUT 300)
 endforeach()
 
-addExecutableEx(${AREG_SHORT_PAYLOAD} ""
+addExecutable(${AREG_SHORT_PAYLOAD}
     "${AREG_TESTS_DIR}/message-id/short_payload_test.cpp"
     "message_id_short_generated")
 
@@ -58,18 +58,19 @@ foreach(_short_case short-request empty-request short-string-request short-respo
     set_tests_properties(${AREG_SHORT_PAYLOAD}.${_short_case} PROPERTIES TIMEOUT 300)
 endforeach()
 
-addExecutableEx(${AREG_KIND_SHARE} ""
+addExecutable(${AREG_KIND_SHARE}
     "${AREG_TESTS_DIR}/message-id/kind_share_test.cpp"
     "message_id_kind_share_generated")
 
 add_test(NAME ${AREG_KIND_SHARE} COMMAND ${AREG_KIND_SHARE})
 set_tests_properties(${AREG_KIND_SHARE} PROPERTIES TIMEOUT 300)
 
-macro_normalize_path(_msgid_rule_jar    "${AREG_SDK_TOOLS}/codegen.jar")
-macro_normalize_path(_msgid_rule_root   "${AREG_SDK_ROOT}")
-macro_normalize_path(_msgid_rule_target "${CMAKE_CURRENT_BINARY_DIR}/message-id-rule")
+get_property(_msgid_rule_java GLOBAL PROPERTY AREG_JAVA)
+aregNormalizePath(_msgid_rule_jar    "${AREG_SDK_TOOLS}/codegen.jar")
+aregNormalizePath(_msgid_rule_root   "${AREG_SDK_ROOT}")
+aregNormalizePath(_msgid_rule_target "${CMAKE_CURRENT_BINARY_DIR}/message-id-rule")
 add_test(NAME areg-message-id-rule.same-kind-refused
-         COMMAND ${Java_JAVA_EXECUTABLE} -jar "${_msgid_rule_jar}"
+         COMMAND ${_msgid_rule_java} -jar "${_msgid_rule_jar}"
                  "--root=${_msgid_rule_root}" "--doc=tests/message-id/rule/SameKindClash.siml"
                  "--target=${_msgid_rule_target}")
 set_tests_properties(areg-message-id-rule.same-kind-refused PROPERTIES TIMEOUT 120

@@ -198,7 +198,7 @@
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
-    <None Include="aregextend\Readme.md">
+    <None Include="aregextend\README.md">
       <Filter>Resource Files</Filter>
     </None>
   </ItemGroup>

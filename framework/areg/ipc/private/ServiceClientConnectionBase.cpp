@@ -50,6 +50,43 @@ static void _close_connection( Mutex & startLock, ClientSendThread & sendThread,
     connection.close_socket();
 }
 
+//!< The reason of the fatal error when a command of the connection cannot be allocated.
+static constexpr const char * NO_MEMORY_REASON{ "out of memory: a remote service connection cannot proceed, check the application for a memory leak or the free RAM of the machine" };
+
+/**
+ * \brief   Builds a command event for the dispatcher of the connection. A command that cannot be
+ *          allocated ends the process: the machine is out of memory.
+ *
+ * \param   cmd         The command of the event.
+ * \param   consumer    The consumer of the command.
+ * \param   dispatcher  The dispatcher thread of the connection.
+ * \param   prio        The priority of the event.
+ * \param   command     The event to build.
+ **/
+static void _build_command( ServiceEventData::ServiceCommand cmd, ServiceClientEventConsumer & consumer, DispatcherThread & dispatcher, areg::EventPriority prio, Event & command )
+{
+    ServiceClientEvent event( ServiceEventData( cmd ), consumer, prio );
+    if ( event.is_valid( ) == false )
+    {
+        areg::fatal_error( NO_MEMORY_REASON );
+    }
+
+    // The target is written once: the copies posted later share this header.
+    event.set_target_dispatcher( &dispatcher );
+    command = std::move( event );
+}
+
+/**
+ * \brief   Posts a copy of a command built with the connection. The copy allocates nothing.
+ *
+ * \param   command     The command to post.
+ **/
+static void _post_command( const Event & command )
+{
+    Event copy{ command };
+    static_cast<void>( copy.deliver_event( ) );
+}
+
 /**
  * \brief   Posts a command of the connection phase to the dispatcher of the connection.
  *          A command that cannot be allocated ends the process: the machine is out of memory.
@@ -63,7 +100,7 @@ static void _post_connect_command( ServiceEventData::ServiceCommand cmd, Service
     ServiceClientEvent command( ServiceEventData( cmd ), consumer, areg::EventPriority::HighPrio );
     if ( command.is_valid( ) == false )
     {
-        areg::fatal_error( "out of memory: a remote service connection cannot proceed, check the application for a memory leak or the free RAM of the machine" );
+        areg::fatal_error( NO_MEMORY_REASON );
     }
 
     static_cast<void>( command.register_for_thread( &dispatcher ) && command.deliver_event( ) );
@@ -101,8 +138,18 @@ ServiceClientConnectionBase::ServiceClientConnectionBase( const ITEM_ID & target
     , mThreadReceive        (messageHandler, mClientConnection, prefixName)
     , mThreadSend           (messageHandler, mClientConnection, prefixName)
     , mSendStartLock        ( false )
+    , mStoppedEvent         ( )
+    , mRestartEvent         ( )
+    , mExitEvent            ( )
+    , mLostEvent            ( )
 {
     ASSERT((target > areg::TARGET_LOCAL) && (target < areg::COOKIE_REMOTE_SERVICE));
+
+    ServiceClientEventConsumer & consumer{ static_cast<ServiceClientEventConsumer &>(mEventConsumer) };
+    _build_command( ServiceEventData::ServiceCommand::CMD_ServiceStopped, consumer, mMessageDispatcher, areg::EventPriority::HighPrio, mStoppedEvent );
+    _build_command( ServiceEventData::ServiceCommand::CMD_RestartService, consumer, mMessageDispatcher, areg::EventPriority::HighPrio, mRestartEvent );
+    _build_command( ServiceEventData::ServiceCommand::CMD_ServiceExit, consumer, mMessageDispatcher, areg::EventPriority::CriticalPrio, mExitEvent );
+    _build_command( ServiceEventData::ServiceCommand::CMD_ServiceLost, consumer, mMessageDispatcher, areg::EventPriority::HighPrio, mLostEvent );
 }
 
 ServiceClientConnectionBase::~ServiceClientConnectionBase()
@@ -225,7 +272,7 @@ void ServiceClientConnectionBase::service_connection_event(const MessageEnvelope
     {
         // The stop is queued before the interrupt, so a receive failure it causes comes after it.
         on_channel_connected(areg::COOKIE_UNKNOWN);
-        send_command(ServiceEventData::ServiceCommand::CMD_ServiceStopped);
+        _post_command(mStoppedEvent);
         cancel_connection();
     }
     break;
@@ -285,13 +332,13 @@ bool ServiceClientConnectionBase::connect_service_host()
 
 bool ServiceClientConnectionBase::reconnect_service_host()
 {
-    send_command(ServiceEventData::ServiceCommand::CMD_RestartService);
+    _post_command(mRestartEvent);
     return true;
 }
 
 void ServiceClientConnectionBase::disconnect_service_host()
 {
-    send_command(ServiceEventData::ServiceCommand::CMD_ServiceExit, areg::EventPriority::CriticalPrio);
+    _post_command(mExitEvent);
 }
 
 bool ServiceClientConnectionBase::is_host_connected() const
@@ -581,11 +628,11 @@ void ServiceClientConnectionBase::cancel_connection()
     mThreadSend.trigger_exit();
 }
 
-void ServiceClientConnectionBase::notify_connection_lost( areg::EventPriority eventPrio /*= areg::EventPriority::HighPrio*/ )
+void ServiceClientConnectionBase::notify_connection_lost( )
 {
     // Interrupt the socket BEFORE queuing the lost-connection command
     cancel_connection();
-    send_command( ServiceEventData::ServiceCommand::CMD_ServiceLost, eventPrio );
+    _post_command( mLostEvent );
 }
 
 } // namespace areg

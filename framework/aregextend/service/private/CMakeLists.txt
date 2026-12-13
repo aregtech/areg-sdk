@@ -1,4 +1,4 @@
-macro_add_source(aregextend_SRC "${AREG_FRAMEWORK}"
+aregAddSource(aregextend_SRC "${AREG_FRAMEWORK}"
     aregextend/service/private/ClientConnectionPair.cpp
     aregextend/service/private/ConnectionHandler.cpp
     aregextend/service/private/DataRateHelper.cpp

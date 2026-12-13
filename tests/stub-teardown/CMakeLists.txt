@@ -10,7 +10,7 @@
 
 set(AREG_STUB_TEARDOWN_PROJECT "areg-stub-teardown-test")
 
-addExecutableEx(${AREG_STUB_TEARDOWN_PROJECT} ""
+addExecutable(${AREG_STUB_TEARDOWN_PROJECT}
     "${AREG_TESTS_DIR}/stub-teardown/stub_teardown_test.cpp"
     "")
 

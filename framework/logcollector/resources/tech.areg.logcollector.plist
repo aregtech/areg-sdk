@@ -7,7 +7,7 @@
 
     <key>ProgramArguments</key>
     <array>
-        <string>/usr/local/bin/logcollector.mac</string>
+        <string>/usr/local/bin/logcollector</string>
         <string>--service</string>
     </array>
 

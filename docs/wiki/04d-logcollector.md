@@ -29,12 +29,12 @@ Log collector is available when building Areg SDK sources. The `logcollector` bi
 
 **Linux:** built with GNU g++ compiler
 ```bash
-./build/bin/logcollector.elf
+./build/bin/logcollector
 ```
 
 **Windows:**
 ```powershell
-.\product\build\msvc-release-x64\bin\logcollector.exe
+.\product\build\windows-vc143-x86-64-release\bin\logcollector.exe
 ```
 
 
@@ -212,7 +212,7 @@ After building Areg SDK, Log Collector is available in build output.
 
 **Windows:**
 ```powershell
-.\product\build\msvc-release-x64\bin\logcollector.exe
+.\product\build\windows-vc143-x86-64-release\bin\logcollector.exe
 ```
 
 ---
@@ -230,6 +230,9 @@ cmake --build ./build
 sudo cmake --install ./build
 ```
 
+On Windows, build and install the Release and the Debug configuration, as shown in
+[Installing Areg SDK as a Package](./01a-areg-package.md#build-and-install).
+
 **Installation locations:**
 
 **Linux:**
@@ -238,11 +241,11 @@ sudo cmake --install ./build
 - Config: `/usr/local/share/areg/areg.init`
 - Service file: `/usr/local/share/areg/service/logcollector.service`
 
-**Windows:**
-- Executable: `C:\Program Files\areg\tools\areg\logcollector.exe`
-- Library: `C:\Program Files\areg\bin\areg.dll`
-- Config: `C:\Program Files\areg\share\areg\areg.init`
-- Service scripts: `C:\Program Files\areg\share\areg\service\logcollector.service.*.bat`
+**Windows** (`<prefix>` is `C:\Program Files\areg-sdk` by default):
+- Executable: `<prefix>\tools\areg\logcollector.exe`
+- Library: `<prefix>\bin\areg.dll` (Debug: `aregd.dll`)
+- Config: `<prefix>\share\areg\areg.init`
+- Service scripts: `<prefix>\share\areg\service\logcollector.service.*.bat`
 
 ---
 
@@ -388,15 +391,15 @@ sudo journalctl -u logcollector.service -f
 #### Install Service
 
 **Step 1: Prepare binaries**  
-**If installed via CMake:** files are at: `C:\Program Files\areg\tools\areg\`  
+**If installed via CMake:** files are at `<prefix>\tools\areg\`, by default `C:\Program Files\areg-sdk\tools\areg\`  
 **Or manually copy:**
 ```powershell
 # Create directory
 New-Item -Path "C:\Program Files\areg\tools\areg" -ItemType Directory -Force
 
 # Copy binaries
-Copy-Item .\product\build\msvc-release-x64\bin\logcollector.exe "C:\Program Files\areg\tools\areg\"
-Copy-Item .\product\build\msvc-release-x64\bin\areg.dll "C:\Program Files\areg\tools\areg\"
+Copy-Item .\product\build\windows-vc143-x86-64-release\bin\logcollector.exe "C:\Program Files\areg\tools\areg\"
+Copy-Item .\product\build\windows-vc143-x86-64-release\bin\areg.dll "C:\Program Files\areg\tools\areg\"
 ```
 
 **Step 2: Install service**  

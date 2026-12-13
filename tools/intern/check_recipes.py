@@ -97,8 +97,7 @@ def run_multiprocess(root, binaries, spec, lib):
     """
     background, lead, expected = spec
     router_bin = None
-    for candidate in (os.path.join(lib, 'mtrouter.elf'),
-                      os.path.join(lib, 'mtrouter'),
+    for candidate in (os.path.join(lib, 'mtrouter'),
                       os.path.join(lib, 'mtrouter.exe')):
         if os.path.isfile(candidate):
             router_bin = candidate
@@ -283,7 +282,7 @@ def check_app_shape(label, mode, spec, runs, work, lib, compiler, tools=None):
         [os.path.join(root, 'src', 'provider'), os.path.join(root, 'src', 'consumer')]
     binaries = []
     for program in programs:
-        output = program + '.elf'
+        output = program + '.out'
         result = run([compiler, '-std=c++17', '-O0',
                       '-I', os.path.join(SDK, 'framework'),
                       '-I', os.path.join(root, 'generated')]

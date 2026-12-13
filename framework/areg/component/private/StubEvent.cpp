@@ -99,11 +99,11 @@ inline void StubEventConsumer::_local_connect( StubConnectEvent & notifyConnect 
 {
     if ( notifyConnect.request_id() == static_cast<uint32_t>(areg::FuncIdRange::ResponseServiceProviderConnection) )
     {
-        ProxyAddress proxyAddr = notifyConnect.event_source();
+        const ProxyAddress proxyAddr{ notifyConnect.event_source() };
         if (proxyAddr.is_valid())
+        {
             process_connect_event(proxyAddr, notifyConnect.connection_status());
-        else
-            process_registered_event(mStubAddress, notifyConnect.connection_status());
+        }
     }
     else
     {

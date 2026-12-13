@@ -148,7 +148,7 @@ Open in text editor and update `<AregSdkRoot>`:
 
 **Optionally adjust:**
 - `AregOutputRoot` - Root of all outputs, `$(SolutionDir)product\` by default
-- `AregOutputDir` - Build directory of a configuration, `$(AregOutputRoot)build\msvc-<config>-<processor>\` by default
+- `AregOutputDir` - Build directory of a configuration, `$(AregOutputRoot)build\windows-<toolset>-<arch>-<bits>-<config>\` by default, for example `build\windows-vc143-x86-64-debug\`
 - `AregGenerateDir` - Generated code directory, `$(AregOutputDir)generate\` by default
 - `AregOutputBin` - Binary output directory
 - `AregOutputLib` - Library output directory

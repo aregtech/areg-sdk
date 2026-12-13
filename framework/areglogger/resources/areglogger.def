@@ -1,4 +1,4 @@
-LIBRARY areglogger
+LIBRARY
 
 EXPORTS
     log_observer_initialize

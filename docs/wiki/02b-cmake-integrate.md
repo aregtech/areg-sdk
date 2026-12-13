@@ -1,6 +1,8 @@
 # Integrating Areg Framework with CMake
 
-This guide covers integrating Areg Framework into your project using CMake on Windows and Linux systems.
+This guide shows how a CMake project uses Areg SDK: fetched from GitHub, found as an installed
+package, or built from a local copy. All three give the project the same targets and the same
+CMake functions, and the project's own settings always win.
 
 > [!TIP]
 > For practical integration and cross-compilation examples, see the [Areg SDK Demo](https://github.com/aregtech/areg-sdk-demo) repository.
@@ -12,41 +14,38 @@ This guide covers integrating Areg Framework into your project using CMake on Wi
 1. [Quick Start](#quick-start)
 2. [Prerequisites](#prerequisites)
 3. [Integration Methods](#integration-methods)
-4. [Advanced Integration](#advanced-integration)
-5. [Troubleshooting](#troubleshooting)
+4. [Your Settings Win](#your-settings-win)
+5. [Services, State Machines and Runtime Files](#services-state-machines-and-runtime-files)
+6. [Cross-Compilation](#cross-compilation)
+7. [Troubleshooting](#troubleshooting)
 
 ---
 
 ## Quick Start
 
-### Fastest Integration Method
-
-**FetchContent (recommended for new projects):**
-
-Create `CMakeLists.txt`:
+`CMakeLists.txt`:
 ```cmake
-cmake_minimum_required(VERSION 3.20)
-project(myapp)
+cmake_minimum_required(VERSION 3.25)
+project(myapp LANGUAGES C CXX)
 
-# Fetch Areg SDK
 include(FetchContent)
-FetchContent_Declare(areg-sdk
+FetchContent_Declare(areg
     GIT_REPOSITORY https://github.com/aregtech/areg-sdk.git
-    GIT_TAG "master")
-FetchContent_MakeAvailable(areg-sdk)
+    GIT_TAG "master"
+    FIND_PACKAGE_ARGS CONFIG)       # an installed Areg SDK is used first
+FetchContent_MakeAvailable(areg)
 
-# Create executable
-add_executable(myapp main.cpp)
-target_link_libraries(myapp PRIVATE areg::areg)
+addExecutable(myapp main.cpp)       # links Areg, copies its DLLs and config/areg.init beside myapp
 ```
 
-Create `main.cpp`:
+`main.cpp`:
 ```cpp
 #include "areg/base/String.hpp"
 #include <iostream>
 
-int main() {
-    String greeting("Hello from Areg SDK!");
+int main()
+{
+    areg::String greeting("Hello from Areg SDK!");
     std::cout << greeting.data() << std::endl;
     return 0;
 }
@@ -56,7 +55,7 @@ int main() {
 ```bash
 cmake -B ./build
 cmake --build ./build
-./build/myapp
+./build/myapp          # Windows with Visual Studio: .\build\Debug\myapp.exe
 ```
 
 **Expected output:**
@@ -70,24 +69,15 @@ Hello from Areg SDK!
 
 ## Prerequisites
 
-### Required Tools
+- **CMake 3.25+**
+- **Git**, to fetch the sources
+- **A C++17 compiler**: GCC, Clang, MSVC, clang-cl, MinGW or Cygwin GCC
+- **Java 17+**, only to generate code from `.siml`, `.fsml` and `.dtml` documents
 
-- **CMake 3.20+** - Build system generator
-- **Git** - Version control
-- **C++17 Compiler** - GCC, Clang/LLVM, or MSVC
-- **Java 17+** - For code generation tools
-
-### Supported Platforms
-
-- **Linux** - GCC, Clang
-- **Windows** - MSVC, MinGW, Clang, Cygwin GCC
-- **macOS** - Clang
-
-**Verify installation:**
+Supported platforms: Linux, Windows and macOS.
 
 ```bash
-cmake --version    # Should be 3.20+
-git --version      # Any recent version
+cmake --version    # Should be 3.25+
 java -version      # Should be 17+
 ```
 
@@ -97,407 +87,137 @@ java -version      # Should be 17+
 
 ## Integration Methods
 
-Three methods to integrate Areg SDK:
+| Method | When | What the project writes |
+|---|---|---|
+| [Project setup tool](./02a-quick-project-setup.md) | A new project, in seconds | Nothing: the tool writes it |
+| [FetchContent](#fetchcontent) | Any project | `FetchContent_Declare(areg ...)` |
+| [Installed package](#installed-package) | Areg installed once, used by many projects | `find_package(areg CONFIG REQUIRED)` |
+| [Local copy or submodule](#local-copy-or-git-submodule) | Areg sources kept with the project | `add_subdirectory(areg-sdk)` |
 
-| Method                                             | Best For          | Complexity   | Build Time            |
-|----------------------------------------------------|-------------------|--------------|-----------------------|
-| [Project Setup Tool](./02a-quick-project-setup.md) | New projects      | Very Low     | 30 sec                |
-| [FetchContent](#method-2-fetchcontent)             | New projects      | Low          | First build: 3-8 min  |
-| [Git Submodule](#method-3-git-submodule)           | Source control    | Medium       | First build: 3-8 min  |
+Every method gives the project:
 
+- the targets `areg::areg`, `areg::aregextend`, `areg::areglogger`, and the tools
+  `areg::mtrouter`, `areg::logcollector`, `areg::logobserver`;
+- the functions `addExecutable`, `addStaticLib`, `addSharedLib`, `addServiceInterface`,
+  `addStateMachine`, `addDataType`, `aregDeployConfig` and `aregDeployRuntime`
+  ([reference](./02e-cmake-functions.md));
+- the file `<build>/areg-sdk.paths`, which names where the SDK headers, documents and code
+  generator are on this machine.
 
-### Method 1: Project Setup Tool (Fastest - 30 seconds)
+### FetchContent
 
-
-```bash
-git clone https://github.com/aregtech/areg-sdk.git
-sh areg-sdk/tools/setup-project.sh --name areg_hello --mode local
-cd areg_hello
-cmake -B ./build && cmake --build ./build
-# run areg_hello from ./build/bin/
-```
-
-**See:** [Quick Project Setup Guide](./02a-quick-project-setup.md)
-
-### Option 2: Manual Integration
-
-See [CMake Integration Guide](./02b-cmake-integrate.md)
-
----
-
-### Method 2: FetchContent
-
-**Advantages:**
-- ✅ Simple CMake-native approach
-- ✅ Automatic source fetching
-- ✅ No external dependencies
-- ✅ Version control via Git tag
-
-**Disadvantages:**
-- ❌ Downloads sources every clean build
-- ❌ Slower first build
-
-#### Step 1: Create Project Structure
-
-```bash
-mkdir myproject
-cd myproject
-touch CMakeLists.txt main.cpp
-```
-
-#### Step 2: Write Application Code
-
-Create `main.cpp`:
-```cpp
-#include "areg/base/String.hpp"
-#include <iostream>
-
-int main() {
-    String greeting("Hello from Areg SDK!");
-    std::cout << greeting.data() << std::endl;
-    return 0;
-}
-```
-
-#### Step 3: Create CMakeLists.txt
-
-**Basic version:**
 ```cmake
-cmake_minimum_required(VERSION 3.20)
-project(myapp)
-
-# Fetch Areg SDK
 include(FetchContent)
-FetchContent_Declare(
-    areg-sdk
+FetchContent_Declare(areg
     GIT_REPOSITORY https://github.com/aregtech/areg-sdk.git
     GIT_TAG "master"
-)
-FetchContent_MakeAvailable(areg-sdk)
-
-# Create executable
-add_executable(myapp main.cpp)
-target_link_libraries(myapp PRIVATE areg::areg)
+    GIT_SHALLOW TRUE
+    FIND_PACKAGE_ARGS CONFIG)
+FetchContent_MakeAvailable(areg)
 ```
 
-**Optimized version (faster builds):**
-```cmake
-cmake_minimum_required(VERSION 3.20)
-project(myapp)
+`FIND_PACKAGE_ARGS` makes CMake use an installed Areg SDK when there is one, and fetch the
+sources otherwise; leave it out to always build from the sources. A fetched Areg SDK builds
+neither its examples nor its tests. The first build compiles the framework, a few minutes.
 
-# Fetch Areg SDK; a fetched SDK builds neither its examples nor its tests
+### Installed package
+
+Install Areg SDK once ([Installing as a Package](./01a-areg-package.md)), then:
+
+```cmake
+find_package(areg CONFIG REQUIRED)
+addExecutable(myapp main.cpp)
+```
+
+With a custom prefix, pass it: `cmake -B ./build -DCMAKE_PREFIX_PATH=/opt/areg`.
+
+### Local copy or Git submodule
+
+```bash
+git submodule add https://github.com/aregtech/areg-sdk.git thirdparty/areg-sdk
+```
+
+```cmake
+add_subdirectory(thirdparty/areg-sdk)
+addExecutable(myapp main.cpp)
+```
+
+`FetchContent_Declare(areg SOURCE_DIR "${CMAKE_SOURCE_DIR}/thirdparty/areg-sdk")` does the same.
+Update the submodule with `git submodule update --remote thirdparty/areg-sdk`.
+
+<div align="right"><kbd><a href="#table-of-contents">↑ Back to top ↑</a></kbd></div>
+
+---
+
+## Your Settings Win
+
+Built inside your project, Areg takes your compiler, C++ standard (17 or newer), build type,
+output folders and position-independent-code setting, and writes its libraries and tools into
+your output folders. When the project names an executable folder and no library folder, Areg's
+shared libraries go beside the executables. Its own warning and optimization flags stay on its
+own targets, and its static libraries link into a program built with or without link-time
+optimization.
+
+```cmake
+cmake_minimum_required(VERSION 3.25)
+project(myapp LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/out")
+set(BUILD_SHARED_LIBS OFF)              # Areg is built static
+set(AREG_LOGGING OFF)                   # an Areg option, set before Areg is added
+
 include(FetchContent)
-FetchContent_Declare(
-    areg-sdk
-    GIT_REPOSITORY https://github.com/aregtech/areg-sdk.git
-    GIT_TAG "master"
-)
-FetchContent_MakeAvailable(areg-sdk)
-
-# Create executable
-add_executable(myapp main.cpp)
-target_link_libraries(myapp PRIVATE areg::areg)
-```
-
-#### Step 4: Build and Run
-
-```bash
-cmake -B ./build
-cmake --build ./build -j
-./build/myapp
-```
-
-**Expected output:**
-```
-Hello from Areg SDK!
-```
-
-**Build times:**
-- First build: 3-8 minutes (compiles Areg SDK)
-- Subsequent builds: Seconds (only your code)
-
-<div align="right"><kbd><a href="#integration-methods">↑ Back to methods ↑</a></kbd></div>
-
----
-
-### Method 3: Git Submodule
-
-**Advantages:**
-- ✅ Source code in your repository
-- ✅ Version pinning via Git
-- ✅ Full source visibility
-- ✅ Offline builds possible
-
-**Disadvantages:**
-- ❌ Repository size increase
-- ❌ Manual submodule management
-- ❌ Slower first build
-
-#### Step 1: Initialize Git Repository
-
-```bash
-git init myproject
-cd myproject
-```
-
-#### Step 2: Add Areg SDK as Submodule
-
-**Option A: Using .gitmodules file**
-
-Create `.gitmodules`:
-```ini
-[submodule "areg-sdk"]
-    path = areg-sdk
-    url = https://github.com/aregtech/areg-sdk.git
-```
-
-Then run:
-```bash
-git submodule update --init --recursive
-```
-
-**Option B: Using git command**
-
-```bash
-git submodule add https://github.com/aregtech/areg-sdk.git areg-sdk
-git submodule update --init --recursive
-```
-
-#### Step 3: Create CMakeLists.txt
-
-```cmake
-cmake_minimum_required(VERSION 3.20)
-project(myapp)
-
-# Set Areg SDK root
-set(AREG_SDK_ROOT "${CMAKE_SOURCE_DIR}/areg-sdk")
-
-# Include Areg SDK
-add_subdirectory(areg-sdk)
-
-# Create executable
-add_executable(myapp main.cpp)
-target_link_libraries(myapp PRIVATE areg::areg)
-```
-
-#### Step 4: Build and Run
-
-```bash
-cmake -B ./build
-cmake --build ./build -j
-./build/myapp
-```
-
-#### Step 5: Update Submodule (When Needed)
-
-```bash
-git submodule update --remote --recursive
-```
-
-<div align="right"><kbd><a href="#integration-methods">↑ Back to methods ↑</a></kbd></div>
-
----
-
-## Advanced Integration
-
-### Areg SDK Components
-
-Understanding what gets included:
-
-| Component | Type | Purpose | Required |
-|-----------|------|---------|----------|
-| **areg** | Library | Core framework (ORPC, threading, IPC) | ✅ Yes |
-| **aregextend** | Library | Extended utilities (optional) | ❌ No |
-| **areglogger** | Library | Log observer API | ❌ No |
-| **mtrouter** | Executable | Message router for IPC/networking | ❌ No* |
-| **logcollector** | Executable | Remote log collection service | ❌ No |
-| **codegen.jar** | Tool | Service interface code generator | ✅ For ORPC |
-
-*Required only for inter-process or networked communication.
-
----
-
-### CMake Configuration Options
-
-Configure Areg SDK build behavior:
-
-```cmake
-# Examples and tests: OFF when areg is fetched, ON when it is the top-level project
-option(AREG_EXAMPLES "Build examples" OFF)
-option(AREG_TESTS "Build unit tests" OFF)
-
-# Disable logging (smaller binaries)
-option(AREG_LOGGING "Enable logging" OFF)
-
-# Build static libraries instead of shared, areg and areglogger alike
-set(AREG_LIB_TYPE "static")
-```
-
-**Complete example:**
-```cmake
-cmake_minimum_required(VERSION 3.20)
-project(myapp)
-
-# Fetch Areg SDK; its examples and tests are OFF when it is fetched
-include(FetchContent)
-FetchContent_Declare(areg-sdk
+FetchContent_Declare(areg
     GIT_REPOSITORY https://github.com/aregtech/areg-sdk.git
     GIT_TAG "master")
-FetchContent_MakeAvailable(areg-sdk)
-
-# Your application
-add_executable(myapp main.cpp)
-target_link_libraries(myapp PRIVATE areg::areg)
+FetchContent_MakeAvailable(areg)
 ```
 
-> [!IMPORTANT]
-> Set options **before** fetching or including Areg SDK.
+The `AREG_*` options are listed in [CMake Configuration](./02d-cmake-config.md). Set them
+before `FetchContent_MakeAvailable` or `add_subdirectory`, or on the command line.
 
-For complete option list, see [CMake Configuration Options](./02d-cmake-config.md).
+<div align="right"><kbd><a href="#table-of-contents">↑ Back to top ↑</a></kbd></div>
 
 ---
 
-### Using Areg CMake Functions
+## Services, State Machines and Runtime Files
 
-Areg SDK provides helper functions for common tasks.
-
-**Include Areg utilities:**
 ```cmake
-set(AREG_SDK_ROOT "${areg-sdk_SOURCE_DIR}")
-include("${AREG_SDK_ROOT}/areg.cmake")
+addServiceInterface(hello_generated src/services/HelloService.siml)
+addExecutable(hello_provider hello_generated src/provider.cpp)
+addExecutable(hello_consumer hello_generated src/consumer.cpp)
+aregDeployConfig(hello_provider config/hello.init)
+aregDeployConfig(hello_consumer config/hello.init)
 ```
 
-**Simple executable declaration:**
-```cmake
-# Instead of:
-add_executable(myapp main.cpp)
-target_link_libraries(myapp PRIVATE areg::areg)
+- `addServiceInterface` and `addStateMachine` generate the code of a document into a static
+  library while CMake configures. The code includes a generated header by the document's
+  folder: `#include "src/services/HelloServiceStub.hpp"`.
+- `addExecutable` copies the Areg shared libraries (on Windows and Cygwin) and `config/areg.init`
+  beside the executable after each build.
+- `aregDeployConfig` copies the project's own configuration files into `config/` beside it.
+- A multi-process application needs `mtrouter` running. FetchContent builds it into the
+  application's output folder; an installed package has it in `tools/areg`, the program of the
+  `areg::mtrouter` target.
 
-# Use:
-macro_declare_executable(myapp main.cpp)
-```
-
-**Generate service interface code:**
-```cmake
-# Generate code from .siml file and create library
-addServiceInterface(myservice "services/MyService.siml")
-
-# Use generated service in application
-macro_declare_executable(myapp myservice main.cpp)
-```
-
-**Example with service interface:**
-
-Project structure:
-```
-myproject/
-├── CMakeLists.txt
-├── main.cpp
-└── services/
-    └── GreetingService.siml
-```
-
-`CMakeLists.txt`:
-```cmake
-cmake_minimum_required(VERSION 3.20)
-project(myapp)
-
-# Fetch Areg SDK
-include(FetchContent)
-FetchContent_Declare(areg-sdk
-    GIT_REPOSITORY https://github.com/aregtech/areg-sdk.git
-    GIT_TAG "master")
-FetchContent_MakeAvailable(areg-sdk)
-
-# Include Areg utilities
-set(AREG_SDK_ROOT "${areg-sdk_SOURCE_DIR}")
-include("${AREG_SDK_ROOT}/areg.cmake")
-
-# Generate service interface
-addServiceInterface(greetingservice "services/GreetingService.siml")
-
-# Create application
-macro_declare_executable(myapp greetingservice main.cpp)
-```
-
-For complete function reference, see [CMake Functions and Macros](./02e-cmake-functions.md).
+<div align="right"><kbd><a href="#table-of-contents">↑ Back to top ↑</a></kbd></div>
 
 ---
 
-### Cross-Compilation
+## Cross-Compilation
 
-Cross-compile for different architectures using CMake toolchain files.
+Pass a toolchain file. Ready ones for GCC, Clang, MSVC and clang-cl are in
+[conf/toolchains](../../conf/toolchains/), and an installed SDK keeps them in
+`share/areg/toolchains`:
 
-**Example toolchain file** (`arm-linux.cmake`):
-```cmake
-set(CMAKE_SYSTEM_NAME Linux)
-set(CMAKE_SYSTEM_PROCESSOR arm)
-
-set(CMAKE_C_COMPILER arm-linux-gnueabihf-gcc)
-set(CMAKE_CXX_COMPILER arm-linux-gnueabihf-g++)
-
-set(CMAKE_FIND_ROOT_PATH /usr/arm-linux-gnueabihf)
-set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
-set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
-set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
-```
-
-**Build with toolchain:**
 ```bash
-cmake -B ./build -DCMAKE_TOOLCHAIN_FILE=arm-linux.cmake
+cmake -B ./build -DCMAKE_TOOLCHAIN_FILE=<areg-sdk>/conf/toolchains/gnu-linux-arm64.cmake
 cmake --build ./build -j
 ```
 
-**Example toolchain files available:**
-- [Areg SDK toolchains](../../conf/toolchains/)
-- [Areg SDK Demo toolchains](https://github.com/aregtech/areg-sdk-demo/tree/main/toolchains)
-
-For detailed cross-compilation guide, see [CMake Build Guide - Cross-Compilation](./01b-cmake-build.md#cross-compilation).
-
----
-
-### Complete Integration Example
-
-**Hybrid approach** (tries an installed package, falls back to FetchContent):
-
-```cmake
-cmake_minimum_required(VERSION 3.20)
-project(myapp)
-
-# Try to find an installed Areg SDK package
-find_package(areg CONFIG)
-
-if(NOT areg_FOUND)
-    # Package not found, fetch from source
-    message(STATUS "Areg SDK not found, fetching from GitHub...")
-    
-    # Fetch sources
-    include(FetchContent)
-    FetchContent_Declare(areg-sdk
-        GIT_REPOSITORY https://github.com/aregtech/areg-sdk.git
-        GIT_TAG "master")
-    FetchContent_MakeAvailable(areg-sdk)
-    
-    # Set paths
-    set(AREG_SDK_ROOT "${areg-sdk_SOURCE_DIR}")
-    include_directories("${AREG_SDK_ROOT}/framework")
-endif()
-
-# Include Areg utilities
-include("${AREG_SDK_ROOT}/areg.cmake")
-
-# Create application using Areg macro
-macro_declare_executable(myapp main.cpp)
-```
-
-**Benefits:**
-- Uses pre-built package if available (fast)
-- Falls back to source build if needed (reliable)
-- Configures optimal build settings
-- Uses Areg helper macros
-
-> [!NOTE]
-> When using `macro_declare_executable`, no need to explicitly link with `areg::areg` - it's done automatically.
+With Visual Studio, pick the processor with `-A Win32`, `-A x64` or `-A ARM64`. See the
+[CMake Build Guide](./01b-cmake-build.md#cross-compilation) for details.
 
 <div align="right"><kbd><a href="#table-of-contents">↑ Back to top ↑</a></kbd></div>
 
@@ -505,104 +225,34 @@ macro_declare_executable(myapp main.cpp)
 
 ## Troubleshooting
 
-### CMake Cannot Find Areg Package
+### CMake cannot find the areg package
 
-**Problem:** `find_package(areg CONFIG REQUIRED)` fails.  
-**Solution:**  
+`find_package(areg)` looks in the standard install locations. For another prefix:
+
 ```bash
-# Specify installation prefix
-cmake -B ./build -DCMAKE_PREFIX_PATH=/opt/areg
+cmake -B ./build -DCMAKE_PREFIX_PATH=/path/to/areg/install
 ```
 
----
+### Java not found
 
-### FetchContent Download Fails
+The code generator needs Java 17 or newer. Install it (`sudo apt install openjdk-17-jre`,
+`brew install openjdk@17`, or [Adoptium](https://adoptium.net/)) and configure again. A project
+without `.siml`, `.fsml` or `.dtml` documents needs no Java.
 
-**Problem:** Cannot download from GitHub.  
-**Solution:**  
-*Check network:*
-```bash
-ping github.com
-```
-*Use local copy:*
-```cmake
-FetchContent_Declare(areg-sdk
-    SOURCE_DIR "/path/to/local/areg-sdk")
-FetchContent_MakeAvailable(areg-sdk)
-```
+### An option is not applied
 
----
+Set `AREG_*` options before `FetchContent_MakeAvailable(areg)` or `add_subdirectory()`, or pass
+them on the command line. An option set after Areg was added changes nothing.
 
-### Submodule Not Updating
+### The application does not find a DLL or `areg.init`
 
-**Problem:** Git submodule shows outdated code.  
-**Solution:**
-```bash
-git submodule update --remote --recursive
-git submodule foreach git pull origin master
-```
+An executable made with `add_executable` instead of `addExecutable` gets no runtime files. Call
+`aregDeployRuntime(<target>)` for it.
 
----
+### FetchContent download fails
 
-### Build Fails with "Java not found"
-
-**Problem:** Code generator requires Java but it's not found.  
-**Solution:**  
-*Install Java 17+:*
-```bash
-# Ubuntu/Debian
-sudo apt-get install openjdk-17-jre
-
-# Or download from https://adoptium.net/
-```
-*Verify:*
-```bash
-java -version  # Should show version 17+
-```
-
----
-
-### Linking Errors
-
-**Problem:** Undefined reference to Areg symbols.  
-**Solution:**  
-*Ensure proper linking:*
-```cmake
-target_link_libraries(myapp PRIVATE areg::areg)
-```
-*Not this:*
-```cmake
-target_link_libraries(myapp areg)  # Wrong - missing namespace
-```
-
----
-
-### Wrong Architecture Built
-
-**Problem:** Built for x64 when x86 was needed.  
-**Solution:**
-```bash
-# Explicitly specify architecture
-cmake -B ./build -DAREG_ARCH=x86
-```
-**Or use toolchain file for cross-compilation.**
-
----
-
-### Options Not Applied
-
-**Problem:** `AREG_LOGGING=OFF` but logging is still compiled in.  
-**Solution:**  
-*Set options BEFORE areg is made available:*
-```cmake
-# Correct order
-option(AREG_LOGGING "Enable logging" OFF)
-FetchContent_MakeAvailable(areg-sdk)
-
-# Wrong order - options ignored
-FetchContent_MakeAvailable(areg-sdk)
-option(AREG_LOGGING "Enable logging" OFF)  # Too late
-```
+Check the network and the proxy settings (`HTTPS_PROXY`), or clone the repository yourself and
+use it as a [local copy](#local-copy-or-git-submodule).
 
 <div align="right"><kbd><a href="#table-of-contents">↑ Back to top ↑</a></kbd></div>
 
@@ -610,24 +260,14 @@ option(AREG_LOGGING "Enable logging" OFF)  # Too late
 
 ## Additional Resources
 
-**Integration Guides:**
-- [Project Setup Tool](./02a-quick-project-setup.md) - Create new project in 30 sec
-- [Installing as a Package](./01a-areg-package.md) - Install once, use with `find_package`
-- [CMake Configuration](./02d-cmake-config.md) - All configuration options
-- [CMake Functions](./02e-cmake-functions.md) - Helper functions reference
-- [CMake Build Guide](./01b-cmake-build.md) - Building from source
+- [Quick Project Setup](./02a-quick-project-setup.md): a working project in seconds
+- [CMake Functions](./02e-cmake-functions.md): `addExecutable`, `addServiceInterface`, ...
+- [CMake Configuration](./02d-cmake-config.md): the `AREG_*` options
+- [Installing as a Package](./01a-areg-package.md): install once, use with `find_package`
+- [Areg SDK Demo](https://github.com/aregtech/areg-sdk-demo): integration examples
 
-**Examples:**
-- [Areg SDK Examples](../../examples/README.md) - Sample applications
-- [Areg SDK Demo](https://github.com/aregtech/areg-sdk-demo) - Integration examples
-
-**Build Guides:**
-- [Building with CMake](./01b-cmake-build.md)
-- [Building with MSBuild](./01c-msvc-build.md)
-- [Building on WSL](./01d-wsl-build.md)
-
-**Help:**
-For questions, open a [discussion](https://github.com/aregtech/areg-sdk/discussions) or [issue](https://github.com/aregtech/areg-sdk/issues) on GitHub.
+For questions, open a [discussion](https://github.com/aregtech/areg-sdk/discussions) or
+[issue](https://github.com/aregtech/areg-sdk/issues) on GitHub.
 
 <div align="right"><kbd><a href="#table-of-contents">↑ Back to top ↑</a></kbd></div>
 

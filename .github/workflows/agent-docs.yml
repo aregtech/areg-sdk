@@ -35,7 +35,7 @@ jobs:
         shell: bash
         env:
           EVENT: ${{ github.event_name }}
-          PATTERN: '^(framework|tools|thirdparty|docs/agent|conf)/|^tests/units/test_ci_plans\.py$|(^|/)CMakeLists\.txt$|\.cmake$|^AGENTS\.md$|^CODEBASE\.md$|^\.github/(actions/compiler-cache/|workflows/agent-docs\.yml$)'
+          PATTERN: '^(framework|tools|thirdparty|docs/agent|conf)/|^tests/units/test_ci_plans\.py$|(^|/)CMakeLists\.txt$|\.cmake$|^AGENTS\.md$|^CODEBASE\.md$|^\.github/(actions/(compiler-cache|setup-host)/|workflows/agent-docs\.yml$)'
           MATRIX: ''
         run: |
           case "${EVENT}" in
@@ -63,9 +63,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v7
+      - uses: ./.github/actions/setup-host
         with:
-          python-version: '3.11'
+          python: '3.11'
 
       # The first command AGENTS.md prescribes, in its Windows form. It needs no
       # interpreter, which is the point of it.
@@ -105,7 +105,7 @@ jobs:
       # CMake with the default Visual Studio generator, which is the MSVC toolchain
       # (cl.exe through vcvars, set up by the generator). Until this ran, every recipe
       # was proven on one compiler family only, and addServiceInterface() and
-      # macro_declare_executable() were never executed by msvc from a recipe.
+      # addExecutable() were never executed by msvc from a recipe.
       # FETCHCONTENT_SOURCE_DIR_AREG points the recipe at this checkout instead of
       # cloning master, so what is built is the change under review.
       - name: Build a recipe with the MSVC toolchain
@@ -228,12 +228,12 @@ jobs:
         with:
           key: agent-recipes
 
-      - uses: actions/setup-python@v7
+      - uses: ./.github/actions/setup-host
         with:
-          python-version: '3.11'
+          python: '3.11'
 
-      # OUTPUT_LAYOUT=OFF puts everything in build/bin, which is what the recipe
-      # check links against and where it looks for the router.
+      # The framework and the router land in build/bin, where the recipe check
+      # links against them and looks for the router.
       - name: Build the framework and the router
         run: |
           cmake -B build -DCMAKE_BUILD_TYPE=Release \
@@ -279,7 +279,7 @@ jobs:
           python3 tools/agent/check_contract.py "${RUNNER_TEMP}/citest" --strict
 
       # Scaffolding a project is not the same as the project building. This is the
-      # only place addServiceInterface(), macro_declare_executable() and the
+      # only place addServiceInterface(), addExecutable() and the
       # FetchContent block of a *generated* project are executed rather than asserted.
       - name: Build and run the project that was just scaffolded
         run: |
@@ -287,7 +287,7 @@ jobs:
                 -DCMAKE_BUILD_TYPE=Release \
                 -DFETCHCONTENT_SOURCE_DIR_AREG="${GITHUB_WORKSPACE}"
           cmake --build "${RUNNER_TEMP}/citest/build" -j $(nproc)
-          "${RUNNER_TEMP}/citest/build/bin/citest.elf"
+          "${RUNNER_TEMP}/citest/build/bin/citest"
 
       # A service document is a configure dependency, so editing one and running only
       # cmake --build regenerates from it. A scaffolded project reaches the generate
@@ -311,6 +311,29 @@ jobs:
           cmake --build "${RUNNER_TEMP}/citest/build" -j $(nproc)
           grep -rq 'probe_regenerated' "${gen}"
 
+      # The scaffolded project with settings of its own: the oldest supported CMake,
+      # clang, C++20 and a static Areg. Areg follows them and builds its programs
+      # into the project's output folder.
+      - name: Build the scaffolded project with its own settings on CMake 3.25
+        run: |
+          set -eu
+          python3 -m venv "${RUNNER_TEMP}/cmake325"
+          "${RUNNER_TEMP}/cmake325/bin/pip" install -q cmake==3.25.0
+          cm="${RUNNER_TEMP}/cmake325/bin/cmake"
+          "${cm}" --version
+          own="${RUNNER_TEMP}/citest/build-own"
+          "${cm}" -S "${RUNNER_TEMP}/citest" -B "${own}" \
+                -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+                -DCMAKE_CXX_STANDARD=20 -DBUILD_SHARED_LIBS=OFF \
+                -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+                -DFETCHCONTENT_SOURCE_DIR_AREG="${GITHUB_WORKSPACE}"
+          "${cm}" --build "${own}" -j $(nproc)
+          test -x "${own}/bin/mtrouter"
+          test -f "${own}/bin/config/areg.init"
+          grep -q 'std=gnu++20' "${own}/compile_commands.json"
+          ! grep -q 'std=gnu++17' "${own}/compile_commands.json"
+          "${own}/bin/citest"
+
   evals:
     name: evaluation bank
     needs: plan
@@ -325,9 +348,9 @@ jobs:
         with:
           key: agent-evals
 
-      - uses: actions/setup-python@v7
+      - uses: ./.github/actions/setup-host
         with:
-          python-version: '3.11'
+          python: '3.11'
 
       # Grades the reference answer of every task the way a finished application
       # would be graded. It proves the task is solvable and that the grader works;
@@ -350,9 +373,9 @@ jobs:
         with:
           key: agent-chain
 
-      - uses: actions/setup-python@v7
+      - uses: ./.github/actions/setup-host
         with:
-          python-version: '3.11'
+          python: '3.11'
 
       # build_project.py is the command AGENTS.md and the runbook give every agent,
       # and nothing executed it: check_commands.py reads its --help, while
@@ -395,9 +418,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v7
+      - uses: ./.github/actions/setup-host
         with:
-          python-version: '3.11'
+          python: '3.11'
 
       # Every path named in the documentation must resolve, relative and repository
       # form alike. A broken one makes an agent fail its first tool call.
@@ -477,27 +500,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v7
+      - uses: ./.github/actions/setup-host
         with:
-          python-version: '3.11'
+          python: '3.11'
 
-      # run_scenarios.py names a binary <name>.mac on Darwin and <name>.elf on every
-      # other POSIX system. That branch decides whether a scenario finds anything to
-      # start, and no job had ever taken it. The self-test writes its fixtures under
-      # the platform's own suffix, so it takes the branch for real.
+      # The scenario runner starts its own fixture processes on macOS.
       - name: Check the scenario runner on its own fixtures
         run: python3 tools/agent/run_scenarios.py --self-test
 
-      # setup_project.py writes the same Darwin branch into the run.sh it plants for
-      # a multi-process project. Building one here would cost a second framework
-      # compile for one line, so the script is parsed rather than run, and the branch
-      # it takes is read out of it.
-      #
-      # The branch goes to a file before it is sourced. This runner carries bash 3.2
-      # and no other bash, and its source builtin sizes the read from the file's
-      # st_size: 0 for a pipe, so sourcing a process substitution reads nothing and
-      # still reports success. grep also gates the step now -- no matching line is a
-      # failure here rather than an empty variable.
+      # The run.sh planted for a multi-process project parses with the bash 3.2 of macOS.
       - name: Check project setup
         run: |
           python3 tools/agent/setup_project.py --name maccheck \
@@ -505,8 +516,6 @@ jobs:
                   --sdk-root "${GITHUB_WORKSPACE}"
           python3 tools/agent/check_contract.py "${RUNNER_TEMP}/maccheck" --strict
           bash -n "${RUNNER_TEMP}/maccheck/run.sh"
-          grep "^case " "${RUNNER_TEMP}/maccheck/run.sh" > "${RUNNER_TEMP}/sfx.sh"
-          bash -c '. "${RUNNER_TEMP}/sfx.sh"; test "$SFX" = .mac'
 
   result:
     name: Agent docs result

@@ -60,7 +60,7 @@ IS_CYGWIN  = platform.system().startswith('CYGWIN')
 if IS_WINDOWS or IS_CYGWIN:
     EXE_SUFFIXES = ('.exe', '')
 else:
-    EXE_SUFFIXES = ('', '.elf', '.mac', '.out')
+    EXE_SUFFIXES = ('',)
 
 if IS_WINDOWS:
     pty = None
@@ -397,6 +397,11 @@ SCENARIOS = [
      'procs': [proc('30_pubprovider', args=['-n']),
                proc('30_pubconsumer', args=['-m=pp64', '-c=1000', '-w=100', '-s=1'],
                     expect=[r'run\s+1\s+mode'])]},
+    # One headless command line sets the results file and starts the runs.
+    {'name': '30_file_short', 'tier': 'ipc', 'timeout': 60,
+     'procs': [proc('30_pubprovider', args=['-n']),
+               proc('30_pubconsumer', args=['-m=pp64', '-c=1000', '-w=100', '-s=2', '-f=ci-30-results'],
+                    expect=[r'Results:\s+\S*ci-30-results\.csv', r'run\s+2\s+mode'])]},
     {'name': '31_locsame_short', 'tier': 'smoke', 'timeout': 60,
      'procs': [proc('31_loclatency', args=['-t=same', '-m=bc64,pp64', '-c=2000', '-w=200'],
                     expect=[r'same\s+\|\s+bc64'])]},

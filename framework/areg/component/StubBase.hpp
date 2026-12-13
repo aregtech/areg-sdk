@@ -240,7 +240,7 @@ protected:
     {
     public:
         //!< The number of listeners held without an allocation.
-        static constexpr uint32_t   INLINE_COUNT    { 4u };
+        static constexpr uint32_t   INLINE_COUNT    { 8u };
 
         StubListenerList() noexcept = default;
 
@@ -577,18 +577,9 @@ protected:
     void process_attribute_event( areg::ServiceRequestEvent & eventElem ) override = 0;
 
     /**
-     * \brief   Called when the stub is registered in the service registry. The status indicates success or failure.
-     *
-     * \param   stubTarget      The address of this registered stub.
-     * \param   status          The registration status. Connected indicates successful registration.
-     **/
-    void process_registered_event( const areg::StubAddress & stubTarget, areg::ServiceConnectionState status ) override;
-
-    /**
-     * \brief   Returns true if this provider is registered and may process requests, which is
-     *          the case only when its connection status is 'Connected'. Before the registration,
-     *          while it is in progress, and after the provider unregistered, a request is refused
-     *          and answered with a failure instead of being served.
+     * \brief   Returns true if this provider may process requests, which is the case between
+     *          startup_service_interface() and shutdown_service_interface(). Outside of that, a
+     *          request is refused and answered with a failure instead of being served.
      **/
     [[nodiscard]]
     bool can_process_requests( ) const override;
@@ -953,6 +944,17 @@ private:
     void _cancel_sessions( uint32_t reqId, uint32_t respSlot );
 
     /**
+     * \brief   Adds the listener of a request to the list of its response, unless a request of that
+     *          response already waits. Both are done in one step under the listener lock.
+     *
+     * \param   listener    The listener of the request; gets the slot, the sequence number and no flags.
+     * \param   seqNr       The sequence number of the request call.
+     * \param   respIndex   The index of the response of the request.
+     * \return  Returns false if a request of the same response waits; the listener is then not added.
+     **/
+    bool _admit_request( Listener & listener, const SequenceNumber & seqNr, uint32_t respIndex );
+
+    /**
      * \brief   Collects the targets of the response or broadcast and removes the answered request.
      *
      * \param   kind            Response or Broadcast.
@@ -986,10 +988,6 @@ protected:
      **/
     StubAddress                     mAddress;
 
-    /**
-     * \brief   The service connection status
-     **/
-    areg::ServiceConnectionState    mConnectionStatus;
     /**
      * \brief   True if started (between startup_service_interface() and shutdown_service_interface())
      **/

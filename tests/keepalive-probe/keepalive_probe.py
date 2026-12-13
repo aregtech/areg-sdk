@@ -26,8 +26,7 @@ import tempfile
 import threading
 import time
 
-PROBE_NAMES = ("areg-keepalive-probe", "areg-keepalive-probe.exe", "areg-keepalive-probe.elf",
-               "areg-keepalive-probe.mac")
+PROBE_NAMES = ("areg-keepalive-probe", "areg-keepalive-probe.exe")
 
 
 def find_probe(search_roots):

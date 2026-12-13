@@ -1,24 +1,22 @@
-cmake_minimum_required(VERSION 3.20)
+cmake_minimum_required(VERSION 3.25)
 
-set(PROJECT_NAME    "runtime_model")
-set(PROJECT_VERSION "1.0.0")
-project(${PROJECT_NAME} VERSION ${PROJECT_VERSION} LANGUAGES C CXX)
-
-find_package(areg CONFIG)
-
-if (NOT areg_FOUND)
-    include(FetchContent)
-    set(FETCHCONTENT_BASE_DIR "${CMAKE_BINARY_DIR}/packages")
-    FetchContent_Declare(areg
-        GIT_REPOSITORY https://github.com/aregtech/areg-sdk.git
-        GIT_TAG "master")
-    FetchContent_MakeAvailable(areg)
-
-    set(AREG_SDK_ROOT         "${areg_SOURCE_DIR}")
-    set(AREG_CMAKE_CONFIG_DIR "${AREG_SDK_ROOT}/conf/cmake")
-    set(AREG_CMAKE            "${AREG_SDK_ROOT}/areg.cmake")
+# Release unless a build type is given.
+if (NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "The build type")
 endif()
 
-include(${AREG_CMAKE})
+project(runtime_model VERSION 1.0.0 LANGUAGES C CXX)
+
+# Every program is built into build/bin, with every generator: the generator expression
+# keeps out a per-configuration folder.
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "$<1:${CMAKE_BINARY_DIR}/bin>")
+
+# The Areg SDK: its libraries, its tools and its CMake functions.
+include(FetchContent)
+FetchContent_Declare(areg
+    GIT_REPOSITORY https://github.com/aregtech/areg-sdk.git
+    GIT_TAG "master"
+    FIND_PACKAGE_ARGS CONFIG)
+FetchContent_MakeAvailable(areg)
 
 add_subdirectory(src)

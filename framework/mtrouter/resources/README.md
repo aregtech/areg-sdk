@@ -7,7 +7,7 @@ mtrouter --service
 
 ## Install under Linux
 
-Before installing `mtrouter` under Linux, make sure that the location of the `mtrouter` executable is properly set in the `mtrouter.service` file. Check the script `ExecStart=/usr/local/bin/mtrouter.elf --service`. Change the path if you have another location. Make sure that `config/areg.init` is in the same directory with `mtrouter`.
+Before installing `mtrouter` under Linux, make sure that the location of the `mtrouter` executable is properly set in the `mtrouter.service` file. Check the script `ExecStart=/usr/local/bin/mtrouter --service`. Change the path if you have another location. Make sure that `config/areg.init` is in the same directory with `mtrouter`.
 
 To install the `mtrouter` under Linux, use `mtrouter.service` file and perform following steps:
 1. Copy `mtrouter.service` to the `/etc/systemd/system/` directory. For example, run this script:
@@ -35,7 +35,7 @@ sudo systemctl stop mtrouter.service
 
 macOS uses `launchd` instead of `systemd` for managing system services. The service configuration is stored in a `.plist` file.
 
-Before installing `mtrouter` under macOS, make sure that the location of the `mtrouter` executable is properly set in the `tech.areg.mtrouter.plist` file. The default path is `/usr/local/bin/mtrouter.mac`.
+Before installing `mtrouter` under macOS, make sure that the location of the `mtrouter` executable is properly set in the `tech.areg.mtrouter.plist` file. The default path is `/usr/local/bin/mtrouter`.
 
 To install `mtrouter` under macOS, use `tech.areg.mtrouter.plist` file and perform the following steps:
 

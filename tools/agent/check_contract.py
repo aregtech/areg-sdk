@@ -1750,7 +1750,7 @@ def check_stale_reads(generated, sources, findings, read):
                                    later, later, message, getter)))
 
 
-# P-15. macro_declare_executable takes the source files after the target name. A
+# P-15. addExecutable takes the source files after the target name. A
 # hand-written .cpp left out of every one of them compiles nowhere, so the symbols
 # it defines are missing at link time, in a diagnostic that names a mangled
 # constructor and not the file. The runbook runs this checker before cmake.
@@ -1795,7 +1795,7 @@ def check_sources_declared(base, sources, findings, read):
         findings.append(Finding(
             'P-15', 'error', path, 1,
             '%s is not named in any CMakeLists.txt of this project, so nothing '
-            'compiles it; add it to the macro_declare_executable that needs it'
+            'compiles it; add it to the addExecutable that needs it'
             % name))
 
 

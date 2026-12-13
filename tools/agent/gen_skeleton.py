@@ -5564,13 +5564,12 @@ log::*::scope::areg_*       = NOTSET ;
 log::*::scope::src_services_* = NOTSET ;
 log::*::scope::*            = DEBUG ;
 '''
-CONFIG_CMAKE = ('configure_file("${{CMAKE_CURRENT_SOURCE_DIR}}/../config/{0}" '
-                '"${{CMAKE_RUNTIME_OUTPUT_DIRECTORY}}/config/{0}" COPYONLY)'.format(CONFIG_NAME))
+CONFIG_CMAKE = 'aregDeployConfig({{}} ../config/{})'.format(CONFIG_NAME)
 
 
 def ensure_config(out):
-    """Writes config/project.init beside out once, and the line of out/CMakeLists.txt
-    that copies it next to the executables. Returns the paths written."""
+    """Writes config/project.init beside out once, and the lines of out/CMakeLists.txt
+    that copy it next to each executable. Returns the paths written."""
     written = []
     path = os.path.join(os.path.dirname(os.path.abspath(out)), 'config', CONFIG_NAME)
     if not os.path.isfile(path):
@@ -5582,9 +5581,12 @@ def ensure_config(out):
     if os.path.isfile(cmake):
         with open(cmake, encoding='utf-8') as handle:
             text = handle.read()
-        if CONFIG_CMAKE not in text:
+        names = [hit.group(2) for hit in map(EXECUTABLE.match, text.splitlines()) if hit]
+        missing = [CONFIG_CMAKE.format(name) for name in names
+                   if CONFIG_CMAKE.format(name) not in text]
+        if missing:
             with open(cmake, 'w', encoding='utf-8') as handle:
-                handle.write(text.rstrip('\n') + '\n' + CONFIG_CMAKE + '\n')
+                handle.write(text.rstrip('\n') + '\n' + '\n'.join(missing) + '\n')
             written.append(cmake)
     return written
 
@@ -6139,7 +6141,7 @@ def app_sources(produced, mode):
             [n for n in components if n.endswith('Consumer.cpp')]}
 
 
-EXECUTABLE = re.compile(r'^(\s*macro_declare_executable\(\s*)([^\s)]+)\s+([^\s)]+)([^)]*)(\).*)$')
+EXECUTABLE = re.compile(r'^(\s*(?:addExecutable|macro_declare_executable)\(\s*)([^\s)]+)\s+([^\s)]+)([^)]*)(\).*)$')
 DOCUMENT = re.compile(r'^\s*(addServiceInterface|addStateMachine|addDataType)\(\s*([^\s)]+)\s+([^\s)]+)\s*\)')
 
 

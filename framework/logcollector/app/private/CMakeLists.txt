@@ -1,4 +1,4 @@
-macro_add_source(logger_SRC "${AREG_FRAMEWORK}"
+aregAddSource(logger_SRC "${AREG_FRAMEWORK}"
 	logcollector/app/private/LogCollector.cpp
 	logcollector/app/private/LogCollectorNames.cpp
     logcollector/app/private/posix/LogCollectorPosix.cpp

@@ -104,7 +104,7 @@
     <ClInclude Include="aregextend\resources\resource.h" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="aregextend\Readme.md" />
+    <None Include="aregextend\README.md" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="aregextend\resources\aregextend.rc" />

@@ -11,7 +11,7 @@
 
 set(AREG_CLIENT_STOP_PROJECT "areg-client-stop-test")
 
-addExecutableEx(${AREG_CLIENT_STOP_PROJECT} ""
+addExecutable(${AREG_CLIENT_STOP_PROJECT}
     "${AREG_TESTS_DIR}/client-stop/client_stop_test.cpp"
     "")
 

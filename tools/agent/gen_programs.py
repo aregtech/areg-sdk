@@ -975,7 +975,7 @@ def write_cmake(path, programs, produced, hosts=None):
             continue
         kept.append(line)
     for exe, sources in wanted.items():
-        line = 'macro_declare_executable({} {} {})'.format(
+        line = 'addExecutable({} {} {})'.format(
             exe, library, ' '.join(sources + extra.get(exe, [])))
         kept.append(line)
     if kept != lines:

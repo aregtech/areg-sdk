@@ -160,8 +160,8 @@ STALE_ADVICE = ('Clearing the CMake cache of {tried} did not settle this. Delete
 SUBBUILD_BLAMED = re.compile(r'CMake step for \S+ failed|[-\w]+-subbuild',
                              re.IGNORECASE)
 
-# How deep under the build directory a FetchContent sub-build sits. areg puts its
-# packages in "<build>/packages", so "<build>/packages/areg-subbuild" is two down.
+# How deep under the build directory a FetchContent sub-build sits: the default
+# "<build>/_deps/areg-subbuild" is two down.
 SUBBUILD_DEPTH = 3
 
 
@@ -169,10 +169,8 @@ def subbuild_dirs(where):
     """Every FetchContent sub-build under this build directory, nearest first.
 
     A sub-build keeps its own CMakeCache.txt with its own generator, and that is the
-    cache a "does not match" from FetchContent is about. The build directory's cache
-    says nothing about where they are: FETCHCONTENT_BASE_DIR is cached with CMake's
-    own default while the project sets it as an ordinary variable, so the two disagree
-    and only the directories on disk are true.
+    cache a "does not match" from FetchContent is about. A project may move them with
+    FETCHCONTENT_BASE_DIR, so only the directories on disk are trusted.
     """
     found = []
     for base, dirs, files in os.walk(where):
@@ -1231,8 +1229,8 @@ def build_config(root, build):
     """The configuration a build compiles, and whether the generator holds several.
 
     A multi-config generator lists CMAKE_CONFIGURATION_TYPES in its cache and is told
-    Release; a single-config one compiles CMAKE_BUILD_TYPE, which areg's CMake sets to
-    Release when it is empty.
+    Release; a single-config one compiles CMAKE_BUILD_TYPE, which the project's CMake
+    sets to Release when it is empty.
     """
     try:
         with open(os.path.join(root, build, 'CMakeCache.txt'), encoding='utf-8',

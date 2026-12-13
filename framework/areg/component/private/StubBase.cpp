@@ -72,7 +72,6 @@ StubBase::StubBase( Component & masterComp, const areg::InterfaceData & siData )
     , mComponent            (masterComp)
     , mInterface            (siData)
     , mAddress              (siData, masterComp.address().role_name(), masterComp.address().thread_address().name())
-    , mConnectionStatus     ( areg::ServiceConnectionState::Disconnected )
     , mIsStarted            ( false )
     , mListeners            ( areg::listener_slot_count(siData) )
     , mCurrSlot             ( INVALID_SLOT )
@@ -248,6 +247,29 @@ void StubBase::prepare_request( Listener & listener, const SequenceNumber & seqN
     subVec->add(listener);
     mCurrSlot   = slot;
     mCurrIndex  = subVec->size() - 1;
+}
+
+bool StubBase::_admit_request( Listener & listener, const SequenceNumber & seqNr, uint32_t respIndex )
+{
+    Lock lock(mListenerLock);
+    const uint32_t slot{ _slot(areg::CallType::Response, respIndex) };
+    ListenerSlotList * subVec{ mListeners.at(slot) };
+    if (subVec == nullptr)
+        return true;
+
+    for (uint32_t i = 0; i < subVec->size(); ++i)
+    {
+        if (subVec->value_at(i).is_request())
+            return false;
+    }
+
+    listener.mSlot      = static_cast<uint16_t>(slot);
+    listener.mSequenceNr= seqNr;
+    listener.mFlags     = 0u;
+    subVec->add(listener);
+    mCurrSlot   = slot;
+    mCurrIndex  = subVec->size() - 1;
+    return true;
 }
 
 uint32_t StubBase::find_listeners( areg::CallType kind, uint32_t index, StubListenerList & listeners ) const
@@ -704,19 +726,12 @@ bool StubBase::can_execute_request( Listener & whichListener, uint32_t respIndex
         return false;
     }
 
-    bool result = false;
-    if (is_busy(respIndex))
-    {
-        whichListener.mSequenceNr   = seqNr;
-        send_busy_response(whichListener);
-    }
-    else
-    {
-        prepare_request(whichListener, seqNr, respIndex);
-        result = true;
-    }
+    if (_admit_request(whichListener, seqNr, respIndex))
+        return true;
 
-    return result;
+    whichListener.mSequenceNr = seqNr;
+    send_busy_response(whichListener);
+    return false;
 }
 
 bool StubBase::exist( areg::CallType kind, uint32_t index, const ProxyAddress & notifySource ) const noexcept
@@ -839,29 +854,6 @@ void StubBase::process_connect_event( const ProxyAddress & proxyAddress, areg::S
 bool StubBase::can_process_requests( ) const
 {
     return mIsStarted;
-}
-
-void StubBase::process_registered_event(const StubAddress & stubTarget, areg::ServiceConnectionState status )
-{
-    if ( areg::is_service_connected( status) )
-    {
-        ASSERT( stubTarget.is_valid() );
-        MapProviderResource & providers{ map_providers() };
-        Lock lock(providers.lockable());
-        const bool registered{ providers.find_resource_object(static_cast<uint32_t>(mAddress)) == this };
-        if (registered)
-        {
-            static_cast<void>(providers.unregister_resource_object(static_cast<uint32_t>(mAddress)));
-        }
-
-        mAddress = stubTarget;
-        if (registered)
-        {
-            providers.register_resource_object(static_cast<uint32_t>(mAddress), this);
-        }
-    }
-
-    mConnectionStatus = status;
 }
 
 const Version & StubBase::impl_version() const noexcept

@@ -5,7 +5,7 @@
 
 set(AREG_PROXY_ATTACH_PROJECT "areg-proxy-attach-test")
 
-addExecutableEx(${AREG_PROXY_ATTACH_PROJECT} ""
+addExecutable(${AREG_PROXY_ATTACH_PROJECT}
     "${AREG_TESTS_DIR}/proxy-attach/proxy_attach_test.cpp;${AREG_TESTS_DIR}/proxy-attach/attach_provider.cpp"
     "01_generated")
 

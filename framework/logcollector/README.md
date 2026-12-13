@@ -28,15 +28,15 @@ To configure and run the `logcollector` application as a Linux-managed service, 
    - Copy the `logcollector.service` file to the `/etc/systemd/system/` directory.
 
 2. **Copy the Executable**:
-   - Copy the built `logcollector.elf` executable to the desired location, such as `/usr/local/bin`.
+   - Copy the built `logcollector` executable to the desired location, such as `/usr/local/bin`.
 
 3. **Ensure Library Access (if applicable)**:
    - If the Areg Framework was built as a shared library, ensure that `logcollector` has access to the `libareg.so` library (e.g., located in `/usr/lib`).
 
 4. **Edit the Service Configuration**:
-   - Open the `logcollector.service` file and verify that the `ExecStart` path points to the correct location of the `logcollector.elf` executable. For example:
+   - Open the `logcollector.service` file and verify that the `ExecStart` path points to the correct location of the `logcollector` executable. For example:
      ```plaintext
-     ExecStart=/usr/local/bin/logcollector.elf --service
+     ExecStart=/usr/local/bin/logcollector --service
      ```
    - Ensure the `ExecStart` line includes the `--service` (or `-s`) as a command line option.
 

@@ -23,10 +23,10 @@ Four examples measure performance. The figures in this page come from the first 
 
 | Example            | Measures                                               | Needs `mtrouter` | Guide                                                         |
 |--------------------|--------------------------------------------------------|------------------|---------------------------------------------------------------|
-| **30_publatency**  | OWT and RTT latency between processes, all payload sizes | yes            | [30_publatency](./../../examples/30_publatency/ReadMe.md)     |
-| **23_pubdatarate** | Message rate and data rate                             | yes              | [23_pubdatarate](./../../examples/23_pubdatarate/ReadMe.md)   |
-| **31_loclatency**  | Latency inside one process: same thread, cross thread  | no               | [31_loclatency](./../../examples/31_loclatency/ReadMe.md)     |
-| **35_loglatency**  | Log call time, log trip time, delivered and lost logs  | no, `logcollector` | [35_loglatency](./../../examples/35_loglatency/ReadMe.md)   |
+| **30_publatency**  | OWT and RTT latency between processes, all payload sizes | yes            | [30_publatency](./../../examples/30_publatency/README.md)     |
+| **23_pubdatarate** | Message rate and data rate                             | yes              | [23_pubdatarate](./../../examples/23_pubdatarate/README.md)   |
+| **31_loclatency**  | Latency inside one process: same thread, cross thread  | no               | [31_loclatency](./../../examples/31_loclatency/README.md)     |
+| **35_loglatency**  | Log call time, log trip time, delivered and lost logs  | no, `logcollector` | [35_loglatency](./../../examples/35_loglatency/README.md)   |
 
 How every published figure is measured: [Benchmark Measurement Rules](./08g-benchmark-measurement-rules.md).
 Results of `35_loglatency`: [Logging Performance](./04f-logging-performance.md).
@@ -35,7 +35,7 @@ Examples 30 and 23 require **mtrouter** to be running, there is no startup order
 Build with logging disabled for clean measurements:
 
 ```bash
-cmake -B ./build -DCMAKE_BUILD_TYPE=Release -DAREG_COMPILER_FAMILY=gnu -DAREG_LOGGING=OFF
+cmake -B ./build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++ -DCMAKE_C_COMPILER=gcc -DAREG_LOGGING=OFF
 cmake --build ./build -j$(nproc)
 ```
 
@@ -369,7 +369,7 @@ visible share.
 >   two processes (§4.1) against 1.53 μs between two threads; pp0 15.0 μs (§5.1) against 3.05 μs.
 > - `bc512` and `pp512` are slower than `bc1024` and `pp1024`: up to 512 bytes the payload is
 >   nested structures with text, from 1024 bytes one block of memory
->   ([example ReadMe](./../../examples/31_loclatency/ReadMe.md#things-to-keep-in-mind-when-you-compare-numbers)).
+>   ([example ReadMe](./../../examples/31_loclatency/README.md#things-to-keep-in-mind-when-you-compare-numbers)).
 
 ### 6.2 Windows 11 – same i7-13700H, 32 GB DDR5-5200
 
@@ -923,13 +923,13 @@ full procedure is in the [rules](./08g-benchmark-measurement-rules.md#22-procedu
 
 ```bash
 # Terminal 1
-./mtrouter.elf                   # Linux; mtrouter.mac on macOS, .\mtrouter.exe on Windows
+./mtrouter                       # Linux and macOS; .\mtrouter.exe on Windows
 
 # Terminal 2
-./30_pubprovider.elf -n
+./30_pubprovider -n
 
 # Terminal 3: every mode, ten runs of 5000 messages each, one CSV line per run, then both programs exit
-./30_pubconsumer.elf -m=all -c=5000 -w=1000 -s=10 -f    # or a list, -m=bc64,pp64
+./30_pubconsumer -m=all -c=5000 -w=1000 -s=10 -f    # or a list, -m=bc64,pp64
 ```
 
 Each published value is the median of the ten runs of its mode.
@@ -943,8 +943,8 @@ Raw datasets (December 2026, same machine):
 No router is needed. Both topologies, every mode, ten repeats, appended to one CSV file:
 
 ```bash
-./31_loclatency.elf -t=same  -m=all -c=5000 -w=1000 -r=10 -o=/tmp/local.csv
-./31_loclatency.elf -t=cross -m=all -c=5000 -w=1000 -r=10 -o=/tmp/local.csv
+./31_loclatency -t=same  -m=all -c=5000 -w=1000 -r=10 -o=/tmp/local.csv
+./31_loclatency -t=cross -m=all -c=5000 -w=1000 -r=10 -o=/tmp/local.csv
 ```
 
 ```powershell
@@ -964,14 +964,14 @@ Raw datasets (December 2026, same machine):
 
 ```bash
 # Terminal 1: mtrouter
-# Terminal 2: 23_pubclient.elf
-# Terminal 3: 23_pubservice.elf
+# Terminal 2: 23_pubclient
+# Terminal 3: 23_pubservice
 ```
 
 To record the rates the consumer receives into CSV files, as in the published datasets, start
 the consumer with `-f=auto`: every provider setting gets a file of its own,
 `<YYYYmmdd>-datarate-<W>x<H>-l<L>-t<T>-c<C>.csv`. The columns are described in
-[Recording the Rates to a File](./../../examples/23_pubdatarate/ReadMe.md#recording-the-rates-to-a-file).
+[Recording the Rates to a File](./../../examples/23_pubdatarate/README.md#recording-the-rates-to-a-file).
 
 ```bash
 .\23_pubclient.exe -f=auto

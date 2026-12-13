@@ -119,7 +119,7 @@ case "$NAME" in
 esac
 
 if [ -n "$SDK_ROOT" ]; then
-    [ -f "$SDK_ROOT/areg.cmake" ] || fail "no areg.cmake under --sdk-root $SDK_ROOT"
+    [ -f "$SDK_ROOT/conf/cmake/areg-functions.cmake" ] || fail "no conf/cmake/areg-functions.cmake under --sdk-root $SDK_ROOT"
     SDK_ROOT=$(native_dir "$SDK_ROOT" | sed 's#\\#/#g')
 fi
 
@@ -148,19 +148,20 @@ for cmake in "$ROOT/CMakeLists.txt" "$ROOT/src/CMakeLists.txt"; do
 done
 
 TOP="$ROOT/CMakeLists.txt"
-grep -q '^    FetchContent_Declare(areg$' "$TOP" || fail "recipe CMakeLists.txt does not carry the expected FetchContent block"
+grep -q '^FetchContent_Declare(areg$' "$TOP" || fail "recipe CMakeLists.txt does not carry the expected FetchContent block"
 
 if [ -n "$SDK_ROOT" ]; then
-    BLOCK="    FetchContent_Declare(areg SOURCE_DIR \"$SDK_ROOT\")"
+    BLOCK="FetchContent_Declare(areg SOURCE_DIR \"$SDK_ROOT\")"
 else
-    BLOCK="    FetchContent_Declare(areg
-        GIT_REPOSITORY https://github.com/aregtech/areg-sdk.git
-        GIT_TAG \"$TAG\")"
+    BLOCK="FetchContent_Declare(areg
+    GIT_REPOSITORY https://github.com/aregtech/areg-sdk.git
+    GIT_TAG \"$TAG\"
+    FIND_PACKAGE_ARGS CONFIG)"
 fi
 
 awk -v block="$BLOCK" '
-    /^    FetchContent_Declare\(areg$/ { print block; skip = 1; next }
-    skip && /^    FetchContent_MakeAvailable\(areg\)$/ { skip = 0 }
+    /^FetchContent_Declare\(areg$/ { print block; skip = 1; next }
+    skip && /^FetchContent_MakeAvailable\(areg\)$/ { skip = 0 }
     skip { next }
     /^add_subdirectory\(src\)$/ && !done {
         print "include_directories(\"${CMAKE_CURRENT_SOURCE_DIR}\")"
@@ -179,7 +180,6 @@ if [ "$MODE" = "ipc" ]; then
 #!/usr/bin/env bash
 # Starts the router and the applications in the order they need.
 set -eu
-case "\$(uname -s)" in Darwin) SFX=.mac ;; *) SFX=.elf ;; esac
 BIN=./build/bin
 # Every process this script starts in the background. The consumer runs
 # in the foreground and ends on its own; the router and the provider do
@@ -191,7 +191,7 @@ stop() { [ -n "\$STARTED" ] && kill \$STARTED 2>/dev/null || true; }
 trap stop EXIT INT TERM
 # --service is the unattended mode; the console default draws a live
 # status display that only makes sense on a terminal.
-"\$BIN/mtrouter\$SFX" --service &
+"\$BIN/mtrouter" --service &
 STARTED="\$!"
 # Wait for the router to accept a connection. Only one process can hold
 # 8181, so this also catches one that was already running.
@@ -199,10 +199,10 @@ for _ in \$(seq 1 100); do
     (exec 3<>/dev/tcp/127.0.0.1/8181) 2>/dev/null && break
     sleep 0.1
 done
-"\$BIN/$PROVIDER\$SFX" &
+"\$BIN/$PROVIDER" &
 STARTED="\$STARTED \$!"
 sleep 1
-"\$BIN/$CONSUMER\$SFX"
+"\$BIN/$CONSUMER"
 EOF
     chmod +x "$ROOT/run.sh"
 

@@ -80,7 +80,7 @@ The peer going away is the key "stop", so it needs no shell. Never start the
 processes by hand with &, sleep, pkill or ps.
 """
 
-SUFFIX = {'Windows': '.exe', 'Darwin': '.mac'}.get(platform.system(), '.elf')
+SUFFIX = '.exe' if platform.system() == 'Windows' else ''
 
 
 def fail(message, code=2):
@@ -146,7 +146,7 @@ def router_port(directories):
 
 
 # The suffixes a framework service is built with, whichever system built it.
-SERVICE_SUFFIXES = ('.elf', '.exe', '.mac', '')
+SERVICE_SUFFIXES = ('.exe', '')
 
 
 # An installation keeps mtrouter in the directory above this tool.
@@ -1636,7 +1636,7 @@ if platform.system() == 'Windows':
     SELF_TEST_QUITTER_BODY = SELF_TEST_QUITTER_BATCH
     SELF_TEST_LATE_BODY = SELF_TEST_LATE_BATCH
 else:
-    SELF_TEST_SUFFIX  = SUFFIX
+    SELF_TEST_SUFFIX  = ''
     SELF_TEST_NEWLINE = '\n'
     SELF_TEST_BODIES  = (SELF_TEST_PROVIDER, SELF_TEST_CONSUMER)
     SELF_TEST_NOISY_BODY = SELF_TEST_NOISY

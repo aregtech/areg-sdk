@@ -1,3 +1,3 @@
-macro_add_source(areg_SRC "${AREG_FRAMEWORK}"
+aregAddSource(areg_SRC "${AREG_FRAMEWORK}"
     areg/base/private/linux/SocketMultiplexerLinux.cpp
 )

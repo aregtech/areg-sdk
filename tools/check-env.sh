@@ -12,7 +12,7 @@
 failed=0
 
 # The major and the minor of a version string, as two numbers on one line. A
-# version is compared as two numbers, so 3.9 is older than 3.20 and 3.20.1 is not.
+# version is compared as two numbers, so 3.9 is older than 3.25 and 3.25.1 is not.
 # Anything after the minor is ignored: a build number never decides this.
 two_numbers() {
     major=`echo "$1" | sed 's/[^0-9].*//'`
@@ -37,18 +37,18 @@ echo ""
 echo "AREG environment check"
 echo "----------------------"
 
-# --- CMake 3.20+ : required --------------------------------------------------
+# --- CMake 3.25+ : required --------------------------------------------------
 if command -v cmake >/dev/null 2>&1; then
     ver=`cmake --version 2>/dev/null | head -n 1 | awk '{print $3}'`
-    if older_than "$ver" 3 20; then
-        echo "  [OLD]      cmake      $ver - required 3.20+"
+    if older_than "$ver" 3 25; then
+        echo "  [OLD]      cmake      $ver - required 3.25+"
         echo "             apt install cmake | dnf install cmake | brew install cmake"
         failed=1
     else
         echo "  [ok]       cmake      $ver"
     fi
 else
-    echo "  [MISSING]  cmake      - required 3.20+"
+    echo "  [MISSING]  cmake      - required 3.25+"
     echo "             apt install cmake | dnf install cmake | brew install cmake"
     failed=1
 fi

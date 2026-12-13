@@ -49,7 +49,7 @@ label() {
     case "$1" in
         gcc)     echo "C++ compiler: GCC" ;;
         clang)   echo "C++ compiler: Clang" ;;
-        cmake)   echo "CMake 3.20+" ;;
+        cmake)   echo "CMake 3.25+" ;;
         java)    echo "Java 17+ (runs the code generator)" ;;
         git)     echo "Git" ;;
         python)  echo "Python 3.10+ (agentic coding only)" ;;

@@ -303,6 +303,7 @@
     <ClInclude Include="areg\component\WorkerThread.hpp" />
     <ClInclude Include="areg\base\private\WriteConverter.hpp" />
     <ClInclude Include="areg\base\private\EnvelopeCache.hpp" />
+    <ClInclude Include="areg\base\private\ThreadExitStorage.hpp" />
     <ClInclude Include="areg\base\private\WaitWord.hpp" />
     <ClInclude Include="areg\base\areg_global.h" />
     <ClInclude Include="areg\base\areg_macros.h" />
@@ -399,7 +400,7 @@
     <ResourceCompile Include="areg\resources\areg.rc" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="areg\Readme.md" />
+    <None Include="areg\README.md" />
     <None Include="areg\resources\areg.init" />
     <None Include="areg\resources\areg_post_build.bat" />
     <None Include="README.md" />

@@ -1,4 +1,4 @@
-macro_add_source(areg_SRC "${AREG_FRAMEWORK}"
+aregAddSource(areg_SRC "${AREG_FRAMEWORK}"
     areg/component/private/Channel.cpp
 	areg/component/private/ClientInfo.cpp
 	areg/component/private/ClientList.cpp

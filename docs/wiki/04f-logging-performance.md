@@ -154,7 +154,7 @@ What helps:
 
 ## Measure It Yourself
 
-Build areg with the examples and with logging on ([Examples and Tests](./08a-examples-and-tests.md)), and go to the `bin/` directory of the build. Executables end in `.elf` on Linux, `.exe` on Windows, `.mac` on macOS.
+Build areg with the examples and with logging on ([Examples and Tests](./08a-examples-and-tests.md)), and go to the `bin/` directory of the build. Executables end in `.exe` on Windows and have no suffix on Linux and macOS.
 
 **With the script.** It starts the collector, the sink and N sources with the same start time, and writes a summary table; this is how the tables above were made:
 
@@ -168,17 +168,17 @@ All options: [Running the Benchmarks with a Script](../../examples/README.md#run
 
 **1. Start the log collector:**
 ```bash
-./logcollector.elf --console
+./logcollector --console
 ```
 
 **2. Start the observer (sink).** `-c` is the number of messages to expect; `-d` saves them in a database file:
 ```bash
-./35_logsink.elf -c=750000 -d=test.sqlog
+./35_logsink -c=750000 -d=test.sqlog
 ```
 
 **3. When the sink prints `connected`, start the application (source).** `-p=1 -b=150` writes 150 messages every millisecond, which is 150 000 per second; `-c=750000` runs for 5 seconds; `-w=0` sends no warm-up messages:
 ```bash
-./35_logsource.elf -c=750000 -w=0 -p=1 -b=150
+./35_logsource -c=750000 -w=0 -p=1 -b=150
 ```
 
 On Windows the timer of the source fires about every 10 ms, so `-p=1` writes its bursts in groups. Use `-p=10 -b=500` there (50 000 per second), keep `-b` below 1 000, and start several sources for more.
@@ -191,7 +191,7 @@ On Windows the timer of the source fires about every 10 ms, so `-p=1` writes its
 | Trip time of a quiet system | `-p=1 -b=1 -c=10000` | `-c=11000` (adds the 1 000 warm-up messages) |
 | Cost of a log call at full speed | `-c=100000` | `-c=101000` |
 
-For more load, start several sources at once and give the sink their sum. All options: [example ReadMe](../../examples/35_loglatency/ReadMe.md).
+For more load, start several sources at once and give the sink their sum. All options: [example ReadMe](../../examples/35_loglatency/README.md).
 
 <div align="right"><kbd><a href="#table-of-contents">↑ Back to top ↑</a></kbd></div>
 

@@ -138,8 +138,8 @@ false where the point is not replaced.
 
 **Linux.** The library defines the functions under their system names, with default visibility,
 and the test executable links it. The dynamic linker searches the executable and then its
-libraries in link order, and the C library comes last, so `libareg.so` (and a static areg in the
-executable) binds to the library's definitions. A replacement that is not armed calls the next
+libraries in link order, and the C and C++ runtime libraries come after it, so `libareg.so` (and a
+static areg in the executable) binds to the library's definitions. A replacement that is not armed calls the next
 definition, found with `dlsym(RTLD_NEXT, name)`: the C library, or a sanitizer interceptor. No
 `LD_PRELOAD` is needed.
 
@@ -253,7 +253,7 @@ Linux and macOS (CMake, `AREG_TESTS=ON`):
 ```bash
 cmake --build build --target areg-fault-inject-test
 ctest --test-dir build -R FaultInject --output-on-failure
-./build/bin/areg-fault-inject-test.elf           # Linux; on macOS without .elf
+./build/bin/areg-fault-inject-test               # Linux and macOS
 ```
 
 Windows (Visual Studio): build `tests\areg-fault-inject-test` in `areg-sdk.sln`, or
@@ -292,8 +292,9 @@ made the call but the replacement did not see it. Check, in this order:
 1. **The imported name.** The framework may import a different symbol than the one replaced
    (`open64` for `open`, `opendir$INODE64` on an Intel Mac, `__open_2` or `__read_chk` from a fortified call,
    `WSASocketW` for `socket`). `nm -D --undefined-only` or `dumpbin /imports` shows it.
-2. **Link order (Linux).** `readelf -d areg-fault-inject-test.elf | grep NEEDED` must list
-   `libareg-fault-inject.so`. A static runtime or `-Bsymbolic` linking of the C library defeats
+2. **Link order (Linux).** `readelf -d areg-fault-inject-test | grep NEEDED` must list
+   `libareg-fault-inject.so` before `libstdc++.so` and `libc.so`; otherwise no allocation
+   failure is seen (`allocations > 0` fails in the sweep tests). A static runtime or `-Bsymbolic` linking of the C library defeats
    the replacement.
 3. **Interposing (macOS).** Run with `DYLD_INSERT_LIBRARIES=<path>/libareg-fault-inject.dylib`.
    System Integrity Protection removes `DYLD_*` variables when the process is started through

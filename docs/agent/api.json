@@ -641,7 +641,7 @@
     },
     {
       "id": "P-15",
-      "rule": "macro_declare_executable takes the source files of the target after its name, and every hand-written .cpp of the project has to be named in one of them. A source file left out of all of them is compiled by nothing, and the omission surfaces at link time as an undefined reference to a mangled constructor, naming neither the file nor the CMakeLists.txt line that should have carried it. Splitting a component into its own .cpp is what usually leaves one behind.",
+      "rule": "addExecutable takes the source files of the target after its name, and every hand-written .cpp of the project has to be named in one of them. A source file left out of all of them is compiled by nothing, and the omission surfaces at link time as an undefined reference to a mangled constructor, naming neither the file nor the CMakeLists.txt line that should have carried it. Splitting a component into its own .cpp is what usually leaves one behind.",
       "detect": "a hand-written .cpp under the project whose file name appears in no CMakeLists.txt of that project"
     },
     {

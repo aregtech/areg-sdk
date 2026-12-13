@@ -85,7 +85,7 @@ handler.
 rather than hangs:
 
 ```bash
-timeout 30 ./build/bin/mytests.elf
+timeout 30 ./build/bin/mytests
 ```
 
 On Windows there is no `timeout` wrapper of this kind; give the test itself a limit,
@@ -118,7 +118,7 @@ A test binary and a scenario file are enough:
 
 ```yaml
 - run: python3 <areg-sdk>/tools/agent/build_project.py
-- run: timeout 60 ./build/bin/mytests.elf
+- run: timeout 60 ./build/bin/mytests
 - run: python3 <areg-sdk>/tools/agent/run_scenarios.py
 ```
 

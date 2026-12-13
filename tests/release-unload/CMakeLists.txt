@@ -13,7 +13,7 @@
 
 set(AREG_RELEASE_UNLOAD_PROJECT "areg-release-unload-test")
 
-addExecutableEx(${AREG_RELEASE_UNLOAD_PROJECT} ""
+addExecutable(${AREG_RELEASE_UNLOAD_PROJECT}
     "${AREG_TESTS_DIR}/release-unload/release_unload_test.cpp"
     "")
 

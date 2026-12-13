@@ -70,7 +70,7 @@ Linux and macOS, from the build folder:
 ```bash
 ctest --output-on-failure -j"$(nproc)"          # everything registered
 ctest -R 'FaultInject|ChildProcess'             # by name
-./bin/areg-unit-tests.elf --gtest_filter='FileTest.*'
+./bin/areg-unit-tests --gtest_filter='FileTest.*'
 ```
 
 `ctest` runs each case in its own process. `areg-unit-tests` also runs as a whole in one
@@ -91,7 +91,7 @@ the actual workflow filters with large diffs and explicit error conditions;
 CMake's invariant job runs them.
 
 Windows, Visual Studio: build `areg-sdk.sln`; the executables are in the `bin` folder of the
-build output (for example `product\build\msvc-v143\windows_nt-x64-release\bin`). From a
+build output (for example `product\build\windows-vc143-x86-64-release\bin`). From a
 command line, the solution targets carry the solution folder:
 
 ```bat
@@ -206,7 +206,7 @@ changing the framework. How it works, how to write a test and how to add a new s
 
 ### A test that needs its own executable
 
-1. Create `tests/<name>/` with the source, a `CMakeLists.txt` that calls `addExecutableEx`
+1. Create `tests/<name>/` with the source, a `CMakeLists.txt` that calls `addExecutable`
    and `add_test` (or `gtest_discover_tests`), and a header comment that says what it checks.
 2. Include it from `tests/CMakeLists.txt`, under the condition it needs (examples on, Linux
    only, shared library only), with one comment line that names the condition.

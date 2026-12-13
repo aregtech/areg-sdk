@@ -55,7 +55,7 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           DRAFT: ${{ github.event.pull_request.draft || false }}
-          PATTERN: '^(framework|tests|conf)/|^examples/35_loglatency/|(^|/)CMakeLists\.txt$|\.cmake$|^tools/(codegen\.jar|schema/)|^tools/intern/(repeat-ctest\.py|check-log-delivery\.py|ci-changes\.sh)$|^\.github/workflows/repeat\.yml$'
+          PATTERN: '^(framework|tests|conf)/|^examples/35_loglatency/|(^|/)CMakeLists\.txt$|\.cmake$|^tools/(codegen\.jar|schema/)|^tools/intern/(repeat-ctest\.py|check-log-delivery\.py|ci-changes\.sh)$|^\.github/(actions/setup-host/|workflows/repeat\.yml$)'
         run: |
           RUN=true
           if [ "${EVENT}" = "pull_request" ]; then
@@ -80,9 +80,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-latest, cmake: '-DAREG_COMPILER_FAMILY=msvc' }
+          - { os: windows-latest, cmake: '' }
           - { os: macos-latest,   cmake: '-DCMAKE_CXX_COMPILER=clang++' }
-          - { os: ubuntu-latest,  cmake: '-DAREG_COMPILER_FAMILY=gnu' }
+          - { os: ubuntu-latest,  cmake: '-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++' }
 
     steps:
 
@@ -92,15 +92,17 @@ jobs:
           ref: ${{ inputs.ref || github.sha }}
           path: src
 
-      - name: Checkout the scripts
+      - name: Checkout the scripts and the host setup
         uses: actions/checkout@v7
         with:
           path: harness
-          sparse-checkout: tools/intern
+          sparse-checkout: |
+            tools/intern
+            .github/actions
 
-      - uses: actions/setup-python@v7
+      - uses: ./harness/.github/actions/setup-host
         with:
-          python-version: '3.11'
+          python: '3.11'
 
       - name: Configure
         shell: bash
@@ -116,7 +118,7 @@ jobs:
         run: |
           cmake --build build --config ${{env.BUILD_TYPE}} --parallel 4 \
                 --target areg-unit-tests areg-router-io-test logcollector 35_logsink 35_logsource
-          BIN="$(find build -type f \( -name logcollector.exe -o -name logcollector.elf -o -name logcollector.mac \) -print -quit)"
+          BIN="$(find build -type f \( -name logcollector.exe -o -name logcollector \) -print -quit)"
           if [ -z "${BIN}" ]; then echo "logcollector not found under build" >&2; exit 1; fi
           echo "BIN_DIR=$(dirname "${BIN}")" >> "${GITHUB_ENV}"
 

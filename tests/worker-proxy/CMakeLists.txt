@@ -5,7 +5,7 @@
 
 set(AREG_WORKER_PROXY_PROJECT "areg-worker-proxy-test")
 
-addExecutableEx(${AREG_WORKER_PROXY_PROJECT} ""
+addExecutable(${AREG_WORKER_PROXY_PROJECT}
     "${AREG_TESTS_DIR}/worker-proxy/worker_proxy_test.cpp;${AREG_TESTS_DIR}/worker-proxy/worker_provider.cpp"
     "33_generated")
 

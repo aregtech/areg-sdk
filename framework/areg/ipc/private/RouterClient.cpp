@@ -77,27 +77,7 @@ RouterClient::RouterClient(ConnectionConsumer& connectionConsumer, RegistrationC
 
     , mRegisterConsumer     (registerConsumer)
     , mOwner                (owner)
-    , mExitEvent            ( )
-    , mLostEvent            ( )
 {
-    ServiceClientEvent exitEvent( ServiceEventData( ServiceEventData::ServiceCommand::CMD_ServiceExit )
-                                , static_cast<ServiceClientEventConsumer &>(mEventConsumer)
-                                , areg::EventPriority::CriticalPrio );
-    if ( exitEvent.is_valid() )
-    {
-        // The target is written once: the copies posted later share this header.
-        exitEvent.set_target_dispatcher( static_cast<DispatcherThread *>(this) );
-        mExitEvent = std::move( exitEvent );
-    }
-
-    ServiceClientEvent lostEvent( ServiceEventData( ServiceEventData::ServiceCommand::CMD_ServiceLost )
-                                , static_cast<ServiceClientEventConsumer &>(mEventConsumer)
-                                , areg::EventPriority::HighPrio );
-    if ( lostEvent.is_valid() )
-    {
-        lostEvent.set_target_dispatcher( static_cast<DispatcherThread *>(this) );
-        mLostEvent = std::move( lostEvent );
-    }
 }
 
 bool RouterClient::connect_service_host()
@@ -130,11 +110,7 @@ void RouterClient::disconnect_service_host()
 {
     if (is_running())
     {
-        Event exitEvent{ mExitEvent };
-        if ( (exitEvent.is_valid() == false) || (exitEvent.deliver_event() == false) )
-        {
-            ServiceClientConnectionBase::disconnect_service_host();
-        }
+        ServiceClientConnectionBase::disconnect_service_host();
     }
 }
 
@@ -145,12 +121,7 @@ void RouterClient::release_client()
 
 void RouterClient::drop_connection()
 {
-    cancel_connection();
-    Event lostEvent{ mLostEvent };
-    if ( (lostEvent.is_valid() == false) || (lostEvent.deliver_event() == false) )
-    {
-        send_command( ServiceEventData::ServiceCommand::CMD_ServiceLost );
-    }
+    notify_connection_lost();
 }
 
 bool RouterClient::_send_registration( MessageEnvelope && msgRegister )

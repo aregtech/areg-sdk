@@ -13,7 +13,7 @@ of what the tool printed.
 | The message contains | Cause | Go to |
 |---|---|---|
 | `is not recognized`, or `command not found`, for `java`, `cmake` or a compiler | a prerequisite is missing | `../../AGENTS.md` section 3 |
-| `CMake 3.20 or higher is required` | CMake is too old | `../../AGENTS.md` section 3 |
+| `CMake 3.25 or higher is required` | CMake is too old | `../../AGENTS.md` section 3 |
 | `Could not find a package configuration file provided by "areg"` | the project does not find the SDK | `10-new-project.md`, or `../wiki/02b-cmake-integrate.md` |
 | `Unknown CMake command "addServiceInterface"` | the areg CMake package was never included | `../wiki/02b-cmake-integrate.md` |
 | `Nothing is generated`, or `Nothing was generated from the document`, before the compiler ran | the generator refused the document | "The generator refused the document" below |
@@ -23,7 +23,7 @@ of what the tool printed.
 | `no member named 'begin'`, or `'begin' was not declared`, on an areg container | areg containers have no iterators | `40-base-api.md` |
 | `no member named` a camelCase name (`getValue`, `toString`) on an areg type | 2.0.0 made every public name snake_case | `api_help.py <Type> --class` |
 | `undefined reference to \`areg::` | headers and library are different builds | "The build links against the wrong framework" below |
-| `undefined reference` to **your own** class or function, from a file that plainly defines it | the `.cpp` defining it is named on no `macro_declare_executable` line, so nothing compiled it | `10-new-project.md` section 3, and `check_contract.py` rule `P-15` |
+| `undefined reference` to **your own** class or function, from a file that plainly defines it | the `.cpp` defining it is named on no `addExecutable` line, so nothing compiled it | `10-new-project.md` section 3, and `check_contract.py` rule `P-15` |
 | `No such file or directory` for a `...Base.hpp` | the generator did not run, or the path is wrong | "The generated code does not match the document" below |
 | `No such file or directory` for **your own** header, spelt `src/Yours.hpp` | only generated headers carry a `src/` prefix; they live in a mirror tree. Include your own by name alone: `#include "Yours.hpp"` | `20-service-interface.md` section 3 |
 | nothing at all: the consumer prints nothing and does not exit | it never connected | "The consumer never connects" below |
@@ -65,7 +65,7 @@ Take these in order. Each one costs less than the one after it.
 6. **Compare with something that works.** Copy the nearest `recipes/` recipe, confirm
    it runs, then move your document into it one piece at a time.
 
-Every command here has a Windows form: `python` for `python3`, `.exe` for `.elf`.
+Every command here has a Windows form: `python` for `python3`, and `.exe` after a program name.
 
 ---
 

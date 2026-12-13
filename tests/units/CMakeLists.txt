@@ -24,23 +24,29 @@ macro(macro_add_unit_test test_project)
     endforeach()
 
     list(APPEND _libs "GTest::gtest_main" "GTest::gtest")
-    addExecutableEx(${test_project} "" "${_tests}" "${_libs}")
+    addExecutable(${test_project} "${_tests}" "${_libs}")
 
     # Fix of Cygwin unit test compilation.
     if (CYGWIN AND CMAKE_BUILD_TYPE MATCHES "Release")
         target_compile_options(${test_project} PRIVATE -O1)
     endif()
 
-    # Use PRE_TEST discovery on macOS, Cygwin, and ARM to avoid build-time binary execution.
-    if (APPLE OR CYGWIN OR ${AREG_ARCH} STREQUAL ${_proc_arm32} OR ${AREG_ARCH} STREQUAL ${_proc_arm64})
-        gtest_discover_tests(${test_project} DISCOVERY_TIMEOUT 60 DISCOVERY_MODE PRE_TEST)
+    set(_mode ${AREG_TEST_DISCOVERY})
+
+    # The tests that start, stop or look for the service processes of the host run alone.
+    set(_serial "ServiceKind/ApplicationSetupLocalServiceTest.*:Applications/WindowsServiceTest.*")
+    if (CMAKE_VERSION VERSION_GREATER_EQUAL 3.22)
+        gtest_discover_tests(${test_project} DISCOVERY_TIMEOUT 60 DISCOVERY_MODE ${_mode} TEST_FILTER "-${_serial}")
+        gtest_discover_tests(${test_project} DISCOVERY_TIMEOUT 60 DISCOVERY_MODE ${_mode} TEST_FILTER "${_serial}" PROPERTIES RUN_SERIAL TRUE)
     else()
-        gtest_discover_tests(${test_project} DISCOVERY_TIMEOUT 60)
+        gtest_discover_tests(${test_project} DISCOVERY_TIMEOUT 60 DISCOVERY_MODE ${_mode})
     endif()
 
     unset(_tests)
     unset(_list)
     unset(_libs)
+    unset(_mode)
+    unset(_serial)
 
 endmacro(macro_add_unit_test)
 

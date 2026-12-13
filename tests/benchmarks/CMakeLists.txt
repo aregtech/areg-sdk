@@ -67,14 +67,8 @@ if (AREG_BENCHMARKS)
         list(APPEND _benchmarks "${AREG_BENCHMARK_BASE}/${item}")
     endforeach()
 
-    addExecutableEx(${AREG_BENCHMARK_PROJECT} "" "${_benchmarks}" "benchmark::benchmark")
+    addExecutable(${AREG_BENCHMARK_PROJECT} "${_benchmarks}" "benchmark::benchmark")
     target_include_directories(${AREG_BENCHMARK_PROJECT} BEFORE PRIVATE ${AREG_TESTS_DIR})
-
-    # Set dependency of 'areg-dummy' to make sure that the output
-    # directories exist before the benchmark executable is linked.
-    if (TARGET areg-dummy)
-        add_dependencies(${AREG_BENCHMARK_PROJECT} areg-dummy)
-    endif()
 
     unset(_benchmarks)
 

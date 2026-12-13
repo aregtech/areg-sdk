@@ -142,7 +142,7 @@ tests/units/          unit tests of the framework itself
 ## 4. Build output
 
 **Your application.** Binaries land in `<project-root>/build/bin/`, with a platform
-suffix: `.elf` on Linux, `.mac` on macOS, `.exe` on Windows. The framework libraries
+suffix: `.exe` on Windows, none on Linux and macOS. The framework libraries
 and `mtrouter` are placed there too, so a multi process project needs nothing
 installed.
 

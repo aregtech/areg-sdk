@@ -772,6 +772,36 @@ protected:
         EXPECT_TRUE(run.server.is_host_connected());
     }
 
+    //!< A client sends a service call that names another client as its source, then one with its own
+    //!< source. Only the second reaches the target, and the sender stays connected.
+    static void run_forged_source(uint32_t pairs)
+    {
+        constexpr uint32_t FORGED{ 13u };
+        constexpr uint32_t MARKER{ 99u };
+
+        Running run(Policy::Accept, pairs);
+        ASSERT_TRUE(run.start());
+        PeerPtr sender{ make_peer(run.port) };
+        PeerPtr receiver{ make_peer(run.port) };
+        PeerPtr victim{ make_peer(run.port) };
+        ASSERT_TRUE(sender->join());
+        ASSERT_TRUE(receiver->join());
+        ASSERT_TRUE(victim->join());
+        ASSERT_TRUE(run.server.wait_added(3u));
+
+        ASSERT_TRUE(sender->send(make_data(victim->cookie, receiver->cookie, FORGED, 64u)));
+        ASSERT_TRUE(sender->send(make_data(sender->cookie, receiver->cookie, MARKER, 64u)));
+
+        areg::MessageEnvelope received;
+        ASSERT_TRUE(receiver->receive(received));
+        uint32_t value{ 0u };
+        received >> value;
+        EXPECT_EQ(value, MARKER);
+        EXPECT_EQ(received.source(), static_cast<uint32_t>(sender->cookie));
+        EXPECT_EQ(run.server.instances().size(), 3u);
+        EXPECT_TRUE(run.server.is_host_connected());
+    }
+
     //!< A client writes, in one piece, as many messages as one drain takes and then a header of an
     //!< unknown event type. The server drops that client and keeps the other one.
     static void run_corrupt_message_after_full_drain(uint32_t pairs)
@@ -979,6 +1009,16 @@ TEST_F(ServiceCommServerTest, messages_without_target_or_with_a_foreign_source_a
 TEST_F(ServiceCommServerTest, messages_without_target_or_with_a_foreign_source_are_ignored_in_the_pool_mode)
 {
     run_ignored_messages(POOL_PAIRS);
+}
+
+TEST_F(ServiceCommServerTest, service_call_with_another_clients_source_is_dropped_in_the_shared_thread_mode)
+{
+    run_forged_source(0u);
+}
+
+TEST_F(ServiceCommServerTest, service_call_with_another_clients_source_is_dropped_in_the_pool_mode)
+{
+    run_forged_source(POOL_PAIRS);
 }
 
 TEST_F(ServiceCommServerTest, corrupt_message_behind_a_full_drain_drops_only_its_client_in_the_shared_thread_mode)

@@ -507,25 +507,15 @@ std::shared_ptr<ProxyBase> ProxyBase::acquire_proxy( const String & roleName
     {
         LOG_DBG("No proxy [ %s ] found, creating one in thread [ %u ]", ProxyAddress::to_path(Key).as_string(), ownerThread.id());
         std::shared_ptr<ProxyBase> newProxy{ funcCreate( roleName, &ownerThread ) };
-        if ( (newProxy.get() != nullptr) && ((_has_state_tables(newProxy->mProxyData, serviceIfData) == false) || (newProxy->mListeners.is_valid() == false)) )
+        if ( (newProxy.get() == nullptr) || (_has_state_tables(newProxy->mProxyData, serviceIfData) == false) || (newProxy->mListeners.is_valid() == false) )
         {
-            // A proxy without its state tables is never registered.
-            LOG_ERR("No memory for the state tables of the proxy [ %s ], it is not created", ProxyAddress::to_path(Key).as_string());
-            newProxy.reset();
-            if (ownerThread.startup_phase() == false)
-            {
-                areg::fatal_error( "out of memory: a service consumer cannot be created, check the application for a memory leak or the free RAM of the machine" );
-            }
-
-            ServiceManager::report_startup_failure();
+            LOG_ERR("No memory for the proxy [ %s ], the process ends", ProxyAddress::to_path(Key).as_string());
+            areg::fatal_error( "out of memory: a service consumer cannot be created, check the application for a memory leak or the free RAM of the machine" );
         }
 
-        if ( newProxy.get() != nullptr )
-        {
-            proxy.swap( newProxy );
-            mapProxies.register_resource_object( static_cast<uint32_t>(proxy->mProxyAddress), proxy );
-            thread_proxies().register_resource_object( static_cast<uint32_t>(proxy->mDispatcherThread.address()), proxy);
-        }
+        proxy.swap( newProxy );
+        mapProxies.register_resource_object( static_cast<uint32_t>(proxy->mProxyAddress), proxy );
+        thread_proxies().register_resource_object( static_cast<uint32_t>(proxy->mDispatcherThread.address()), proxy);
     }
 
     if (proxy.get() == nullptr)

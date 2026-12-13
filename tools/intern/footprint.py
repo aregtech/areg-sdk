@@ -44,12 +44,12 @@ FLASH_ARTEFACTS = [
     ('libareg.so',          'the framework'),
     ('libareg.a',           'the framework, static'),
     ('libareglogger.so',    'the log observer client library'),
-    ('mtrouter.elf',        'the message router'),
-    ('logcollector.elf',    'the log collector'),
-    ('logobserver.elf',     'the log observer'),
-    ('01_minimalrpc.elf',   'a one-process application'),
-    ('02_provideripc.elf',  'a minimal service provider'),
-    ('02_consumeripc.elf',  'a minimal service consumer'),
+    ('mtrouter',        'the message router'),
+    ('logcollector',    'the log collector'),
+    ('logobserver',     'the log observer'),
+    ('01_minimalrpc',   'a one-process application'),
+    ('02_provideripc',  'a minimal service provider'),
+    ('02_consumeripc',  'a minimal service consumer'),
 ]
 
 # The console key that stops an application that reads one. Anything else is terminated.
@@ -376,9 +376,9 @@ class Harness(object):
         """Starts the router and waits until it listens."""
         if _router_is_listening(self.port):
             return None, 'a router is already listening on port %d' % self.port
-        router = self.start('mtrouter.elf', 'mtrouter')
+        router = self.start('mtrouter', 'mtrouter')
         if router is None:
-            return None, 'mtrouter.elf is not built'
+            return None, 'mtrouter is not built'
         deadline = time.time() + ROUTER_READY_SECONDS
         while (time.time() < deadline) and not _router_is_listening(self.port):
             if not router.is_running():
@@ -400,7 +400,7 @@ class Harness(object):
 # how far it got before the first sample, which is not a footprint. 01_minimalrpc is such
 # an example, so it is measured for flash and not for RAM.
 SINGLE_PROCESS = [
-    ('21_locservice.elf', '21_locservice', 'no router, at rest'),
+    ('21_locservice', '21_locservice', 'no router, at rest'),
 ]
 
 
@@ -436,10 +436,10 @@ def scenario_router(harness, clients, hold):
     attached = []
     for count in clients:
         while len(attached) < count:
-            client = harness.start('23_pubclient.elf', '23_pubclient_%d' % (len(attached) + 1))
+            client = harness.start('23_pubclient', '23_pubclient_%d' % (len(attached) + 1))
             if client is None:
                 harness.stop_all(console=[router])
-                return rows, '23_pubclient.elf is not built'
+                return rows, '23_pubclient is not built'
             attached.append(client)
             time.sleep(0.2)
         _hold([router] + attached, hold)
@@ -462,15 +462,15 @@ def scenario_pair(harness, hold, shape, channels):
     if router is None:
         return [], error
 
-    provider = harness.start('23_pubservice.elf', '23_pubservice')
+    provider = harness.start('23_pubservice', '23_pubservice')
     if provider is None:
         harness.stop_all(console=[router])
-        return [], '23_pubservice.elf is not built'
+        return [], '23_pubservice is not built'
     time.sleep(1.0)
-    consumer = harness.start('23_pubclient.elf', '23_pubclient')
+    consumer = harness.start('23_pubclient', '23_pubclient')
     if consumer is None:
         harness.stop_all(console=[router])
-        return [], '23_pubclient.elf is not built'
+        return [], '23_pubclient is not built'
 
     group = [router, provider, consumer]
     _hold(group, hold)

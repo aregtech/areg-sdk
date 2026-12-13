@@ -6,7 +6,7 @@ This guide installs Areg SDK once on a machine, so that other CMake projects fin
 > [!NOTE]
 > **No vcpkg package yet.** A vcpkg port is in preparation and not published; `vcpkg install areg`
 > does not work today. Until it is available, install Areg from source as shown below, or let
-> each project fetch it with [CMake FetchContent](./02b-cmake-integrate.md#method-2-fetchcontent).
+> each project fetch it with [CMake FetchContent](./02b-cmake-integrate.md#fetchcontent).
 
 ---
 
@@ -22,7 +22,7 @@ This guide installs Areg SDK once on a machine, so that other CMake projects fin
 
 ## Prerequisites
 
-- **CMake 3.20+**
+- **CMake 3.25+**
 - **C++17 compiler:** GCC, Clang/LLVM or MSVC
 - **Java 17+:** runs the bundled code generator at build time
 
@@ -34,16 +34,37 @@ This guide installs Areg SDK once on a machine, so that other CMake projects fin
 
 ## Build and Install
 
+**Linux and macOS:**
+
 ```bash
 git clone https://github.com/aregtech/areg-sdk.git
 cd areg-sdk
 cmake -B ./build -DAREG_EXAMPLES=OFF -DAREG_TESTS=OFF
 cmake --build ./build -j
-sudo cmake --install ./build                     # Linux and macOS
+sudo cmake --install ./build
 ```
 
-On Windows, run `cmake --install ./build` from a terminal started as Administrator. To
-install into another directory, add `--prefix /opt/areg`.
+**Windows (MSVC),** in a terminal started as Administrator. A Debug and a Release application
+need Debug and Release libraries, so both are built and installed:
+
+```powershell
+git clone https://github.com/aregtech/areg-sdk.git
+cd areg-sdk
+cmake -B ./build -DAREG_EXAMPLES=OFF -DAREG_TESTS=OFF
+cmake --build ./build --config Release -j
+cmake --build ./build --config Debug -j
+cmake --install ./build --config Release
+cmake --install ./build --config Debug
+```
+
+- 📦 The Debug libraries end in `d` (`aregd.dll`, `aregd.lib`) and sit beside the Release ones.
+  `find_package(areg)` links the matching set: Debug for a Debug build, Release for any other.
+- 🛠️ `mtrouter`, `logcollector` and `logobserver` are installed from the Release build.
+- ⚠️ With only one configuration installed, a build of the other one fails to link, naming
+  `areg-debug-libraries-not-installed.lib` or `areg-release-libraries-not-installed.lib`.
+  Install the missing configuration.
+
+To install into another directory, add `--prefix <dir>` to every `cmake --install` command.
 
 Build options, default locations and cross-compilation:
 [Building Areg SDK with CMake](./01b-cmake-build.md#step-6-install-optional).
@@ -55,7 +76,7 @@ Build options, default locations and cross-compilation:
 ## Use the Installed Package
 
 ```cmake
-cmake_minimum_required(VERSION 3.20)
+cmake_minimum_required(VERSION 3.25)
 project(myapp)
 
 find_package(areg CONFIG REQUIRED)
@@ -70,6 +91,8 @@ If Areg is installed under a custom prefix, pass it when configuring:
 cmake -B ./build -DCMAKE_PREFIX_PATH=/opt/areg
 ```
 
+On Windows, add `<prefix>\bin` to `PATH`, so that the application finds `areg.dll` or `aregd.dll`.
+
 <div align="right"><kbd><a href="#table-of-contents">↑ Back to top ↑</a></kbd></div>
 
 ---
@@ -80,6 +103,13 @@ cmake -B ./build -DCMAKE_PREFIX_PATH=/opt/areg
 
 `find_package(areg CONFIG REQUIRED)` fails when the install prefix is not on CMake's search
 path. Pass `-DCMAKE_PREFIX_PATH=<prefix>` with the directory given to `--prefix`.
+
+### Link Error Naming `areg-debug-libraries-not-installed.lib`
+
+On Windows, the installed package has no Debug libraries, and the application is built in
+Debug. Build and install the Debug configuration of Areg, as shown in
+[Build and Install](#build-and-install). `areg-release-libraries-not-installed.lib` is the
+same for a Release, RelWithDebInfo or MinSizeRel build.
 
 ### Java Not Found During the Build
 
