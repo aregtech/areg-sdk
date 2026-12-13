@@ -43,4 +43,5 @@ else()
 endif()
 target_compile_definitions(areg INTERFACE ${AREG_USAGE_DEFINITIONS})
 target_include_directories(areg PUBLIC $<BUILD_INTERFACE:${AREG_FRAMEWORK}>)
-target_link_libraries(areg PRIVATE ${AREG_LINK_LIBRARIES})
+# In this build the system libraries follow 'areg' on the link line of every target that links it.
+target_link_libraries(areg PRIVATE ${AREG_LINK_LIBRARIES} INTERFACE "$<BUILD_INTERFACE:${AREG_LINK_LIBRARIES}>")

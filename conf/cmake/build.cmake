@@ -112,7 +112,8 @@ else()
     add_compile_definitions(AREG_LOGGING=0)
 endif()
 
-# Linker options apply to every Areg binary, the system libraries are linked by every Areg target.
+# Linker options apply to every Areg binary. The system libraries are linked by the 'areg' target
+# and follow it on the link line of every target that links it.
 set(AREG_LINK_OPTIONS)
 set(AREG_LINK_LIBRARIES)
 foreach(_areg_item IN LISTS AREG_LDFLAGS)
@@ -126,7 +127,6 @@ unset(_areg_item)
 
 add_compile_options(${AREG_COMPILER_OPTIONS} ${AREG_OPT_DISABLE_WARN_COMMON})
 add_link_options(${AREG_LINK_OPTIONS})
-link_libraries(${AREG_LINK_LIBRARIES})
 include_directories(BEFORE "${AREG_FRAMEWORK}" "${AREG_BUILD_DIR}" "${AREG_GENERATE_DIR}" "${AREG_THIRDPARTY}")
 
 if (APPLE)

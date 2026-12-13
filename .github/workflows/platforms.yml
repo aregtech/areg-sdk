@@ -280,8 +280,9 @@ jobs:
       - name: Configure CMake for the processor
         working-directory: ${{github.workspace}}
         shell: bash
+        # One build type in the build tree: every generator puts the binaries in '<build>/bin'.
         run: |
-          cmake -B ${{env.CACHE_DEST}} ${{matrix.config.args}} -DCMAKE_BUILD_TYPE=${{env.BUILD_TYPE}} -DAREG_EXAMPLES:BOOL=OFF -DAREG_TESTS:BOOL=OFF -DAREG_INSTALL:BOOL=OFF 2>&1 | tee configure.log
+          cmake -B ${{env.CACHE_DEST}} ${{matrix.config.args}} -DCMAKE_BUILD_TYPE=${{env.BUILD_TYPE}} -DCMAKE_CONFIGURATION_TYPES=${{env.BUILD_TYPE}} -DAREG_EXAMPLES:BOOL=OFF -DAREG_TESTS:BOOL=OFF -DAREG_INSTALL:BOOL=OFF 2>&1 | tee configure.log
           test "${PIPESTATUS[0]}" = "0"
           grep -q "Build Environment ..: System '[A-Za-z]*', ${{matrix.config.bits}}-bit" configure.log || { echo "::error::the configuration does not report ${{matrix.config.bits}}-bit"; exit 1; }
 

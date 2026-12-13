@@ -239,15 +239,16 @@ else()
     set(AREG_SERVICE_FILES  logcollector.service                mtrouter.service)
 endif()
 
+# A relative prefix is made absolute against the directory of the install run, as file(INSTALL) does.
 install(CODE "
-    set(AREG_INSTALL_DST    \"\${CMAKE_INSTALL_PREFIX}\")
+    get_filename_component(AREG_INSTALL_DST \"\${CMAKE_INSTALL_PREFIX}\" ABSOLUTE BASE_DIR \"\${CMAKE_CURRENT_BINARY_DIR}\")
     set(AREG_PACKAGE_NAME   \"${AREG_PACKAGE_NAME}\")
     set(_files ${AREG_SERVICE_FILES})
     if ((\"${AREG_MSVC_RUNTIME}\" STREQUAL \"TRUE\") AND (\"\${CMAKE_INSTALL_CONFIG_NAME}\" MATCHES \"^[Dd][Ee][Bb][Uu][Gg]$\"))
         set(_files)
     endif()
     foreach(_file \${_files})
-        set(_target \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/share/${AREG_PACKAGE_NAME}/service/\${_file}\")
+        set(_target \"\$ENV{DESTDIR}\${AREG_INSTALL_DST}/share/${AREG_PACKAGE_NAME}/service/\${_file}\")
         message(STATUS \"Installing: \${_target}\")
         if (_file MATCHES \"[.]sh$\")
             configure_file(\"${AREG_EXPORTS_DIR}/\${_file}.in\" \"\${_target}\" @ONLY

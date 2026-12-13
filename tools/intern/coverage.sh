@@ -44,7 +44,8 @@
 #   Environment
 #     GCOVR           gcovr executable (default: gcovr from PATH, else ~/.local/bin/gcovr).
 #     PYTHON          Python interpreter (default: python3).
-#     AREG_COV_FAMILY    Compiler family passed to cmake (default: gnu; macOS: llvm; Cygwin: cygwin).
+#     AREG_COV_FAMILY    Compiler family (default: gnu; macOS: llvm; Cygwin: cygwin). llvm is
+#                        clang and clang++, on Windows clang-cl.
 #     AREG_COV_GCOV      gcov program gcovr runs (default: gcov of the compiler;
 #                        macOS: "xcrun llvm-cov gcov"; Windows: "llvm-cov gcov").
 #     AREG_COV_GENERATOR cmake generator (default: the cmake default; Windows: Ninja).
@@ -70,7 +71,8 @@ set -u
 
 # The bash of Git for Windows sets OSTYPE to cygwin as well, so Cygwin is told by uname.
 # It is called by its full path, because the Git tools may come first in PATH.
-case "$( { /usr/bin/uname -s || uname -s; } 2>/dev/null )" in CYGWIN*) CYGWIN=1 ;; *) CYGWIN=0 ;; esac
+HOST_OS=$( { /usr/bin/uname -s || uname -s; } 2>/dev/null )
+case "$HOST_OS" in CYGWIN*) CYGWIN=1 ;; *) CYGWIN=0 ;; esac
 
 # A Cygwin bash started from Git for Windows has the Git tools first in PATH, and they read
 # /cygdrive/... as a path below the Git directory. 'mkdir' then succeeds in the wrong place.
@@ -131,7 +133,10 @@ fi
 NPROC=$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)
 FAMILY=${AREG_COV_FAMILY:-gnu}
 case "$FAMILY" in
-  llvm) CC_BIN=clang; CXX_BIN=clang++ ;;
+  llvm) case "$HOST_OS" in
+          MINGW*|MSYS*) CC_BIN=clang-cl; CXX_BIN=clang-cl ;;
+          *)            CC_BIN=clang;    CXX_BIN=clang++ ;;
+        esac ;;
   *)    CC_BIN=gcc;   CXX_BIN=g++ ;;
 esac
 GCOV=${AREG_COV_GCOV:-}
