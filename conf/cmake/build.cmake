@@ -75,6 +75,12 @@ set(AREG_OPT_DISABLE_WARN_THIRDPARTY)
 
 add_compile_definitions(UNICODE _UNICODE)
 
+# The Areg targets of a Visual Studio build do not use the MSBuild integration of vcpkg, which links
+# every installed vcpkg library into each target. Packages come from find_package() only.
+if (CMAKE_GENERATOR MATCHES "^Visual Studio")
+    list(APPEND CMAKE_VS_GLOBALS "VcpkgEnabled=false")
+endif()
+
 set(AREG_BUILD_OPTIMIZED TRUE)
 if ("${CMAKE_BUILD_TYPE}" STREQUAL "Debug")
     set(AREG_BUILD_OPTIMIZED FALSE)

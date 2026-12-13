@@ -15,11 +15,12 @@
 #
 # A file is copied only when the target is missing or differs. Several executables may
 # deploy into one directory at the same time, so a file is written under a name of its
-# own and then renamed into place.
+# own and then renamed into place, and a file that may be replaced meanwhile is read by
+# a separate process, whose failure only means "not known".
 #
 # A file of the project always replaces the file of the same name. The default file
-# replaces only a copy of an earlier default: 'config/.areg.default' keeps the hash of
-# the last default copied, so a project file or a file edited by hand stays.
+# replaces only a copy of an earlier default: 'config/.areg.default.<sha1>' marks the
+# content of each default copied, so a project file or a file edited by hand stays.
 # ###########################################################################
 
 if ("${AREG_DEST}" STREQUAL "" OR "${AREG_TOKEN}" STREQUAL "")
@@ -30,17 +31,36 @@ endif()
 function(aregSameFile var_same file_a file_b)
     set(_same FALSE)
     if (EXISTS "${file_b}")
-        file(SIZE "${file_a}" _size_a)
-        file(SIZE "${file_b}" _size_b)
-        if (_size_a EQUAL _size_b)
-            file(SHA1 "${file_a}" _hash_a)
-            file(SHA1 "${file_b}" _hash_b)
-            if ("${_hash_a}" STREQUAL "${_hash_b}")
-                set(_same TRUE)
-            endif()
+        execute_process(COMMAND "${CMAKE_COMMAND}" -E compare_files "${file_a}" "${file_b}"
+                        RESULT_VARIABLE _result OUTPUT_QUIET ERROR_QUIET)
+        if ("${_result}" STREQUAL "0")
+            set(_same TRUE)
         endif()
     endif()
     set(${var_same} ${_same} PARENT_SCOPE)
+endfunction()
+
+# Sets ${var_hash} to the SHA1 of the file, or to an empty string if it cannot be read.
+function(aregFileHash var_hash file_name)
+    execute_process(COMMAND "${CMAKE_COMMAND}" -E sha1sum "${file_name}"
+                    RESULT_VARIABLE _result OUTPUT_VARIABLE _output ERROR_QUIET)
+    set(_hash "")
+    if ("${_result}" STREQUAL "0")
+        string(REGEX MATCH "^[0-9a-f]+" _hash "${_output}")
+    endif()
+    set(${var_hash} "${_hash}" PARENT_SCOPE)
+endfunction()
+
+# Renames the file into place; a few retries while another build step holds the target.
+function(aregRenameInto var_result temp_file target_file)
+    foreach(_attempt RANGE 20)
+        file(RENAME "${temp_file}" "${target_file}" RESULT _result)
+        if ("${_result}" STREQUAL "0")
+            break()
+        endif()
+        execute_process(COMMAND "${CMAKE_COMMAND}" -E sleep 0.05)
+    endforeach()
+    set(${var_result} "${_result}" PARENT_SCOPE)
 endfunction()
 
 function(aregDeployFile source_file target_dir)
@@ -59,8 +79,8 @@ function(aregDeployFile source_file target_dir)
     set(_temp "${_target}.${AREG_TOKEN}.tmp")
     file(MAKE_DIRECTORY "${target_dir}")
     file(COPY_FILE "${source_file}" "${_temp}")
-    file(RENAME "${_temp}" "${_target}" RESULT _result)
-    if (NOT _result EQUAL 0)
+    aregRenameInto(_result "${_temp}" "${_target}")
+    if (NOT "${_result}" STREQUAL "0")
         file(REMOVE "${_temp}")
         aregSameFile(_same "${source_file}" "${_target}")
         if (NOT _same)
@@ -76,26 +96,23 @@ endforeach()
 if (NOT "${AREG_DEFAULT}" STREQUAL "")
     cmake_path(GET AREG_DEFAULT FILENAME _name)
     set(_target "${AREG_DEST}/config/${_name}")
-    set(_stamp  "${AREG_DEST}/config/.areg.default")
-    set(_replace TRUE)
     file(SHA1 "${AREG_DEFAULT}" _hash_default)
+    set(_replace TRUE)
     if (EXISTS "${_target}")
-        file(SHA1 "${_target}" _hash_target)
-        set(_hash_stamp "")
-        if (EXISTS "${_stamp}")
-            file(READ "${_stamp}" _hash_stamp)
-            string(STRIP "${_hash_stamp}" _hash_stamp)
-        endif()
-        if (NOT "${_hash_target}" STREQUAL "${_hash_stamp}" AND NOT "${_hash_target}" STREQUAL "${_hash_default}")
+        aregFileHash(_hash_target "${_target}")
+        if (NOT "${_hash_target}" STREQUAL "${_hash_default}" AND NOT EXISTS "${AREG_DEST}/config/.areg.default.${_hash_target}")
             set(_replace FALSE)
         endif()
     endif()
     if (_replace)
         aregDeployFile("${AREG_DEFAULT}" "${AREG_DEST}/config")
-        file(WRITE "${_stamp}.${AREG_TOKEN}.tmp" "${_hash_default}\n")
-        file(RENAME "${_stamp}.${AREG_TOKEN}.tmp" "${_stamp}" RESULT _result)
-        if (NOT _result EQUAL 0)
-            file(REMOVE "${_stamp}.${AREG_TOKEN}.tmp")
+        set(_stamp "${AREG_DEST}/config/.areg.default.${_hash_default}")
+        if (NOT EXISTS "${_stamp}")
+            file(WRITE "${_stamp}.${AREG_TOKEN}.tmp" "")
+            file(RENAME "${_stamp}.${AREG_TOKEN}.tmp" "${_stamp}" RESULT _result)
+            if (NOT "${_result}" STREQUAL "0")
+                file(REMOVE "${_stamp}.${AREG_TOKEN}.tmp")
+            endif()
         endif()
     endif()
 endif()

@@ -63,10 +63,10 @@ cmake -B ./build
 cmake --build ./build -j20
 ```
 
-**Binaries location:** `./build/bin/` (executables and shared libraries), `./build/lib/` (static libraries)
+**Binaries location:** `./build/bin/` (executables and shared libraries), `./build/lib/` (static libraries). With the Visual Studio generator, the default on Windows, they are in `./build/<type>/bin/` and `./build/<type>/lib/`, for example `./build/debug/bin/`.
 
 > [!NOTE]
-> **One build type per build directory**, with every generator, Visual Studio included. The type is `Release` unless `-DCMAKE_BUILD_TYPE` names another, and a directory keeps the type it was created with. For Debug, configure a second directory: `cmake -B ./build-debug -DCMAKE_BUILD_TYPE=Debug`. To hold several types in one Visual Studio solution, pass `-DCMAKE_CONFIGURATION_TYPES="Debug;Release"`; each type then writes `./build/<type>/bin` and `./build/<type>/lib`, for example `./build/debug/bin`.
+> **Build types.** Make and Ninja build `Release` unless `-DCMAKE_BUILD_TYPE` names another type, and a build directory keeps the type it was created with. The Visual Studio generator keeps all its configurations and builds the one `--config` names, `Debug` if none: `cmake --build ./build` writes `./build/debug/bin`, and `cmake --build ./build --config Release` writes `./build/release/bin`. Give the same type to `ctest -C <type>` and `cmake --install ./build --config <type>`. To keep one type in a Visual Studio build directory, configure it with `-DCMAKE_CONFIGURATION_TYPES=Release` and build it with `--config Release`; the binaries then go to `./build/bin`.
 
 <div align="right"><kbd><a href="#table-of-contents">↑ Back to top ↑</a></kbd></div>
 

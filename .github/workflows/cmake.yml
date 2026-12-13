@@ -225,8 +225,13 @@ jobs:
       - name: Locate the build output directory
         working-directory: ${{github.workspace}}
         shell: bash
-        # The binaries are in the 'bin' and 'lib' folders of the build directory.
-        run: echo "BUILD_DEST=${{env.CACHE_DEST}}" >> "${GITHUB_ENV}"
+        # The binaries are in the 'bin' and 'lib' folders of the build directory, or of its
+        # '<type>' folder when a multi-config generator holds several types.
+        run: |
+          DEST="${{env.CACHE_DEST}}"
+          TYPE_DIR="${DEST}/$(echo '${{matrix.config.btype || env.BUILD_TYPE}}' | tr '[:upper:]' '[:lower:]')"
+          if [ ! -d "${DEST}/bin" ] && [ -d "${TYPE_DIR}/bin" ]; then DEST="${TYPE_DIR}"; fi
+          echo "BUILD_DEST=${DEST}" >> "${GITHUB_ENV}"
 
       - name: Verify the framework carries no exception tables and no RTTI
         if: matrix.config.noexc == 'ON'

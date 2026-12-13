@@ -66,13 +66,16 @@ msbuild .
 
 Everything of a build goes to the directory given to `cmake -B`: the CMake cache, the object
 files, the generated code in `generate/`, the binaries in `bin/` and the static libraries in
-`lib/`. `cmake -B build` puts the binaries in `<areg-sdk>/build/bin/` with every generator: a build
+`lib/`. With Make and Ninja, `cmake -B build` puts the binaries in `<areg-sdk>/build/bin/`: a build
 directory holds one build type, `Release` unless `-DCMAKE_BUILD_TYPE` names another, and keeps the type
 it was created with. A build in the Areg SDK root itself (`cmake .`) is refused.
 
-To hold several build types in one Visual Studio, Xcode or Ninja Multi-Config tree, pass
-`-DCMAKE_CONFIGURATION_TYPES="Debug;Release"`. Each type then writes `build/<type>/bin` and
-`build/<type>/lib`, for example `build/debug/bin`.
+A multi-config generator (Visual Studio, the default on Windows, Xcode, Ninja Multi-Config) keeps all
+its configurations and builds the one `--config` names, `Debug` if none. Each type writes
+`build/<type>/bin` and `build/<type>/lib`: `cmake --build build` gives `build/debug/bin`, and
+`cmake --build build --config Release` gives `build/release/bin`. Pass the same type to `ctest -C`.
+A tree configured with `-DCMAKE_CONFIGURATION_TYPES=Release` holds that one type, writes `build/bin`,
+and is built with `--config Release`.
 
 `-DCMAKE_RUNTIME_OUTPUT_DIRECTORY=<dir>` and `-DCMAKE_ARCHIVE_OUTPUT_DIRECTORY=<dir>` move the
 binaries and the static libraries elsewhere. `generate/` stays in the build directory.
@@ -100,11 +103,14 @@ A binary built by one compiler can be run against a router built by another, for
 `product/build/linux-gnu-x86-64-release/bin/`. Never point two builds at the same output directory:
 libraries of the same name replace each other.
 
-On Windows the Visual Studio generator and Ninja behave the same way, one build type per directory:
+On Windows, Ninja from a developer prompt behaves the same way. With the Visual Studio generator,
+one type per directory is chosen with `CMAKE_CONFIGURATION_TYPES`, and the build names it:
 
 ```powershell
-cmake -B product/build/windows-msvc-x86-64-debug   -DCMAKE_BUILD_TYPE=Debug
-cmake -B product/build/windows-msvc-x86-64-release -DCMAKE_BUILD_TYPE=Release
+cmake -B product/build/windows-msvc-x86-64-debug   -DCMAKE_CONFIGURATION_TYPES=Debug
+cmake --build product/build/windows-msvc-x86-64-debug --config Debug
+cmake -B product/build/windows-msvc-x86-64-release -DCMAKE_CONFIGURATION_TYPES=Release
+cmake --build product/build/windows-msvc-x86-64-release --config Release
 ```
 
 `tools\build.bat` creates the same directories. The Visual Studio solution `areg-sdk.sln` builds into

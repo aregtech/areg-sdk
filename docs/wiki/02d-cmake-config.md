@@ -23,14 +23,17 @@ the build type and the output folders, is chosen the standard CMake way, and Are
 
 ## Quick Configuration Examples
 
-**1. Default build (system compiler, Release, examples and tests):**
+**1. Default build (system compiler, Release with Make and Ninja, Debug with Visual Studio unless `--config Release`, examples and tests):**
 ```bash
 cmake -B ./build
 cmake --build ./build -j20
 ```
-Executables and shared libraries are in `./build/bin`, static libraries in `./build/lib`, with
-every generator: a build directory holds one build type. With several types in one directory
-(`-DCMAKE_CONFIGURATION_TYPES="Debug;Release"`), each type writes `<type>/bin` and `<type>/lib`.
+With Make and Ninja, executables and shared libraries are in `./build/bin`, static libraries in
+`./build/lib`, and a build directory holds one build type, `Release` by default. A multi-config
+generator (Visual Studio, the default on Windows) keeps all its configurations, builds the one
+`--config` names (`Debug` if none), and each type writes `<type>/bin` and `<type>/lib`, for example
+`./build/debug/bin`. Configured with `-DCMAKE_CONFIGURATION_TYPES=Release`, it holds that one type
+and writes `./build/bin`.
 
 **2. Debug build with Clang:**
 ```bash

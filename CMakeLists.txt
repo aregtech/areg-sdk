@@ -11,12 +11,14 @@
 
 cmake_minimum_required(VERSION 3.25...4.2)
 
-# One build type per build directory when Areg is the top level project, Release by default.
-if ("${CMAKE_SOURCE_DIR}" STREQUAL "${CMAKE_CURRENT_SOURCE_DIR}" AND NOT DEFINED CMAKE_CONFIGURATION_TYPES)
-    if ("${CMAKE_BUILD_TYPE}" STREQUAL "")
+# Release by default when Areg is the top level project and the generator builds one type.
+# A multi-config generator such as Visual Studio keeps all its configurations.
+if ("${CMAKE_SOURCE_DIR}" STREQUAL "${CMAKE_CURRENT_SOURCE_DIR}" AND "${CMAKE_BUILD_TYPE}" STREQUAL "")
+    get_property(_areg_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+    if (NOT _areg_multi_config)
         set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
     endif()
-    set(CMAKE_CONFIGURATION_TYPES "${CMAKE_BUILD_TYPE}" CACHE STRING "Build types of this build directory")
+    unset(_areg_multi_config)
 endif()
 
 project(areg-sdk
