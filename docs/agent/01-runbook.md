@@ -166,10 +166,10 @@ again anyway, **discarding what `bodies.txt` does not carry**.
 handler is a base, every action is declared, and there is no separate host component to
 write, merge or delete.
 
-The application is the whole of `src/`: each component in a `.hpp` and `.cpp` named
-after its class, and a `main.cpp` holding the model and `main()`. In `ipc` each
-program has a folder (`src/provider/`, `src/consumer/`, or the names of `"programs"`);
-in `local` the files are flat. The mode is read from `scenarios.json`, so no later
+The application is the whole of `src/`: each component a `.hpp` and `.cpp` named
+after its class, which derives from `services/<folder>/<Class>Generated`, and a
+`main.cpp` holding the model and `main()`. In `ipc` each program has a folder,
+`src/<program>/`; in `local` the files are flat. The mode is read from `scenarios.json`, so no later
 command repeats it.
 
 **It compiles and runs as written.** The model, `main()`, the connection test and
@@ -180,8 +180,8 @@ Each place your logic goes is one marker line, `// TODO(you) <name>: <what>`. Th
 command prints every marker; `gen_skeleton.py --todos` reprints those left, each as its
 `bodies.txt` section.
 
-**Two kinds of code.** Generated code, `codegen.jar`'s output in `build/generate/`, is
-rewritten on every build: never edit it. `src/` is yours: change it only through
+**Two kinds of code.** Generated code, in `build/generate/` and `src/services/`, is
+written again: never edit it. The rest of `src/` is yours: change it only through
 `bodies.txt` and `fix.txt`, which fill its markers. Code the tool writes no shape for --
 a consumer's worker thread -- is a file of your own, registered in `main.cpp` (`37-threads.md`,
 `32-model.md`, `10-new-project.md`): a `"sources"` entry of `design.json`, compiled, its

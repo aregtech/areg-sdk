@@ -1511,7 +1511,7 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
         written.setdefault(path, []).append(address(name, file_name))
         if signature:
             run = filled_run(signature)
-            runs.setdefault(path, []).append('#| {} is in {}{}.'.format(
+            runs.setdefault(path, []).append('#| {} runs in {}{}.'.format(
                 address(name, file_name), signature, ': it ' + run if run else ''))
     paths = [os.path.join(out, file_name).replace('\\', '/') for file_name, _ in produced]
     for path in written:
@@ -1534,6 +1534,7 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
             continue
         lines.append('== {}'.format(address(name, file_name)))
         lines.append('#| {}'.format(hint))
+        signature = HOOK_SIGNATURES.get((file_name, name), signature)
         if signature:
             lines.append('#| in: {}'.format(signature))
         if name in falls:
@@ -2693,7 +2694,7 @@ def machine_files(iface, class_name, include_root):
 DECLARATION = re.compile(r'^\s{4}(?!//)([A-Za-z_].*\(.*\).*;)\s*$')
 
 
-def write(path, text, force):
+def write(path, text, force, quiet=False):
     """Writes the file or keeps the one that is there. Returns what is on disk.
 
     A kept file returns its own content, never the text that was proposed for it.
@@ -2711,9 +2712,14 @@ def write(path, text, force):
     folder = os.path.dirname(path)
     if folder:
         os.makedirs(folder, exist_ok=True)
+    if quiet and os.path.isfile(path):
+        with open(path, encoding='utf-8', errors='replace') as handle:
+            if handle.read() == text:
+                return text
     with open(path, 'w', encoding='utf-8') as handle:
         handle.write(text)
-    print('wrote  {}'.format(path))
+    if not quiet:
+        print('wrote  {}'.format(path))
     return text
 
 
@@ -3147,7 +3153,11 @@ def consumer_includes(class_lines):
 
 def consumers_watch(iface, cls):
     """The consumer_connected override of a provider that watches its consumers."""
-    return ['    bool consumer_connected(const areg::ProxyAddress & client, '
+    return ['    //! Called in the consumers_gone body, keeps the program running past it.',
+            '    inline void keep_running()',
+            '    {   mKeepRunning = true; }',
+            '',
+            '    bool consumer_connected(const areg::ProxyAddress & client, '
             'areg::ServiceConnectionState status) final',
             '    {',
             '        const bool result{{ {}ProviderBase::consumer_connected(client, status) }};'
@@ -3360,15 +3370,18 @@ def provider_class(iface, cls, machine=None, timers=(), workers=(), consumers=No
         if watching:
             lines += ['        if (&timer == &mConsumerWait)',
                       '        {',
+                      '            mKeepRunning = false;',
                       marker('consumers_gone', 'what {} reports when no consumer connected '
                              'within cConsumerConnectSeconds of its start, or none within '
                              'cConsumerReconnectSeconds of the last one lost; quit_with(1) '
-                             'follows, and '
-                             'a body that keeps the program running returns before it'
+                             'follows unless this body calls keep_running()'
                              .format(cls), 12),
                       placeholder('            GLOBAL_ERR("FAIL: no consumer of {} connected '
                                   'or came back");'.format(iface.name)),
-                      '            quit_with(1);',
+                      '            if (!mKeepRunning)',
+                      '            {',
+                      '                quit_with(1);',
+                      '            }',
                       '            return;',
                       '        }',
                       '']
@@ -3572,6 +3585,8 @@ def provider_class(iface, cls, machine=None, timers=(), workers=(), consumers=No
         lines += ['    std::vector<areg::ProxyAddress> mConsumers;    //!< The consumers connected now.',
                   '',
                   '    areg::Timer mConsumerWait;    //!< How long a first or a lost consumer is waited for.',
+                  '',
+                  '    bool mKeepRunning{ false };    //!< Set by keep_running() in the consumers_gone body.',
                   '',
                   '    //! Seconds the first consumer is waited for from the start. 0 waits for ever.',
                   '    static constexpr uint32_t cConsumerConnectSeconds{{ {} }};'
@@ -4625,7 +4640,7 @@ def driver_lines(steps, holds, cls, iface=None, latches=None):
     """The helpers that run the steps: begin one, end one, stay in one, jump to one."""
     latches = latches or {}
     lines = ['    //! Ends the current step when a check body is left, by falling off',
-             '    //! its end, by return, or by break. stay() and go_to() take effect in',
+             '    //! its end or by return. stay() and go_to() take effect in',
              '    //! complete(), so every path reaches it; fail() ends the run, not the',
              '    //! body. A body that calls complete() itself ends the step there, and',
              '    //! leaving it does not end a second one.',
@@ -5634,16 +5649,24 @@ def main_run(body, program='', argued=False):
     """The main() lines with the section for what the program starts once its model is
     loaded and before it waits to quit. argued: this main.cpp defines has_argument()."""
     slot = 'main_run' + ('_' + program if program else '')
-    lines = []
+    with_args = body[0].startswith('int main(int argc')
+    params = ('[[maybe_unused]] int argc, [[maybe_unused]] char * argv[]' if with_args
+              else '')
+    lines = ['//! Starts what this program runs once its model is loaded, before main() waits.',
+             'static void run_program({})'.format(params),
+             '{',
+             marker(slot, 'what this program starts once its model is loaded, '
+                    'before it waits to quit: a thread, an event loop, a reader; '
+                    'quit_with(code) ends the program.{} Or one // line'.format(
+                        ' An argument of your own: has_argument("--name") in any '
+                        'section, set before the model loads.' if argued else ''),
+                    4),
+             '}',
+             '']
     for line in body:
         lines.append(line)
         if '::load_model(' in line:
-            lines.append(marker(slot, 'what this program starts once its model is loaded, '
-                                'before it waits to quit: a thread, an event loop, a reader; '
-                                'quit_with(code) ends the program.{} Or one // line'.format(
-                                    ' An argument of your own: has_argument("--name") in any '
-                                    'section, set before the model loads.' if argued else ''),
-                                4))
+            lines.append('    run_program({});'.format('argc, argv' if with_args else ''))
     return lines
 
 
@@ -5895,6 +5918,406 @@ def component_files(cls, brief, includes, class_lines, state_slot, prelude=(),
               '']
     source += unused_allowed(definitions)
     return [(cls + '.hpp', '\n'.join(header)), (cls + '.cpp', '\n'.join(source))]
+
+
+# A component is written as two classes. <Class>Generated, under services/ of the
+# sources, holds every generated line and is written again on each generation; <Class>,
+# in the program's folder, derives from it and holds one function per body.
+GENERATED = 'Generated'
+GENERATED_DIR = 'services'
+# Prefixed to a section's name to name the function that holds its body.
+HOOK = 'body_'
+SCOPE_LINE = '    static areg::ScopeMessage & _global_scope();'
+SCOPE_DOC = '    //! The log scope of GLOBAL_INFO, GLOBAL_WARN and GLOBAL_ERR in this class.'
+FILLED_END = re.compile(r'^\s*//\s*end\(you\)\s+([A-Za-z_]\w*)\s*$')
+FRIEND_LINE = re.compile(r'^\s*friend\s+class\s+(\w+)\s*;\s*$')
+SOURCE_INIT = re.compile(r'^ {4}[:,] ')
+KEPT_LOCAL = re.compile(r'^\s*\[\[maybe_unused\]\]\s+(?:const\s+)?(.+?)\s+([A-Za-z_]\w*)\s*(?:\{|=)')
+
+
+def generated_name(cls):
+    """The class that holds the generated code of cls."""
+    return cls + GENERATED
+
+
+def as_base(line):
+    """line with each cast of self() to a base class cast from *this."""
+    return re.sub(r'(static_cast<[\w:<>, ]+ &>)\(self\(\)\)', r'\1(*this)', line)
+
+
+def renamed_code(line, cls, to):
+    """line with every cls outside a string literal spelt to."""
+    parts = re.split(r'("(?:\\.|[^"\\])*")', line)
+    return ''.join(part if index % 2 else re.sub(r'\b{}\b'.format(cls), to, part)
+                   for index, part in enumerate(parts))
+
+
+def marker_blocks(lines):
+    """The marker blocks of lines: [(first, last, slot)], each a marker with the
+    placeholders under it, or a slot written filled."""
+    blocks, index = [], 0
+    while index < len(lines):
+        found = MARKER.search(lines[index])
+        if found:
+            last = index
+            while last + 1 < len(lines) and lines[last + 1].rstrip().endswith(
+                    PLACEHOLDER_TAG.strip()):
+                last += 1
+            blocks.append((index, last, found.group(1)))
+            index = last + 1
+            continue
+        found = FILLED.match(lines[index])
+        if found:
+            last = index
+            while last + 1 < len(lines) and not FILLED_END.match(lines[last]):
+                last += 1
+            blocks.append((index, last, found.group(1)))
+            index = last + 1
+            continue
+        index += 1
+    return blocks
+
+
+def parameters_of(head):
+    """The parameters of a definition head, as [(type, name)]."""
+    found = parameter_list(head)
+    if found is None:
+        return []
+    params = []
+    for part in found[1]:
+        text = re.sub(r'/\*.*?\*/', '', part.replace(UNUSED.strip(), '')).strip()
+        words = re.findall(r'[\w:]+', text)
+        if text.endswith(('&', '*')) or len(words) < 2 or words[-1] in ('const',):
+            continue
+        name = re.findall(r'\w+', text)[-1]
+        params.append((text[:text.rfind(name)].strip(), name))
+    return params
+
+
+def kept_locals(body, at):
+    """The locals a body at line at may read: those the generator declared
+    [[maybe_unused]] in a block that encloses it, as [(type, name)]."""
+    frames = [[]]
+    for line in body[:at]:
+        found = KEPT_LOCAL.match(line)
+        if found:
+            frames[-1].append((found.group(1).strip(), found.group(2)))
+        for char in re.sub(r'"(?:\\.|[^"\\])*"', '""', line):
+            if char == '{':
+                frames.append([])
+            elif char == '}' and len(frames) > 1:
+                frames.pop()
+    return [local for frame in frames for local in frame]
+
+
+def parsed_definitions(lines):
+    """The out-of-line definitions of a generated source, as (head lines, body lines),
+    and the lines before the first one."""
+    preamble, definitions, index = [], [], 0
+    while index < len(lines):
+        line = lines[index]
+        opens = index + 1
+        while opens < len(lines) and SOURCE_INIT.match(lines[opens]):
+            opens += 1
+        if (line and not line[0].isspace() and line[0] not in '#/{}' and '(' in line
+                and opens < len(lines) and lines[opens] == '{'
+                and '::_global_scope()' not in line):
+            end = opens + 1
+            while lines[end] != '}':
+                end += 1
+            definitions.append((lines[index:opens], lines[opens + 1:end]))
+            index = end + 1
+            while index < len(lines) and not lines[index].strip():
+                index += 1
+            continue
+        if not definitions:
+            preamble.append(line)
+        index += 1
+    return preamble, definitions
+
+
+def signature_key(text):
+    """A declaration or a definition head reduced to its name and parameter types."""
+    text = text.replace(UNUSED.strip(), '')
+    name = re.search(r'(~?\w+)\s*\(', text)
+    params = parameter_list(text.strip().rstrip(';'))
+    types = [re.sub(r'\s+', ' ', part.strip()[:part.strip().rfind(re.findall(r'\w+', part)[-1])])
+             .strip() for part in (params[1] if params else [])]
+    return (name.group(1) if name else text, tuple(types))
+
+
+def split_component(folder, cls, header, source, root='src'):
+    """The two classes of one generated component.
+
+    folder is the component's folder under root, '' or ending in '/'. Returns the
+    files, as [(path under root, text)], and the signature of the function that holds
+    each body, by section name.
+    """
+    gen = generated_name(cls)
+    gen_path = '{}/{}'.format(GENERATED_DIR, folder)
+    include_gen = '#include "{}/{}{}.hpp"'.format(root, gen_path, gen)
+    include_own = '#include "{}/{}{}.hpp"'.format(root, folder, cls)
+    hlines = header.split('\n')
+    start = next(i for i, line in enumerate(hlines) if re.match(r'class {}\b'.format(cls), line))
+    opens = next(i for i in range(start, len(hlines)) if hlines[i] == '{')
+    close = next(i for i in range(opens, len(hlines)) if hlines[i] == '};')
+    head_blocks = marker_blocks(hlines[:start])
+    body_blocks = marker_blocks(hlines[opens + 1:close])
+    own_lines = [line for first, last, _ in head_blocks for line in hlines[first:last + 1]]
+    state = [hlines[opens + 1 + i] for first, last, _ in body_blocks
+             for i in range(first, last + 1)]
+    dropped_head = set(i for first, last, _ in head_blocks for i in range(first, last + 1))
+    dropped_body = set(opens + 1 + i for first, last, _ in body_blocks
+                       for i in range(first, last + 1))
+
+    preamble, definitions = parsed_definitions(source.split('\n'))
+    inline_ctor = next((line for line in hlines[opens + 1:close]
+                        if re.match(r'^ {{4}}(?:explicit\s+)?{}\('.format(cls), line)
+                        and not line.rstrip().endswith((';', '= delete;'))), None)
+    own_defs, gen_defs, hooks, signatures = [], [], [], {}
+    moved = {}
+    ctor_params, ctor_blocks = None, []
+    for head, body in definitions:
+        first = head[0]
+        is_ctor = re.match(r'{0}::{0}\('.format(cls), first) is not None
+        blocks = marker_blocks(body)
+        if is_ctor:
+            ctor_params = parameters_of(first)
+            if blocks:
+                last_block = blocks[-1][1]
+                tail = [line for line in body[last_block + 1:] if line.strip()]
+                between = [line for line in body[blocks[0][0]:last_block + 1]
+                           if line.strip() and not any(b[0] <= body.index(line) <= b[1]
+                                                       for b in blocks)]
+                if tail or between:
+                    fail('{}: the constructor runs generated code after a body'.format(cls))
+                pad = body[blocks[0][0]][:len(body[blocks[0][0]]) -
+                                         len(body[blocks[0][0]].lstrip())]
+                ctor_blocks = ['    ' + line[len(pad):] if line.startswith(pad) else line
+                               for line in body[blocks[0][0]:]]
+                body = body[:blocks[0][0]]
+                while body and not body[-1].strip():
+                    body.pop()
+            gen_defs.append((head, body))
+            continue
+        if not blocks:
+            gen_defs.append((head, body))
+            continue
+        covered = set(i for b_first, b_last, _ in blocks for i in range(b_first, b_last + 1))
+        if all(i in covered or not line.strip() for i, line in enumerate(body)):
+            own_defs.append((head, body))
+            moved[signature_key(first)] = first
+            continue
+        params = parameters_of(first)
+        rebuilt, at = [], 0
+        for b_first, b_last, slot in blocks:
+            rebuilt += body[at:b_first]
+            pad = body[b_first][:len(body[b_first]) - len(body[b_first].lstrip())]
+            taken = params + kept_locals(body, b_first)
+            name = HOOK + slot
+            rebuilt.append('{}{}({});'.format(pad, name, ', '.join(n for _, n in taken)))
+            declared = ', '.join('{} {}'.format(t, n) for t, n in taken)
+            hooks.append((name, declared, [line[len(pad):] if line.startswith(pad) else
+                                           line.lstrip() for line in body[b_first:b_last + 1]]))
+            signatures[slot] = 'void {}::{}({})'.format(cls, name, declared)
+            at = b_last + 1
+        rebuilt += body[at:]
+        gen_defs.append((head, rebuilt))
+
+    # The generated class: every generated line, private made protected, the bodies
+    # declared pure virtual.
+    friends = []
+    gen_header = ['/**',
+                  ' * \\file    {}.hpp'.format(gen),
+                  ' * \\brief   The generated code of {}, which derives from this class. '
+                  'Written again on'.format(cls),
+                  ' *          each generation: never edited.',
+                  ' **/']
+    body_lines = hlines[:start]
+    index = next(i for i, line in enumerate(body_lines) if line.startswith('#ifndef'))
+    gen_header += ['#ifndef {}_HPP'.format(gen.upper()), '#define {}_HPP'.format(gen.upper())]
+    for i, line in enumerate(body_lines[index + 2:], index + 2):
+        if i in dropped_head:
+            continue
+        gen_header.append(re.sub(r'^#include "(\w+\.hpp)"$',
+                                 '#include "{}/{}\\1"'.format(root, folder), line))
+    gen_header.append('class {};'.format(cls))
+    gen_header.append('')
+    for i in range(start, opens + 1):
+        line = hlines[i].replace('class {} final'.format(cls), 'class {}'.format(gen), 1)
+        gen_header.append(re.sub(r'\bprivate(\s+)', r'protected\1', line))
+    kept_decl = []
+    pending_doc = []
+    for i in range(opens + 1, close):
+        line = hlines[i]
+        if i in dropped_body:
+            continue
+        if line.strip().startswith('//!'):
+            pending_doc.append(line)
+            continue
+        friend = FRIEND_LINE.match(line)
+        if friend:
+            friends.append(line)
+            kept_decl += pending_doc + [line, line.replace(friend.group(1),
+                                                            generated_name(friend.group(1)))]
+            pending_doc = []
+            continue
+        key = signature_key(line) if line.rstrip().endswith(';') and '(' in line else None
+        if key in moved:
+            if not line.rstrip().endswith(' final;') and ' override' not in line:
+                kept_decl += pending_doc + ['    virtual {} = 0;'.format(
+                    line.strip().rstrip(';'))]
+            moved[key] = (line, pending_doc)
+            pending_doc = []
+            continue
+        if line.strip() == 'inline {} & self()'.format(cls):
+            kept_decl += pending_doc + ['    {} & self();'.format(cls)]
+            pending_doc = []
+            continue
+        if line.strip() == '{   return (*this); }' and kept_decl and \
+                kept_decl[-1].strip() == '{} & self();'.format(cls):
+            continue
+        line = line if line == SCOPE_LINE else renamed_code(line, cls, gen)
+        line = as_base(line)
+        kept_decl += pending_doc + [line.replace('private:', 'protected:')]
+        pending_doc = []
+    kept_decl += pending_doc
+    while kept_decl and not kept_decl[-1].strip():
+        kept_decl.pop()
+    if hooks:
+        kept_decl += ['', 'protected:',
+                      '    //! The functions of {} that hold the bodies.'.format(cls)]
+        kept_decl += ['    virtual void {}({}) = 0;'.format(name, declared)
+                      for name, declared, _ in hooks]
+    gen_header += kept_decl + ['};', '', '#endif // {}_HPP'.format(gen.upper()), '']
+
+    gen_source = ['/**',
+                  ' * \\file    {}.cpp'.format(gen),
+                  ' * \\brief   The generated code of {}. Written again on each generation: '
+                  'never edited.'.format(cls),
+                  ' **/',
+                  include_gen,
+                  include_own]
+    for line in preamble:
+        if line.startswith('/**') or line.startswith(' *') or line.startswith(' **/') or \
+                line == '#include "{}.hpp"'.format(cls):
+            continue
+        line = re.sub(r'^#include "(\w+\.hpp)"$', '#include "{}/{}\\1"'.format(root, folder),
+                      line)
+        gen_source.append(line if line.startswith('//') else renamed_code(line, cls, gen))
+    while gen_source and not gen_source[-1].strip():
+        gen_source.pop()
+    gen_source.append('')
+    if any(line.strip() == '{} & self();'.format(cls) for line in kept_decl):
+        gen_source += ['{} & {}::self()'.format(cls, gen), '{',
+                       '    return static_cast<{} &>(*this);'.format(cls), '}', '']
+    for head, body in gen_defs:
+        head = [as_base(renamed_code(line, cls, gen)) for line in head]
+        gen_source += head + ['{'] + [as_base(renamed_code(line, cls, gen)) for line in body] + \
+            ['}', '']
+
+    # The class of the author: the constructor, the functions that hold a body, the state.
+    if ctor_params is None and inline_ctor is not None:
+        ctor_params = parameters_of(inline_ctor.strip())
+    ctor = '{}({})'.format(cls, ', '.join('{} {}'.format(t, n) for t, n in ctor_params or []))
+    doc_end = next(i for i, line in enumerate(hlines) if line.startswith(' **/'))
+    own_header = hlines[:doc_end + 1] + [
+        '#ifndef {}_HPP'.format(cls.upper()), '#define {}_HPP'.format(cls.upper()), '',
+        include_gen] + own_lines + ['',
+        'class {} final : public {}'.format(cls, gen), '{']
+    own_header += friends
+    own_header += ['public:', '    {};'.format(ctor)]
+    access = []
+    for key, value in moved.items():
+        if isinstance(value, tuple):
+            line, doc = value
+            if not line.rstrip().endswith(' final;') and ' override' not in line:
+                line = line.rstrip().rstrip(';') + ' final;'
+            access += doc + [line]
+    if access:
+        own_header += ['', 'protected:'] + access
+    own_header += ['', 'private:']
+    own_header += ['    void {}({}) final;'.format(name, declared) for name, declared, _ in hooks]
+    if hooks:
+        own_header.append('')
+    own_header += [SCOPE_DOC, SCOPE_LINE, ''] + state + [
+        '',
+        '    {}() = delete;'.format(cls),
+        '    AREG_NOCOPY_NOMOVE({});'.format(cls),
+        '};', '', '#endif // {}_HPP'.format(cls.upper()), '']
+
+    own_source = list(preamble)
+    while own_source and not own_source[-1].strip():
+        own_source.pop()
+    own_source.append('')
+    own_source += ['{}::{}'.format(cls, ctor),
+                   '    : {}({})'.format(gen, ', '.join(n for _, n in ctor_params or [])),
+                   '{'] + ctor_blocks + ['}', '']
+    for head, body in own_defs:
+        own_source += head + ['{'] + body + ['}', '']
+    for name, declared, body in hooks:
+        params = ', '.join(UNUSED + part for part in declared.split(', ')) if declared else ''
+        own_source += ['void {}::{}({})'.format(cls, name, params), '{']
+        own_source += ['    ' + line if line.strip() else line for line in body] + ['}', '']
+    return ([(gen_path + gen + '.hpp', '\n'.join(gen_header)),
+             (gen_path + gen + '.cpp', '\n'.join(gen_source)),
+             (folder + cls + '.hpp', '\n'.join(own_header)),
+             (folder + cls + '.cpp', '\n'.join(own_source))], signatures)
+
+
+# The function that holds each body, by (source of its component, section name), for
+# the worksheet's "in:" lines.
+HOOK_SIGNATURES = {}
+
+
+def write_split(out, produced, manifest, force):
+    """Writes produced, each component as its two classes, after removing what the last
+    generation wrote and this one does not. Returns the source each component source
+    compiles with, by component source."""
+    root = os.path.relpath(out).replace('\\', '/')
+    files, companions, signatures = split_produced(produced, root)
+    HOOK_SIGNATURES.clear()
+    HOOK_SIGNATURES.update(signatures)
+    drop_earlier(out, files, manifest)
+    generated = [name for name, _ in files if name.startswith(GENERATED_DIR + '/')]
+    for name, text in files:
+        write(os.path.join(out, name), text, force or name in generated,
+              quiet=name in generated)
+    if generated:
+        print('wrote  {} generated class(es) under {}/{}/: written again on each generation, '
+              'never edited'.format(len(generated) // 2, root, GENERATED_DIR))
+    return companions
+
+
+def with_companions(sources, companions):
+    """sources, {main file: [sources]}, with each component source's generated one."""
+    return dict((main, listed + [companions[name] for name in listed if name in companions])
+                for main, listed in sources.items())
+
+
+def split_produced(produced, root='src'):
+    """The files to write for produced: each component as its two classes, every
+    other file as it is. Returns the files, the generated source each component
+    source compiles with, and the signature of each body's function by section."""
+    texts = dict(produced)
+    files, companions, signatures = [], {}, {}
+    for name, text in produced:
+        stem, ext = os.path.splitext(name)
+        pair = texts.get(stem + '.cpp') if ext == '.hpp' else None
+        if ext == '.cpp' and texts.get(stem + '.hpp', '').count(SCOPE_LINE) == 1 \
+                and ('class ' + os.path.basename(stem)) in texts[stem + '.hpp']:
+            continue
+        if pair is None or text.count(SCOPE_LINE) != 1 or \
+                ('class ' + os.path.basename(stem)) not in text:
+            files.append((name, text))
+            continue
+        folder = name[:len(name) - len(os.path.basename(name))]
+        split, found = split_component(folder, os.path.basename(stem), text, pair, root)
+        files += split
+        companions[stem + '.cpp'] = split[1][0]
+        for slot, signature in found.items():
+            signatures[(stem + '.cpp', slot)] = signature
+    return files, companions, signatures
 
 
 # A component ends the application through this; main() defines it, next to the
@@ -6844,18 +7267,16 @@ def main():
                              workers_of(args.spec, iface), consumers_of(args.spec, iface))
         folders = set((PROVIDER_DIR[args.mode], CONSUMER_DIR[args.mode]))
         produced += own_sources(args.spec, folders)
-        drop_earlier(args.out, produced, args.manifest)
-        retained = [(file_name,
-                     write(os.path.join(args.out, file_name), text, args.force))
-                    for file_name, text in produced]
+        kept = [file_name for file_name, _ in produced
+                if not args.force and os.path.exists(os.path.join(args.out, file_name))]
+        companions = write_split(args.out, produced, args.manifest, args.force)
+        retained = produced
         # A kept file is one the new documents could not be applied to. Naming it
         # is the difference between a regeneration that reports what it did and one
         # that reports what it would have done.
-        unapplied = [file_name for (file_name, kept), (_, fresh)
-                     in zip(retained, produced) if kept != fresh]
-        if unapplied:
+        if kept:
             print('  {} file(s) kept as they are, so the new documents reached '
-                  'none of them: {}'.format(len(unapplied), ', '.join(unapplied)))
+                  'none of them: {}'.format(len(kept), ', '.join(kept)))
             print('  --regenerate writes them again and discards what is in them.')
         drop_scaffold(args.out, produced, args.mode)
         documents = [('addServiceInterface', os.path.relpath(args.doc).replace('\\', '/'))]
@@ -6864,7 +7285,7 @@ def main():
                               os.path.relpath(args.machine).replace('\\', '/')))
             documents += [('addStateMachine', os.path.normpath(document).replace('\\', '/'))
                           for _, document, _ in machine.all_imports()]
-        sources = app_sources(produced, args.mode)
+        sources = with_companions(app_sources(produced, args.mode), companions)
         for file_name, _ in own_sources(args.spec, folders):
             folder = file_name.rsplit('/', 1)[0] + '/' if '/' in file_name else ''
             listed = sources.setdefault(folder + 'main.cpp', [])

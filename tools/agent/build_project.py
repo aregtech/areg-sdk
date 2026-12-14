@@ -1527,10 +1527,14 @@ def app_present(root, document):
     wanted = {'{}ProviderBase.hpp'.format(stem), '{}ConsumerBase.hpp'.format(stem)}
     found = set()
     source_root = os.path.join(root, 'src')
+    generated = os.path.join(source_root, gen_skeleton.GENERATED_DIR)
     for folder, dirs, files in os.walk(source_root):
-        dirs[:] = [d for d in dirs if d not in ('services', 'build')]
+        dirs[:] = [d for d in dirs if d != 'build']
         for name in files:
             if not name.endswith(('.cpp', '.hpp', '.h', '.cc', '.cxx')):
+                continue
+            if (folder + os.sep).startswith(generated + os.sep) and \
+                    not name.endswith(gen_skeleton.GENERATED + '.hpp'):
                 continue
             with open(os.path.join(folder, name), encoding='utf-8', errors='ignore') as handle:
                 text = handle.read()

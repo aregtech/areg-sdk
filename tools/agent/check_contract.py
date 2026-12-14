@@ -75,6 +75,12 @@ STATE_NAME_CODE = rule_code(STATE_NAME_RULE, ERROR_BAND,
                             'a repeated state name')
 
 SOURCE_EXT = ('.cpp', '.cxx', '.cc', '.hpp', '.hxx', '.hh', '.h')
+# The generated base of a component, beside its sources under src/: its suffix, its
+# folder, and the prefix of a function holding a body that sat in generated code.
+GENERATED = 'Generated'
+GENERATED_DIR = 'services'
+HOOK = 'body_'
+
 SKIP_DIRS = {'.git', '.svn', '.hg', 'build', 'out', 'generate', 'generated',
              'node_modules', '__pycache__', 'thirdparty'}
 
@@ -453,6 +459,112 @@ def project_root_of(path):
     while os.path.isfile(os.path.join(parent, 'CMakeLists.txt')):
         here, parent = parent, os.path.dirname(parent)
     return here
+
+
+def companion_of(path):
+    """The *Generated file under src/services/ a component source derives from, or None."""
+    folder, name = os.path.split(os.path.abspath(path))
+    stem, ext = os.path.splitext(name)
+    if ext not in ('.cpp', '.hpp') or stem.endswith(GENERATED):
+        return None
+    parts = folder.split(os.sep)
+    if 'src' not in parts:
+        return None
+    at = len(parts) - 1 - parts[::-1].index('src')
+    found = os.sep.join(parts[:at + 1] + [GENERATED_DIR] + parts[at + 1:] +
+                        [stem + GENERATED + ext])
+    return found if os.path.isfile(found) else None
+
+
+def block_end(lines, opening):
+    """The index of the line closing the block a "{" line at opening starts."""
+    depth = 0
+    for index in range(opening, len(lines)):
+        depth += lines[index].count('{') - lines[index].count('}')
+        if depth == 0:
+            return index
+    return len(lines) - 1
+
+
+def joined_source(path):
+    """A component source and its *Generated companion as one text, as the class was
+    before the generator split it: each hook call replaced by the hook's body.
+
+    Returns (text, origin), origin[i] the (path, line) of line i + 1, or None for a
+    source with no companion.
+    """
+    companion = companion_of(path)
+    if companion is None:
+        return None
+    stem = os.path.splitext(os.path.basename(path))[0]
+    with open(path, encoding='utf-8', errors='replace') as handle:
+        own = handle.read().split('\n')
+    with open(companion, encoding='utf-8', errors='replace') as handle:
+        gen = [re.sub(r'\b%s%s\b' % (stem, GENERATED), stem, line)
+               for line in handle.read().split('\n')]
+    own_at = [(path, number + 1) for number in range(len(own))]
+    gen_at = [(companion, number + 1) for number in range(len(gen))]
+    if path.endswith('.hpp'):
+        start = next((i for i, line in enumerate(own)
+                      if re.match(r'class %s\b' % stem, line)), None)
+        close = next((i for i in range(len(gen) - 1, -1, -1) if gen[i] == '};'), None)
+        if start is None or close is None:
+            return None
+        opening = next(i for i in range(start, len(own)) if own[i].startswith('{'))
+        end = block_end(own, opening)
+        lines = own[:start] + gen[:close] + own[opening + 1:end] + gen[close:] + own[end + 1:]
+        origin = (own_at[:start] + gen_at[:close] + own_at[opening + 1:end] +
+                  gen_at[close:] + own_at[end + 1:])
+        return '\n'.join(lines), origin
+    bodies, kept, kept_at, index = {}, [], [], 0
+    head = re.compile(r'^(?:void %s::(%s\w+)|%s::%s)\(' % (stem, HOOK, stem, stem))
+    while index < len(own):
+        found = head.match(own[index])
+        opening = index + 1
+        while found and opening < len(own) and own[opening] != '{':
+            opening += 1
+        if found and opening < len(own):
+            end = block_end(own, opening)
+            bodies[found.group(1) or stem] = list(zip(own[opening + 1:end],
+                                                      own_at[opening + 1:end]))
+            index = end + 1
+            while index < len(own) and not own[index].strip():
+                index += 1
+            continue
+        kept.append(own[index])
+        kept_at.append(own_at[index])
+        index += 1
+    lines, origin = kept, kept_at
+    call = re.compile(r'^( *)(%s\w+)\([^;]*\);$' % HOOK)
+    index = 0
+    while index < len(gen):
+        found = call.match(gen[index])
+        body = bodies.pop(found.group(2), None) if found else None
+        if body is not None:
+            pad = found.group(1)
+            for text, at in body:
+                lines.append(pad + text[4:] if text.strip() else '')
+                origin.append(at)
+            index += 1
+            continue
+        lines.append(gen[index])
+        origin.append(gen_at[index])
+        if re.match(r'^%s::%s\(' % (stem, stem), gen[index]) and stem in bodies:
+            opening = next(i for i in range(index, len(gen)) if gen[i] == '{')
+            end = block_end(gen, opening)
+            lines += gen[index + 1:end]
+            origin += gen_at[index + 1:end]
+            for text, at in bodies.pop(stem):
+                lines.append(text)
+                origin.append(at)
+            index = end
+            continue
+        index += 1
+    for name, body in bodies.items():
+        lines += ['void %s::%s()' % (stem, name), '{'] + [text for text, _ in body] + ['}']
+        origin += [body[0][1] if body else (path, 1)] * 2 + [at for _, at in body] + \
+            [body[-1][1] if body else (path, 1)]
+    return '\n'.join(lines), origin
 
 
 def collect_sources(base):
@@ -2350,6 +2462,15 @@ def main():
 
     findings = []
     cache = {}
+    origins = {}
+    companions = set()
+    for path in sources:
+        joined = joined_source(path)
+        if joined is not None:
+            cache[path], origins[path] = joined
+            companions.add(os.path.abspath(companion_of(path)))
+    counted = len(sources)
+    sources = [path for path in sources if os.path.abspath(path) not in companions]
 
     def read(path):
         if path not in cache:
@@ -2383,6 +2504,11 @@ def main():
                 if not suppressed(read(f.path).splitlines() if read(f.path) else [],
                                   f.line, f.rule)]
 
+    for finding in findings:
+        origin = origins.get(finding.path)
+        if origin and 0 < finding.line <= len(origin):
+            finding.path, finding.line = origin[finding.line - 1]
+
     for note in problems:
         print('note: %s' % note)
 
@@ -2397,7 +2523,7 @@ def main():
     errors = [f for f in findings if f.severity == 'error']
     advice = [f for f in findings if f.severity == 'advice']
     print('%d file(s) and %d document(s) checked%s, %d error(s), %d advisory(ies)'
-          % (len(sources), len(documents) + len(machines),
+          % (counted, len(documents) + len(machines),
              '' if only is None else ', reporting %s only'
              % os.path.relpath(only, base).replace(os.sep, '/'),
              len(errors), len(advice)))

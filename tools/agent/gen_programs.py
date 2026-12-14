@@ -306,18 +306,23 @@ def client_class(owner, iface, roles, cls, reconnect, driving=False, steps=(), c
               '        {'] + (
               ['            // The stall watchdog of the owner counts again from here.',
                '            mOwner.resume_pace();'] if driving else []) + [
+              '            mKeepRunning = false;',
               gs.marker('gone', 'what {} reports when this provider did not {}'
-                        'within cReconnectSeconds; quit_with(1) follows, and a body that '
-                        'keeps the program running returns before it{}'.format(
+                        'within cReconnectSeconds; quit_with(1) follows unless this body '
+                        'calls keep_running(){}'.format(
                             owner, 'connect within cConnectSeconds or come back '
                             if connect else 'come back ',
                             '. Each provider {} waits for has its own deadline, and the '
                             'first to run out ends the program: a loss expected after this '
-                            'one is reported only if this body returns'.format(owner)
+                            'one is reported only if this body calls keep_running()'
+                            .format(owner)
                             if shared else ''), 12),
               gs.placeholder('            GLOBAL_ERR("FAIL: %s did not {}", mRole.as_string());'
                              .format('connect or come back' if connect else 'come back')),
-              '            quit_with(1);',
+              '            if (!mKeepRunning)',
+              '            {',
+              '                quit_with(1);',
+              '            }',
               '        }',
               '    }',
               '']
@@ -369,11 +374,17 @@ def client_class(owner, iface, roles, cls, reconnect, driving=False, steps=(), c
                   '        }',
                   '    }',
                   '']
-    lines += ['private:',
+    lines += ['public:',
+              '    //! Called in the gone body, keeps the program running past it.',
+              '    inline void keep_running()',
+              '    {   mKeepRunning = true; }',
+              '',
+              'private:',
               '    {} & mOwner;    //!< The component this client works for.'.format(owner),
               '    const areg::String mRole;    //!< The provider role this client uses.',
               '    areg::ComponentThread & mThread;    //!< The thread its timer fires on.',
               '    areg::Timer mDeadline;    //!< How long a lost provider is waited for.',
+              '    bool mKeepRunning{ false };    //!< Set by keep_running() in the gone body.',
               '    //! Seconds a lost provider is waited for. 0 waits for ever.',
               '    static constexpr uint32_t cReconnectSeconds{{ {} }};'.format(reconnect),
               '']
@@ -919,7 +930,7 @@ EXECUTABLE = gs.EXECUTABLE
 DOCUMENT = gs.DOCUMENT
 
 
-def write_cmake(path, programs, produced, hosts=None):
+def write_cmake(path, programs, produced, hosts=None, companions=None):
     """One executable line per program, naming its main() and every source it compiles.
 
     A source the caller added to a program's line is kept. The scaffold's executables
@@ -951,6 +962,7 @@ def write_cmake(path, programs, produced, hosts=None):
                 sources += [home + c.cls + '.cpp'] + \
                     [home + name + '.cpp' for _, _, name in c.clients] + \
                     [home + worker['name'] + '.cpp' for worker in c.workers]
+        sources += [(companions or {})[name] for name in sources if name in (companions or {})]
         wanted['{}_{}'.format(project, program['name'])] = sources
     changed, extra = [], {}
     for found in map(EXECUTABLE.match, lines):
@@ -1318,12 +1330,10 @@ def main(argv=None):
         produced.append(main_file)
         hosts[program['name']] = mine
     produced += gs.own_sources(args.spec, set(program_dir(p) for p in programs))
-    gs.drop_earlier(args.out, produced, args.manifest)
-
-    retained = [(name, gs.write(os.path.join(args.out, name), text, args.force))
-                for name, text in produced]
+    companions = gs.write_split(args.out, produced, args.manifest, args.force)
+    retained = produced
     drop_placeholders(args.out, produced)
-    changed, project_name = write_cmake(cmake, programs, produced, hosts)
+    changed, project_name = write_cmake(cmake, programs, produced, hosts, companions)
     for change in changed:
         print('  {}/{}'.format(args.out.replace('\\', '/'), change))
     for path in gs.ensure_config(args.out):
