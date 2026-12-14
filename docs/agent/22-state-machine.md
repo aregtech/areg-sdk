@@ -228,8 +228,8 @@ the project already holds, named by `"path"` from the project root and not repea
 - **Each hosting state runs its own instance**, started at its initial state on entry,
   after the state's own `entry`, and stopped on exit. Its attributes keep their value
   between visits: to count per visit, the `entry` of its initial state sends an event,
-  and a transition of that state on it, with no `to`, sets the count to `lit:0`. A host
-  transition cannot.
+  and a transition of that state on it, with no `to`, sets the count to its `value`. The
+  host cannot.
 - **Its triggers are called on the host**: `mFsm.<trigger>(...)` reaches the active
   instance, `mFsm.<trigger>_<state>(...)` one state's; with no such state active it
   returns `false`. A refusal with a reason per state is a host trigger the body raises

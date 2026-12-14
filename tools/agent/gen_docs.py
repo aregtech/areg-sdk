@@ -2794,6 +2794,20 @@ def hosted_accumulators(project, spec):
     return found
 
 
+def start_value(spec, attribute):
+    """How a "set" spells the value attribute starts with."""
+    declared = next((a for a in spec.get('attributes') or []
+                     if a.get('name') == attribute), {})
+    value = declared.get('value')
+    if value is None or value == '':
+        return '"lit:0"' if declared.get('type') != 'String' else 'its start value'
+    if isinstance(value, bool):
+        value = 'true' if value else 'false'
+    value = str(value)
+    spelled = '::' in value or value.startswith(('lit:', 'raw:', 'expr:'))
+    return '"{}{}"'.format('' if spelled else 'lit:', value)
+
+
 def all_states(states):
     """Every state of a list, nested states included."""
     for state in states or []:
@@ -3949,9 +3963,10 @@ def review(project, skipped):
                   'hosted instance keeps it between visits, so it never starts again. When '
                   'it counts per visit, reset it inside {0} as each visit starts, however '
                   'the last one ended: the "entry" of "{2}" sends an event, and a transition '
-                  'of "{2}" on that event, with no "to", sets "{1}" to "lit:0". A '
+                  'of "{2}" on that event, with no "to", sets "{1}" to {3}. A '
                   'transition of the host cannot set it.'
-                  .format(spec.get('name', '?'), attribute, spec.get('initial', '?')))
+                  .format(spec.get('name', '?'), attribute, spec.get('initial', '?'),
+                          start_value(spec, attribute)))
         for owner, attribute, notify, matched, missing in state_mirrors(project, spec):
             print('  note  {}: attribute "{}" of {} takes {} of this machine\'s state '
                   'names and has no value for: {}. A consumer cannot see the machine '

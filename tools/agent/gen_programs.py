@@ -922,27 +922,18 @@ DOCUMENT = gs.DOCUMENT
 def write_cmake(path, programs, produced, hosts=None):
     """One executable line per program, naming its main() and every source it compiles.
 
-    A source the caller added to a program's line is kept. The scaffold's two
-    executables are replaced; a line of the caller's own is never touched.
+    A source the caller added to a program's line is kept. The scaffold's executables
+    and a program's whose main.cpp is gone are replaced; a line of the caller's own is
+    never touched.
     """
     with open(path, encoding='utf-8') as handle:
         lines = handle.read().splitlines()
-    library, project = None, None
     names = set(p['name'] for p in programs)
-    for line in lines:
-        found = DOCUMENT.match(line)
-        if found and library is None:
-            library = found.group(2)
-        found = EXECUTABLE.match(line)
-        if found:
-            library = library or found.group(3)
-            exe = found.group(2)
-            for suffix in ['provider', 'consumer'] + sorted(names, key=len, reverse=True):
-                if exe.endswith('_' + suffix) and project is None:
-                    project = exe[:-len(suffix) - 1]
-    executables = [found.group(2) for found in map(EXECUTABLE.match, lines) if found]
-    if project is None and len(executables) == 1:
-        project = executables[0]
+    library = next((found.group(2) for found in map(DOCUMENT.match, lines) if found), None)
+    library = library or next((found.group(3) for found in map(EXECUTABLE.match, lines)
+                               if found), None)
+    project = gs.project_name(
+        lines, ['provider', 'consumer'] + sorted(names, key=len, reverse=True))
     if library is None or project is None:
         fail('{} names no executable of the scaffold, so the project name is unknown'
              .format(path))
@@ -961,23 +952,20 @@ def write_cmake(path, programs, produced, hosts=None):
                     [home + name + '.cpp' for _, _, name in c.clients] + \
                     [home + worker['name'] + '.cpp' for worker in c.workers]
         wanted['{}_{}'.format(project, program['name'])] = sources
-    ours = set(wanted) | {project + '_provider', project + '_consumer', project}
-    kept, changed, extra = [], [], {}
-    for line in lines:
-        found = EXECUTABLE.match(line)
-        if found and found.group(2) in ours:
-            listed = found.group(4).split()
-            extra[found.group(2)] = [n for n in listed
-                                     if n not in wanted.get(found.group(2), [])
+    changed, extra = [], {}
+    for found in map(EXECUTABLE.match, lines):
+        if found and found.group(2) in wanted:
+            extra[found.group(2)] = [n for n in found.group(4).split()
+                                     if n not in wanted[found.group(2)]
                                      and n not in gs.SCAFFOLD_MAINS
                                      and n not in gs.SCAFFOLD_MAINS.values()
                                      and os.path.isfile(os.path.join(os.path.dirname(path), n))]
-            continue
-        kept.append(line)
-    for exe, sources in wanted.items():
-        line = 'addExecutable({} {} {})'.format(
-            exe, library, ' '.join(sources + extra.get(exe, [])))
-        kept.append(line)
+    calls = {exe: 'addExecutable({} {} {})'.format(
+        exe, library, ' '.join(sources + extra.get(exe, [])))
+        for exe, sources in wanted.items()}
+    replaced = gs.dead_executables(lines, project, os.path.dirname(path))
+    replaced |= {project + '_provider', project + '_consumer', project}
+    kept = gs.declare_executables(lines, calls, replaced)
     if kept != lines:
         with open(path, 'w', encoding='utf-8') as handle:
             handle.write('\n'.join(kept) + '\n')

@@ -398,6 +398,18 @@ jobs:
           TOOLS: ${{ github.workspace }}/tools/agent
         run: python3 $TOOLS/build_project.py --spec design.json
 
+      # A "programs" block declares its own executables, and the design above has
+      # none, so CMake configures them only here.
+      - name: Run the chain on a design with a programs block
+        env:
+          TOOLS: ${{ github.workspace }}/tools/agent
+        run: |
+          python3 tools/agent/setup_project.py --name programcheck --mode ipc \
+                  --root "${RUNNER_TEMP}/programcheck" --sdk-root "${GITHUB_WORKSPACE}"
+          python3 tools/agent/gen_docs.py --example programs > "${RUNNER_TEMP}/programcheck/design.json"
+          cd "${RUNNER_TEMP}/programcheck"
+          python3 $TOOLS/build_project.py --spec design.json
+
       # The generated scenarios wait on bodies a person writes. The consumer alone
       # needs none: its generated connect deadline reports the missing provider and
       # exits 1. This starts a real binary, which nothing else here does.

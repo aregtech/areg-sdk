@@ -5581,9 +5581,11 @@ def ensure_config(out):
     if os.path.isfile(cmake):
         with open(cmake, encoding='utf-8') as handle:
             text = handle.read()
-        names = [hit.group(2) for hit in map(EXECUTABLE.match, text.splitlines()) if hit]
-        missing = [CONFIG_CMAKE.format(name) for name in names
-                   if CONFIG_CMAKE.format(name) not in text]
+        deployed = set(hit.group(1) for hit, line in
+                       ((DEPLOY.match(line), line) for line in text.splitlines())
+                       if hit and CONFIG_NAME in line)
+        missing = [CONFIG_CMAKE.format(name) for name in executables(text.splitlines())
+                   if name not in deployed]
         if missing:
             with open(cmake, 'w', encoding='utf-8') as handle:
                 handle.write(text.rstrip('\n') + '\n' + '\n'.join(missing) + '\n')
@@ -6143,6 +6145,68 @@ def app_sources(produced, mode):
 
 EXECUTABLE = re.compile(r'^(\s*(?:addExecutable|macro_declare_executable)\(\s*)([^\s)]+)\s+([^\s)]+)([^)]*)(\).*)$')
 DOCUMENT = re.compile(r'^\s*(addServiceInterface|addStateMachine|addDataType)\(\s*([^\s)]+)\s+([^\s)]+)\s*\)')
+# A whole call on one line, so that it can be moved with its target.
+DEPLOY = re.compile(r'^\s*aregDeploy(?:Config|Runtime)\(\s*([^\s)]+)[^()]*\)\s*(?:#.*)?$')
+
+
+def executables(lines):
+    """The targets src/CMakeLists.txt declares, in file order."""
+    return [found.group(2) for found in map(EXECUTABLE.match, lines) if found]
+
+
+def project_name(lines, suffixes=('provider', 'consumer')):
+    """The project of src/CMakeLists.txt, or None: the <name> of its gen_<name> library,
+    else read from a target named <name>_<suffix>, else its only target."""
+    named = [found.group(2) for found in map(DOCUMENT.match, lines) if found]
+    named += [found.group(3) for found in map(EXECUTABLE.match, lines) if found]
+    stem = named[0][4:] if named and named[0].startswith('gen_') else None
+    targets = executables(lines)
+    if stem and (not targets
+                 or any(t == stem or t.startswith(stem + '_') for t in targets)):
+        return stem
+    for target in targets:
+        for suffix in suffixes:
+            if target.endswith('_' + suffix):
+                return target[:-len(suffix) - 1]
+    return targets[0] if len(targets) == 1 else stem
+
+
+def dead_executables(lines, project, base):
+    """The targets of project whose main.cpp, relative to base, is no longer there."""
+    dead = set()
+    for found in map(EXECUTABLE.match, lines):
+        if not found or not (found.group(2) == project
+                             or found.group(2).startswith(project + '_')):
+            continue
+        mains = [s for s in found.group(4).split()
+                 if (s == 'main.cpp' or s.endswith('/main.cpp')) and '$' not in s]
+        if mains and not any(exact_file(os.path.join(base, s)) for s in mains):
+            dead.add(found.group(2))
+    return dead
+
+
+def declare_executables(lines, wanted, replaced):
+    """lines with the calls of wanted, {target: line}, where the first line of a wanted or
+    replaced target stood. A replaced target that is not wanted loses its deploy lines,
+    and a deploy line of a wanted target stays below it."""
+    ours = set(wanted) | set(replaced)
+    kept, early, at = [], [], None
+    for line in lines:
+        found = EXECUTABLE.match(line)
+        if found and found.group(2) in ours:
+            at = len(kept) if at is None else at
+            continue
+        deploy = DEPLOY.match(line)
+        if deploy and deploy.group(1) in ours:
+            if deploy.group(1) not in wanted:
+                continue
+            if at is None:
+                early.append(line)
+                continue
+        kept.append(line)
+    at = len(kept) if at is None else at
+    kept[at:at] = list(wanted.values()) + early
+    return kept
 
 
 def exact_file(path):
@@ -6268,6 +6332,25 @@ def update_cmake(path, sources=None, documents=None, prune=None):
                                                                         found.group(2)))
             if missing:
                 changed.append('listed {} in {}'.format(' '.join(missing), found.group(2)))
+    project = project_name(lines) if sources and library else None
+    base = os.path.dirname(path)
+    dead = dead_executables(lines, project, base) if project else set()
+    if dead:
+        listed = set(name for found in map(EXECUTABLE.match, lines)
+                     if found and found.group(2) not in dead
+                     for name in found.group(4).split())
+        declared = set(executables(lines)) - dead
+        wanted = {}
+        for main_file, extra in sources.items():
+            folder = main_file.rpartition('/')[0]
+            target = project + ('_' + folder if folder else '')
+            if main_file not in listed and target not in declared \
+                    and exact_file(os.path.join(base, main_file)):
+                wanted[target] = 'addExecutable({} {} {})'.format(
+                    target, library, ' '.join([main_file] + extra))
+        lines = declare_executables(lines, wanted, dead)
+        changed += ['removed {}: its main.cpp is gone'.format(t) for t in sorted(dead)]
+        changed += ['added ' + line for line in wanted.values()]
     if changed:
         with open(path, 'w', encoding='utf-8') as handle:
             handle.write('\n'.join(lines) + '\n')

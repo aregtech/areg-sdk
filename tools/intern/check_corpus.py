@@ -2870,6 +2870,7 @@ def run():
     check_hosted_machine(report)
     check_hosted_path(report)
     check_hosted_counter(report)
+    check_cmake_executables(report)
     check_empty_answer(report)
     check_installed_scaffold(report)
     check_method_names(report)
@@ -6535,6 +6536,11 @@ def hosted_counter_failure(tools):
     for wanted in ('inside Pass', '"entry" of "RUNNING"', '"lit:0"', 'host cannot set it'):
         if wanted not in note:
             return 'the hosted-counter note does not say {}: "{}"'.format(wanted, note[:300])
+    down = copy.deepcopy(counting)
+    down['machines'][0]['attributes'][0]['value'] = '3'
+    code, said = review(down)
+    if code or '"lit:3"' not in said:
+        return 'the note does not reset a countdown to the value it starts with'
     fixed = copy.deepcopy(counting)
     inner = fixed['machines'][0]
     inner['events'] = [{'name': 'PassStarted'}]
@@ -6558,6 +6564,121 @@ def check_hosted_counter(report, tools=None):
         return
     report.ok('hosted-counter', 'a hosted counter is told to reset inside its machine as a '
               'visit starts; the design that does so is accepted and not noted')
+
+
+def cmake_executables_failure(tools):
+    """What is wrong with src/CMakeLists.txt as one design is written, renamed and
+    reshaped, or ''. Every call names a target declared above it, every source listed is
+    there, and a line of the user's own stays."""
+    recipe = read('docs', 'agent', 'recipes', '02-ipc-two-processes', 'src', 'CMakeLists.txt')
+    if recipe is None:
+        return 'the ipc recipe has no src/CMakeLists.txt'
+    example = subprocess.run([sys.executable, os.path.join(tools, 'gen_docs.py'), '--example'],
+                             capture_output=True, text=True)
+    design = json.loads(example.stdout)
+    service = design['interfaces'][0]['name']
+    holder = tempfile.mkdtemp()
+    cmake = os.path.join(holder, 'src', 'CMakeLists.txt')
+    own = ['addExecutable(gate_tool gen_gate tool/main.cpp)',
+           'aregDeployConfig(gate_tool ../config/project.init)']
+
+    def run_tool(tool, *args):
+        return subprocess.run([sys.executable, os.path.join(tools, tool)] + list(args),
+                              capture_output=True, text=True, cwd=holder)
+
+    def write_text(path, text):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'w', encoding='utf-8') as handle:
+            handle.write(text)
+
+    def build(programs):
+        shaped = copy.deepcopy(design)
+        if programs:
+            shaped['programs'] = [
+                {'name': name, 'components': [{kind: service}]}
+                for name, kind in zip(programs, ('provides', 'drives'))]
+        write_text(os.path.join(holder, 'design.json'), json.dumps(shaped))
+        done = run_tool('gen_docs.py', '--outdir', 'src/services', '--force',
+                        '--spec', 'design.json')
+        common = ['--force', '--spec', 'design.json', '--manifest', 'build/.app-files']
+        if done.returncode == 0 and programs:
+            done = run_tool('gen_skeleton.py', '--programs', '--services', 'src/services',
+                            *common)
+        elif done.returncode == 0:
+            machines = glob.glob(os.path.join(holder, 'src', 'services', '*.fsml'))
+            done = run_tool('gen_skeleton.py', '--doc',
+                            'src/services/{}.siml'.format(service), '--app', '--mode', 'ipc',
+                            '--machine', os.path.relpath(machines[0], holder), *common)
+        return (done.stdout + done.stderr).strip().splitlines()[-1:] if done.returncode else []
+
+    def wrong(expected):
+        with open(cmake, encoding='utf-8') as handle:
+            lines = handle.read().splitlines()
+        declared, deployed = [], []
+        for line in lines:
+            exe = re.match(r'addExecutable\((\S+) \S+ (.*)\)$', line)
+            call = re.match(r'aregDeployConfig\((\S+) ([^)]*)\)$', line)
+            if exe:
+                declared.append(exe.group(1))
+                gone = [s for s in exe.group(2).split()
+                        if not os.path.isfile(os.path.join(holder, 'src', s))]
+                if gone:
+                    return '{} lists {}, which is not there'.format(exe.group(1), gone[0])
+            elif call:
+                if call.group(1) not in declared:
+                    return '{} is deployed above its declaration or has none'.format(
+                        call.group(1))
+                deployed.append(call.group(1))
+        targets = ['gate_' + name for name in expected] + ['gate_tool']
+        if sorted(declared) != sorted(targets):
+            return 'it declares {}, not {}'.format(' '.join(declared), ' '.join(targets))
+        if sorted(deployed) != sorted(targets):
+            return 'it deploys {}, not one call per target'.format(' '.join(deployed))
+        if not all(line in lines for line in own):
+            return "a line of the user's own is gone"
+        return ''
+
+    def cmake_text():
+        with open(cmake, encoding='utf-8') as handle:
+            return handle.read()
+
+    try:
+        write_text(cmake, recipe.replace('hello_ipc', 'gate').replace('hello_', 'gate_')
+                   + '\n'.join(own) + '\n')
+        write_text(os.path.join(holder, 'src', 'tool', 'main.cpp'), 'int main() {}\n')
+        for name in ('provider.cpp', 'consumer.cpp'):
+            write_text(os.path.join(holder, 'src', name), '\n')
+        for step, programs in (
+                ('a programs block', ['south_host', 'panel']),
+                ('the programs renamed', ['host', 'board']),
+                ('the programs block dropped', None),
+                ('the programs block written again', ['host', 'board'])):
+            said = build(programs)
+            if said:
+                return 'after {}, the generator fails: {}'.format(step, said[0])
+            problem = wrong(programs or ['provider', 'consumer'])
+            if problem:
+                return 'after {}, src/CMakeLists.txt is wrong: {}'.format(step, problem)
+            if step == 'a programs block':
+                call = 'aregDeployConfig(gate_panel ../config/project.init'
+                extended = cmake_text().replace(call + ')', call + ' ../config/x.init)')
+                write_text(cmake, extended)
+                if build(programs) or cmake_text() != extended:
+                    return 'a second generation of one design changes src/CMakeLists.txt'
+        return ''
+    finally:
+        shutil.rmtree(holder, ignore_errors=True)
+
+
+def check_cmake_executables(report, tools=None):
+    """The executables of src/CMakeLists.txt follow the design through every change of
+    its programs, so that CMake configures what the generators wrote."""
+    failure = cmake_executables_failure(tools or os.path.join(ROOT, 'tools', 'agent'))
+    if failure:
+        report.fail('cmake-targets', failure)
+        return
+    report.ok('cmake-targets', 'a programs block written, renamed, dropped and written '
+              'again leaves every call of src/CMakeLists.txt on a declared target')
 
 
 def empty_answer_failure(tools):
