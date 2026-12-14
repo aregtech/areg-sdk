@@ -5,7 +5,7 @@
 #  Creates a ready-to-build Areg project outside the SDK. Plain POSIX sh, no
 #  Python. It writes the same project as tools/agent/setup_project.py: one of
 #  the recipes under docs/agent/recipes/, copied and renamed. The agent files
-#  (AGENTS.md, design.json, scenarios.json) are written by the Python tool only.
+#  (AGENTS.md, areg-project.json, scenarios.json) are written by the Python tool only.
 #
 #  Usage:  tools/setup-project.sh [--name NAME] [--root DIR] [--mode local|ipc]
 #                                 [--sdk-root DIR] [--tag TAG] [--force]
@@ -242,5 +242,5 @@ else
     echo "  Run it: $NAME in build/bin/."
 fi
 echo "  Building with an AI coding agent? Install Python 3 and create the project with"
-echo "  tools/agent/setup_project.py instead: it also writes AGENTS.md and design.json,"
+echo "  tools/agent/setup_project.py instead: it also writes AGENTS.md and scenarios.json,"
 echo "  and the agent tools generate, check and test the code for the agent."

@@ -24,6 +24,7 @@
 
 #include "areg/base/ArrayList.hpp"
 #include "areg/base/Containers.hpp"
+#include "areg/base/MessageEnvelope.hpp"
 #include "areg/base/SharedBuffer.hpp"
 #include "areg/base/String.hpp"
 
@@ -226,4 +227,31 @@ void BM_SharedBuffer_Share(benchmark::State& state)
     }
 }
 BENCHMARK(BM_SharedBuffer_Share);
+
+//!< Extracts a buffer parameter from a message envelope into one destination reused for every
+//!< message, as a proxy reads its parameters. The argument is the parameter size in bytes.
+void BM_MessageEnvelope_ReadBuffer(benchmark::State& state)
+{
+    const uint32_t size{ static_cast<uint32_t>(state.range(0)) };
+    const std::vector<uint8_t> payload(size, 0x5Au);
+    areg::MessageEnvelope envelope(true);
+    for (uint32_t i = 0; i < 64u; ++i)
+    {
+        envelope << areg::SharedBuffer(payload.data(), size);
+    }
+
+    areg::SharedBuffer destination;
+    for (auto _ : state)
+    {
+        envelope.reset();
+        for (uint32_t i = 0; i < 64u; ++i)
+        {
+            envelope >> destination;
+            benchmark::DoNotOptimize(destination.buffer());
+        }
+
+        benchmark::ClobberMemory();
+    }
+}
+BENCHMARK(BM_MessageEnvelope_ReadBuffer)->Arg(64)->Arg(4096);
 

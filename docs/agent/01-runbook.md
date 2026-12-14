@@ -43,7 +43,6 @@ In `ipc` mode the scaffold writes:
 | `src/CMakeLists.txt` | declares the service and the programs |
 | `src/services/*.siml` | an example contract; the documents written from `design.json` replace it |
 | `src/provider.cpp`, `src/consumer.cpp` | placeholders that section 5 replaces; `local` mode writes one `src/main.cpp` instead |
-| `design.json` | your design, empty; section 4 fills it |
 | `areg-project.json` | the spec files and features a later build reuses |
 | `config/project.init` | router and log settings; `main()` reads it |
 | `scenarios.json` | what a run starts, and the lines that prove it |
@@ -94,7 +93,7 @@ value not 0 generates `consumer_left` and `mConsumers`; the quit is your body.
 ## 4. The documents
 
 The build writes every document from `design.json`: you write no XML, no `ID` and no
-`To`. The scaffold wrote `design.json` with every key present and empty, and a `#|` note
+`To`. The template section 3 printed has every key present and empty, and a `#|` note
 in each section on the values it takes. Fill the values and keep the keys. A sample left
 as written is skipped and an empty value counts as absent, so delete only a section the
 task does not need. The generator refuses, by name, a key it does not read.

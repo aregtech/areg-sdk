@@ -4199,15 +4199,18 @@ def check_feature_router(report):
             report.fail('features', 'setup_project.py --features steps fails: {}'
                         .format(laid.stderr.strip()[:200]))
             return
-        with open('design.json', encoding='utf-8') as handle:
-            written = json.load(handle)
+        printed = subprocess.run([sys.executable, os.path.join(tools, 'gen_docs.py'),
+                                  '--template', '-', '--features', 'steps'],
+                                 capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        written = json.loads(printed.stdout)
         with open('areg-project.json', encoding='utf-8') as handle:
             recorded = json.load(handle).get('features')
-        if (gen_docs.without_notes(written)
+        if (os.path.exists('design.json') or gen_docs.without_notes(written)
                 != gen_docs.without_notes(gen_docs.template_for(['steps']))
                 or recorded != ['steps']):
-            report.fail('features', '--features steps does not write the core plus the '
-                                    'steps blocks, or does not record the list: {}'
+            report.fail('features', 'the scaffold writes a design.json, --template - '
+                                    '--features steps does not print the core plus the '
+                                    'steps blocks, or the list is not recorded: {}'
                         .format(recorded))
             return
 
@@ -4903,11 +4906,13 @@ def check_design_request(report):
                                '--name', 'app', '--root', outer, '--mode', 'ipc',
                                '--sdk-root', ROOT, '--quiet'],
                               capture_output=True, text=True)
+        designed = os.path.exists(os.path.join(outer, 'design.json'))
     finally:
         shutil.rmtree(holder, ignore_errors=True)
-    if done.returncode != 0 or 'design.json is the one file to read' not in done.stdout:
-        report.fail('design-request', 'the scaffold does not name design.json as the one '
-                    'file of the project to read')
+    if done.returncode != 0 or 'No design.json yet: gen_docs.py --template - prints' not in \
+            done.stdout or designed:
+        report.fail('design-request', 'the scaffold writes a design.json, or its output does '
+                    'not say the template printed is the design to fill')
         return
     report.ok('design-request', 'the runbook names one design request, the scaffold\'s, '
               'with the template printed under {} bytes; the scaffold refuses a root inside '

@@ -1047,6 +1047,48 @@ TEST(EventEnvelopeTest, payload_extraction_copies_payload)
     EXPECT_EQ(envelope.position(), sizeof(uint32_t) + sizeof(DATA));
 }
 
+// Reproduces the defect: a copy kept of an extracted payload received the bytes of the next
+// payload, because the extraction wrote into the block the copy still shared.
+TEST(EventEnvelopeTest, payload_extraction_keeps_an_earlier_copy)
+{
+    constexpr uint8_t FIRST[]{ 0xAAu, 0xAAu, 0xAAu, 0xAAu };
+    constexpr uint8_t SECOND[]{ 0xBBu, 0xBBu, 0xBBu, 0xBBu };
+    areg::MessageEnvelope envelope(true);
+    envelope << areg::SharedBuffer(FIRST, sizeof(FIRST)) << areg::SharedBuffer(SECOND, sizeof(SECOND));
+    envelope.reset();
+
+    areg::SharedBuffer destination;
+    envelope >> destination;
+    const areg::SharedBuffer kept{ destination };
+    envelope >> destination;
+
+    ASSERT_EQ(kept.size_used(), sizeof(FIRST));
+    EXPECT_EQ(std::memcmp(kept.buffer(), FIRST, sizeof(FIRST)), 0);
+    ASSERT_EQ(destination.size_used(), sizeof(SECOND));
+    EXPECT_EQ(std::memcmp(destination.buffer(), SECOND, sizeof(SECOND)), 0);
+    EXPECT_FALSE(kept.is_shared());
+    EXPECT_FALSE(destination.is_shared());
+}
+
+// A destination no copy shares keeps its block when the next payload fits.
+TEST(EventEnvelopeTest, payload_extraction_reuses_an_unshared_destination)
+{
+    constexpr uint8_t FIRST[]{ 1u, 2u, 3u, 4u };
+    constexpr uint8_t SECOND[]{ 5u, 6u, 7u, 8u };
+    areg::MessageEnvelope envelope(true);
+    envelope << areg::SharedBuffer(FIRST, sizeof(FIRST)) << areg::SharedBuffer(SECOND, sizeof(SECOND));
+    envelope.reset();
+
+    areg::SharedBuffer destination;
+    envelope >> destination;
+    const uint8_t* const allocation{ destination.buffer() };
+    envelope >> destination;
+
+    EXPECT_EQ(destination.buffer(), allocation);
+    ASSERT_EQ(destination.size_used(), sizeof(SECOND));
+    EXPECT_EQ(std::memcmp(destination.buffer(), SECOND, sizeof(SECOND)), 0);
+}
+
 // An empty buffer round-trips as empty and replaces stale destination content.
 TEST(EventEnvelopeTest, empty_payload_round_trip_clears_destination)
 {

@@ -430,6 +430,12 @@ uint32_t BufferBase::read(SharedBuffer& buf) const noexcept
         return 0u;
     }
 
+    // A destination that shares its block with a copy gets a block of its own.
+    if (buf.is_shared())
+    {
+        buf.invalidate();
+    }
+
     if (buf.reserve(length, false) < length)
     {
         mPosition = start;

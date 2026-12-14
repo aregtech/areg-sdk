@@ -3849,7 +3849,7 @@ def used_features(project):
 
 
 def delivered_features(spec_path):
-    """The features the scaffold wrote into the template beside this spec; None for all."""
+    """The features the scaffold was given, from the manifest beside this spec; None for all."""
     path = os.path.join(os.path.dirname(os.path.abspath(spec_path)), FEATURE_FILE)
     try:
         with open(path, encoding='utf-8') as handle:

@@ -5561,7 +5561,7 @@ log::*::file::location      = ./logs/%appname%_%time%.log
 log::*::file::append        = false
 log::*::layout::message     = %d: [ %t  %p >>> ] %m%n
 log::*::scope::areg_*       = NOTSET ;
-log::*::scope::src_services_* = NOTSET ;
+log::*::scope::src_services_* = ERROR ;
 log::*::scope::*            = DEBUG ;
 '''
 CONFIG_CMAKE = 'aregDeployConfig({{}} ../config/{})'.format(CONFIG_NAME)
