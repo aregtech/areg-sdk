@@ -29,7 +29,9 @@ import io
 import json
 import os
 import re
+import select
 import shutil
+import stat
 import subprocess
 import sys
 import threading
@@ -309,6 +311,41 @@ def opens_block(lines, index):
     """True when the first non-empty line after lines[index] opens a block."""
     after = next((line for line in lines[index + 1:] if line.strip()), '')
     return bool(EDIT_OPEN.match(after))
+
+
+def unclaimed_input():
+    """Standard input already waiting when no option reads it, else ''."""
+    if sys.stdin is None or sys.stdin.isatty():
+        return ''
+    try:
+        handle = sys.stdin.fileno()
+        mode = os.fstat(handle).st_mode
+    except (OSError, ValueError):
+        return ''
+    if stat.S_ISREG(mode):
+        waiting = os.fstat(handle).st_size > 0
+    elif os.name == 'nt':
+        waiting = pipe_bytes(handle) > 0
+    else:
+        try:
+            waiting = bool(select.select([handle], [], [], 0.2)[0])
+        except (OSError, ValueError):
+            waiting = False
+    return sys.stdin.read() if waiting else ''
+
+
+def pipe_bytes(handle):
+    """The bytes waiting in a Windows pipe, 0 when it is no pipe or cannot be asked."""
+    try:
+        import ctypes
+        import msvcrt
+        available = ctypes.c_ulong(0)
+        if ctypes.windll.kernel32.PeekNamedPipe(msvcrt.get_osfhandle(handle), None, 0, None,
+                                                ctypes.byref(available), None):
+            return available.value
+    except (ImportError, OSError, AttributeError, ValueError):
+        pass
+    return 0
 
 
 def edit_blocks(text):
@@ -2112,8 +2149,15 @@ def main():
         if args.spec or read_manifest(root) else []
     made.append((args.build.replace(os.sep, '/'), 'the build'))
     appendable = (fill_markers.FIX_FILE, args.bodies.replace(os.sep, '/'))
-    if args.edit:
-        found, text = split_scenarios(read_input('--edit'))
+    stray = '' if args.edit or args.write else unclaimed_input()
+    if stray.strip():
+        if not edit_blocks(stray):
+            fail('standard input holds {} line(s), and no --write or --edit says where it '
+                 'goes: nothing is applied. Send it again with --write <file>, or with --edit '
+                 'for search/replace blocks'.format(len(stray.splitlines())))
+        print('== edit: standard input is search/replace blocks, applied as --edit')
+    if args.edit or stray.strip():
+        found, text = split_scenarios(stray if stray.strip() else read_input('--edit'))
         apply_scenarios(root, found, appendable[-1])
         if text.strip() or not found:
             apply_edits(root, text, made, appendable)

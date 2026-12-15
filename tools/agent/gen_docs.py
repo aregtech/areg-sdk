@@ -3680,8 +3680,9 @@ TEMPLATE = {
                    "a check alone is not a step.",
                    "Steps run in order; the run exits 0 after the last or at go_to(Step::Done). A",
                    "check calls fail(), stay() for the next arrival it awaits, or go_to(Step::Name).",
-                   "Steps begin once its provider and every role it uses connect. Each update and",
-                   "broadcast also has an update_/broadcast_ section run on every arrival.",
+                   "Steps begin once its provider and every role it uses connect; services that",
+                   "provider uses may connect later: the first step awaits its Ready (--example programs).",
+                   "Each update and broadcast has an update_/broadcast_ section run on every arrival.",
                    "until: {parameter: value as in args}, for what arrives more than once: the",
                    "step holds until one arrives with them.",
                    "One step per request sent or change awaited in turn, not one per arrival: a",
@@ -3758,8 +3759,7 @@ TEMPLATE = {
                 "name": "", "kind": "history", "depth": "Shallow"
             }, {
                 NOTE: ["kind final ends the level and sends the final_event above. It carries",
-                       "no entry: that event is queued, so entry operations here would run",
-                       "while the machine is still inside the composite."],
+                       "no entry: put the work on the transition out."],
                 "name": "", "kind": "final"
             }]
         }]
