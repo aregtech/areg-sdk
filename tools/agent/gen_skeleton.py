@@ -73,11 +73,13 @@ def filled(slot, indent=8):
 def runs_on(machine, action, most=4):
     """Where an action runs, as the tail of its marker, or nothing for one place."""
     places = machine.runs_on.get(action) or []
-    if len(set(place.split(' in ')[0] for place in places)) < 2:
+    entered = getattr(machine, 'runs_in', {}).get(action) or {}
+    if len(set(place.split(' in ')[0] for place in places)) + len(entered) < 2:
         return ''
-    shown = ', '.join(places[:most])
+    shown = ['{} of {}'.format(kind, ', '.join(states)) for kind, states in entered.items()]
+    shown += places[:most]
     more = ' (+{} more)'.format(len(places) - most) if len(places) > most else ''
-    return '; it runs on {}{} and cannot tell which'.format(shown, more)
+    return '; it runs on {}{} and cannot tell which'.format(', '.join(shown), more)
 
 
 # The hint of every condition marker.
@@ -119,7 +121,7 @@ def run_by(machine, iface, action):
         where = states.setdefault(stimulus, [])
         if state not in where:
             where.append(state)
-    if len(states) != 1:
+    if len(states) != 1 or getattr(machine, 'runs_in', {}).get(action):
         return ''
     stimulus, where = next(iter(states.items()))
     if stimulus in iface.response_of and any(stimulus == name for name, _ in iface.requests):
@@ -748,7 +750,7 @@ def scenario_runs(path, connect=0):
         scenarios = json.loads(text)['scenarios']
     except (ValueError, OSError, KeyError, TypeError):
         return ''
-    runs, before, first, stopped, slot = [], None, None, [], None
+    runs, before, first, stopped, slot, smoke = [], None, None, [], None, None
     for scenario in scenarios:
         procs = [spec for spec in (scenario.get('procs', []) if isinstance(scenario, dict)
                                    else []) if isinstance(spec, dict)]
@@ -776,6 +778,13 @@ def scenario_runs(path, connect=0):
                         'expects that exit too'
         runs.append('"{}" {}'.format(scenario.get('name', '?'), said))
         before = binaries
+        if scenario.get('name') == 'smoke' and not scenario.get('scaffold'):
+            body = {key: value for key, value in scenario.items() if key != 'name'}
+            body['procs'] = [{key: value for key, value in spec.items() if key != 'expect'}
+                             for spec in procs]
+            line = json.dumps(body)
+            if 'TODO(' not in line:
+                smoke = '== scenario smoke\n{}'.format(line)
         if isinstance(stop, dict) and lead is not None and scenario.get('name'):
             body = {key: value for key, value in scenario.items() if key != 'name'}
             line = json.dumps(body)
@@ -790,8 +799,11 @@ def scenario_runs(path, connect=0):
         held = (' Lines a process writes in any scenario go in a section '
                 '`== expect_<scenario>_<process>`, <process> its "name", else its "binary", '
                 'such as `== {}`, and replace no scenario. '
-                'Below, each scenario a "stop" ends, as this file holds it, to send back '
-                'changed, then one of your own:').format(slot)
+                'Below, {}each scenario a "stop" ends, as this file holds it, to send back '
+                'changed, then one of your own:').format(
+                    slot, '"smoke" without its "expect" lines, which its expect_smoke_ '
+                          'sections write, then ' if smoke else '')
+        stopped = ([smoke] if smoke else []) + stopped
     if name == 'alone':
         held = held[:-1] + ', the lead started alone and ended by its connect deadline:'
     return ('This file runs {}. A scenario of your own is "== scenario <name>" and its '
@@ -1963,6 +1975,14 @@ class Interface:
 
         # Where each action runs: "<stimulus> in <state>", one per transition.
         self.runs_on = {}
+        # Action -> {"entry": [states], "exit": [states]}: the states whose entry or exit runs it.
+        self.runs_in = {}
+        for state in root.iter('State'):
+            for kind, tag in (('entry', 'EntryList'), ('exit', 'ExitList')):
+                for call in state.findall('./{}/ActionCall'.format(tag)):
+                    states = self.runs_in.setdefault(call.get('Action'), {}).setdefault(kind, [])
+                    if state.get('Name') not in states:
+                        states.append(state.get('Name'))
         # Action -> (place, ((attribute, new value, arguments reading it), ...), where):
         # the attributes its transition's "set" assigns before the action runs; a place
         # names the guard and target of a transition whose event and state another shares.
@@ -4092,11 +4112,13 @@ def steps_of(specs, iface, used=None, driven_role=None):
                  'of: {}'.format(where, send, source.name,
                                  ', '.join(requests) or 'nothing: it declares none'))
         args = step.get('args') or {}
-        values = []
+        values, shown, raws = [], [], []
         for param, param_type in requests.get(send, []):
             if param not in args:
                 fail('{} gives no value for "{}" of request "{}"'.format(where, param, send))
-            values.append(cpp_value(args[param], param_type, source, where))
+            value = cpp_value(args[param], param_type, source, where)
+            shown.append(value)
+            values.append(raw_call(name, param, args[param], param_type, source, raws) or value)
         target, wait = step.get('await'), step.get('wait') or 0
         if target is None and send is not None and not wait:
             target = source.response_of.get(send)
@@ -4106,15 +4128,17 @@ def steps_of(specs, iface, used=None, driven_role=None):
             fail('{} awaits "{}", which is no response, broadcast or attribute of {}. '
                  'It awaits one of: {}'
                  .format(where, target, source.name, awaitable(source)))
-        until = until_of(step.get('until'), target, kinds, source, where)
+        until = until_of(step.get('until'), target, kinds, source, where, name, raws)
         steps.append({'name': name, 'enum': step_enum(name), 'send': send,
                       'call': prefix + source.spell('request', send) if send is not None
                       else None,
-                      'args': values,
+                      'args': values, 'shown': shown, 'raws': raws,
                       'awaits': (kinds[target], target) if target is not None else None,
                       'wait': wait,
-                      'until': ['({} == {})'.format(param, value) for param, value in until],
-                      'until_pairs': until,
+                      'until': ['({} == {})'.format(param, value) for param, value, _ in until],
+                      'until_shown': ['({} == {})'.format(param, value)
+                                      for param, _, value in until],
+                      'until_pairs': [(param, value) for param, value, _ in until],
                       'role': role, 'source': source, 'call_member': prefix})
     mark_collectors(steps)
     return steps
@@ -4222,8 +4246,30 @@ def role_params(step):
     return source.generated_params(kind, name).strip()
 
 
-def until_of(until, target, kinds, iface, where):
-    """(parameter, C++ value) of a step's "until", all of which must hold."""
+def raw_call(step, key, value, type_name, iface, raws):
+    """The call that gives a "raw:" or "expr:" value of a step, or None for another value.
+
+    The expression becomes a function of the author's class, recorded in raws.
+    """
+    if not isinstance(value, str):
+        return None
+    for prefix in ('raw:', 'expr:'):
+        if value.startswith(prefix):
+            name = RAW_FUNCTION + re.sub(r'[^0-9A-Za-z]+', '_',
+                                         '{}_{}'.format(step, key)).strip('_').lower()
+            taken = [raw['name'] for raw in raws]
+            if name in taken:
+                name = '{}_{}'.format(name, len(taken))
+            raws.append({'name': name, 'type': iface.cpp_type(type_name)[0],
+                         'expr': value[len(prefix):].strip(),
+                         'what': '"{}" of step {}'.format(key, step)})
+            return name + '()'
+    return None
+
+
+def until_of(until, target, kinds, iface, where, step=None, raws=None):
+    """(parameter, C++ value, value as the design wrote it) of a step's "until", all of
+    which must hold. A raw value is a call recorded in raws."""
     if not until:
         return []
     if not isinstance(until, dict):
@@ -4251,9 +4297,15 @@ def until_of(until, target, kinds, iface, where):
                     fail('{} holds until "{}" field "{}", which {} does not have. It has: {}'
                          .format(where, key, field, type_name,
                                  until_choices({param: type_name}, iface)))
-                conditions.append((operand, cpp_value(field_value, field_type, iface, where)))
+                written = cpp_value(field_value, field_type, iface, where)
+                called = raw_call(step, 'until ' + operand, field_value, field_type, iface,
+                                  raws) if raws is not None else None
+                conditions.append((operand, called or written, written))
             continue
-        conditions.append((param, cpp_value(value, type_name, iface, where)))
+        written = cpp_value(value, type_name, iface, where)
+        called = raw_call(step, 'until ' + param, value, type_name, iface,
+                          raws) if raws is not None else None
+        conditions.append((param, called or written, written))
     return conditions
 
 
@@ -4341,13 +4393,15 @@ def step_said(step):
     """What one step sent and what it waits for, in plain words."""
     said = []
     if step['send']:
-        said.append('sent {}({})'.format(step['call'], ', '.join(step['args'])))
+        said.append('sent {}({})'.format(step['call'],
+                                         ', '.join(step.get('shown', step['args']))))
     if step['awaits']:
         said.append('awaits {} {}'.format(*step['awaits']))
         if step.get('role'):
             said[-1] += ' of {}'.format(step['role'])
         if step.get('until'):
-            said[-1] += ' with {}'.format(' && '.join(step['until']))
+            said[-1] += ' with {}'.format(' && '.join(step.get('until_shown',
+                                                                step['until'])))
     elif step['wait']:
         said.append('waits {} ms'.format(step['wait']))
     return ' and '.join(said) if said else 'waits for nothing'
@@ -5517,7 +5571,8 @@ def consumer_class(iface, cls, steps=(), driver=None, hold=None):
               '']
     if stepped:
         lines += [
-                  '    //! Restarts the stall watchdog. Call it wherever the scenario advances.',
+                  '    //! Restarts the stall watchdog. Each step\'s begin calls it, stay() does not:',
+                  '    //! a step that stays longer than cStallTicks calls it where it advances.',
                   '    void progressed()',
                   '    {   mIdleTicks = 0; }',
                   '',
@@ -5542,6 +5597,13 @@ def consumer_class(iface, cls, steps=(), driver=None, hold=None):
                   '    static constexpr uint32_t cStallTicks{{ {} }};'
                   .format(driver['stall_ticks']),
                   '    uint32_t                  mIdleTicks{ 0 };',
+                  '']
+    for raw in [raw for step in steps for raw in step.get('raws') or []]:
+        lines += ['    //! The value design.json gives {}.'.format(raw['what']),
+                  '    {} {}()'.format(raw['type'], raw['name']),
+                  '    {',
+                  '        return {};'.format(raw['expr']),
+                  '    }',
                   '']
     lines += driver_lines(with_hold(steps, hold), holds, cls, iface, latches) if steps else []
     lines += ['    {}() = delete;'.format(cls),
@@ -5927,6 +5989,8 @@ GENERATED = 'Generated'
 GENERATED_DIR = 'services'
 # Prefixed to a section's name to name the function that holds its body.
 HOOK = 'body_'
+# Prefixed to the function that gives a step's "raw:" value, defined in the author's class.
+RAW_FUNCTION = 'raw_'
 SCOPE_LINE = '    static areg::ScopeMessage & _global_scope();'
 SCOPE_DOC = '    //! The log scope of GLOBAL_INFO, GLOBAL_WARN and GLOBAL_ERR in this class.'
 FILLED_END = re.compile(r'^\s*//\s*end\(you\)\s+([A-Za-z_]\w*)\s*$')
@@ -6099,6 +6163,10 @@ def split_component(folder, cls, header, source, root='src'):
                 while body and not body[-1].strip():
                     body.pop()
             gen_defs.append((head, body))
+            continue
+        if re.search(r'\b{}::{}\w*\('.format(cls, RAW_FUNCTION), first):
+            own_defs.append((head, body))
+            moved[signature_key(first)] = first
             continue
         if not blocks:
             gen_defs.append((head, body))

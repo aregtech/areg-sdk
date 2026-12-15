@@ -185,7 +185,7 @@ written again: never edit it. The rest of `src/` is yours: change it only throug
 `bodies.txt` and `fix.txt`, which fill its markers. Code the tool writes no shape for --
 a consumer's worker thread -- is a file of your own, registered in `main.cpp` (`37-threads.md`,
 `32-model.md`, `10-new-project.md`): a `"sources"` entry of `design.json`, compiled, its
-code one worksheet section. `--regenerate` drops what is outside the markers.
+code one worksheet section.
 
 `gen_skeleton.py --doc <document> --contract` prints every signature and every
 generated data type in a few hundred tokens and writes no file: read that instead of a
@@ -264,9 +264,9 @@ what each carries. Pipe a command of your own that can print hundreds of lines -
 ## 8. Fix -- bounded, then stop
 
 You are finished when it builds **and** every scenario passes, each requirement a run
-can show printed by the check that compared it. One no run can show -- a long deadline,
-a failure exit -- is implemented and reported as not shown; one the code lacks is a
-fix. What areg does is relied on, never tested: subscribed while connected, an
+can show printed by the check that compared it. One no run can show, a long deadline,
+is implemented and reported as not shown; one the code lacks is a fix. `fail()` exits
+1, shown by a passing `"exit": 1` scenario (peer-lost): no test-only option. What areg does is relied on, never tested: subscribed while connected, an
 attribute's handler gets its value at once (`DataIsInvalid` until the provider's
 arrives), then every change, and a broadcast or response only those sent after the
 subscription; a thread takes one provider's messages in the order sent; a consumer is

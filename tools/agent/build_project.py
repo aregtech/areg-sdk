@@ -75,9 +75,7 @@ def passed_lines(build, only=None, again=False):
                  'the other left (runbook section 8) -- is reported as areg\'s, even where '
                  'the task counts only what a run shows: add none. '
                  'This is asked once: the next pass '
-                 'is final. One no run can show is reported as not shown. The generated '
-                 'fail() logs "FAIL" and exits 1; a passing scenario with "exit": 1, such '
-                 'as peer-lost, shows that exit: add no test-only option for it.']
+                 'is final. One no run can show is reported as not shown.']
     return lines + [
         'Report from the lines printed above; each process\'s whole output is '
         '{}<scenario>/<n>-<process>.log, n its place in "procs" from 0: grep there '

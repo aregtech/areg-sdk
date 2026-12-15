@@ -3962,6 +3962,13 @@ def check_state_mirrors(report):
                         'gen_docs.py still reports a missing state when {}: the note '
                         'fires on a design that has no defect'.format(case))
             return
+    published = copy.deepcopy(machine)
+    published['states'][2]['entry'] = [{'call': 'publish', 'args': {'phase': 'lit:EPhase::Idle'}}]
+    if gen_docs.state_mirrors(project([v for v in full if v != 'Held']), published):
+        report.fail('state-mirror',
+                    'gen_docs.py still reports HELD, whose entry publishes an EPhase value: '
+                    'the note fires on a state that sets the attribute itself')
+        return
     if gen_docs.state_mirrors(project(full), {'name': 'M', 'states': []}):
         report.fail('state-mirror', 'a machine with no state still prints a note')
         return

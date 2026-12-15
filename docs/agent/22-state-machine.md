@@ -40,7 +40,7 @@ Names are kept exactly as written in the document; nothing is re-cased.
 | `"timers"`: `Hold` | `Gate::FsmTimer::Hold`, started and stopped by the document |
 | a state named `GATE_OPEN` | an internal enumerator; the application never names a state |
 
-`gen_skeleton.py --doc <the .fsml> --contract` prints this list for a real document.
+`gen_skeleton.py --doc <the .fsml> --contract` prints this list for a document.
 
 The `EVENT_` prefix is added to event enumerators and to nothing else: a timer of the
 same name keeps it. The two lists are not symmetrical, and assuming they are is the
@@ -66,8 +66,9 @@ the machine is generated whole, by `01-runbook.md` section 5.
 
 The action handler is a base of the provider, the machine is a member, `init_fsm` and
 `release_fsm` are already placed, and every action is declared with a `TODO(you)`.
-`init_fsm(&comThread)` binds the machine's timers and events to that dispatcher; a
-machine that is never initialised accepts no stimulus and runs nothing.
+`init_fsm(&comThread)` binds the machine's timers and events to that dispatcher and
+enters the initial state, running its `entry`; a machine that is never initialised
+accepts no stimulus and runs nothing.
 
 **The division of work.** A request handler converts the call into a stimulus and
 decides nothing. An action performs an effect and asks the machine nothing. Every
@@ -114,7 +115,7 @@ of them are optional:
 | `"types"` | any `"type"`; spelled as in `21-data-types.md` |
 | `"attributes"` | a `"set"` key, and an attribute operand of a guard |
 | `"events"` | `"on"` of an event, `{"send": ...}`, `"final_event"` |
-| `"timers"` | `"on"` of a timer, `"start X"` (fires `"repeat"` times, default 1; 0 if its state stays and leaves on it; ignored while X runs: `"stop X", "start X"` restarts it) / `"stop X"` |
+| `"timers"` | `"on"` of a timer, `"start X"` (fires `"repeat"` times, left out, 1; 0 until stopped: a tick its state stays on till a guard leaves; ignored while X runs: `"stop X", "start X"` restarts it) / `"stop X"` |
 | `"triggers"`, `"actions"`, `"conditions"` | `"on"` of a trigger, `{"call": ...}`, a guard's `{"call": ...}` |
 | `"constants"` | a constant operand of a guard |
 | `"states"` | every `"to"` |
@@ -214,7 +215,8 @@ substate a transition on it to `B2`.
 
 ### Reusing a whole machine: `Submachine`
 
-A state may host another machine instead of owning nested states, never both. The
+A state may host another machine instead of owning nested states, never both. A hosting
+state may sit inside a composite, and a hosted machine may host machines of its own. The
 hosted machine is either another entry of `"machines"` in the same design, or a `.fsml`
 the project already holds, named by `"path"` from the project root and not repeated in
 `"machines"`:
@@ -240,7 +242,7 @@ the project already holds, named by `"path"` from the project root and not repea
   when the host must know how it ended, a hosted action records it and a host
   condition reads it.
 - **The provider implements the hosted actions and conditions once**: one body serves
-  every instance. What differs between places belongs to the host's transitions.
+  every instance, and a name two machines declare with the same parameters is one body. What differs between places belongs to the host's transitions.
 
 A hosted major version past the pinned `"version"` does not compile.
 
@@ -271,20 +273,16 @@ guards test before `MethodList`:
 "constants":  [{"name": "MaxHolds", "type": "uint32", "value": "3"}]
 ```
 
-That generates `bool opened() const` and `set_opened(bool)` on the machine, and a
-transition assigns it with `"set": {"Opened": "lit:true"}` wherever an action is
+A transition assigns it with `"set": {"Opened": "lit:true"}` wherever an action is
 allowed. The guard is an expression tree, not text:
 
 ```json
 {"on": "open", "to": "GATE_OPEN", "guard": ["Opened", "eq", "lit:false"]}
 ```
 
-which generates `const bool isEligible = (mAttrOpened == false);` and takes the
-transition only when it holds. **Transitions that share one trigger are tried
+The transition is taken only when it holds. **Transitions that share one trigger are tried
 innermost state first, then in document order, and the first whose guard holds is the one taken**; write the
-guarded ones first and the unguarded fallback last. A refused transition is not an
-error: the trigger returns `false`, as it does for a state with no
-transition at all. Nest with
+guarded ones first and the unguarded fallback last. Nest with
 `{"all": [...]}`, `{"any": [...]}` and `{"not": ...}`; call a declared `"conditions"`
 entry with `{"call": "is_ready"}`.
 
