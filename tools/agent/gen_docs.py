@@ -3040,16 +3040,16 @@ def states_without(spec, trigger):
 
 def hosts_taking(project, spec, trigger):
     """{state: hosted machine} for each state of `spec` hosting a machine of the design
-    that has a transition on `trigger`."""
+    that has a transition on `trigger`, or any hosted machine when `trigger` is None."""
     machines = dict((entry.get('name'), entry) for entry in project.get('machines') or []
                     if isinstance(entry, dict))
     found = {}
     for state in all_states(spec.get('states')):
         inner = machines.get(state.get('submachine')) if isinstance(state, dict) else None
-        if inner is not None and inner is not spec and any(
+        if inner is not None and inner is not spec and (trigger is None or any(
                 isinstance(move, dict) and move.get('on') == trigger
                 for hosted in all_states(inner.get('states'))
-                for move in hosted.get('transitions') or []):
+                for move in hosted.get('transitions') or [])):
             found[state['name']] = inner['name']
     return found
 
@@ -4029,6 +4029,19 @@ def review(project, skipped):
                 hosting = hosts_taking(project, spec, name)
                 hosted = [state for state in where if state in hosting]
                 where = [state for state in where if state not in hosting]
+                hosts = hosts_taking(project, spec, None)
+                passing = [state for state in where if state in hosts]
+                where = [state for state in where if state not in hosts]
+                if passing:
+                    print('  note  {0}: request "{1}" reaches it through {1}(), and no '
+                          'transition takes it in {2}, which host {3}: sent there, it is never '
+                          'answered unless request_{1} answers when {1}() returns false or '
+                          'hands it to a trigger of the hosted machine through a forwarder the '
+                          'worksheet names. Give it a transition in those states, a refusal '
+                          'too, unless it goes to the hosted machine: a transition takes it '
+                          'first.'
+                          .format(spec.get('name', '?'), name, ', '.join(passing),
+                                  ', '.join(sorted(set(hosts[state] for state in passing)))))
                 if where:
                     print('  note  {0}: request "{1}" reaches it through {1}(), and no '
                           'transition takes it in {2}: sent there, it is never answered '

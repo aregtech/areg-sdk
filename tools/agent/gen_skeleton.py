@@ -6431,9 +6431,10 @@ CONSUMER_DIR = {'ipc': 'consumer/', 'local': ''}
 OWN_HEADER = 'the header\'s #include lines and declarations ('
 
 
-def own_sources(specs, folders):
+def own_sources(specs, folders, include_root):
     """The files design.json "sources" names, as [(path under src/, text)], each one
-    marker that holds its code. folders are the directories a program compiles."""
+    marker that holds its code. folders are the directories a program compiles;
+    include_root is the include path of the generated headers."""
     import gen_docs
     entries = []
     for path in specs or []:
@@ -6464,8 +6465,9 @@ def own_sources(specs, folders):
             guard = '{}_{}'.format(stem.upper(), ext[1:].upper())
             text = ('#ifndef {guard}\n#define {guard}\n\n'
                     '// TODO(you) {marker}: ' + OWN_HEADER + '{what}) inside the include '
-                    'guard around them, included as "src/{name}"\n\n#endif // {guard}\n').format(
-                        guard=guard, marker=marker, what=what, name=name)
+                    'guard around them, included as "src/{name}"; a header generated from '
+                    'a document <Name> is "{root}/<Name>.hpp"\n\n#endif // {guard}\n').format(
+                        guard=guard, marker=marker, what=what, name=name, root=include_root)
         produced.append((name, text))
     return produced
 
@@ -7334,7 +7336,7 @@ def main():
                              driver_of(args.spec, iface), timers_of(args.spec, iface),
                              workers_of(args.spec, iface), consumers_of(args.spec, iface))
         folders = set((PROVIDER_DIR[args.mode], CONSUMER_DIR[args.mode]))
-        produced += own_sources(args.spec, folders)
+        produced += own_sources(args.spec, folders, include_root)
         kept = [file_name for file_name, _ in produced
                 if not args.force and os.path.exists(os.path.join(args.out, file_name))]
         companions = write_split(args.out, produced, args.manifest, args.force)
@@ -7354,7 +7356,7 @@ def main():
             documents += [('addStateMachine', os.path.normpath(document).replace('\\', '/'))
                           for _, document, _ in machine.all_imports()]
         sources = with_companions(app_sources(produced, args.mode), companions)
-        for file_name, _ in own_sources(args.spec, folders):
+        for file_name, _ in own_sources(args.spec, folders, include_root):
             folder = file_name.rsplit('/', 1)[0] + '/' if '/' in file_name else ''
             listed = sources.setdefault(folder + 'main.cpp', [])
             if file_name.endswith('.cpp') and file_name not in listed:

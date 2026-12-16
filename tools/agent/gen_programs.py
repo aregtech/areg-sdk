@@ -1329,7 +1329,8 @@ def main(argv=None):
         main_file, mine = program_main(program, components, placements)
         produced.append(main_file)
         hosts[program['name']] = mine
-    produced += gs.own_sources(args.spec, set(program_dir(p) for p in programs))
+    produced += gs.own_sources(args.spec, set(program_dir(p) for p in programs),
+                               include_root)
     companions = gs.write_split(args.out, produced, args.manifest, args.force)
     retained = produced
     drop_placeholders(args.out, produced)

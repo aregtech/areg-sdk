@@ -10635,9 +10635,11 @@ def check_own_sources(report):
                     'compiled into its program: {}'.format(line or 'no line names it'))
         return
     if '== Ledger_hpp' not in sheet or 'the order ledger' not in section \
-            or '"src/desk/Ledger.hpp"' not in section or 'private' in section:
+            or '"src/desk/Ledger.hpp"' not in section or 'private' in section \
+            or '"src/services/<Name>.hpp"' not in section:
         report.fail('own-sources', 'the worksheet section of a "sources" header does not '
-                    'say what it is and how it is included, or carries a class\'s notes')
+                    'say what it is, how it and a generated header are included, or carries '
+                    'a class\'s notes')
         return
     if '#include "src/desk/Ledger.hpp"' not in source:
         report.fail('own-sources', 'a "sources" .cpp does not include the header of the '
