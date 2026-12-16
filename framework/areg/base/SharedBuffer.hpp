@@ -67,9 +67,9 @@ class MessageEnvelope;
  *          To append after existing content call move_to_end() first; to
  *          rewind for reading call move_to_begin() / reset().
  *
- * \note    Writing to a buffer that is shared (use_count > 1) is silently
- *          rejected when it would require reallocation, matching the semantics
- *          of reserve(). Callers should clone() before writing to a shared buffer.
+ * \note    A write that fits lands in the block every copy shares; one that grows it
+ *          moves only this object to a new block. Call clone() before writing to a
+ *          buffer copies still hold; reading one from a stream (>>) detaches it.
  **/
 class AREG_API SharedBuffer : public  BufferBase
 {

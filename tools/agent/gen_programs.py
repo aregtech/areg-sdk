@@ -306,18 +306,23 @@ def client_class(owner, iface, roles, cls, reconnect, driving=False, steps=(), c
               '        {'] + (
               ['            // The stall watchdog of the owner counts again from here.',
                '            mOwner.resume_pace();'] if driving else []) + [
+              '            mKeepRunning = false;',
               gs.marker('gone', 'what {} reports when this provider did not {}'
-                        'within cReconnectSeconds; quit_with(1) follows, and a body that '
-                        'keeps the program running returns before it{}'.format(
+                        'within cReconnectSeconds; quit_with(1) follows unless this body '
+                        'calls keep_running(){}'.format(
                             owner, 'connect within cConnectSeconds or come back '
                             if connect else 'come back ',
                             '. Each provider {} waits for has its own deadline, and the '
                             'first to run out ends the program: a loss expected after this '
-                            'one is reported only if this body returns'.format(owner)
+                            'one is reported only if this body calls keep_running()'
+                            .format(owner)
                             if shared else ''), 12),
               gs.placeholder('            GLOBAL_ERR("FAIL: %s did not {}", mRole.as_string());'
                              .format('connect or come back' if connect else 'come back')),
-              '            quit_with(1);',
+              '            if (!mKeepRunning)',
+              '            {',
+              '                quit_with(1);',
+              '            }',
               '        }',
               '    }',
               '']
@@ -369,11 +374,17 @@ def client_class(owner, iface, roles, cls, reconnect, driving=False, steps=(), c
                   '        }',
                   '    }',
                   '']
-    lines += ['private:',
+    lines += ['public:',
+              '    //! Called in the gone body, keeps the program running past it.',
+              '    inline void keep_running()',
+              '    {   mKeepRunning = true; }',
+              '',
+              'private:',
               '    {} & mOwner;    //!< The component this client works for.'.format(owner),
               '    const areg::String mRole;    //!< The provider role this client uses.',
               '    areg::ComponentThread & mThread;    //!< The thread its timer fires on.',
               '    areg::Timer mDeadline;    //!< How long a lost provider is waited for.',
+              '    bool mKeepRunning{ false };    //!< Set by keep_running() in the gone body.',
               '    //! Seconds a lost provider is waited for. 0 waits for ever.',
               '    static constexpr uint32_t cReconnectSeconds{{ {} }};'.format(reconnect),
               '']
@@ -919,30 +930,21 @@ EXECUTABLE = gs.EXECUTABLE
 DOCUMENT = gs.DOCUMENT
 
 
-def write_cmake(path, programs, produced, hosts=None):
+def write_cmake(path, programs, produced, hosts=None, companions=None):
     """One executable line per program, naming its main() and every source it compiles.
 
-    A source the caller added to a program's line is kept. The scaffold's two
-    executables are replaced; a line of the caller's own is never touched.
+    A source the caller added to a program's line is kept. The scaffold's executables
+    and a program's whose main.cpp is gone are replaced; a line of the caller's own is
+    never touched.
     """
     with open(path, encoding='utf-8') as handle:
         lines = handle.read().splitlines()
-    library, project = None, None
     names = set(p['name'] for p in programs)
-    for line in lines:
-        found = DOCUMENT.match(line)
-        if found and library is None:
-            library = found.group(2)
-        found = EXECUTABLE.match(line)
-        if found:
-            library = library or found.group(3)
-            exe = found.group(2)
-            for suffix in ['provider', 'consumer'] + sorted(names, key=len, reverse=True):
-                if exe.endswith('_' + suffix) and project is None:
-                    project = exe[:-len(suffix) - 1]
-    executables = [found.group(2) for found in map(EXECUTABLE.match, lines) if found]
-    if project is None and len(executables) == 1:
-        project = executables[0]
+    library = next((found.group(2) for found in map(DOCUMENT.match, lines) if found), None)
+    library = library or next((found.group(3) for found in map(EXECUTABLE.match, lines)
+                               if found), None)
+    project = gs.project_name(
+        lines, ['provider', 'consumer'] + sorted(names, key=len, reverse=True))
     if library is None or project is None:
         fail('{} names no executable of the scaffold, so the project name is unknown'
              .format(path))
@@ -960,24 +962,22 @@ def write_cmake(path, programs, produced, hosts=None):
                 sources += [home + c.cls + '.cpp'] + \
                     [home + name + '.cpp' for _, _, name in c.clients] + \
                     [home + worker['name'] + '.cpp' for worker in c.workers]
+        sources += [(companions or {})[name] for name in sources if name in (companions or {})]
         wanted['{}_{}'.format(project, program['name'])] = sources
-    ours = set(wanted) | {project + '_provider', project + '_consumer', project}
-    kept, changed, extra = [], [], {}
-    for line in lines:
-        found = EXECUTABLE.match(line)
-        if found and found.group(2) in ours:
-            listed = found.group(4).split()
-            extra[found.group(2)] = [n for n in listed
-                                     if n not in wanted.get(found.group(2), [])
+    changed, extra = [], {}
+    for found in map(EXECUTABLE.match, lines):
+        if found and found.group(2) in wanted:
+            extra[found.group(2)] = [n for n in found.group(4).split()
+                                     if n not in wanted[found.group(2)]
                                      and n not in gs.SCAFFOLD_MAINS
                                      and n not in gs.SCAFFOLD_MAINS.values()
                                      and os.path.isfile(os.path.join(os.path.dirname(path), n))]
-            continue
-        kept.append(line)
-    for exe, sources in wanted.items():
-        line = 'addExecutable({} {} {})'.format(
-            exe, library, ' '.join(sources + extra.get(exe, [])))
-        kept.append(line)
+    calls = {exe: 'addExecutable({} {} {})'.format(
+        exe, library, ' '.join(sources + extra.get(exe, [])))
+        for exe, sources in wanted.items()}
+    replaced = gs.dead_executables(lines, project, os.path.dirname(path))
+    replaced |= {project + '_provider', project + '_consumer', project}
+    kept = gs.declare_executables(lines, calls, replaced)
     if kept != lines:
         with open(path, 'w', encoding='utf-8') as handle:
             handle.write('\n'.join(kept) + '\n')
@@ -1329,13 +1329,12 @@ def main(argv=None):
         main_file, mine = program_main(program, components, placements)
         produced.append(main_file)
         hosts[program['name']] = mine
-    produced += gs.own_sources(args.spec, set(program_dir(p) for p in programs))
-    gs.drop_earlier(args.out, produced, args.manifest)
-
-    retained = [(name, gs.write(os.path.join(args.out, name), text, args.force))
-                for name, text in produced]
+    produced += gs.own_sources(args.spec, set(program_dir(p) for p in programs),
+                               include_root)
+    companions = gs.write_split(args.out, produced, args.manifest, args.force)
+    retained = produced
     drop_placeholders(args.out, produced)
-    changed, project_name = write_cmake(cmake, programs, produced, hosts)
+    changed, project_name = write_cmake(cmake, programs, produced, hosts, companions)
     for change in changed:
         print('  {}/{}'.format(args.out.replace('\\', '/'), change))
     for path in gs.ensure_config(args.out):

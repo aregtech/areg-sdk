@@ -283,10 +283,15 @@ def check_app_shape(label, mode, spec, runs, work, lib, compiler, tools=None):
     binaries = []
     for program in programs:
         output = program + '.out'
+        # The generated class each component of the program derives from.
+        companions = os.path.join(root, 'src', 'services',
+                                  os.path.relpath(program, os.path.join(root, 'src')), '*.cpp')
         result = run([compiler, '-std=c++17', '-O0',
                       '-I', os.path.join(SDK, 'framework'),
+                      '-I', root,
                       '-I', os.path.join(root, 'generated')]
-                     + sorted(glob.glob(os.path.join(program, '*.cpp'))) + generated
+                     + sorted(glob.glob(os.path.join(program, '*.cpp')))
+                     + sorted(glob.glob(companions)) + generated
                      + ['-o', output, '-L', lib, '-lareg', '-Wl,-rpath,' + lib, '-pthread'])
         if result.returncode != 0:
             return False, 'the generated {} does not compile: {}'.format(

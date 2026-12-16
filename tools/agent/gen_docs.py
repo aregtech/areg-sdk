@@ -2794,6 +2794,20 @@ def hosted_accumulators(project, spec):
     return found
 
 
+def start_value(spec, attribute):
+    """How a "set" spells the value attribute starts with."""
+    declared = next((a for a in spec.get('attributes') or []
+                     if a.get('name') == attribute), {})
+    value = declared.get('value')
+    if value is None or value == '':
+        return '"lit:0"' if declared.get('type') != 'String' else 'its start value'
+    if isinstance(value, bool):
+        value = 'true' if value else 'false'
+    value = str(value)
+    spelled = '::' in value or value.startswith(('lit:', 'raw:', 'expr:'))
+    return '"{}{}"'.format('' if spelled else 'lit:', value)
+
+
 def all_states(states):
     """Every state of a list, nested states included."""
     for state in states or []:
@@ -2913,6 +2927,7 @@ def state_mirrors(project, spec):
     if len(states) < 2:
         return []
     found = []
+    entries = state_entries(spec.get('states'))
     for interface in project.get('interfaces') or []:
         elsewhere = otherwise_visible(interface)
         for attribute in named_list(interface, 'attributes'):
@@ -2921,8 +2936,10 @@ def state_mirrors(project, spec):
                 continue
             offered = set(state_key(value) for value in enums[declared])
             matched = [name for name, keys in states if says(keys, offered)]
+            given = re.compile(r'^(?:lit:)?(?:\w+::)*{}::\w+$'.format(re.escape(declared)))
             missing = [name for name, keys in states
-                       if not says(keys, offered) and not says(keys, elsewhere)]
+                       if not says(keys, offered) and not says(keys, elsewhere)
+                       and not any(given.match(value) for value in entries.get(name, ()))]
             # One state name in common is already evidence that the enum mirrors
             # this machine: a peer reads it to tell the phases apart. Below that
             # nothing tells a mirror from an unrelated enumeration.
@@ -2930,6 +2947,21 @@ def state_mirrors(project, spec):
                 found.append((interface.get('name', '?'), attribute['name'],
                               (attribute.get('notify') or 'OnChange'),
                               len(matched), missing))
+    return found
+
+
+def state_entries(states):
+    """State name -> the text values its "entry" passes to actions, at any depth."""
+    found = {}
+    for state in states or []:
+        if not isinstance(state, dict):
+            continue
+        values = found.setdefault(state.get('name'), [])
+        for step in state.get('entry') or []:
+            if isinstance(step, dict) and isinstance(step.get('args'), dict):
+                values += [value.strip() for value in step['args'].values()
+                           if isinstance(value, str)]
+        found.update(state_entries(state.get('states')))
     return found
 
 
@@ -3008,16 +3040,16 @@ def states_without(spec, trigger):
 
 def hosts_taking(project, spec, trigger):
     """{state: hosted machine} for each state of `spec` hosting a machine of the design
-    that has a transition on `trigger`."""
+    that has a transition on `trigger`, or any hosted machine when `trigger` is None."""
     machines = dict((entry.get('name'), entry) for entry in project.get('machines') or []
                     if isinstance(entry, dict))
     found = {}
     for state in all_states(spec.get('states')):
         inner = machines.get(state.get('submachine')) if isinstance(state, dict) else None
-        if inner is not None and inner is not spec and any(
+        if inner is not None and inner is not spec and (trigger is None or any(
                 isinstance(move, dict) and move.get('on') == trigger
                 for hosted in all_states(inner.get('states'))
-                for move in hosted.get('transitions') or []):
+                for move in hosted.get('transitions') or [])):
             found[state['name']] = inner['name']
     return found
 
@@ -3556,18 +3588,17 @@ TEMPLATE = {
                "of it meanwhile fails with RequestBusy. Answered inside the handler, it is free",
                "again at once, so a caller's answers come in the order it asked. A provider",
                "that answers later (on a timer, a signal or another service's answer) and must",
-               "take the next call meanwhile releases it with unblock_current_request(); then",
-               "several are open, they may be answered in any order, and the caller tells them",
-               "apart by the answer fields: a response carries only those, never the request's",
-               "parameters. Nothing times a request out: while its provider stays connected it",
-               "waits until answered, so a wait that must end is a \"timers\" entry, \"instances\"",
-               "one per open request.",
+               "take the next call meanwhile releases it with unblock_current_request() and",
+               "answers by prepare_response(session), then response_<name>(...). Several open",
+               "may be answered in any order: the caller tells them apart by the answer",
+               "fields; a response carries only those, never the request's parameters. Nothing",
+               "times a request out: while its provider stays connected it waits until answered,",
+               "so a wait that must end is a \"timers\" entry, \"instances\" one per open request.",
                "A request, response or broadcast name is written snake_case, without the prefix",
                "the generator adds: open_valve is request_open_valve. Attributes are converted.",
                "A parameter name used in several answers and broadcasts has one type in all.",
                "values: the legal values of a parameter, only when they are a set its type",
-               "does not state. A step that sends one outside it is refused here rather than",
-               "reaching a provider that ignores it and a step that then awaits for ever."],
+               "does not state. A step that sends one outside it is refused here."],
         "name": "", "category": "Public", "description": "",
         "types": [],
         "attributes": [{"name": "", "type": "", "notify": "OnChange", "description": ""}],
@@ -3578,11 +3609,11 @@ TEMPLATE = {
                         "params": [{"name": "", "type": "", "description": ""}]}],
         "constants": [{"name": "", "type": "", "value": "", "description": ""}],
         "timers": [{
-            NOTE: ["Timers the provider owns, for periodic or delayed work it does itself;",
+            NOTE: ["Timers the provider owns, for periodic or delayed work of its own;",
                    "delete it when there is none. timeout: milliseconds. repeat: how many times",
                    "it fires, 0 until stopped. start: true starts it with the component;",
-                   "otherwise a body calls start_<name>(). Each gets a timer_<name> section.",
-                   "<name> there is the name in snake_case: SessionDeadline gives",
+                   "otherwise a body calls start_<name>(). Each gets a timer_<name> section,",
+                   "<name> in snake_case: SessionDeadline gives",
                    "start_session_deadline(), stop_session_deadline(), timer_session_deadline.",
                    "Delays that overlap: \"instances\": N (2 to 64), N timers of repeat 1, one",
                    "per key: start_<name>(key), key a uint32_t such as a session, is false when",
@@ -3598,8 +3629,7 @@ TEMPLATE = {
                    "true, it runs as long as the provider; false, a body calls start_<name>()",
                    "and stop_<name>(), which ends a handler's hold(ms) wait, stops it and waits;",
                    "what it sent still arrives after, in order, a send from its <name>_exit",
-                   "section last. stop then start replaces a stuck one. The",
-                   "generator writes the thread, its events and their listeners. period_ms:",
+                   "section last. stop then start replaces a stuck one. period_ms:",
                    "<name>_tick runs every period on the worker. An event is snake_case and is",
                    "everything that crosses: the worker never touches provider members. to",
                    "provider: the worker calls send_<event>(...), the provider's on_<event> runs",
@@ -3609,13 +3639,13 @@ TEMPLATE = {
                         "description": ""}]
         }],
         "driver": {
-            NOTE: ["What the generated consumer gives up after. These values are the",
-                   "defaults and are used as they stand; change a number, never a key.",
+            NOTE: ["What the generated consumer gives up after: the defaults, used as they",
+                   "stand; change a number, never a key.",
                    "connect_seconds: how long to wait for the provider to appear.",
                    "reconnect_seconds: how long to wait for it to come back.",
-                   "0 turns either off and waits for ever.",
-                   "stall_ticks is left out on purpose: how long a step waits for what it",
-                   "awaits, one tick a second. The generator makes it the largest of 20,",
+                   "0 turns either off, waiting for ever.",
+                   "stall_ticks is left out: how long a step waits for what it",
+                   "awaits, a tick a second. The generator makes it the largest of 20,",
                    "reconnect_seconds and each step's wait in seconds + 2."],
             "connect_seconds": 10, "reconnect_seconds": 10
         },
@@ -3634,7 +3664,8 @@ TEMPLATE = {
                    "delete it only for one that stays up and reacts. The generator writes the",
                    "sequencing; a step that awaits gets one marker for its check, one that waits",
                    "none. send: a request, with args {parameter: C++ value}; an enum value is",
-                   "spelled whole, as \"GateTypes::Quality::Good\", an expression \"raw:<c++>\".",
+                   "spelled whole: \"GateTypes::Quality::Good\", \"<Interface>::<Type>::<Value>\";",
+                   "an expression \"raw:<c++>\".",
                    "await: a response, a broadcast or an attribute; a request with an answer",
                    "awaits its response unless the step names another. wait: milliseconds,",
                    "instead of await. Several requests in flight: each sends with wait: 1, then",
@@ -3649,6 +3680,9 @@ TEMPLATE = {
                    "a check alone is not a step.",
                    "Steps run in order; the run exits 0 after the last or at go_to(Step::Done). A",
                    "check calls fail(), stay() for the next arrival it awaits, or go_to(Step::Name).",
+                   "Steps begin once its provider and every role it uses connect; services that",
+                   "provider uses may connect later: the first step awaits its Ready (--example programs).",
+                   "Each update and broadcast has an update_/broadcast_ section run on every arrival.",
                    "until: {parameter: value as in args}, for what arrives more than once: the",
                    "step holds until one arrives with them.",
                    "One step per request sent or change awaited in turn, not one per arrival: a",
@@ -3660,9 +3694,8 @@ TEMPLATE = {
                    "before the first step's request, so an until on a value it can hold before",
                    "the work (idle, closed, 0) ends the step at once. Await a value only the",
                    "work produces, its response (only after the request), or a broadcast sent",
-                   "at the work's end (on every call, several values together). One provider's",
-                   "messages arrive in the order it sent them; on subscribing, the value the first",
-                   "step awaits from it comes after its other values; two providers' in no order.",
+                   "at the work's end (on every call, several values together). On subscribing,",
+                   "the first step's awaited value comes after the provider's others; two providers' in no order.",
                    "role: one of this program's \"uses\" roles, spelled as there; the step sends to and",
                    "awaits it instead. A step collects the answers of one role: one per role in flight."],
             "name": "", "role": "", "send": "", "args": {}, "await": "", "until": {}, "wait": 0,
@@ -3671,12 +3704,12 @@ TEMPLATE = {
     }],
     "machines": [{
         NOTE: ["A .fsml, only when the test of the runbook's section 4 holds; in doubt, none:",
-               "delete this section otherwise. The machine lives inside the provider of the interface that names it with",
-               "\"machine\": \"<its name>\" and is not part of the contract: consumers see",
-               "requests and broadcasts, never states. What it declares",
+               "delete this section otherwise. The machine lives inside the provider of the",
+               "interface that names it with \"machine\": \"<its name>\" and is not part of the",
+               "contract: consumers see requests and broadcasts, never states. What it declares",
                "the bodies do not carry, so giving it up means writing the same logic by hand.",
-               "The provider owns it: a request handler fires a trigger, an",
-               "action performs an effect, and every decision is a guard here.",
+               "The provider owns it: a request handler fires a trigger, an action performs an",
+               "effect, and every decision is a guard here.",
                "Every name a state uses is declared in a list of this machine. A trigger, a",
                "timer and an event never share a name; a state name is unique across levels.",
                "Attribute X has accessors x() and set_x(), so no trigger is named X, x or set_x.",
@@ -3726,8 +3759,7 @@ TEMPLATE = {
                 "name": "", "kind": "history", "depth": "Shallow"
             }, {
                 NOTE: ["kind final ends the level and sends the final_event above. It carries",
-                       "no entry: that event is queued, so entry operations here would run",
-                       "while the machine is still inside the composite."],
+                       "no entry: put the work on the transition out."],
                 "name": "", "kind": "final"
             }]
         }]
@@ -3835,7 +3867,7 @@ def used_features(project):
 
 
 def delivered_features(spec_path):
-    """The features the scaffold wrote into the template beside this spec; None for all."""
+    """The features the scaffold was given, from the manifest beside this spec; None for all."""
     path = os.path.join(os.path.dirname(os.path.abspath(spec_path)), FEATURE_FILE)
     try:
         with open(path, encoding='utf-8') as handle:
@@ -3949,24 +3981,25 @@ def review(project, skipped):
                   'hosted instance keeps it between visits, so it never starts again. When '
                   'it counts per visit, reset it inside {0} as each visit starts, however '
                   'the last one ended: the "entry" of "{2}" sends an event, and a transition '
-                  'of "{2}" on that event, with no "to", sets "{1}" to "lit:0". A '
+                  'of "{2}" on that event, with no "to", sets "{1}" to {3}. A '
                   'transition of the host cannot set it.'
-                  .format(spec.get('name', '?'), attribute, spec.get('initial', '?')))
+                  .format(spec.get('name', '?'), attribute, spec.get('initial', '?'),
+                          start_value(spec, attribute)))
         for owner, attribute, notify, matched, missing in state_mirrors(project, spec):
             print('  note  {}: attribute "{}" of {} takes {} of this machine\'s state '
-                  'names and has no value for: {}. A consumer cannot see the machine '
-                  'enter a state the attribute cannot express. Give it a value per '
-                  'state a peer must tell apart, or accept that the state is invisible.'
+                  'names and has no value for: {}. The document is written and this asks '
+                  'for no change. A consumer cannot see the machine enter such a state: '
+                  'right for one left at once or one no peer tells apart; a state a peer '
+                  'must see gets a value.'
                   .format(spec.get('name', '?'), attribute, owner, matched,
                           ', '.join(missing)))
             if matched == 1:
                 print('          One name in common can be coincidence: if this '
                       'enumeration does not mirror the machine, nothing is wrong here.')
             if notify != 'Always':
-                print('          Notify="{}" makes it worse than invisible: leaving such '
-                      'a state and re-entering the one it came from re-sets the value '
-                      'already held, which notifies nobody, so a consumer waiting for '
-                      'that update waits for ever. Declare the attribute '
+                print('          Under Notify="{}", leaving such a state and re-entering '
+                      'the one it came from re-sets the value already held and notifies '
+                      'nobody: if a consumer waits for that update, declare the attribute '
                       'Notify="Always".'.format(notify))
         for state, trigger in self_transitions(spec):
             print('  note  {}: state "{}" goes to itself on "{}". A transition to its own '
@@ -3996,6 +4029,19 @@ def review(project, skipped):
                 hosting = hosts_taking(project, spec, name)
                 hosted = [state for state in where if state in hosting]
                 where = [state for state in where if state not in hosting]
+                hosts = hosts_taking(project, spec, None)
+                passing = [state for state in where if state in hosts]
+                where = [state for state in where if state not in hosts]
+                if passing:
+                    print('  note  {0}: request "{1}" reaches it through {1}(), and no '
+                          'transition takes it in {2}, which host {3}: sent there, it is never '
+                          'answered unless request_{1} answers when {1}() returns false or '
+                          'hands it to a trigger of the hosted machine through a forwarder the '
+                          'worksheet names. Give it a transition in those states, a refusal '
+                          'too, unless it goes to the hosted machine: a transition takes it '
+                          'first.'
+                          .format(spec.get('name', '?'), name, ', '.join(passing),
+                                  ', '.join(sorted(set(hosts[state] for state in passing)))))
                 if where:
                     print('  note  {0}: request "{1}" reaches it through {1}(), and no '
                           'transition takes it in {2}: sent there, it is never answered '

@@ -455,9 +455,10 @@ for the SDK helper scripts listed below.
 
 ## Build and run
 
-`design.json` is where the design goes: the scaffold wrote it with every key present
-and empty, and every document of this project is generated from it. Fill its values
-and keep its keys, then:
+`design.json` is where the design goes, and every document of this project is generated
+from it. `python3 {tools}/agent/gen_docs.py --template design.json` writes it with every
+key present and empty, unless it holds a design already. Fill its values and keep its
+keys, then:
 
 ```bash
 python3 {tools}/agent/build_project.py --spec design.json
@@ -816,8 +817,8 @@ def main():
                 print('  {} -> AGENTS.md'.format(relative))
     write_gitignore(root)
     write_scenarios(root, mode, binaries)
-    template = gen_docs.write_template(os.path.join(root, 'design.json'), features)
-    write_manifest(root, None if template == 'work' else features)
+    designed = os.path.exists(os.path.join(root, 'design.json'))
+    write_manifest(root, None if designed else features)
     if MODES[mode]['router']:
         write_run_script(root, name, binaries)
         write_run_bat(root, name, binaries)
@@ -831,15 +832,16 @@ def main():
         print('  --sdk-root {}'.format(SDK_ROOT.replace('\\', '/')))
     print('  The sources under src/ are a placeholder: build_project.py replaces them with')
     print('  the application of your own design.json, and writes src/CMakeLists.txt.')
-    if template == 'work':
+    if designed:
         print('  design.json already carries a design, so it was left as it is.')
     else:
-        print('  design.json is the one file to read, unless gen_docs.py --template - printed')
-        print('  it already. AGENTS.md restates the runbook, and the worksheet carries what')
-        print('  scenarios.json needs. design.json holds every key of a design{}, empty:'.format(
-            '' if features is None else ' with ' + (', '.join(features) or 'no optional block')))
-        print('  fill it, then')
-    print('  python3 {}/build_project.py --spec design.json'.format(tools))
+        print('  No design.json yet: gen_docs.py --template - prints every key of a design{},'
+              .format('' if features is None else ' with ' + (', '.join(features)
+                                                               or 'no optional block')))
+        print('  empty. AGENTS.md restates the runbook, and the worksheet carries what')
+        print('  scenarios.json needs. Fill the template, then write and build it in one call:')
+    print('  python3 {}/build_project.py --spec design.json{}'.format(
+        tools, '' if designed else ' --write design.json'))
     if args.compile:
         print('    builds the application: this call compiles the framework, below.')
     else:

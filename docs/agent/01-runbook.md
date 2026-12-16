@@ -43,7 +43,6 @@ In `ipc` mode the scaffold writes:
 | `src/CMakeLists.txt` | declares the service and the programs |
 | `src/services/*.siml` | an example contract; the documents written from `design.json` replace it |
 | `src/provider.cpp`, `src/consumer.cpp` | placeholders that section 5 replaces; `local` mode writes one `src/main.cpp` instead |
-| `design.json` | your design, empty; section 4 fills it |
 | `areg-project.json` | the spec files and features a later build reuses |
 | `config/project.init` | router and log settings; `main()` reads it |
 | `scenarios.json` | what a run starts, and the lines that prove it |
@@ -94,7 +93,7 @@ value not 0 generates `consumer_left` and `mConsumers`; the quit is your body.
 ## 4. The documents
 
 The build writes every document from `design.json`: you write no XML, no `ID` and no
-`To`. The scaffold wrote `design.json` with every key present and empty, and a `#|` note
+`To`. The template section 3 printed has every key present and empty, and a `#|` note
 in each section on the values it takes. Fill the values and keep the keys. A sample left
 as written is skipped and an empty value counts as absent, so delete only a section the
 task does not need. The generator refuses, by name, a key it does not read.
@@ -167,10 +166,10 @@ again anyway, **discarding what `bodies.txt` does not carry**.
 handler is a base, every action is declared, and there is no separate host component to
 write, merge or delete.
 
-The application is the whole of `src/`: each component in a `.hpp` and `.cpp` named
-after its class, and a `main.cpp` holding the model and `main()`. In `ipc` each
-program has a folder (`src/provider/`, `src/consumer/`, or the names of `"programs"`);
-in `local` the files are flat. The mode is read from `scenarios.json`, so no later
+The application is the whole of `src/`: each component a `.hpp` and `.cpp` named
+after its class, which derives from `services/<folder>/<Class>Generated`, and a
+`main.cpp` holding the model and `main()`. In `ipc` each program has a folder,
+`src/<program>/`; in `local` the files are flat. The mode is read from `scenarios.json`, so no later
 command repeats it.
 
 **It compiles and runs as written.** The model, `main()`, the connection test and
@@ -181,12 +180,12 @@ Each place your logic goes is one marker line, `// TODO(you) <name>: <what>`. Th
 command prints every marker; `gen_skeleton.py --todos` reprints those left, each as its
 `bodies.txt` section.
 
-**Two kinds of code.** Generated code, `codegen.jar`'s output in `build/generate/`, is
-rewritten on every build: never edit it. `src/` is yours: change it only through
+**Two kinds of code.** Generated code, in `build/generate/` and `src/services/`, is
+written again: never edit it. The rest of `src/` is yours: change it only through
 `bodies.txt` and `fix.txt`, which fill its markers. Code the tool writes no shape for --
 a consumer's worker thread -- is a file of your own, registered in `main.cpp` (`37-threads.md`,
 `32-model.md`, `10-new-project.md`): a `"sources"` entry of `design.json`, compiled, its
-code one worksheet section. `--regenerate` drops what is outside the markers.
+code one worksheet section.
 
 `gen_skeleton.py --doc <document> --contract` prints every signature and every
 generated data type in a few hundred tokens and writes no file: read that instead of a
@@ -265,9 +264,9 @@ what each carries. Pipe a command of your own that can print hundreds of lines -
 ## 8. Fix -- bounded, then stop
 
 You are finished when it builds **and** every scenario passes, each requirement a run
-can show printed by the check that compared it. One no run can show -- a long deadline,
-a failure exit -- is implemented and reported as not shown; one the code lacks is a
-fix. What areg does is relied on, never tested: subscribed while connected, an
+can show printed by the check that compared it. One no run can show, a long deadline,
+is implemented and reported as not shown; one the code lacks is a fix. `fail()` exits
+1, shown by a passing `"exit": 1` scenario (peer-lost): no test-only option. What areg does is relied on, never tested: subscribed while connected, an
 attribute's handler gets its value at once (`DataIsInvalid` until the provider's
 arrives), then every change, and a broadcast or response only those sent after the
 subscription; a thread takes one provider's messages in the order sent; a consumer is

@@ -71,7 +71,7 @@ log::*::enable::debug       = false
 log::*::file::location      = ./logs/%appname%_%time%.log
 log::*::layout::message     = %d: [ %t  %p >>> ] %m%n
 log::*::scope::areg_*       = NOTSET ;
-log::*::scope::src_services_* = NOTSET ;
+log::*::scope::src_services_* = ERROR ;
 log::*::scope::*            = DEBUG ;
 ```
 
@@ -97,7 +97,7 @@ log::myapp::scope::myapp_Worker.process_timer = DEBUG | SCOPE ;   # this one
 log::myapp::scope::myapp_Worker.*             = DEBUG | SCOPE ;   # the whole class
 ```
 
-`areg_*` are the framework's scopes, `src_services_*` the generated code's.
+`areg_*` are the framework's scopes, `src_services_*` the generated code's: only its errors are logged.
 
 The layout writes `%d` time, `%t` thread, `%p` priority, `%m` the message and `%n` the
 line end. Every other token and key: `../wiki/04a-logging-config.md`.

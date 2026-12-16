@@ -38,7 +38,7 @@ methods, broadcasts its signals. The three are not interchangeable.
 |---|---|---|
 | **Attribute** | a data member: one value a consumer must know the current state of, as many as the state has | kept by the provider. A subscriber holds a copy it reads at any time, sent the moment it subscribes and again on every `set_` (`Notify="Always"`) or only when it changes (`OnChange`, the default) |
 | **Broadcast** | a signal: as many values as the event needs, meaningful only together, at the moment it happened | fire and forget. Heard by whoever is subscribed at that instant; nothing is kept |
-| **Request / Response** | a method call: the caller wants an answer to its own call | the response goes only to the caller, at once or when the work is done (`unblock_current_request()` frees the provider meanwhile) |
+| **Request / Response** | a method call: the caller wants an answer to its own call | the response goes only to the caller, at once or when the work is done (`unblock_current_request()` frees the provider meanwhile; `prepare_response(session)` then answers) |
 
 Rules that follow from the table:
 

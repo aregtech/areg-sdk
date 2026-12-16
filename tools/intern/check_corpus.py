@@ -2870,6 +2870,7 @@ def run():
     check_hosted_machine(report)
     check_hosted_path(report)
     check_hosted_counter(report)
+    check_cmake_executables(report)
     check_empty_answer(report)
     check_installed_scaffold(report)
     check_method_names(report)
@@ -3226,8 +3227,11 @@ def check_self_helper_is_described(report):
     for name in ('gen_skeleton.py',):
         path = os.path.join(ROOT, 'tools', 'agent', name)
         lines = io.open(path, encoding='utf-8').read().split('\n')
+        # split_component() moves a self() the unified header declared, its line with it.
+        split = next(i for i, line in enumerate(lines) if line.startswith('def split_component('))
+        after = next(i for i in range(split + 1, len(lines)) if lines[i].startswith('def '))
         for number, line in enumerate(lines):
-            if '& self()' not in line:
+            if '& self()' not in line or split < number < after:
                 continue
             above = lines[number - 1] if number else ''
             if '//!' not in line and '//!' not in above:
@@ -3958,6 +3962,13 @@ def check_state_mirrors(report):
                         'gen_docs.py still reports a missing state when {}: the note '
                         'fires on a design that has no defect'.format(case))
             return
+    published = copy.deepcopy(machine)
+    published['states'][2]['entry'] = [{'call': 'publish', 'args': {'phase': 'lit:EPhase::Idle'}}]
+    if gen_docs.state_mirrors(project([v for v in full if v != 'Held']), published):
+        report.fail('state-mirror',
+                    'gen_docs.py still reports HELD, whose entry publishes an EPhase value: '
+                    'the note fires on a state that sets the attribute itself')
+        return
     if gen_docs.state_mirrors(project(full), {'name': 'M', 'states': []}):
         report.fail('state-mirror', 'a machine with no state still prints a note')
         return
@@ -4026,10 +4037,17 @@ def check_design_template(report):
         laid = subprocess.run([sys.executable, os.path.join(tools, 'setup_project.py'),
                                '--name', 'plan', '--root', '.', '--mode', 'ipc',
                                '--sdk-root', ROOT, '--quiet'], capture_output=True, text=True)
-        if laid.returncode != 0 or not os.path.isfile('design.json'):
-            report.fail('template', 'the scaffold writes no design.json, so the design is '
-                                    'composed from an example of another application: {}'
+        if laid.returncode != 0 or os.path.isfile('design.json'):
+            report.fail('template', 'the scaffold fails or writes design.json, the template '
+                                    'gen_docs.py --template already prints: {}'
                         .format(laid.stderr.strip()[:200]))
+            return
+        wrote = subprocess.run([sys.executable, os.path.join(tools, 'gen_docs.py'),
+                                '--template', 'design.json'], capture_output=True, text=True)
+        if wrote.returncode != 0 or not os.path.isfile('design.json'):
+            report.fail('template', 'gen_docs.py --template design.json writes no template, '
+                                    'so the design is composed from an example of another '
+                                    'application: {}'.format(wrote.stderr.strip()[:200]))
             return
         with open('design.json', encoding='utf-8') as handle:
             template = json.load(handle)
@@ -4198,15 +4216,18 @@ def check_feature_router(report):
             report.fail('features', 'setup_project.py --features steps fails: {}'
                         .format(laid.stderr.strip()[:200]))
             return
-        with open('design.json', encoding='utf-8') as handle:
-            written = json.load(handle)
+        printed = subprocess.run([sys.executable, os.path.join(tools, 'gen_docs.py'),
+                                  '--template', '-', '--features', 'steps'],
+                                 capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        written = json.loads(printed.stdout)
         with open('areg-project.json', encoding='utf-8') as handle:
             recorded = json.load(handle).get('features')
-        if (gen_docs.without_notes(written)
+        if (os.path.exists('design.json') or gen_docs.without_notes(written)
                 != gen_docs.without_notes(gen_docs.template_for(['steps']))
                 or recorded != ['steps']):
-            report.fail('features', '--features steps does not write the core plus the '
-                                    'steps blocks, or does not record the list: {}'
+            report.fail('features', 'the scaffold writes a design.json, --template - '
+                                    '--features steps does not print the core plus the '
+                                    'steps blocks, or the list is not recorded: {}'
                         .format(recorded))
             return
 
@@ -4461,10 +4482,8 @@ def check_update_note(report):
         if not os.path.isfile(made):
             report.fail('update-note', made)
             return
-        with open(made, encoding='utf-8') as handle:
-            source = handle.read()
-        with open(gen_skeleton.WORKSHEET, encoding='utf-8') as handle:
-            worksheet = handle.read()
+        source = delivered(made)
+        worksheet = delivered(gen_skeleton.WORKSHEET)
         if 'on_' not in source or UPDATE_GUARD not in source:
             report.fail('update-note', 'the generated update handler no longer makes the '
                                        'check "{}", so the worksheet note that quotes it '
@@ -4902,11 +4921,13 @@ def check_design_request(report):
                                '--name', 'app', '--root', outer, '--mode', 'ipc',
                                '--sdk-root', ROOT, '--quiet'],
                               capture_output=True, text=True)
+        designed = os.path.exists(os.path.join(outer, 'design.json'))
     finally:
         shutil.rmtree(holder, ignore_errors=True)
-    if done.returncode != 0 or 'design.json is the one file to read' not in done.stdout:
-        report.fail('design-request', 'the scaffold does not name design.json as the one '
-                    'file of the project to read')
+    if done.returncode != 0 or 'No design.json yet: gen_docs.py --template - prints' not in \
+            done.stdout or designed:
+        report.fail('design-request', 'the scaffold writes a design.json, or its output does '
+                    'not say the template printed is the design to fill')
         return
     report.ok('design-request', 'the runbook names one design request, the scaffold\'s, '
               'with the template printed under {} bytes; the scaffold refuses a root inside '
@@ -5174,8 +5195,8 @@ LATE_SET_SENT = ('    // TODO(you) request_widen: the rule this request carries 
 LATE_SET_AGAIN = '\n    broadcast_gate_moved(by, GateTypes::Reading());'
 # The width copied into a member by its update handler, and that member read by the
 # broadcast handler: P-20, naming the member.
-LATE_SET_COPY = (('        // TODO(you) update_width: the new value is ready to use.',
-                  '        mSeenWidth = Width;'),
+LATE_SET_COPY = (('// TODO(you) update_width: the new value is ready to use.',
+                  'mSeenWidth = Width;'),
                  (LATE_SET_READ[0], '    if (mSeenWidth != width) { return; }'))
 
 
@@ -5263,8 +5284,19 @@ def check_generated_defects(report):
         if not os.path.isfile(made):
             report.fail('generated-defects', made)
             return
-        with open(made, encoding='utf-8') as handle:
-            pristine = handle.read()
+        sys.path.insert(0, tools)
+        import check_contract
+        files = [made] + [path for path in [check_contract.companion_of(made)] if path]
+        texts = {}
+        for path in files:
+            with open(path, encoding='utf-8') as handle:
+                texts[path] = handle.read()
+        pristine = ''.join(texts.values())
+
+        def plant(anchor, planted):
+            for path, text in texts.items():
+                with open(path, 'w', encoding='utf-8', newline='\n') as handle:
+                    handle.write(text.replace(anchor, planted, 1) if planted else text)
 
         def contract():
             done = subprocess.run([sys.executable,
@@ -5285,8 +5317,7 @@ def check_generated_defects(report):
                             'the generated consumer no longer carries "{}", so {} '
                             'cannot be planted where it belongs'.format(anchor, rule))
                 return
-            with open(made, 'w', encoding='utf-8', newline='\n') as handle:
-                handle.write(pristine.replace(anchor, planted, 1))
+            plant(anchor, planted)
             found = contract()
             if rule not in found:
                 report.fail('generated-defects',
@@ -5300,16 +5331,14 @@ def check_generated_defects(report):
                             'the generated consumer no longer carries "{}", so {} '
                             'cannot be planted where it belongs'.format(anchor, what))
                 return
-            with open(made, 'w', encoding='utf-8', newline='\n') as handle:
-                handle.write(pristine.replace(anchor, planted, 1))
+            plant(anchor, planted)
             found = contract()
             if rule in found:
                 report.fail('generated-defects',
                             '{} reports {}, which is no defect: '.format(rule, what)
                             + next(line for line in found.splitlines() if rule in line))
                 return
-        with open(made, 'w', encoding='utf-8', newline='\n') as handle:
-            handle.write(pristine)
+        plant(None, None)
         report.ok('generated-defects',
                   'the generated application is clean, {} planted defect(s) in it are '
                   'reported and {} planted look-alike(s) are not'
@@ -5317,6 +5346,18 @@ def check_generated_defects(report):
     finally:
         os.chdir(here)
         shutil.rmtree(holder, ignore_errors=True)
+
+
+def delivered(path):
+    """The text of path; for a component source with a *Generated companion, the two
+    as one text, as check_contract.py reads them."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools', 'agent'))
+    import check_contract
+    joined = check_contract.joined_source(path)
+    if joined is not None:
+        return joined[0]
+    with open(path, encoding='utf-8') as handle:
+        return handle.read()
 
 
 def generate_application(tools, name='gen', steps=None, keys=None):
@@ -5640,8 +5681,7 @@ def check_method_names(report):
                               cwd=holder, capture_output=True, text=True)
         sources = ''
         for path in glob.glob(os.path.join(holder, 'src', '*', '*.[ch]pp')):
-            with open(path, encoding='utf-8') as handle:
-                sources += handle.read()
+            sources += delivered(path)
         wanted = ('request_OpenValve(', 'response_OpenValve(', 'broadcast_LowWarning(',
                   'notify_on_broadcast_LowWarning(', 'on_water_level_update(')
         missing = [name for name in wanted if name not in sources]
@@ -5669,18 +5709,16 @@ def check_method_names(report):
         with open(consumer, encoding='utf-8') as handle:
             text = handle.read()
         with open(consumer, 'w', encoding='utf-8', newline='\n') as handle:
-            handle.write(text.replace('mDeadline.stop_timer();',
-                                      'mDeadline.stop_timer();\n        '
-                                      'request_open_valve();', 1))
+            handle.write(re.sub(r'(\n( *)// TODO\(you\) [^\n]*)', r'\1\n\2request_open_valve();',
+                                text, count=1))
         if 'P-02' not in contract():
             report.fail('method-names', 'check_contract.py accepts request_open_valve '
                                         'for a document request OpenValve, which the base '
                                         'does not declare')
             return
         with open(consumer, 'w', encoding='utf-8', newline='\n') as handle:
-            handle.write(text.replace('mDeadline.stop_timer();',
-                                      'mDeadline.stop_timer();\n        '
-                                      'mFsm.request_status();', 1))
+            handle.write(re.sub(r'(\n( *)// TODO\(you\) [^\n]*)', r'\1\n\2mFsm.request_status();',
+                                text, count=1))
         if 'P-02' in contract():
             report.fail('method-names', 'check_contract.py reports mFsm.request_status(), '
                                         'a call on another object, as a member no .siml '
@@ -5924,10 +5962,8 @@ def check_late_arrival(report):
         if not os.path.isfile(made):
             report.fail('late-arrival', made)
             return
-        with open(made, encoding='utf-8') as handle:
-            source = handle.read()
-        with open(made[:-4] + '.hpp', encoding='utf-8') as handle:
-            source += handle.read()
+        source = delivered(made)
+        source += delivered(made[:-4] + '.hpp')
 
         def body_of(signature):
             found = re.search(re.escape(signature) + r'[^{]*\{(.*?)\n\}', source, re.S)
@@ -5971,8 +6007,7 @@ def check_late_arrival(report):
             report.fail('late-arrival', 'an attribute awaited only by a step that sends '
                                         'is latched, and nothing replays it')
             return
-        with open('worksheet.txt', encoding='utf-8') as handle:
-            sheet = handle.read()
+        sheet = delivered('worksheet.txt')
         ordered = re.search(r'// TODO\(you\) broadcast_gate_moved:[^\n]*runs before the '
                             r'step_ check of the same broadcast.*?switch \(mStep\)',
                             moved, re.S)
@@ -6004,12 +6039,11 @@ def check_late_arrival(report):
         holder = tempfile.mkdtemp()
         os.chdir(holder)
         made = generate_application(tools, 'prompt', LATE_SAMPLE[:1])
-        with open(made, encoding='utf-8') as handle:
-            text = handle.read()
-            if 'mLate' in text or 'mKept' in text:
-                report.fail('late-arrival', 'a design with no step awaiting without a '
-                                            'request still gets the latch')
-                return
+        text = delivered(made)
+        if 'mLate' in text or 'mKept' in text:
+            report.fail('late-arrival', 'a design with no step awaiting without a '
+                                        'request still gets the latch')
+            return
     finally:
         os.chdir(here)
         shutil.rmtree(holder, ignore_errors=True)
@@ -6210,10 +6244,8 @@ def check_stall_names_latest_drops(report):
         if not os.path.isfile(made):
             report.fail('stall-drops', made)
             return
-        with open(made, encoding='utf-8') as handle:
-            source = handle.read()
-        with open(made[:-4] + '.hpp', encoding='utf-8') as handle:
-            source += handle.read()
+        source = delivered(made)
+        source += delivered(made[:-4] + '.hpp')
     finally:
         os.chdir(here)
         shutil.rmtree(holder, ignore_errors=True)
@@ -6403,11 +6435,10 @@ def hosted_failure(tools):
             (done.stdout + done.stderr).strip().splitlines()[-1:])
     text = ''
     for source in glob.glob(os.path.join('src', 'provider', 'LoopServiceProvider.*')):
-        with open(source, encoding='utf-8') as handle:
-            text += handle.read()
+        text += delivered(source)
     with open('worksheet.txt', encoding='utf-8') as handle:
         sheet = handle.read()
-    if len(re.findall(r'static_cast<PassActionHandler &>\(self\(\)\)', text)) != 2:
+    if len(re.findall(r'static_cast<PassActionHandler &>\((?:self\(\)|\*this)\)', text)) != 2:
         return 'the provider does not pass one handler per hosting state to the machine'
     for name in ('action_on_pass', 'may_end'):
         if len(re.findall(r'\b{}\('.format(name), text)) != 2:
@@ -6535,6 +6566,11 @@ def hosted_counter_failure(tools):
     for wanted in ('inside Pass', '"entry" of "RUNNING"', '"lit:0"', 'host cannot set it'):
         if wanted not in note:
             return 'the hosted-counter note does not say {}: "{}"'.format(wanted, note[:300])
+    down = copy.deepcopy(counting)
+    down['machines'][0]['attributes'][0]['value'] = '3'
+    code, said = review(down)
+    if code or '"lit:3"' not in said:
+        return 'the note does not reset a countdown to the value it starts with'
     fixed = copy.deepcopy(counting)
     inner = fixed['machines'][0]
     inner['events'] = [{'name': 'PassStarted'}]
@@ -6558,6 +6594,121 @@ def check_hosted_counter(report, tools=None):
         return
     report.ok('hosted-counter', 'a hosted counter is told to reset inside its machine as a '
               'visit starts; the design that does so is accepted and not noted')
+
+
+def cmake_executables_failure(tools):
+    """What is wrong with src/CMakeLists.txt as one design is written, renamed and
+    reshaped, or ''. Every call names a target declared above it, every source listed is
+    there, and a line of the user's own stays."""
+    recipe = read('docs', 'agent', 'recipes', '02-ipc-two-processes', 'src', 'CMakeLists.txt')
+    if recipe is None:
+        return 'the ipc recipe has no src/CMakeLists.txt'
+    example = subprocess.run([sys.executable, os.path.join(tools, 'gen_docs.py'), '--example'],
+                             capture_output=True, text=True)
+    design = json.loads(example.stdout)
+    service = design['interfaces'][0]['name']
+    holder = tempfile.mkdtemp()
+    cmake = os.path.join(holder, 'src', 'CMakeLists.txt')
+    own = ['addExecutable(gate_tool gen_gate tool/main.cpp)',
+           'aregDeployConfig(gate_tool ../config/project.init)']
+
+    def run_tool(tool, *args):
+        return subprocess.run([sys.executable, os.path.join(tools, tool)] + list(args),
+                              capture_output=True, text=True, cwd=holder)
+
+    def write_text(path, text):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'w', encoding='utf-8') as handle:
+            handle.write(text)
+
+    def build(programs):
+        shaped = copy.deepcopy(design)
+        if programs:
+            shaped['programs'] = [
+                {'name': name, 'components': [{kind: service}]}
+                for name, kind in zip(programs, ('provides', 'drives'))]
+        write_text(os.path.join(holder, 'design.json'), json.dumps(shaped))
+        done = run_tool('gen_docs.py', '--outdir', 'src/services', '--force',
+                        '--spec', 'design.json')
+        common = ['--force', '--spec', 'design.json', '--manifest', 'build/.app-files']
+        if done.returncode == 0 and programs:
+            done = run_tool('gen_skeleton.py', '--programs', '--services', 'src/services',
+                            *common)
+        elif done.returncode == 0:
+            machines = glob.glob(os.path.join(holder, 'src', 'services', '*.fsml'))
+            done = run_tool('gen_skeleton.py', '--doc',
+                            'src/services/{}.siml'.format(service), '--app', '--mode', 'ipc',
+                            '--machine', os.path.relpath(machines[0], holder), *common)
+        return (done.stdout + done.stderr).strip().splitlines()[-1:] if done.returncode else []
+
+    def wrong(expected):
+        with open(cmake, encoding='utf-8') as handle:
+            lines = handle.read().splitlines()
+        declared, deployed = [], []
+        for line in lines:
+            exe = re.match(r'addExecutable\((\S+) \S+ (.*)\)$', line)
+            call = re.match(r'aregDeployConfig\((\S+) ([^)]*)\)$', line)
+            if exe:
+                declared.append(exe.group(1))
+                gone = [s for s in exe.group(2).split()
+                        if not os.path.isfile(os.path.join(holder, 'src', s))]
+                if gone:
+                    return '{} lists {}, which is not there'.format(exe.group(1), gone[0])
+            elif call:
+                if call.group(1) not in declared:
+                    return '{} is deployed above its declaration or has none'.format(
+                        call.group(1))
+                deployed.append(call.group(1))
+        targets = ['gate_' + name for name in expected] + ['gate_tool']
+        if sorted(declared) != sorted(targets):
+            return 'it declares {}, not {}'.format(' '.join(declared), ' '.join(targets))
+        if sorted(deployed) != sorted(targets):
+            return 'it deploys {}, not one call per target'.format(' '.join(deployed))
+        if not all(line in lines for line in own):
+            return "a line of the user's own is gone"
+        return ''
+
+    def cmake_text():
+        with open(cmake, encoding='utf-8') as handle:
+            return handle.read()
+
+    try:
+        write_text(cmake, recipe.replace('hello_ipc', 'gate').replace('hello_', 'gate_')
+                   + '\n'.join(own) + '\n')
+        write_text(os.path.join(holder, 'src', 'tool', 'main.cpp'), 'int main() {}\n')
+        for name in ('provider.cpp', 'consumer.cpp'):
+            write_text(os.path.join(holder, 'src', name), '\n')
+        for step, programs in (
+                ('a programs block', ['south_host', 'panel']),
+                ('the programs renamed', ['host', 'board']),
+                ('the programs block dropped', None),
+                ('the programs block written again', ['host', 'board'])):
+            said = build(programs)
+            if said:
+                return 'after {}, the generator fails: {}'.format(step, said[0])
+            problem = wrong(programs or ['provider', 'consumer'])
+            if problem:
+                return 'after {}, src/CMakeLists.txt is wrong: {}'.format(step, problem)
+            if step == 'a programs block':
+                call = 'aregDeployConfig(gate_panel ../config/project.init'
+                extended = cmake_text().replace(call + ')', call + ' ../config/x.init)')
+                write_text(cmake, extended)
+                if build(programs) or cmake_text() != extended:
+                    return 'a second generation of one design changes src/CMakeLists.txt'
+        return ''
+    finally:
+        shutil.rmtree(holder, ignore_errors=True)
+
+
+def check_cmake_executables(report, tools=None):
+    """The executables of src/CMakeLists.txt follow the design through every change of
+    its programs, so that CMake configures what the generators wrote."""
+    failure = cmake_executables_failure(tools or os.path.join(ROOT, 'tools', 'agent'))
+    if failure:
+        report.fail('cmake-targets', failure)
+        return
+    report.ok('cmake-targets', 'a programs block written, renamed, dropped and written '
+              'again leaves every call of src/CMakeLists.txt on a declared target')
 
 
 def empty_answer_failure(tools):
@@ -6760,8 +6911,7 @@ def check_stall_kept(report):
         made = generate_application(tools, 'kept', KEPT_SAMPLE)
         source = ''
         if os.path.isfile(made):
-            with open(made, encoding='utf-8') as handle:
-                source = handle.read()
+            source = delivered(made)
     finally:
         os.chdir(here)
         shutil.rmtree(holder, ignore_errors=True)
@@ -6803,8 +6953,7 @@ def check_until_names(report):
             made = generate_application(tools, 'names', steps)
             source = ''
             if os.path.isfile(made):
-                with open(made, encoding='utf-8') as handle:
-                    source = handle.read()
+                source = delivered(made)
         finally:
             os.chdir(here)
             shutil.rmtree(holder, ignore_errors=True)
@@ -6839,8 +6988,7 @@ def check_answer_until(report):
         if not os.path.isfile(made):
             report.fail('answer-until', made)
             return
-        with open(made, encoding='utf-8') as handle:
-            source = handle.read()
+        source = delivered(made)
     finally:
         os.chdir(here)
         shutil.rmtree(holder, ignore_errors=True)
@@ -6874,10 +7022,8 @@ def check_cause_trail(report):
         if not os.path.isfile(made):
             report.fail('cause-trail', made)
             return
-        with open(made, encoding='utf-8') as handle:
-            source = handle.read()
-        with open(made[:-4] + '.hpp', encoding='utf-8') as handle:
-            source += handle.read()
+        source = delivered(made)
+        source += delivered(made[:-4] + '.hpp')
     finally:
         os.chdir(here)
         shutil.rmtree(holder, ignore_errors=True)
@@ -6909,10 +7055,8 @@ def check_answer_queue(report):
         if not os.path.isfile(made):
             report.fail('answer-queue', made)
             return
-        with open(made, encoding='utf-8') as handle:
-            source = handle.read()
-        with open(made[:-4] + '.hpp', encoding='utf-8') as handle:
-            header = handle.read()
+        source = delivered(made)
+        header = delivered(made[:-4] + '.hpp')
         kept = re.search(r'default:\s*if \((mKept\w+Count) < 2\)\s*\{\s*(mKept\w+)\[\1\+\+\]',
                          source)
         if kept is None or '{}[2]'.format(kept.group(2)) not in header:
@@ -7029,8 +7173,7 @@ def check_used_loss(report):
                     handle.write(done.stdout)
         texts = {}
         for path in glob.glob(os.path.join('src', '*', '*.cpp')):
-            with open(path, encoding='utf-8') as handle:
-                texts[os.path.relpath(path, 'src').replace('\\', '/')] = handle.read()
+            texts[os.path.relpath(path, 'src').replace('\\', '/')] = delivered(path)
     finally:
         os.chdir(here)
         shutil.rmtree(holder, ignore_errors=True)
@@ -7106,9 +7249,8 @@ def check_consumers_watch(report):
             if not os.path.isfile(made):
                 report.fail('consumers-watch', made)
                 return
-            with open(sorted(glob.glob(os.path.join('src', 'provider', '*Provider.cpp')))[0],
-                      encoding='utf-8') as handle:
-                provider = handle.read()
+            provider = delivered(
+                sorted(glob.glob(os.path.join('src', 'provider', '*Provider.cpp')))[0])
             with open('scenarios.json', encoding='utf-8') as handle:
                 scenarios = json.load(handle)['scenarios']
             found[label] = (provider, scenarios)
@@ -7140,8 +7282,7 @@ def check_consumers_watch(report):
                     json.dump(design, handle, indent=2)
         texts = {}
         for path in glob.glob(os.path.join('src', '*', '*Provider.cpp')):
-            with open(path, encoding='utf-8') as handle:
-                texts[os.path.relpath(path, 'src').replace('\\', '/')] = handle.read()
+            texts[os.path.relpath(path, 'src').replace('\\', '/')] = delivered(path)
         with open('scenarios.json', encoding='utf-8') as handle:
             found['programs'] = (texts, json.load(handle)['scenarios'])
     finally:
@@ -7300,8 +7441,7 @@ def check_step_driver(report):
         if not os.path.isfile(made):
             report.fail('step-driver', made)
             return
-        with open(made, encoding='utf-8') as handle:
-            source = handle.read()
+        source = delivered(made)
         for wanted, what in (('request_open(600);', 'the request with its argument'),
                              ('request_close("night shift");',
                               'a request with no answer, and a String argument the '
@@ -7369,8 +7509,7 @@ def check_step_driver(report):
         header = glob.glob(os.path.join('src', 'consumer', '*Consumer.hpp'))
         guard = ''
         if header:
-            with open(header[0], encoding='utf-8') as handle:
-                guard = handle.read()
+            guard = delivered(header[0])
         if 'struct StepEnd' not in guard or not re.search(
                 r'~StepEnd\(void\)\s*\{[^}]*complete\(\);', guard, re.S):
             report.fail('step-driver', 'the consumer has no StepEnd whose destructor '
@@ -7383,8 +7522,7 @@ def check_step_driver(report):
         source = glob.glob(os.path.join('src', 'consumer', '*Consumer.cpp'))
         body = ''
         if source:
-            with open(source[0], encoding='utf-8') as handle:
-                body = handle.read()
+            body = delivered(source[0])
         if not re.search(r'StepEnd\([^)]*\)\s*:\s*mOwner\(owner\)\s*\{\s*'
                          r'mOwner\.mEnding = true;', guard, re.S) \
                 or not re.search(r'~StepEnd\(void\)\s*\{[^}]*if \(mOwner\.mEnding\)',
@@ -7447,8 +7585,7 @@ def check_peer_loss_branch(report):
         if not os.path.isfile(made):
             report.fail('peer-loss', made)
             return
-        with open(made, encoding='utf-8') as handle:
-            lines = handle.read().splitlines()
+        lines = delivered(made).splitlines()
 
         start = None
         for index, line in enumerate(lines):
@@ -7501,8 +7638,7 @@ def check_peer_loss_branch(report):
         mains = sorted(glob.glob(os.path.join('src', 'consumer', 'main.cpp')))
         source = ''
         if mains:
-            with open(mains[0], encoding='utf-8') as handle:
-                source = handle.read()
+            source = delivered(mains[0])
         if 'bool is_quitting()' not in source:
             report.fail('peer-loss',
                         'the consumer main() defines no is_quitting(), so the guard the '
@@ -8613,8 +8749,7 @@ def check_worksheet_order_note(report):
         if not os.path.exists(gen_skeleton.WORKSHEET):
             report.fail('order-note', 'no worksheet was written to carry the note')
             return
-        with open(gen_skeleton.WORKSHEET, encoding='utf-8') as handle:
-            sheet = handle.read()
+        sheet = delivered(gen_skeleton.WORKSHEET)
         if gen_skeleton.ORDER_NOTE[0] not in sheet:
             report.fail('order-note',
                         'the worksheet of a generated application carries no note about '
@@ -8668,9 +8803,7 @@ def check_worksheet_order_note(report):
                 return
         # A step that stalls names the step. What the step sent and waits for is what
         # turns that into a cause, and both are known when the switch is written.
-        with open(os.path.join('src', 'consumer',
-                               'GateServiceConsumer.cpp'), encoding='utf-8') as handle:
-            consumer = handle.read()
+        consumer = delivered(os.path.join('src', 'consumer', 'GateServiceConsumer.cpp'))
         for wanted, why in (
                 ('step_detail', 'a stalled run names the step and not what it awaits'),
                 ('dropped(', 'a message arriving on a step with no check for it is '
@@ -9290,8 +9423,7 @@ def check_peer_lost_scenario(report):
             slot = next((h for h in holes if h.startswith('stop_')), None)
             sheet = ''
             if os.path.exists('worksheet.txt'):
-                with open('worksheet.txt', encoding='utf-8') as handle:
-                    sheet = handle.read()
+                sheet = delivered('worksheet.txt')
             if edit is not no_steps:
                 kind = 'unheld' if edit is no_wait else 'held'
                 trigger = lost[0]['stop']['after']
@@ -9309,8 +9441,7 @@ def check_peer_lost_scenario(report):
                 sources = {}
                 for folder, _dirs, files in os.walk('src'):
                     for name in files:
-                        with open(os.path.join(folder, name), encoding='utf-8') as handle:
-                            sources[os.path.join(folder, name)] = handle.read()
+                        sources[os.path.join(folder, name)] = delivered(os.path.join(folder, name))
                 consumer = ''.join(text for name, text in sources.items()
                                    if name.endswith('Consumer.cpp') or
                                    name.endswith('Consumer.hpp'))
@@ -9991,15 +10122,13 @@ def check_provider_timers(report):
         for folder, _dirs, files in os.walk('src'):
             for name in files:
                 if 'Provider.' in name:
-                    with open(os.path.join(folder, name), encoding='utf-8') as handle:
-                        sources += handle.read()
+                    sources += delivered(os.path.join(folder, name))
         sheet = ''
         if os.path.exists('worksheet.txt'):
-            with open('worksheet.txt', encoding='utf-8') as handle:
-                sheet = handle.read()
+            sheet = delivered('worksheet.txt')
         wanted = [('areg/component/TimerConsumer.hpp', sources),
-                  ('private   areg::TimerConsumer', sources),
-                  ('mHeartbeat(static_cast<areg::TimerConsumer &>(self()), "Heartbeat")',
+                  ('protected   areg::TimerConsumer', sources),
+                  ('mHeartbeat(static_cast<areg::TimerConsumer &>(*this), "Heartbeat")',
                    sources),
                   ('if (&timer == &mHeartbeat)', sources),
                   ('start_heartbeat();', sources),
@@ -10297,8 +10426,7 @@ def check_driver_client_early(report):
                 return
         sources = {}
         for path in glob.glob(os.path.join(holder, 'src', '*', '*.?pp')):
-            with open(path, encoding='utf-8') as handle:
-                sources[os.path.relpath(path, holder).replace(os.sep, '/')] = handle.read()
+            sources[os.path.relpath(path, holder).replace(os.sep, '/')] = delivered(path)
     finally:
         shutil.rmtree(holder, ignore_errors=True)
     driving = ''.join(text for name, text in sources.items()
@@ -10428,8 +10556,7 @@ def check_watcher_connect(report):
         made, said = generate()
         texts = ''
         for path in glob.glob(os.path.join(holder, 'src', '*', '*Watcher.hpp')):
-            with open(path, encoding='utf-8') as handle:
-                texts += handle.read()
+            texts += delivered(path)
         del watcher['connect_seconds']
         next(c for c in components if c.get('provides'))['connect_seconds'] = 7
         refused, why = generate()
@@ -10508,9 +10635,11 @@ def check_own_sources(report):
                     'compiled into its program: {}'.format(line or 'no line names it'))
         return
     if '== Ledger_hpp' not in sheet or 'the order ledger' not in section \
-            or '"src/desk/Ledger.hpp"' not in section or 'private' in section:
+            or '"src/desk/Ledger.hpp"' not in section or 'private' in section \
+            or '"src/services/<Name>.hpp"' not in section:
         report.fail('own-sources', 'the worksheet section of a "sources" header does not '
-                    'say what it is and how it is included, or carries a class\'s notes')
+                    'say what it is, how it and a generated header are included, or carries '
+                    'a class\'s notes')
         return
     if '#include "src/desk/Ledger.hpp"' not in source:
         report.fail('own-sources', 'a "sources" .cpp does not include the header of the '
@@ -10643,8 +10772,7 @@ def check_role_steps(report):
             return
         sources = {}
         for path in glob.glob(os.path.join(holder, 'src', 'customer', '*.?pp')):
-            with open(path, encoding='utf-8') as handle:
-                sources[os.path.basename(path)] = handle.read()
+            sources[os.path.basename(path)] = delivered(path)
         wrong = dict(design, interfaces=[dict(entry, steps=[dict(step, role='stok')
                                                             for step in entry['steps']])
                                          if entry.get('steps') else entry
@@ -10657,8 +10785,7 @@ def check_role_steps(report):
                                            else entry for entry in design['interfaces']])
         collected = generate(collect) or ''
         for path in glob.glob(os.path.join(holder, 'src', 'customer', '*Consumer.?pp')):
-            with open(path, encoding='utf-8') as handle:
-                collected += handle.read()
+            collected += delivered(path)
     finally:
         shutil.rmtree(holder, ignore_errors=True)
     client = ''.join(text for name, text in sources.items() if 'Client' in name)
@@ -10738,18 +10865,21 @@ def check_used_clients(report):
         with open(os.path.join(holder, 'worksheet.txt'), encoding='utf-8') as handle:
             sheet = handle.read()
         client = ''
-        for path in glob.glob(os.path.join(holder, 'src', 'desk', '*Client.cpp')):
+        for path in glob.glob(os.path.join(holder, 'src', 'desk', '*Client.cpp')) + \
+                glob.glob(os.path.join(holder, 'src', 'services', 'desk', '*ClientGenerated.cpp')):
             with open(path, encoding='utf-8') as handle:
                 client += handle.read()
         driving = ''
-        for path in glob.glob(os.path.join(holder, 'src', '*', '*Client.*')):
+        for path in glob.glob(os.path.join(holder, 'src', '*', '*Client.*')) + \
+                glob.glob(os.path.join(holder, 'src', 'services', '*', '*ClientGenerated.*')):
             with open(path, encoding='utf-8') as handle:
                 text = handle.read()
             driving += text if 'deliver_early' in text else ''
     finally:
         shutil.rmtree(holder, ignore_errors=True)
-    if not re.search(r'TODO\(you\) gone:.*\n.*placeholder\(you\)\n\s*quit_with\(1\);\n',
-                     client):
+    if not re.search(r'TODO\(you\) gone:.*\n.*placeholder\(you\)\n\}', client) or \
+            not re.search(r'mKeepRunning = false;\n\s*body_gone\(\w*\);\n\s*if \(!mKeepRunning\)'
+                          r'\n\s*\{\n\s*quit_with\(1\);\n', client):
         report.fail('used-client', 'the exit after "gone" is a placeholder, so a body that '
                                    'only reports the loss keeps the program running')
         return
@@ -11661,7 +11791,8 @@ def check_worksheet_contract(report):
                                   ('broadcast_', 'broadcast_{}('), ('update_', 'on_{}_update('),
                                   ('action_', 'action_{}(')):
                 if name.startswith(prefix):
-                    if shape.format(name[len(prefix):]) not in where:
+                    if shape.format(name[len(prefix):]) not in where and \
+                            'body_{}('.format(name) not in where:
                         report.fail('worksheet', 'section "{}" says it sits in "{}", '
                                                  'which is another method'
                                     .format(name, where))

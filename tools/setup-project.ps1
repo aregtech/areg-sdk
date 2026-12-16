@@ -4,7 +4,7 @@
 #  Creates a ready-to-build Areg project outside the SDK. Windows PowerShell 5.1
 #  or PowerShell 7, no Python. It writes the same project as
 #  tools/agent/setup_project.py: one of the recipes under docs/agent/recipes/,
-#  copied and renamed. The agent files (AGENTS.md, design.json, scenarios.json)
+#  copied and renamed. The agent files (AGENTS.md, areg-project.json, scenarios.json)
 #  are written by the Python tool only.
 #
 #  Usage:  setup-project.ps1 [--name NAME] [--root DIR] [--mode local|ipc]
@@ -245,6 +245,6 @@ if ($Mode -ceq 'ipc') {
     Write-Output "  Run it: $Name in build\bin\."
 }
 Write-Output '  Building with an AI coding agent? Install Python 3 and create the project with'
-Write-Output '  tools\agent\setup_project.py instead: it also writes AGENTS.md and design.json,'
+Write-Output '  tools\agent\setup_project.py instead: it also writes AGENTS.md and scenarios.json,'
 Write-Output '  and the agent tools generate, check and test the code for the agent.'
 exit 0

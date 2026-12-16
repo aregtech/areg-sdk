@@ -81,8 +81,8 @@
 
     <xs:simpleType name="tStateRef">
         <xs:annotation><xs:documentation>A transition target. The editor always writes the target
-            state's numeric ID; a name is accepted so documents written before SM-26 still
-            validate, and is rewritten as an ID on the next save.</xs:documentation></xs:annotation>
+            state's numeric ID; a name is accepted so documents written by earlier versions
+            still validate, and is rewritten as an ID on the next save.</xs:documentation></xs:annotation>
         <xs:union memberTypes="tId tIdentifier"/>
     </xs:simpleType>
 
@@ -117,7 +117,7 @@
             priority order. It must have at least one; with two or more every one must carry a
             Guard; at the ROOT level it must have exactly one, unguarded. When no guard holds the
             machine rests in the parent state with no child active, which is legal.
-            The schema cannot express any of this: it is spec 6.2 rule 5, error 27 -- except that a
+            The schema cannot express any of this: it is error 27 -- except that a
             Start owning an External or Internal transition is error 28 (see tTransitionKind).
 
             "History" is likewise a PSEUDO-state, added in FormatVersion 1.2.0: a marker inside a
@@ -492,7 +492,7 @@
     </xs:complexType>
 
     <!-- ==================================================================  -->
-    <!-- Guard (SM-21 redesign): the transition's ID-bound resolved expression tree.         -->
+    <!-- Guard: the transition's ID-bound resolved expression tree.                          -->
     <!-- Element name = AST node kind; the only reference attribute is the lowercase "id"     -->
     <!-- (a symbol's document ID); child order = operand order. Reference nodes store no       -->
     <!-- names (names live at declarations). Absence of <Guard> means no guard.                -->
@@ -516,7 +516,7 @@
         </xs:restriction>
     </xs:simpleType>
 
-    <!-- Optional line-layout hints (SM-21 R18): user-owned surface layout that the renderer
+    <!-- Optional line-layout hints: user-owned surface layout that the renderer
          restores and the code generator ignores, so generated C++ is unaffected. Absent means a
          single line with zero indent; present on any operand node that opens a new line. `brk`
          is written as "1"; `indent` is the count of leading spaces on that operand's line.  -->
@@ -525,7 +525,7 @@
         <xs:attribute name="indent" type="xs:nonNegativeInteger" use="optional"/>
     </xs:attributeGroup>
 
-    <!-- ADVISORY name (R19): the human-readable display name of the symbol a refid node points
+    <!-- ADVISORY name: the human-readable display name of the symbol a refid node points
          to, written on every save purely so a person can read the .fsml. It is WRITE-ONLY: the
          `id` is the sole binding, the loader NEVER reads `name`, and it is refreshed from the id
          on the next save. It can therefore never drift into behaviour. Present only on nodes that
@@ -580,9 +580,9 @@
         <xs:attributeGroup ref="agGuardName"/>
     </xs:complexType>
 
-    <!-- Arg: wraps exactly one operand node; id = the bound formal parameter's document ID
-         (SM-21-02 Option A). Optional for back-compat: a legacy Arg without id is matched to
-         a formal by declared position.  -->
+    <!-- Arg: wraps exactly one operand node; id = the bound formal parameter's document ID.
+         Optional for back-compat: a legacy Arg without id is matched to a formal by declared
+         position.  -->
     <xs:complexType name="cGuardArg">
         <xs:group ref="gGuardNode"/>
         <xs:attribute name="id" type="tId" use="optional"/>
@@ -660,7 +660,7 @@
              an unconnected external edge and an internal transition back into the same bytes.
 
              "To" is the target state's element ID, not its name: a rename never rewrites a
-             transition. Documents written before SM-26 carry a state name here; the reader
+             transition. Documents written by earlier versions carry a state name here; the reader
              resolves those by name once and the next save emits the ID.  -->
     </xs:complexType>
 
