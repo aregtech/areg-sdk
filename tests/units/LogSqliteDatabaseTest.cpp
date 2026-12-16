@@ -1894,6 +1894,42 @@ TEST(LogSqliteDatabaseTest, test_fillInstancesIntoSizedVector)
 }
 
 /**
+ * \brief   A scope registered again later does not repeat its logs: every log is counted once and read once, for all
+ *          instances and for one instance.
+ **/
+TEST(LogSqliteDatabaseTest, test_filterCountsLogOncePerScope)
+{
+    const std::string path{ _db_path("filter_once.sqlog") };
+    LogDb db;
+    ASSERT_TRUE(db.connect(areg::String(path.c_str()), areg::DatabaseRole::Recorder));
+    _write_set(db);
+    _write_set_scopes(db);
+
+    const uint32_t total{ db.count_log_entries(areg::TARGET_ALL) };
+    const uint32_t ofInstance{ db.count_log_entries(31u) };
+    ASSERT_GT(ofInstance, 0u);
+    ASSERT_TRUE(db.log_scope_activate(areg::String("one"), 1u, _prioAll, 31u, _at(20)));
+
+    areg::ArrayList<LogDb::ScopeFilter> none;
+    EXPECT_EQ(db.setup_filter_logs(areg::TARGET_ALL, none), total);
+    EXPECT_EQ(db.count_filter_logs(areg::TARGET_ALL), total);
+
+    Stmt stmt(db.database());
+    std::vector<areg::SharedBuffer> logs;
+    EXPECT_EQ(db.setup_statement_read_filter_logs(stmt, areg::TARGET_ALL), total);
+    EXPECT_EQ(LogDb::log_messages(logs, stmt), static_cast<int32_t>(total));
+
+    logs.clear();
+    const uint32_t counted{ db.setup_statement_read_filter_logs(stmt, 31u) };
+    EXPECT_GT(counted, 0u);
+    EXPECT_LE(counted, ofInstance);
+    EXPECT_EQ(LogDb::log_messages(logs, stmt), static_cast<int32_t>(counted));
+
+    stmt.finalize();
+    db.disconnect();
+}
+
+/**
  * \brief   The filter counts and the filtered read follow the rules: all by default, a scope or an instance switched
  *          off drops its rows, reset brings them back, and the rows read equal the rows counted.
  **/
