@@ -221,6 +221,18 @@ def process_memory(pid):
     return 0
 
 
+def processes_memory(pids):
+    """Returns the memory of the processes together in bytes. One ps call on macOS."""
+    if sys.platform == 'darwin':
+        try:
+            out = subprocess.run(['ps', '-o', 'rss=', '-p', ','.join(str(pid) for pid in pids)],
+                                 capture_output=True, text=True).stdout
+            return sum(int(value) for value in out.split()) * 1024
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return 0
+    return sum(process_memory(pid) for pid in pids)
+
+
 def machine_info():
     """Returns the CPU, logical processors, memory and operating system as text."""
     cpu = platform.processor()
@@ -784,7 +796,7 @@ def _rate_test(session, series, index, kind, t, c, seconds, memory_limit):
     deadline = time.time() + seconds + 60
     while provider.poll() is None and time.time() < deadline:
         time.sleep(1.0)
-        used = max(process_memory(client.pid), process_memory(router.pid))
+        used = processes_memory([provider.pid, router.pid, client.pid])
         if memory_limit and used > memory_limit:
             reason = 'stopped at %.1f GB of memory' % (used / 1e9)
             session.kill(provider)
@@ -1005,7 +1017,7 @@ def main():
     rate.add_argument('--keep-up', type=float, default=95.0,
                       help='percent of the asked rate a stable step must deliver to end the series')
     rate.add_argument('--pixel-range', default='20-60', help='pixel times in ns the steps may use')
-    rate.add_argument('--max-memory', type=float, help='GB the client or router may use (default: 40%% of RAM)')
+    rate.add_argument('--max-memory', type=float, help='GB the provider, router and client may use together (default: 40%% of RAM)')
 
     logging_cmd = commands.add_parser('35', aliases=['logging'], parents=[common], help='35_loglatency, 1..N sources')
     logging_cmd.set_defaults(scenario='logging')
@@ -1026,7 +1038,7 @@ def main():
         return EXIT_BAD_ARGS
 
     missing = [name for name in SCENARIO_BINARIES[args.scenario] if find_exe(args.bin, name) is None]
-    if missing:
+    if missing and not args.plan:
         print('error: %s not found in %s; start the script in the directory of the binaries or pass --bin'
               % (', '.join(missing), os.path.abspath(args.bin)), file=sys.stderr)
         return EXIT_BAD_ARGS
