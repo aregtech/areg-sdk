@@ -16,7 +16,7 @@ jobs:
             const prBody = context.payload.pull_request.body || '';
             const errors = [];
 
-            if (!prBody.includes('[x] I have read CONTRIBUTING.md')) {
+            if (!/\[[xX]\] I have read CONTRIBUTING\.md/.test(prBody)) {
               errors.push('Please check the box confirming you have read CONTRIBUTING.md.');
             }
             if (!prBody.includes('Signed-off-by:')) {
