@@ -22,11 +22,13 @@ permissions:
 jobs:
   plan:
     name: plan
-    # Sets 'run' when the change touches the agent corpus, the tools or the framework.
+    # Sets 'run' when the change touches the agent corpus, the tools or the framework,
+    # and 'docs' when it touches a document, whose commands the references job checks.
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       run: ${{ steps.plan.outputs.run }}
+      docs: ${{ steps.plan.outputs.docs }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -48,6 +50,11 @@ jobs:
             RUN="$(bash tools/intern/ci-changes.sh "${BASE}" "${GITHUB_SHA}" "${PATTERN}")"
           fi
           echo "run=${RUN}" >> "${GITHUB_OUTPUT}"
+          DOCS="${RUN}"
+          if [ "${DOCS}" != true ] && [ -n "${BASE}" ]; then
+            DOCS="$(bash tools/intern/ci-changes.sh "${BASE}" "${GITHUB_SHA}" '\.md$')"
+          fi
+          echo "docs=${DOCS}" >> "${GITHUB_OUTPUT}"
           if [ -n "${MATRIX}" ]; then
             echo "matrix=$(jq -c --arg ev "${EVENT}" '[.[] | select($ev != "push" or .master == true)]' "${MATRIX}")" >> "${GITHUB_OUTPUT}"
           fi
@@ -83,7 +90,7 @@ jobs:
       # safe -- run, in throw-away projects this scaffolds. Each page promises a
       # Windows form of its commands; until now nothing read one here.
       - name: Check the documented commands
-        run: python tools\intern\check_commands.py --deep
+        run: python tools\intern\check_commands.py --deep --all
 
       - name: Check project setup
         run: |
@@ -424,7 +431,7 @@ jobs:
   references:
     name: documentation references
     needs: plan
-    if: needs.plan.outputs.run == 'true'
+    if: needs.plan.outputs.run == 'true' || needs.plan.outputs.docs == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -443,8 +450,8 @@ jobs:
         run: python3 tools/intern/check_symbols.py
 
       # A path that resolves is not a command that runs. This splits every fenced and
-      # inline command out of the agent pages, fails on one naming a script that is
-      # not there, and executes the read-only tools so a misspelled flag is a red step
+      # inline command out of every tracked document, fails on one naming a script that
+      # is not there, and executes the read-only tools so a misspelled flag is a red step
       # rather than a dead instruction a reader discovers by following it.
       #
       # --deep also runs the commands that need a project: it scaffolds throw-away
@@ -454,7 +461,7 @@ jobs:
       # no longer works. Half a minute, nothing compiled, nothing written outside
       # that directory.
       - name: Check the documented commands
-        run: python3 tools/intern/check_commands.py --deep
+        run: python3 tools/intern/check_commands.py --deep --all
 
       - name: Check the removed-name lists still match the framework
         run: python3 tools/agent/check_contract.py --audit-legacy framework

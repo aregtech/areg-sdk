@@ -8,6 +8,9 @@
 #   repository paths  - start with a top level entry, resolved from the root
 #   relative paths    - resolved from the directory of the document naming them
 #
+# It also checks that every script under tools/ that runs on its own has a row in
+# the README of its folder.
+#
 # Absolute paths are rejected: the reader's directory layout is unknown, and
 # only the layout inside the SDK is fixed.
 #
@@ -184,6 +187,59 @@ def check_planted_template():
     return problems
 
 
+# Every script that runs on its own has a row in the README of its folder:
+# tools/ and tools/agent/ in tools/README.md, which is installed, and tools/intern/
+# in tools/intern/README.md, which is not. A module the tools import has none.
+TOOL_INDEX = [('tools/intern/', 'tools/intern/README.md'), ('tools/', 'tools/README.md')]
+SCRIPT_EXTENSIONS = ('.py', '.sh', '.bat', '.ps1')
+MAIN_RE = re.compile(r'''^if\s+__name__\s*==\s*['"]__main__['"]''', re.MULTILINE)
+
+
+def tool_scripts():
+    """The tracked scripts under tools/, or every one on disk without git."""
+    tracked = tracked_paths()
+    if tracked is not None:
+        names = sorted(name for name in tracked if name.startswith('tools/'))
+    else:
+        names = []
+        for top, dirs, files in os.walk(os.path.join(ROOT, 'tools')):
+            dirs[:] = [d for d in dirs if d != '__pycache__']
+            rel = os.path.relpath(top, ROOT).replace(os.sep, '/')
+            names += ['{}/{}'.format(rel, name) for name in files]
+    return [name for name in names if name.endswith(SCRIPT_EXTENSIONS)]
+
+
+def runs_alone(path):
+    """True for a shell script, and for a Python file with a __main__ block."""
+    if not path.endswith('.py'):
+        return True
+    try:
+        with open(os.path.join(ROOT, path), encoding='utf-8') as handle:
+            return MAIN_RE.search(handle.read()) is not None
+    except (OSError, UnicodeDecodeError):
+        return False
+
+
+def check_tool_index():
+    """Names each script that runs on its own and has no row in its folder's README."""
+    problems = []
+    texts = {}
+    count = 0
+    for path in tool_scripts():
+        readme = next(doc for prefix, doc in TOOL_INDEX if path.startswith(prefix))
+        if readme not in texts:
+            with open(os.path.join(ROOT, readme), encoding='utf-8') as handle:
+                texts[readme] = handle.read()
+        name = path.rsplit('/', 1)[1]
+        row = re.compile(r'^\|\s*`(?:[^`|]*/)?' + re.escape(name) + r'`', re.MULTILINE)
+        if not runs_alone(path):
+            continue
+        count += 1
+        if not row.search(texts[readme]):
+            problems.append('{}: no row for {}; add one to its table'.format(readme, path))
+    return problems, count
+
+
 failures = []
 checked = 0
 
@@ -221,6 +277,10 @@ for doc in DOCS:
             failures.append('{}:{}: {}'.format(doc, line, ref))
 
 failures += check_planted_template()
+
+index_problems, index_count = check_tool_index()
+failures += index_problems
+checked += index_count
 
 for name, tokens, files in CONSISTENT:
     for doc in files:

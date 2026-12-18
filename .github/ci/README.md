@@ -96,7 +96,9 @@ All eight path planners call `tools/intern/ci-changes.sh`. It completes the Git
 diff before matching paths, so an early match cannot make Git fail with SIGPIPE
 under Bash `pipefail`. Diff and expression errors fail the planner, rather than
 returning a successful skip. Agent integrations include root/nested CMake files
-and third-party build dependencies.
+and third-party build dependencies. The agent-docs planner also sets `docs` when
+any `.md` changes: a document-only change runs only the job that checks the
+documented paths and commands.
 
 Unit tests in CMake and Platforms run after a successful build even if the
 examples fail. CMake benchmarks and Platforms' mixed-bitness check are also

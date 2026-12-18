@@ -38,7 +38,7 @@ checker itself, and a command naming a file the throw-away project does not carr
 stays a SKIP rather than becoming a false RED.
 
     python3 tools/intern/check_commands.py                     the agent corpus
-    python3 tools/intern/check_commands.py --contrib           CLAUDE.md and .claude/
+    python3 tools/intern/check_commands.py --all               every tracked document
     python3 tools/intern/check_commands.py --deep              also the slow, safe ones
     python3 tools/intern/check_commands.py --verbose           every command and its state
 
@@ -61,9 +61,8 @@ FENCE_ANY_RE = re.compile(r'^```\S*\s*$')
 # An unlabelled fence is read as shell when its first command starts with one of these.
 SHELL_HEADS = ('python3', 'python', 'cmake', 'ctest', 'bash', 'sh', 'git', 'java',
                'start', 'cd', './', '../', 'tools/', 'tools\\', 'build/', 'build\\')
-# A tool invocation written inline rather than fenced. Most of the routing tables --
-# CLAUDE.md and its build page, AGENTS.md section 5 -- give their commands this way, and those
-# are the commands a reader actually pastes.
+# A tool invocation written inline rather than fenced. Routing tables such as AGENTS.md
+# section 5 give their commands this way, and those are the commands a reader pastes.
 # A page under docs/agent/ writes a tool as ../../tools/agent/x.py, because that is
 # what resolves from where the page is. Matching only 'python3' and 'tools/' left every
 # command spelled that way discovered by nothing.
@@ -76,21 +75,24 @@ PLACEHOLDER_RE = re.compile(r'<[a-z][a-z0-9 _.-]*>', re.IGNORECASE)
 # working directory. Substituting it is what makes those commands checkable at all.
 SDK_ROOT_PLACEHOLDERS = ('<areg-sdk>', '<areg-sdk-root>', '<sdk>', '<sdk-root>')
 
-# The corpus an application builder reads, and the corpus a framework contributor
-# reads. They are separate because they are separate agendas: nothing tracked may
-# point at '.claude/', so the second list only exists on a machine that has it.
+# The corpus an application builder reads. --all adds every other document git tracks.
 AGENT_DOCS = ['AGENTS.md', 'CODEBASE.md'] + [
     os.path.join('docs', 'agent', name)
     for name in sorted(os.listdir(os.path.join(ROOT, 'docs', 'agent')))
     if name.endswith('.md')] + [os.path.join('docs', 'agent', 'recipes', 'README.md')]
-INTERNAL_DOCS = sorted(os.path.join('.claude', 'docs', name)
-                       for name in os.listdir(os.path.join(ROOT, '.claude', 'docs')) if name.endswith('.md')) \
-    if os.path.isdir(os.path.join(ROOT, '.claude', 'docs')) else []
-CONTRIB_DOCS = ['CLAUDE.md', 'CONTRIBUTING.md'] + INTERNAL_DOCS + [
-    os.path.join('.claude', 'memory', name)
-    for name in sorted(os.listdir(os.path.join(ROOT, '.claude', 'memory')))
-    if name.endswith('.md')] if os.path.isdir(os.path.join(ROOT, '.claude', 'memory')) \
-    else ['CLAUDE.md', 'CONTRIBUTING.md'] + INTERNAL_DOCS
+
+
+def tracked_documents():
+    """The agent corpus, then every other .md git tracks outside thirdparty/, or None without git."""
+    try:
+        result = subprocess.run(['git', '-C', ROOT, 'ls-files', '-z', '--', '*.md'],
+                                capture_output=True, check=True)
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    agent = set(name.replace(os.sep, '/') for name in AGENT_DOCS)
+    rest = sorted(name for name in result.stdout.decode('utf-8', 'replace').split('\0')
+                  if name and not name.startswith('thirdparty/') and name not in agent)
+    return AGENT_DOCS + rest
 
 SAFE_HEAD = ('python3', 'python')
 
@@ -100,14 +102,14 @@ SAFE_HEAD = ('python3', 'python')
 # that builds, installs, generates or starts a service is not something a checker of
 # documents may run, however harmless the command line looks.
 # 'deny' names the flags that would turn a read-only tool into a build; 'require'
-# names a flag the command must carry before it is safe at all. A flag in neither
+# names a flag the command must carry before it is safe at all; 'answers' names a flag
+# that makes exit code 1 a result, such as bytes a hunt found. A flag in neither
 # list is run, because an unknown flag is exactly the defect worth catching: argparse
 # rejects it, and a documented command with a misspelled flag is a dead instruction.
 READ_ONLY = {
     'check_agent_docs.py': {},
     'check_symbols.py': {},
-    'check-ascii.py': {},
-    'check_corpus.py': {},
+    'check-ascii.py': {'deny': ('--fix-encoding', '--fix-report'), 'answers': ('--find',)},
     'explain_rule.py': {},
     'check_commands.py': {'require': ('--help',)},
     'check_mutations.py': {'deny': ('--lib',)},
@@ -118,7 +120,7 @@ READ_ONLY = {
 # 'deny' flags is present and one of its 'require' flags is, so one script can be a
 # root command in one spelling and a project command in another; the first variant
 # that matches decides. 'needs' names what has to be in the tree before the command
-# can answer at all.
+# can answer at all, and 'answers' is read as in READ_ONLY.
 #
 #   root      the SDK checkout, like the default set
 #   scaffold  a project setup_project.py has just written: design.json is the template
@@ -138,7 +140,8 @@ DEEP = {
     ],
     'api_help.py': [{'where': 'root'}],
     'schema_help.py': [{'where': 'root'}],
-    'setup_agent_memory.py': [{'require': ('--list', '--check'), 'where': 'root'}],
+    'setup_agent_memory.py': [{'require': ('--list', '--check'), 'where': 'root',
+                               'answers': ('--check',)}],
     'setup_agent_redirect.py': [{'require': ('--list', '--check'), 'where': 'root'}],
     'gen_docs.py': [{'require': ('--template',), 'where': 'scaffold'},
                     {'where': 'project'}],
@@ -157,6 +160,7 @@ GATED = {
     'check_mutations.py': 'the recipes job runs it',
     'check_observability.py': 'the recipes job runs it',
     'run_evals.py': 'the evaluation bank job runs it',
+    'check_corpus.py': 'the documentation references job runs it',
 }
 
 # Any command carrying one of these is never run, whatever else it says.
@@ -321,7 +325,7 @@ def shell_block(lines, number):
 # something the command makes or the reader supplies -- a project directory, a build
 # output, a log file -- and this checker has nothing to say about it.
 TRACKED_TOPS = ('tools/', 'docs/', 'framework/', 'examples/', 'conf/', 'tests/',
-                '.github/', '.claude/')
+                '.github/')
 
 
 def repository_paths(command):
@@ -332,7 +336,10 @@ def repository_paths(command):
         if not token or token.startswith('-') or '$' in token:
             continue
         token = token.replace('\\', '/')
-        # '<areg-sdk>/tools/x.py' and './tools/x.py' both name tools/x.py.
+        # substitute() has replaced the SDK root placeholders, so a path that still
+        # starts with one, such as <prefix>/tools/, is outside this repository.
+        if PLACEHOLDER_RE.match(token):
+            continue
         token = PLACEHOLDER_RE.sub('', token).lstrip('/')
         if token.startswith('./'):
             token = token[2:]
@@ -382,27 +389,57 @@ def plain_env():
     return env
 
 
-def advertised_flags(script):
-    """The option strings a tool's own --help prints, or None if it has none.
+# The choices of a positional argument, such as {30,latency,31}.
+CHOICES_RE = re.compile(r'\{([^{}\s]+)\}')
+# The usage of a tool with subcommands ends in "<name> ...".
+SUBCOMMANDS_RE = re.compile(r'^usage:[\s\S]*\s\.\.\.\s*$')
+
+
+def is_subcommand(text, word):
+    """True when the --help text lists `word` as a subcommand of the tool."""
+    if not SUBCOMMANDS_RE.search(text.split('\n\n', 1)[0]):
+        return False
+    if any(word in group.split(',') for group in CHOICES_RE.findall(text)):
+        return True
+    return re.search(r'^\s{2,}' + re.escape(word) + r'(?![\w-])', text, re.MULTILINE) is not None
+
+
+def help_text(script, subcommand=None):
+    """What `script [subcommand] --help` prints, or None when it fails.
 
     Running --help asks the tool what it accepts instead of guessing. It parses
     arguments and exits, so it builds nothing and starts nothing.
     """
-    if script in _advertised:
-        return _advertised[script]
+    key = (script, subcommand)
+    if key in _advertised:
+        return _advertised[key]
     path = os.path.join(ROOT, script)
-    flags = None
+    text = None
     if os.path.isfile(path):
         try:
-            result = subprocess.run([sys.executable, path, '--help'], cwd=ROOT,
-                                    capture_output=True, text=True, timeout=60,
+            result = subprocess.run([sys.executable, path]
+                                    + ([subcommand] if subcommand else []) + ['--help'],
+                                    cwd=ROOT, capture_output=True, text=True, timeout=60,
                                     env=plain_env())
             if result.returncode == 0:
-                flags = set(re.findall(r'(?<![\w-])(--?[A-Za-z][-A-Za-z0-9_]*)',
-                                       ANSI_ESCAPE.sub('', result.stdout)))
+                text = ANSI_ESCAPE.sub('', result.stdout)
         except (OSError, subprocess.SubprocessError):
-            flags = None
-    _advertised[script] = flags
+            text = None
+    _advertised[key] = text
+    return text
+
+
+def advertised_flags(script, subcommand=None):
+    """The option strings the tool's --help prints, with those of the subcommand
+    when one is named, or None if the tool has no --help."""
+    text = help_text(script)
+    if text is None:
+        return None
+    flags = set(re.findall(r'(?<![\w-])(--?[A-Za-z][-A-Za-z0-9_]*)', text))
+    if subcommand and is_subcommand(text, subcommand):
+        sub = help_text(script, subcommand)
+        if sub is not None:
+            flags |= set(re.findall(r'(?<![\w-])(--?[A-Za-z][-A-Za-z0-9_]*)', sub))
     return flags
 
 
@@ -414,17 +451,23 @@ def unknown_flags(command):
     # A script is checked however it is spelled: "python3 tools/x.py", "./tools/x.py"
     # and "sudo python3 tools/x.py" all name the same flags. Requiring an interpreter
     # in front left every directly-invoked script unchecked.
-    scripts = [w for w in words if w.endswith('.py')]
-    if not scripts:
+    at = next((i for i, w in enumerate(words) if w.endswith('.py')), None)
+    if at is None:
         return None, []
-    script = substitute(scripts[0]).lstrip('./')
+    script = substitute(words[at]).lstrip('./')
     if not script.startswith(TRACKED_TOPS):
         return None, []
-    known = advertised_flags(script)
+    # A word right after the script that is not an option may name a subcommand.
+    following = words[at + 1] if at + 1 < len(words) else ''
+    known = advertised_flags(script, following if following and
+                             not following.startswith('-') else None)
     if known is None:
         return None, []
     used = []
     for word in words[1:]:
+        # What follows a bare "--" belongs to the program the tool starts.
+        if word == '--':
+            break
         word = word.split('=')[0].strip('`,;()')
         if word.startswith('-') and word not in SHELL_FLAGS and not PLACEHOLDER_RE.search(word):
             used.append(word)
@@ -457,12 +500,6 @@ def classify(command, deep=False):
         return 'SKIP', 'root', 'builds, starts or changes something'
     if head not in SAFE_HEAD:
         return 'SKIP', 'root', 'not one of the interpreters this checker drives'
-    # "python" is the spelling Windows needs and most POSIX distributions do not
-    # install. An interpreter this machine does not have says nothing about the
-    # command, so it is a SKIP with the reason rather than an exit 127 reported as a
-    # broken instruction.
-    if shutil.which(head) is None:
-        return 'SKIP', 'root', 'the interpreter "{}" is not on PATH here'.format(head)
 
     words = command.split()[1:]
     script = os.path.basename(words[0]) if words else ''
@@ -517,6 +554,19 @@ SECOND_BUDGET = 600
 DEEP_BUDGET = 5400
 
 
+def accepted_exits(command):
+    """The exit codes that mean the command worked: 0, and 1 when an 'answers' flag is given."""
+    words = command.split()
+    script = os.path.basename(words[1]) if len(words) > 1 else ''
+    flags = [w.split('=')[0] for w in words[2:] if w.startswith('-')]
+    rule = READ_ONLY.get(script) or next(
+        (r for r in DEEP.get(script, ()) if variant_fits(r, flags)), {})
+    answers = rule.get('answers', ())
+    if any(flag in answers for flag in flags):
+        return (0, 1)
+    return (0,)
+
+
 def run(command, where='root', budgets=(FIRST_BUDGET, SECOND_BUDGET)):
     """Runs one command that classify() cleared, in the directory it belongs to.
 
@@ -531,6 +581,7 @@ def run(command, where='root', budgets=(FIRST_BUDGET, SECOND_BUDGET)):
         if folder is None:
             return 'SKIP', why
         command = absolute_scripts(command)
+    accepted = accepted_exits(command)
     command = resolvable_interpreter(command)
     for budget in budgets:
         try:
@@ -538,7 +589,7 @@ def run(command, where='root', budgets=(FIRST_BUDGET, SECOND_BUDGET)):
                                     capture_output=True, text=True, timeout=budget)
         except subprocess.TimeoutExpired:
             continue
-        if result.returncode == 0:
+        if result.returncode in accepted:
             return 'RUN', ''
         tail = (result.stdout + result.stderr).strip().splitlines()[-1:]
         return 'RED', 'exit {}: {}'.format(result.returncode,
@@ -658,10 +709,16 @@ def prepare(state):
 
 # A path a command names, as opposed to a flag or a bare word.
 NAMED_PATH_RE = re.compile(r'[\w./\\-]+\.(?:py|sh|bat|siml|fsml|dtml|json|txt|xsd)$')
+# A home, absolute or variable path: the reader's machine, outside any sandbox.
+OUTSIDE_PATH_RE = re.compile(r'^(?:~|/|[A-Za-z]:[\\/]|\$|%)')
 
 
 def sandbox_for(command, where):
     """A private directory for one command, or (None, why) when it cannot have one."""
+    for token in re.split(r'[\s"\'=]+', command)[2:]:
+        token = token.strip('`,;()')
+        if OUTSIDE_PATH_RE.match(token):
+            return None, 'names {}, a place outside the throw-away project'.format(token)
     base = prepare(where)
     if not base:
         return None, 'the throw-away project for a "{}" command could not be ' \
@@ -687,15 +744,12 @@ def sandbox_for(command, where):
 
 
 def resolvable_interpreter(command):
-    """The command with its leading interpreter replaced when the name has none.
+    """The command with a leading "python3" or "python" replaced by this interpreter.
 
-    Every page writes the POSIX spelling, and says beside it that Windows writes
-    "python". A shell that has neither on PATH cannot run the command at all, so the
-    interpreter running this checker stands in for it: the command being checked is
-    the script and its flags, never the name of the interpreter.
+    The command being checked is the script and its flags, not the interpreter name.
     """
     head, _, rest = command.partition(' ')
-    if head in ('python3', 'python') and shutil.which(head) is None:
+    if head in SAFE_HEAD:
         return '"{}" {}'.format(sys.executable, rest)
     return command
 
@@ -728,8 +782,8 @@ def drop_sandbox():
 def main():
     parser = argparse.ArgumentParser(
         description='Check every documented command, and run the safe ones.')
-    parser.add_argument('--contrib', action='store_true',
-                        help='the framework contributor corpus instead of the agent one')
+    parser.add_argument('--all', action='store_true',
+                        help='every document git tracks, not only the agent corpus')
     parser.add_argument('--deep', action='store_true',
                         help='also run the slow, safe ones: project commands in a '
                              'throw-away project, and the checkers that need build/bin')
@@ -737,7 +791,12 @@ def main():
     parser.add_argument('docs', nargs='*', help='documents to read instead of a corpus')
     args = parser.parse_args()
 
-    documents = args.docs or (CONTRIB_DOCS if args.contrib else AGENT_DOCS)
+    documents = args.docs or AGENT_DOCS
+    if args.all and not args.docs:
+        documents = tracked_documents()
+        if documents is None:
+            sys.stderr.write('error: --all needs git to list the tracked documents\n')
+            return 1
     documents = [d for d in documents if os.path.isfile(os.path.join(ROOT, d))]
     if not documents:
         sys.stderr.write('error: none of those documents exist\n')

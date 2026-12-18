@@ -27,7 +27,7 @@ case "$1" in
     if [ "${RELEVANT:-1}" = 1 ]; then
       printf '%s\\n' framework/changed.cpp
     fi
-    printf '%s\\n' docs/unrelated-{1..30000}.md
+    printf '%s\\n' docs/unrelated-{1..30000}.${UNRELATED_EXT:-md}
     ;;
   *) echo "unexpected git command: $*" >&2; exit 2 ;;
 esac
@@ -39,6 +39,7 @@ class PathFilterTest(unittest.TestCase):
     def setUpClass(cls):
         cls.bash = find_bash()
         cls.plans = {}
+        cls.docs_plans = {}
         cls.action_consumers = {}
         for path in (ROOT / '.github' / 'workflows').glob('*.yml'):
             text = path.read_text(encoding='utf-8')
@@ -53,10 +54,12 @@ class PathFilterTest(unittest.TestCase):
                 if not line.startswith('          '):
                     break
                 lines.append(line[10:])
-                if 'echo "run=${RUN}"' in line:
-                    break
-            script = re.sub(r'\$\{\{[^}]+\}\}', 'fixture-base', '\n'.join(lines))
-            cls.plans[path.name] = (pattern.group(1), script)
+                if 'echo "run=${RUN}"' in line or 'echo "docs=${DOCS}"' in line:
+                    script = re.sub(r'\$\{\{[^}]+\}\}', 'fixture-base', '\n'.join(lines))
+                    if 'echo "run=${RUN}"' in line:
+                        cls.plans[path.name] = (pattern.group(1), script)
+                    else:
+                        cls.docs_plans[path.name] = (pattern.group(1), script)
         if not cls.plans:
             raise RuntimeError('No workflow path planners found')
 
@@ -129,6 +132,28 @@ class PathFilterTest(unittest.TestCase):
                      'conf/anything.cmake', 'docs/agent/README.md'):
             with self.subTest(path=path):
                 self.assertIsNotNone(re.search(pattern, path))
+
+    # A document's commands are checked when only the document changed, without the
+    # workflow's other jobs.
+    def test_document_change_runs_the_document_checks_only(self):
+        pattern, script = self.docs_plans['agent-docs.yml']
+        result, output = self.run_plan(pattern, script, RELEVANT='0')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(output.split(), ['run=false', 'docs=true'])
+
+    def test_unrelated_non_document_change_runs_nothing(self):
+        pattern, script = self.docs_plans['agent-docs.yml']
+        result, output = self.run_plan(pattern, script, RELEVANT='0', UNRELATED_EXT='txt')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(output.split(), ['run=false', 'docs=false'])
+
+    def test_relevant_change_checks_the_documents_too(self):
+        pattern, script = self.docs_plans['agent-docs.yml']
+        for variables in ({}, {'EVENT': 'workflow_dispatch', 'RELEVANT': '0'}):
+            with self.subTest(**variables):
+                result, output = self.run_plan(pattern, script, **variables)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(output.split(), ['run=true', 'docs=true'])
 
     def test_shared_ci_changes_recheck_every_consumer(self):
         for name, (pattern, _) in self.plans.items():
