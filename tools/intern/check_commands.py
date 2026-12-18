@@ -120,7 +120,7 @@ READ_ONLY = {
 # 'deny' flags is present and one of its 'require' flags is, so one script can be a
 # root command in one spelling and a project command in another; the first variant
 # that matches decides. 'needs' names what has to be in the tree before the command
-# can answer at all.
+# can answer at all, and 'answers' is read as in READ_ONLY.
 #
 #   root      the SDK checkout, like the default set
 #   scaffold  a project setup_project.py has just written: design.json is the template
@@ -140,7 +140,8 @@ DEEP = {
     ],
     'api_help.py': [{'where': 'root'}],
     'schema_help.py': [{'where': 'root'}],
-    'setup_agent_memory.py': [{'require': ('--list', '--check'), 'where': 'root'}],
+    'setup_agent_memory.py': [{'require': ('--list', '--check'), 'where': 'root',
+                               'answers': ('--check',)}],
     'setup_agent_redirect.py': [{'require': ('--list', '--check'), 'where': 'root'}],
     'gen_docs.py': [{'require': ('--template',), 'where': 'scaffold'},
                     {'where': 'project'}],
@@ -554,11 +555,14 @@ DEEP_BUDGET = 5400
 
 
 def accepted_exits(command):
-    """The exit codes that mean the command worked: 0, and 1 for a read-only tool's search."""
+    """The exit codes that mean the command worked: 0, and 1 when an 'answers' flag is given."""
     words = command.split()
     script = os.path.basename(words[1]) if len(words) > 1 else ''
-    answers = READ_ONLY.get(script, {}).get('answers', ())
-    if any(word.split('=')[0] in answers for word in words[2:]):
+    flags = [w.split('=')[0] for w in words[2:] if w.startswith('-')]
+    rule = READ_ONLY.get(script) or next(
+        (r for r in DEEP.get(script, ()) if variant_fits(r, flags)), {})
+    answers = rule.get('answers', ())
+    if any(flag in answers for flag in flags):
         return (0, 1)
     return (0,)
 
