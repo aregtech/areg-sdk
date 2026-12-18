@@ -37,7 +37,6 @@ IS_WINDOWS = os.name == 'nt'
 STACK_SNAPSHOTS = 2         #!< stack snapshots taken of a stuck process
 STACK_GAP = 3.0             #!< seconds between two snapshots
 TOOL_WAIT = 120             #!< seconds a debugger may take
-KITS_CDB = r'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe'
 
 
 def run_tool(command, seconds=TOOL_WAIT):
@@ -55,9 +54,16 @@ def run_tool(command, seconds=TOOL_WAIT):
 def find_cdb():
     """The path of cdb.exe, or None."""
     found = shutil.which('cdb')
-    if found:
+    if found or not IS_WINDOWS:
         return found
-    return KITS_CDB if os.path.isfile(KITS_CDB) else None
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r'SOFTWARE\Microsoft\Windows Kits\Installed Roots') as key:
+            kits = winreg.QueryValueEx(key, 'KitsRoot10')[0]
+    except OSError:
+        return None
+    cdb = os.path.join(kits, 'Debuggers', 'x64', 'cdb.exe')
+    return cdb if os.path.isfile(cdb) else None
 
 
 def stack_commands(pid, symbols):

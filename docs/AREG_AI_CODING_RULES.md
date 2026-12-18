@@ -94,6 +94,11 @@ Constructor()
 | H-02 | MUST | A header under `private/` is included only from inside its own module. The one exception is `framework/areg/base/private/DebugDefs.hpp`. |
 | H-03 | MUST | Platform code lives in `private/posix/` or `private/win32/`, never behind scattered `#ifdef` blocks in shared sources. |
 | H-04 | SHOULD | Include order: own header, framework headers, standard library, third party. |
+| H-05 | MUST | A tracked file holds no path that exists on one machine only: where a checkout, a build, a home folder or an installed tool sits. A tool finds it from a command-line option, an environment variable, the build cache, a path relative to the repository, or the tool's own locator (`PATH`, `vswhere`). |
+| H-06 | MUST | A tracked file names no path inside a git-ignored folder, such as an agent's local working folder: a clean clone does not have it. A tool that creates such a folder may name it, and works when it is missing. |
+
+Examples and placeholders in documents (`<prefix>`, `/home/user/...`), documented install defaults
+and the fixed layout of a CI image are not machine paths in the sense of H-05.
 
 ---
 
