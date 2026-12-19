@@ -279,10 +279,11 @@ public:
      * \param   level       The marker level, one of the `PrioMarker*` priorities.
      * \param   author      The one who sets the marker. Can be empty.
      * \param   note        The note of the marker. Can be empty.
+     * \param   timeSet     The time the marker is set, in microseconds since the epoch. 0 means now.
      * \return  The ID of the new marker, or 0 if the database is not open, the level is not a
      *          marker level, or no log with that ID was saved.
      **/
-    uint32_t add_marker(uint32_t masterId, areg::LogPriority level, const String& author, const String& note);
+    uint32_t add_marker(uint32_t masterId, areg::LogPriority level, const String& author, const String& note, TIME64 timeSet = 0);
 
     /**
      * \brief   Queues the removal of a marker from the logging database, in order with the logs.

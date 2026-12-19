@@ -274,9 +274,9 @@ uint32_t LoggerClient::delivered_log_id() const noexcept
     return ObserverMessageProcessor::delivered_log_id();
 }
 
-uint32_t LoggerClient::add_marker(uint32_t masterId, areg::LogPriority level, const String& author, const String& note)
+uint32_t LoggerClient::add_marker(uint32_t masterId, areg::LogPriority level, const String& author, const String& note, TIME64 timeSet /*= 0*/)
 {
-    return mDbWriter.queue_marker(masterId, level, author, note);
+    return mDbWriter.queue_marker(masterId, level, author, note, timeSet);
 }
 
 bool LoggerClient::remove_marker(uint32_t markerId)

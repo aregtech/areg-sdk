@@ -184,12 +184,13 @@ uint32_t LogDbWriter::queue_log(const areg::MessageEnvelope & msgLog)
     return logId;
 }
 
-uint32_t LogDbWriter::queue_marker(uint32_t masterId, areg::LogPriority level, const areg::String & author, const areg::String & note)
+uint32_t LogDbWriter::queue_marker(uint32_t masterId, areg::LogPriority level, const areg::String & author, const areg::String & note, TIME64 timeSet /*= 0*/)
 {
     if ((masterId == 0u) || (LogSqliteDatabase::is_marker_level(level) == false))
         return 0u;
 
-    const TIME64 timeSet{ static_cast<TIME64>(areg::DateTime::now().time()) };
+    if (timeSet == 0)
+        timeSet = static_cast<TIME64>(areg::DateTime::now().time());
     uint32_t markerId{ 0u };
     bool wake{ false };
 
