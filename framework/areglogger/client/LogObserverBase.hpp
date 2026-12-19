@@ -386,11 +386,12 @@ public:
      *                      `PrioMarkerWarning` or `PrioMarkerError`.
      * \param   author      The one who sets the marker, cut to 63 bytes. Can be empty.
      * \param   note        The note of the marker, cut to 1023 bytes. Can be empty.
+     * \param   timeSet     The time the marker is set, in microseconds since the epoch. 0 means now.
      * \return  Returns the ID of the new marker. Returns 0 if the level is not a marker level,
      *          no row with this ID was queued, or the database is not open. A marker of a row
      *          deleted before the marker is saved is not saved.
      **/
-    uint32_t add_marker(uint32_t masterId, areg::LogPriority level, const std::string& author, const std::string& note);
+    uint32_t add_marker(uint32_t masterId, areg::LogPriority level, const std::string& author, const std::string& note, TIME64 timeSet = 0);
 
     /**
      * \brief   Removes a marker from the logging database. The removal is saved in order with the logs.

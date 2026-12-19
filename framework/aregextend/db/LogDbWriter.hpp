@@ -173,11 +173,12 @@ public:
      * \param   level       The marker level, one of the `PrioMarker*` priorities.
      * \param   author      The one who sets the marker. Can be empty.
      * \param   note        The note of the marker. Can be empty.
+     * \param   timeSet     The time the marker is set, in microseconds since the epoch. 0 means now.
      * \return  Returns the identifier the marker gets. Returns 0 if the writer does not run, the
      *          level is not a marker level, no row with that identifier was queued, or the marker
      *          cannot be stored. A marker of a row that is missing when the writer saves it is not saved.
      **/
-    uint32_t queue_marker(uint32_t masterId, areg::LogPriority level, const areg::String & author, const areg::String & note);
+    uint32_t queue_marker(uint32_t masterId, areg::LogPriority level, const areg::String & author, const areg::String & note, TIME64 timeSet = 0);
 
     /**
      * \brief   Queues a change of the database. A full queue does not drop a task.

@@ -2779,6 +2779,7 @@ TEST(LogSqliteDatabaseTest, test_writerDropsAndReportsWhenFull)
 /**
  * \brief   A marker of a row still in the queue is saved after the row and attached to it; a marker
  *          of a row never queued, or with a level that is no marker level, gets no identifier.
+ *          A marker queued with a time keeps that time.
  **/
 TEST(LogSqliteDatabaseTest, test_writerSavesMarkerOfQueuedRow)
 {
@@ -2796,15 +2797,21 @@ TEST(LogSqliteDatabaseTest, test_writerSavesMarkerOfQueuedRow)
     EXPECT_NE(markerId, 0u);
     EXPECT_EQ(writer.queue_marker(logId + 5u, areg::LogPriority::PrioMarker, "", ""), 0u);
     EXPECT_EQ(writer.queue_marker(logId, areg::LogPriority::PrioInfo, "", ""), 0u);
+    const TIME64 given{ 1700000000123456 };
+    const uint32_t timedId{ writer.queue_marker(logId, areg::LogPriority::PrioMarker, "tester", "given time", given) };
+    EXPECT_EQ(timedId, markerId + 1u);
 
     gate.set_signaled();
     writer.stop();
 
     std::vector<LogDb::LogMarker> markers;
-    ASSERT_EQ(db.read_markers(markers), 1u);
+    ASSERT_EQ(db.read_markers(markers), 2u);
     EXPECT_EQ(markers[0].markerId, markerId);
     EXPECT_EQ(markers[0].masterId, logId);
     EXPECT_EQ(markers[0].level, areg::LogPriority::PrioMarkerWarning);
+    EXPECT_GT(markers[0].timeSet, given);
+    EXPECT_EQ(markers[1].markerId, timedId);
+    EXPECT_EQ(markers[1].timeSet, given);
     db.disconnect();
 }
 
