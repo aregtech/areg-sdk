@@ -293,6 +293,29 @@ public:
     bool remove_marker(uint32_t markerId);
 
     /**
+     * \brief   Queues a change of the level and the note of a marker, in order with the logs.
+     *
+     * \param   markerId    The ID of the marker.
+     * \param   level       The new level, one of the `PrioMarker*` priorities.
+     * \param   note        The new note. Can be empty.
+     * \param   editor      The one who changes the marker. Can be empty.
+     * \param   timeEdited  The moment of the change.
+     * \return  Returns true if the change is queued; false if the ID is 0, the level is not a marker
+     *          level, or the database is not open.
+     **/
+    bool update_marker(uint32_t markerId, areg::LogPriority level, const String& note, const String& editor, TIME64 timeEdited);
+
+    /**
+     * \brief   Queues putting a marker back exactly as given, in order with the logs. A marker with
+     *          the same ID is replaced.
+     *
+     * \param   marker  The marker to put back.
+     * \return  Returns true if it is queued; false if the ID is 0, the level is not a marker level,
+     *          or the database is not open.
+     **/
+    bool restore_marker(const areg::ext::LogSqliteDatabase::LogMarker& marker);
+
+    /**
      * \brief   Returns the state of the queue of the logs waiting to be saved. Takes no lock.
      **/
     [[nodiscard]]

@@ -507,6 +507,45 @@ LOGGER_API_IMPL bool log_observer_remove_marker(uint32_t markerId)
     return result;
 }
 
+LOGGER_API_IMPL bool log_observer_update_marker(uint32_t markerId, uint16_t level, const char * note, const char * editor, TIME64 timeEdited)
+{
+    LogObserverStruct& theObserver { log_observer_data() };
+    bool result{ false };
+    areg::Lock lock(theObserver.losLock);
+    if (_is_initialized(theObserver.losState))
+    {
+        result = areg::logger::LoggerClient::instance().update_marker( markerId
+                                                                     , static_cast<areg::LogPriority>(level)
+                                                                     , areg::String(note)
+                                                                     , areg::String(editor)
+                                                                     , timeEdited);
+    }
+
+    return result;
+}
+
+LOGGER_API_IMPL bool log_observer_restore_marker(uint32_t markerId, uint32_t masterId, uint16_t level, const char * author, const char * note, TIME64 timeSet, const char * editor, TIME64 timeEdited)
+{
+    LogObserverStruct& theObserver { log_observer_data() };
+    bool result{ false };
+    areg::Lock lock(theObserver.losLock);
+    if (_is_initialized(theObserver.losState))
+    {
+        areg::ext::LogSqliteDatabase::LogMarker marker;
+        marker.markerId     = markerId;
+        marker.masterId     = masterId;
+        marker.level        = static_cast<areg::LogPriority>(level);
+        marker.timeSet      = timeSet;
+        marker.author       = areg::String(author);
+        marker.note         = areg::String(note);
+        marker.editor       = areg::String(editor);
+        marker.timeEdited   = timeEdited;
+        result = areg::logger::LoggerClient::instance().restore_marker(marker);
+    }
+
+    return result;
+}
+
 LOGGER_API_IMPL bool log_observer_queue_state(LogQueueState* state)
 {
     if (state == nullptr)

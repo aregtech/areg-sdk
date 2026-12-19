@@ -300,7 +300,7 @@ namespace
 }
 
 //////////////////////////////////////////////////////////////////////////
-// File mode, plain windows and statements: the API that existed before markers.
+// File mode, plain windows and statements.
 //////////////////////////////////////////////////////////////////////////
 
 /**
@@ -946,36 +946,198 @@ TEST(LogSqliteDatabaseTest, test_markersAttachedToTheirMaster)
     db.disconnect();
 }
 
-/**
- * \brief   A file made without the markers table has no markers; the first marker creates the table.
- **/
-TEST(LogSqliteDatabaseTest, test_fileWithoutMarkersTable)
+namespace
 {
-    const std::string path{ _db_path("t3old.sqlog") };
+    //! The columns of the log file format, as `name:type`. A later version may only add to this
+    //! list: a column is never renamed, removed or retyped.
+    struct FormatTable
+    {
+        const char*                 table;
+        std::vector<const char*>    columns;
+    };
+
+    const std::vector<FormatTable> _logFormat
+    {
+          { "version"   , { "name:TEXT", "version:TEXT", "describe:TEXT", "created_by:TEXT", "db_name:TEXT"
+                          , "time_created:NUMERIC", "time_closed:NUMERIC" } }
+        , { "instances" , { "cookie_id:INTEGER", "inst_connect:NUMERIC", "inst_type:INTEGER", "inst_bits:INTEGER"
+                          , "inst_name:TEXT", "inst_location:TEXT", "time_connected:NUMERIC", "time_disconnected:NUMERIC"
+                          , "time_updated:NUMERIC" } }
+        , { "scopes"    , { "scope_id:INTEGER", "cookie_id:INTEGER", "scope_is_active:INTEGER", "scope_prio:INTEGER"
+                          , "scope_name:TEXT", "time_received:NUMERIC", "time_inactivated:NUMERIC" } }
+        , { "logs"      , { "id:INTEGER", "cookie_id:INTEGER", "scope_id:INTEGER", "session_id:INTEGER", "msg_type:INTEGER"
+                          , "msg_prio:INTEGER", "msg_module_id:INTEGER", "msg_thread_id:INTEGER", "msg_log:TEXT"
+                          , "msg_len:INTEGER", "msg_thread:TEXT", "msg_module:TEXT", "time_created:NUMERIC"
+                          , "time_received:NUMERIC", "time_duration:NUMERIC" } }
+        , { "markers"   , { "id:INTEGER", "master_id:INTEGER", "marker_prio:INTEGER", "author:TEXT", "note:TEXT"
+                          , "time_set:INTEGER", "editor:TEXT", "time_edited:INTEGER" } }
+    };
+
+    //! The file kind "AREG" in the file header, as SQLite prints it.
+    constexpr const char* FILE_KIND{ "1095910727" };
+
+    //! Runs statements on a read and write connection of its own; returns true if all ran.
+    bool _exec(const std::string& path, const char* sql)
+    {
+        sqlite3* db{ nullptr };
+        const bool result{ (sqlite3_open_v2(path.c_str(), &db, SQLITE_OPEN_READWRITE, nullptr) == SQLITE_OK) &&
+                           (sqlite3_exec(db, sql, nullptr, nullptr, nullptr) == SQLITE_OK) };
+        sqlite3_close(db);
+        return result;
+    }
+
+    //! Returns the columns of a table as `name:type`, in table order, separated by commas.
+    std::string _columns(const std::string& path, const char* table)
+    {
+        const std::string sql{ std::string("SELECT group_concat(name || ':' || type, ',') FROM pragma_table_info('") + table + "');" };
+        return _query_text(path, sql.c_str());
+    }
+}
+
+/**
+ * \brief   A new file carries the file kind, revision 1, every column of the format and the delete trigger.
+ **/
+TEST(LogSqliteDatabaseTest, test_newFileCarriesTheFormat)
+{
+    const std::string path{ _db_path("f1new.sqlog") };
     {
         LogDb db;
         ASSERT_TRUE(db.connect(areg::String(path.c_str()), areg::DatabaseRole::Recorder));
-        ASSERT_TRUE(_write_rows(db, 3u, 1000));
-        ASSERT_TRUE(db.execute("DROP TABLE IF EXISTS markers;"));
         db.disconnect();
     }
 
+    EXPECT_EQ(_query_text(path, "PRAGMA application_id;"), FILE_KIND);
+    EXPECT_EQ(_query_text(path, "PRAGMA user_version;"), "1");
+    EXPECT_EQ(_query_text(path, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name = 'trg_logs_remove_markers';"), "1");
+
+    for (const FormatTable& expected : _logFormat)
+    {
+        const std::string columns{ "," + _columns(path, expected.table) + "," };
+        for (const char* column : expected.columns)
+        {
+            EXPECT_NE(columns.find(std::string(",") + column + ","), std::string::npos) << expected.table << " lacks " << column;
+        }
+    }
+}
+
+/**
+ * \brief   A change sets the level, the note, the editor and the time of change, and keeps the id,
+ *          the master, the author and the time the marker was set.
+ **/
+TEST(LogSqliteDatabaseTest, test_markerChangeKeepsItsIdentity)
+{
+    const std::string path{ _db_path("f2change.sqlog") };
     LogDb db;
     ASSERT_TRUE(db.connect(areg::String(path.c_str()), areg::DatabaseRole::Recorder));
-    EXPECT_FALSE(db.table_exists("markers"));
+    ASSERT_TRUE(_write_rows(db, 5u, 1000));
+    const uint32_t id{ db.add_marker(3u, areg::LogPriority::PrioMarker, "owner", "first") };
+    ASSERT_NE(id, 0u);
+
     std::vector<LogDb::LogMarker> markers;
-    EXPECT_EQ(db.read_markers(markers), 0u);
+    ASSERT_EQ(db.read_markers(markers), 1u);
+    const LogDb::LogMarker before{ markers[0] };
+    EXPECT_TRUE(before.editor.is_empty());
+    EXPECT_EQ(before.timeEdited, 0);
 
-    areg::ext::SqliteStatement stmt(db.database());
-    EXPECT_EQ(db.setup_statement_read_marked_logs(stmt, areg::TARGET_ALL, 0xFFFFu), 0u);
+    EXPECT_TRUE(db.update_marker(id, areg::LogPriority::PrioMarkerWarning, "second", "mia", 5000));
+    ASSERT_EQ(db.read_markers(markers), 1u);
+    EXPECT_EQ(markers[0].markerId, id);
+    EXPECT_EQ(markers[0].masterId, 3u);
+    EXPECT_EQ(markers[0].level, areg::LogPriority::PrioMarkerWarning);
+    EXPECT_EQ(markers[0].note, "second");
+    EXPECT_EQ(markers[0].editor, "mia");
+    EXPECT_EQ(markers[0].timeEdited, 5000);
+    EXPECT_EQ(markers[0].author, before.author);
+    EXPECT_EQ(markers[0].timeSet, before.timeSet);
 
-    EXPECT_TRUE(db.remove_log(2u));
-    EXPECT_NE(db.add_marker(3u, areg::LogPriority::PrioMarkerWarning, "owner", "first"), 0u);
-    EXPECT_TRUE(db.table_exists("markers"));
-    EXPECT_EQ(db.read_markers(markers), 1u);
+    const std::string longEditor(100, 'e');
+    const std::string longNote(2000, 'n');
+    EXPECT_TRUE(db.update_marker(id, areg::LogPriority::PrioMarkerError, longNote.c_str(), longEditor.c_str(), 6000));
+    ASSERT_EQ(db.read_markers(markers), 1u);
+    EXPECT_EQ(markers[0].editor.length(), areg::LOG_NAME_SIZE - 1u);
+    EXPECT_EQ(markers[0].note.length(), 1023u);
 
-    stmt.finalize();
+    EXPECT_FALSE(db.update_marker(id + 1u, areg::LogPriority::PrioMarker, "no such marker", "mia", 7000));
+    EXPECT_FALSE(db.update_marker(0u, areg::LogPriority::PrioMarker, "no id", "mia", 7000));
+    EXPECT_FALSE(db.update_marker(id, areg::LogPriority::PrioError, "not a marker level", "mia", 7000));
+    ASSERT_EQ(db.read_markers(markers), 1u);
+    EXPECT_EQ(markers[0].level, areg::LogPriority::PrioMarkerError);
+    EXPECT_EQ(markers[0].timeEdited, 6000);
+
     db.disconnect();
+}
+
+/**
+ * \brief   A restored marker is exactly the marker that was removed or changed, with its own id.
+ **/
+TEST(LogSqliteDatabaseTest, test_restoreBringsBackTheMarker)
+{
+    const std::string path{ _db_path("f3restore.sqlog") };
+    LogDb db;
+    ASSERT_TRUE(db.connect(areg::String(path.c_str()), areg::DatabaseRole::Recorder));
+    ASSERT_TRUE(_write_rows(db, 5u, 1000));
+    const uint32_t id{ db.add_marker(3u, areg::LogPriority::PrioMarkerInfo, "owner", "original") };
+    ASSERT_NE(id, 0u);
+
+    std::vector<LogDb::LogMarker> markers;
+    ASSERT_EQ(db.read_markers(markers), 1u);
+    const LogDb::LogMarker original{ markers[0] };
+    const auto same = [](const LogDb::LogMarker& a, const LogDb::LogMarker& b)
+        {
+            return (a.markerId == b.markerId) && (a.masterId == b.masterId) && (a.level == b.level) && (a.timeSet == b.timeSet) &&
+                   (a.author == b.author) && (a.note == b.note) && (a.editor == b.editor) && (a.timeEdited == b.timeEdited);
+        };
+
+    ASSERT_TRUE(db.update_marker(id, areg::LogPriority::PrioMarkerError, "changed", "mia", 5000));
+    EXPECT_TRUE(db.restore_marker(original));
+    ASSERT_EQ(db.read_markers(markers), 1u);
+    EXPECT_TRUE(same(markers[0], original));
+
+    ASSERT_TRUE(db.update_marker(id, areg::LogPriority::PrioMarkerError, "changed", "mia", 5000));
+    ASSERT_EQ(db.read_markers(markers), 1u);
+    const LogDb::LogMarker changed{ markers[0] };
+    ASSERT_TRUE(db.remove_marker(id));
+    EXPECT_EQ(db.read_markers(markers), 0u);
+    EXPECT_TRUE(db.restore_marker(changed));
+    ASSERT_EQ(db.read_markers(markers), 1u);
+    EXPECT_TRUE(same(markers[0], changed));
+
+    const uint32_t next{ db.add_marker(4u, areg::LogPriority::PrioMarker, "owner", "") };
+    EXPECT_GT(next, id);
+
+    LogDb::LogMarker wrong{ original };
+    wrong.masterId = 999u;
+    EXPECT_FALSE(db.restore_marker(wrong));
+    wrong = original;
+    wrong.markerId = 0u;
+    EXPECT_FALSE(db.restore_marker(wrong));
+    wrong = original;
+    wrong.level = areg::LogPriority::PrioError;
+    EXPECT_FALSE(db.restore_marker(wrong));
+    EXPECT_EQ(db.read_markers(markers), 2u);
+
+    db.disconnect();
+}
+
+/**
+ * \brief   A writer that deletes a log row without knowing about markers still removes its markers.
+ **/
+TEST(LogSqliteDatabaseTest, test_deletedRowTakesItsMarkers)
+{
+    const std::string path{ _db_path("f7trigger.sqlog") };
+    {
+        LogDb db;
+        ASSERT_TRUE(db.connect(areg::String(path.c_str()), areg::DatabaseRole::Recorder));
+        ASSERT_TRUE(_write_rows(db, 5u, 1000));
+        ASSERT_NE(db.add_marker(3u, areg::LogPriority::PrioMarker, "owner", "a"), 0u);
+        ASSERT_NE(db.add_marker(3u, areg::LogPriority::PrioMarkerInfo, "owner", "b"), 0u);
+        ASSERT_NE(db.add_marker(4u, areg::LogPriority::PrioMarkerInfo, "owner", "c"), 0u);
+        db.disconnect();
+    }
+
+    ASSERT_TRUE(_exec(path, "DELETE FROM logs WHERE id = 3;"));
+    EXPECT_EQ(_query_text(path, "SELECT COUNT(*) FROM markers WHERE master_id = 3;"), "0");
+    EXPECT_EQ(_query_text(path, "SELECT COUNT(*) FROM markers;"), "1");
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -2991,7 +3153,7 @@ TEST(LogSqliteDatabaseTest, test_writerSavesMoreRowsThanOneTransactionHolds)
 
 /**
  * \brief   Every query on a file whose tables were dropped returns nothing; a missing marker is
- *          removed without an error, and no marker is removed from a file without the markers table.
+ *          removed without an error, and no marker is removed once the markers table is dropped.
  **/
 TEST(LogSqliteDatabaseTest, test_queriesOfDroppedTablesReturnNothing)
 {
@@ -3006,10 +3168,7 @@ TEST(LogSqliteDatabaseTest, test_queriesOfDroppedTablesReturnNothing)
     ASSERT_TRUE(db.drop_table("logs"));
     ASSERT_TRUE(db.drop_table("scopes"));
     ASSERT_TRUE(db.drop_table("instances"));
-    if (db.table_exists("markers"))
-    {
-        ASSERT_TRUE(db.drop_table("markers"));
-    }
+    ASSERT_TRUE(db.drop_table("markers"));
 
     EXPECT_FALSE(db.remove_marker(1u));
 

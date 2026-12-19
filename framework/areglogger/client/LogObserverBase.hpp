@@ -393,13 +393,46 @@ public:
     uint32_t add_marker(uint32_t masterId, areg::LogPriority level, const std::string& author, const std::string& note);
 
     /**
-     * \brief   Removes a marker from the logging database. A marker is never changed: remove it and
-     *          set a new one. The removal is saved in order with the logs.
+     * \brief   Removes a marker from the logging database. The removal is saved in order with the logs.
      *
      * \param   markerId    The ID of the marker, as returned by `add_marker()`.
      * \return  Returns true if the removal is queued; false otherwise.
      **/
     bool remove_marker(uint32_t markerId);
+
+    /**
+     * \brief   Changes the level and the note of a marker and records who changed it and when. The
+     *          master row, the author and the moment the marker was set stay. The change is saved
+     *          in order with the logs.
+     *
+     * \param   markerId    The ID of the marker, as returned by `add_marker()`.
+     * \param   level       The new level: `areg::LogPriority::PrioMarker`, `PrioMarkerInfo`,
+     *                      `PrioMarkerWarning` or `PrioMarkerError`.
+     * \param   note        The new note, cut to 1023 bytes. Can be empty.
+     * \param   editor      The one who changes the marker, cut to 63 bytes. Can be empty.
+     * \param   timeEdited  The moment of the change.
+     * \return  Returns true if the change is queued. Returns false if the ID is 0, the level is not
+     *          a marker level, or the database is not open.
+     **/
+    bool update_marker(uint32_t markerId, areg::LogPriority level, const std::string& note, const std::string& editor, TIME64 timeEdited);
+
+    /**
+     * \brief   Puts a marker back exactly as it was, with its ID, author, times and editor, for
+     *          example to undo its removal or its change. A marker with the same ID is replaced.
+     *          Saved in order with the logs.
+     *
+     * \param   markerId    The ID of the marker.
+     * \param   masterId    The database ID of the log row the marker belongs to.
+     * \param   level       The level, one of the `PrioMarker*` priorities.
+     * \param   author      The one who set the marker. Can be empty.
+     * \param   note        The note. Can be empty.
+     * \param   timeSet     The moment the marker was set.
+     * \param   editor      The one who changed it last. Empty if never changed.
+     * \param   timeEdited  The moment of the last change. 0 if never changed.
+     * \return  Returns true if it is queued. Returns false if the ID is 0, the level is not a
+     *          marker level, or the database is not open. A marker whose row is gone is not saved.
+     **/
+    bool restore_marker(uint32_t markerId, uint32_t masterId, areg::LogPriority level, const std::string& author, const std::string& note, TIME64 timeSet, const std::string& editor, TIME64 timeEdited);
 
     /**
      * \brief   Reads the state of the queue of the logs that wait to be saved in the database: the

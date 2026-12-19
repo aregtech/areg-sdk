@@ -51,8 +51,7 @@ All three use the same writer, so the schema below is identical in every case.
 # What is in the file?
 sqlite3 ./logs/logcollector_2026_08_18_11_20_35_120.sqlog ".tables"
 # instances  logs  markers  scopes  sqlite_sequence  version
-# (sqlite_sequence is created by SQLite itself, it is not part of the log data;
-#  a file written before markers existed has no markers table)
+# (sqlite_sequence is created by SQLite itself, it is not part of the log data)
 
 # Which applications were recorded?
 sqlite3 ./logs/logcollector_2026_08_18_11_20_35_120.sqlog \
@@ -174,7 +173,7 @@ The log messages. This is the table that grows.
 | `time_received` | NUMERIC | When the recorder received it. The difference to `time_created` is the transport delay. |
 | `time_duration` | NUMERIC | Microseconds since the scope was entered: the whole scope on an exit row, the time so far on a message inside a scope, `0` on an enter row and outside a scope. |
 
-Indexes: `idx_logs_cookie` on `(cookie_id, time_created)` for the logs of one application, `idx_logs_time` on `(time_created, id)` for the logs of all of them. Files from earlier versions carry other indexes; every query here works on them.
+Indexes: `idx_logs_cookie` on `(cookie_id, time_created)` for the logs of one application, `idx_logs_time` on `(time_created, id)` for the logs of all of them.
 
 > [!IMPORTANT]
 > `msg_module`, `msg_thread` and `cookie_id` identify the **application that produced the log**, not the recorder. A log written by `myapp` keeps the name `myapp` in a file written by `logcollector`.
@@ -191,7 +190,7 @@ Applications get cookies of 256 and above. To count or list application messages
 
 ### Markers: table `markers`
 
-A marker belongs to one log row, its **master**, and is nothing alone: a viewer shows it with the master row wherever sorting or filtering puts that row, every time the file is opened. A marker is set (level and note) and removed, never changed. A file written before markers existed has no `markers` table; the first marker creates it.
+A marker belongs to one log row, its **master**, and is nothing alone: a viewer shows it with the master row wherever sorting or filtering puts that row, every time the file is opened. A marker is set, changed (level and note) and removed. Its master, its author and the moment it was set never change.
 
 | Column | Type | Content |
 |---|---|---|
@@ -201,10 +200,12 @@ A marker belongs to one log row, its **master**, and is nothing alone: a viewer 
 | `author` | TEXT | Who set the marker, up to 63 bytes. |
 | `note` | TEXT | The note, up to 1023 bytes. |
 | `time_set` | INTEGER | When the marker was set, in microseconds. |
+| `editor` | TEXT | Who changed the marker last, up to 63 bytes. `NULL` if it was never changed. |
+| `time_edited` | INTEGER | When the marker was changed last, in microseconds. `NULL` if it was never changed. |
 
-Index: `idx_markers_master` on `(master_id)`. Removing a log row through the observer API removes its markers with it.
+Index: `idx_markers_master` on `(master_id)`. Trigger: `trg_logs_remove_markers` deletes the markers of a log row when the row is deleted, whichever program deletes it.
 
-A file has one writer. A viewer of a live session sets markers through the log observer that writes the file (`LogObserverBase::add_marker()`, `log_observer_add_marker()`), never through a second connection of its own.
+A file has one writer. A viewer of a live session sets, changes and removes markers through the log observer that writes the file (`LogObserverBase::add_marker()`, `update_marker()`, `restore_marker()`, `remove_marker()`, or the `log_observer_*_marker()` C functions), never through a second connection of its own.
 
 ```sql
 -- Every marked message with its markers, in the order the messages were made
@@ -366,6 +367,8 @@ ORDER BY time_connected;
 ## 10. Notes and Limits
 
 - **The file is a normal SQLite database.** You may copy, compress, or archive it. Copy it only while the recorder is stopped, or use `sqlite3 <file> ".backup copy.sqlog"`.
+- **The format only grows.** A later version may add tables, columns that can be `NULL` or have a default, indexes and triggers. It never renames, removes or changes the type of one, and nothing is ever converted. Name every column in your own queries: `SELECT *` and `INSERT` without a column list break when a column is added.
+- **File kind and revision.** `PRAGMA application_id` is `1095910727` (`0x41524547`, the text `AREG`). `PRAGMA user_version` is the format revision, `1` in this version. Both are information only.
 - **`scope_id` is unique per application only.** Always join `scopes` on `scope_id` **and** `cookie_id`. Joining on `scope_id` alone mixes the scopes of different applications.
 - **Viewing filters never touch the file.** Lusan and the log observer keep their filter rules (`filter_rules`) and refused time spans (`refused_spans`) in temporary tables of their own connection. They are never written to the file and are gone when the connection closes.
 - **No retention or rotation is built in.** The file grows until the recorder is stopped. Because the shipped file names contain the `%time%` mask, each start creates a new file, which is the intended way to keep files small.

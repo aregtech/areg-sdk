@@ -91,8 +91,8 @@ public:
 
     /**
      * \brief   A marker of one log row, its master. A marker has no place of its own: it shows with
-     *          its master wherever sorting or filtering puts the master. It is set and removed,
-     *          never changed.
+     *          its master wherever sorting or filtering puts the master. Its level and note can be
+     *          changed; its master, author and the moment it was set never change.
      **/
     struct LogMarker
     {
@@ -102,6 +102,8 @@ public:
         TIME64              timeSet     { 0 };      //!< The moment the marker was set.
         areg::String        author      { };        //!< The one who set the marker.
         areg::String        note        { };        //!< The note of the marker.
+        areg::String        editor      { };        //!< The one who changed the marker last, empty if never changed.
+        TIME64              timeEdited  { 0 };      //!< The moment of the last change, 0 if never changed.
     };
 
 //////////////////////////////////////////////////////////////////////////
@@ -350,8 +352,7 @@ public:
     bool remove_log(uint32_t logId);
 
     /**
-     * \brief   Sets a marker on an existing log row. The first marker of a file that has no
-     *          markers table creates the table. The author is cut to `areg::LOG_NAME_SIZE - 1`
+     * \brief   Sets a marker on an existing log row. The author is cut to `areg::LOG_NAME_SIZE - 1`
      *          bytes and the note to 1023 bytes. On a connection that writes logs, call it inside
      *          the open transaction of the logs, so that the file has one writer.
      *
@@ -382,19 +383,43 @@ public:
     bool insert_marker(uint32_t markerId, uint32_t masterId, areg::LogPriority level, const areg::String& author, const areg::String& note, TIME64 timeSet);
 
     /**
-     * \brief   Removes one marker. A marker is never changed; set a new one instead.
+     * \brief   Changes the level and the note of a marker and records who changed it and when. The
+     *          master, the author and the moment the marker was set stay as they are.
+     *
+     * \param   markerId    The identifier of the marker.
+     * \param   level       The new level, one of the `PrioMarker*` priorities.
+     * \param   note        The new note, cut to 1023 bytes. Can be empty.
+     * \param   editor      The one who changes the marker, cut to `areg::LOG_NAME_SIZE - 1` bytes. Can be empty.
+     * \param   timeEdited  The moment of the change.
+     * \return  Returns true if the marker exists and was changed. Returns false if the level is not
+     *          a marker level, the marker does not exist, or the change was not saved.
+     **/
+    bool update_marker(uint32_t markerId, areg::LogPriority level, const areg::String& note, const areg::String& editor, TIME64 timeEdited);
+
+    /**
+     * \brief   Puts a marker back exactly as given, with its identifier, author, times and editor.
+     *          A marker with the same identifier is replaced. Used to undo a removal or a change.
+     *
+     * \param   marker  The marker to put back, as read by `read_markers()`.
+     * \return  Returns true if the marker was saved. Returns false if the identifier is 0, the level
+     *          is not a marker level, or the master row does not exist.
+     **/
+    bool restore_marker(const LogMarker& marker);
+
+    /**
+     * \brief   Removes one marker.
      *
      * \param   markerId    The identifier of the marker, as returned by `add_marker()`.
-     * \return  Returns true if the statement ran. A missing identifier is not an error. Returns
-     *          false if the file has no markers table.
+     * \return  Returns true if the statement ran. A missing identifier is not an error.
      **/
     bool remove_marker(uint32_t markerId);
 
     /**
-     * \brief   Reads all markers of the file, in the order they were set.
+     * \brief   Reads all markers of the file, in the order they were set. The editor is empty and
+     *          the time of change is 0 for a marker that was never changed.
      *
      * \param[out] markers The list to fill. It is cleared first.
-     * \return  Returns the number of markers. Returns 0 if the file has no markers table.
+     * \return  Returns the number of markers.
      **/
     uint32_t read_markers(std::vector<LogMarker>& markers);
 
@@ -937,7 +962,7 @@ public:
      * \param   levelMask   The bits of the marker levels to read. A row is read when one of its
      *                      markers has `(level & levelMask) != 0`; `PrioMarker` reads every marker.
      * \return  Returns the number of rows the statement reads. Returns 0 and leaves the statement
-     *          empty if the file has no markers table.
+     *          empty if it cannot be prepared.
      **/
     uint32_t setup_statement_read_marked_logs(SqliteStatement& stmt, ITEM_ID instId, uint16_t levelMask);
 
@@ -1001,6 +1026,11 @@ private:
      * \return  Returns the identifier of the saved marker, or 0 if it was not saved.
      **/
     inline uint32_t _insert_marker(uint32_t markerId, uint32_t masterId, areg::LogPriority level, const areg::String& author, const areg::String& note, TIME64 timeSet);
+
+    /**
+     * \brief   Returns true if the log row exists. Called with mLock taken.
+     **/
+    inline bool _log_exists(uint32_t logId);
 
     /**
      * \brief   Returns the greatest value of the `id` column of the given table, or 0. Called

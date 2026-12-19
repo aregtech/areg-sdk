@@ -291,6 +291,25 @@ bool LogObserverBase::remove_marker(uint32_t markerId)
     return LoggerClient::instance().remove_marker(markerId);
 }
 
+bool LogObserverBase::update_marker(uint32_t markerId, areg::LogPriority level, const std::string& note, const std::string& editor, TIME64 timeEdited)
+{
+    return LoggerClient::instance().update_marker(markerId, level, String(note), String(editor), timeEdited);
+}
+
+bool LogObserverBase::restore_marker(uint32_t markerId, uint32_t masterId, areg::LogPriority level, const std::string& author, const std::string& note, TIME64 timeSet, const std::string& editor, TIME64 timeEdited)
+{
+    areg::ext::LogSqliteDatabase::LogMarker marker;
+    marker.markerId     = markerId;
+    marker.masterId     = masterId;
+    marker.level        = level;
+    marker.timeSet      = timeSet;
+    marker.author       = String(author);
+    marker.note         = String(note);
+    marker.editor       = String(editor);
+    marker.timeEdited   = timeEdited;
+    return LoggerClient::instance().restore_marker(marker);
+}
+
 bool LogObserverBase::queue_state(LogQueueState& state) const noexcept
 {
     return log_observer_queue_state(&state);

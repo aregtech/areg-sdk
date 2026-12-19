@@ -967,6 +967,8 @@ namespace
         CHECK(log_observer_add_marker(1u, PrioInfo, "author", "note") == 0u);
         CHECK(log_observer_remove_log(1u) == false);
         CHECK(log_observer_remove_marker(1u) == false);
+        CHECK(log_observer_update_marker(1u, 0x0501u, "note", "editor", 1u) == false);
+        CHECK(log_observer_restore_marker(1u, 1u, 0x0501u, "author", "note", 1u, nullptr, 0u) == false);
         CHECK(log_observer_queue_state(nullptr) == false);
         log_observer_disconnect_logger();
         log_observer_release();
@@ -1340,6 +1342,13 @@ namespace
         CHECK(marker != 0u);
         CHECK(log_observer_add_marker(0u, 0x0501u, "tester", "no master") == 0u);
         CHECK(log_observer_add_marker(id, PrioInfo, "tester", "not a marker level") == 0u);
+        CHECK(log_observer_update_marker(marker, 0x0481u, "changed note", "editor", 5u));
+        CHECK(log_observer_update_marker(marker, 0x0441u, nullptr, nullptr, 6u));
+        CHECK(log_observer_update_marker(0u, 0x0481u, "no marker", "editor", 5u) == false);
+        CHECK(log_observer_update_marker(marker, PrioInfo, "not a marker level", "editor", 5u) == false);
+        CHECK(log_observer_restore_marker(marker, id, 0x0501u, "tester", "marker note", 1u, nullptr, 0u));
+        CHECK(log_observer_restore_marker(0u, id, 0x0501u, "tester", "no marker", 1u, nullptr, 0u) == false);
+        CHECK(log_observer_restore_marker(marker, id, PrioInfo, "tester", "not a marker level", 1u, nullptr, 0u) == false);
         CHECK(log_observer_remove_marker(marker));
         CHECK(log_observer_remove_log(id));
         CHECK(log_observer_remove_log(0u) == false);
@@ -1566,6 +1575,8 @@ namespace
         CHECK(log_observer_active_database_path(nullptr, 0) > 0);
         CHECK(log_observer_remove_log(0u) == false);
         CHECK(log_observer_remove_marker(0u) == false);
+        CHECK(log_observer_update_marker(0u, 0x0401u, nullptr, nullptr, 0u) == false);
+        CHECK(log_observer_restore_marker(0u, 0u, 0x0401u, nullptr, nullptr, 0u, nullptr, 0u) == false);
 
         REQUIRE(session.close());
         return true;
@@ -1915,7 +1926,12 @@ namespace
         CHECK(logId != 0u);
         const uint32_t marker{ observer.add_marker(logId, areg::LogPriority::PrioMarkerInfo, "tester", "base marker") };
         CHECK(marker != 0u);
+        CHECK(observer.update_marker(marker, areg::LogPriority::PrioMarkerWarning, "changed", "editor", 5));
+        CHECK(observer.update_marker(0u, areg::LogPriority::PrioMarkerWarning, "no marker", "editor", 5) == false);
+        CHECK(observer.update_marker(marker, areg::LogPriority::PrioInfo, "not a marker level", "editor", 5) == false);
         CHECK(observer.remove_marker(marker));
+        CHECK(observer.restore_marker(marker, logId, areg::LogPriority::PrioMarkerInfo, "tester", "base marker", 1, "", 0));
+        CHECK(observer.restore_marker(0u, logId, areg::LogPriority::PrioMarkerInfo, "tester", "no marker", 1, "", 0) == false);
 
         REQUIRE(source.send("exit"));
         REQUIRE(source.finish());
