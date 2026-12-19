@@ -352,8 +352,7 @@ public:
     bool remove_log(uint32_t logId);
 
     /**
-     * \brief   Sets a marker on an existing log row. A file written by an older version gains the
-     *          tables and columns of this version first. The author is cut to `areg::LOG_NAME_SIZE - 1`
+     * \brief   Sets a marker on an existing log row. The author is cut to `areg::LOG_NAME_SIZE - 1`
      *          bytes and the note to 1023 bytes. On a connection that writes logs, call it inside
      *          the open transaction of the logs, so that the file has one writer.
      *
@@ -411,17 +410,16 @@ public:
      * \brief   Removes one marker.
      *
      * \param   markerId    The identifier of the marker, as returned by `add_marker()`.
-     * \return  Returns true if the statement ran. A missing identifier is not an error. Returns
-     *          false if the file has no markers table.
+     * \return  Returns true if the statement ran. A missing identifier is not an error.
      **/
     bool remove_marker(uint32_t markerId);
 
     /**
-     * \brief   Reads all markers of the file, in the order they were set. In a file written by a
-     *          version without marker changes the editor is empty and the time of change is 0.
+     * \brief   Reads all markers of the file, in the order they were set. The editor is empty and
+     *          the time of change is 0 for a marker that was never changed.
      *
      * \param[out] markers The list to fill. It is cleared first.
-     * \return  Returns the number of markers. Returns 0 if the file has no markers table.
+     * \return  Returns the number of markers.
      **/
     uint32_t read_markers(std::vector<LogMarker>& markers);
 
@@ -964,7 +962,7 @@ public:
      * \param   levelMask   The bits of the marker levels to read. A row is read when one of its
      *                      markers has `(level & levelMask) != 0`; `PrioMarker` reads every marker.
      * \return  Returns the number of rows the statement reads. Returns 0 and leaves the statement
-     *          empty if the file has no markers table.
+     *          empty if it cannot be prepared.
      **/
     uint32_t setup_statement_read_marked_logs(SqliteStatement& stmt, ITEM_ID instId, uint16_t levelMask);
 
@@ -1028,19 +1026,6 @@ private:
      * \return  Returns the identifier of the saved marker, or 0 if it was not saved.
      **/
     inline uint32_t _insert_marker(uint32_t markerId, uint32_t masterId, areg::LogPriority level, const areg::String& author, const areg::String& note, TIME64 timeSet);
-
-    /**
-     * \brief   Adds to the open file the tables, columns and triggers of this version that it does
-     *          not have, and writes the file kind and revision, all in one transaction. Does nothing
-     *          once it succeeded on this connection. Called with mLock taken, before the first write.
-     * \return  Returns true if the file has every part of this version when the call returns.
-     **/
-    inline bool _ensure_format();
-
-    /**
-     * \brief   Returns true if the table of the main database has the column. Called with mLock taken.
-     **/
-    inline bool _has_column(std::string_view table, std::string_view column);
 
     /**
      * \brief   Returns true if the log row exists. Called with mLock taken.
@@ -1156,9 +1141,6 @@ protected:
 
     //!< Flag, indicating whether the database logging is enabled or not.
     bool            mDbLogEnabled;
-
-    //!< Flag, indicating whether the open file has every table, column and trigger of this version.
-    bool            mFormatReady;
 
     //!< Protects the database operations.
     areg::CriticalSection   mLock;

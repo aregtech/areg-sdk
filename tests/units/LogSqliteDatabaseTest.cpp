@@ -300,7 +300,7 @@ namespace
 }
 
 //////////////////////////////////////////////////////////////////////////
-// File mode, plain windows and statements: the API that existed before markers.
+// File mode, plain windows and statements.
 //////////////////////////////////////////////////////////////////////////
 
 /**
@@ -946,54 +946,17 @@ TEST(LogSqliteDatabaseTest, test_markersAttachedToTheirMaster)
     db.disconnect();
 }
 
-/**
- * \brief   A file made without the markers table has no markers for a viewer; the viewer's first
- *          write adds the table.
- **/
-TEST(LogSqliteDatabaseTest, test_fileWithoutMarkersTable)
-{
-    const std::string path{ _db_path("t3old.sqlog") };
-    {
-        LogDb db;
-        ASSERT_TRUE(db.connect(areg::String(path.c_str()), areg::DatabaseRole::Recorder));
-        ASSERT_TRUE(_write_rows(db, 3u, 1000));
-        ASSERT_TRUE(db.execute("DROP TRIGGER IF EXISTS trg_logs_remove_markers;"));
-        ASSERT_TRUE(db.execute("DROP TABLE IF EXISTS markers;"));
-        db.disconnect();
-    }
-
-    LogDb db;
-    ASSERT_TRUE(db.connect(areg::String(path.c_str()), areg::DatabaseRole::Viewer));
-    EXPECT_FALSE(db.table_exists("markers"));
-    std::vector<LogDb::LogMarker> markers;
-    EXPECT_EQ(db.read_markers(markers), 0u);
-    EXPECT_FALSE(db.remove_marker(1u));
-    EXPECT_FALSE(db.update_marker(1u, areg::LogPriority::PrioMarker, "note", "editor", 1));
-    EXPECT_FALSE(db.table_exists("markers"));
-
-    areg::ext::SqliteStatement stmt(db.database());
-    EXPECT_EQ(db.setup_statement_read_marked_logs(stmt, areg::TARGET_ALL, 0xFFFFu), 0u);
-
-    EXPECT_TRUE(db.remove_log(2u));
-    EXPECT_TRUE(db.table_exists("markers"));
-    EXPECT_NE(db.add_marker(3u, areg::LogPriority::PrioMarkerWarning, "owner", "first"), 0u);
-    EXPECT_EQ(db.read_markers(markers), 1u);
-
-    stmt.finalize();
-    db.disconnect();
-}
-
 namespace
 {
-    //! The columns of every released revision of the log file format, as `name:type`. A later
-    //! revision may only add to this list: a released column is never renamed, removed or retyped.
-    struct ReleasedTable
+    //! The columns of the log file format, as `name:type`. A later version may only add to this
+    //! list: a column is never renamed, removed or retyped.
+    struct FormatTable
     {
         const char*                 table;
         std::vector<const char*>    columns;
     };
 
-    const std::vector<ReleasedTable> _releasedFormat
+    const std::vector<FormatTable> _logFormat
     {
           { "version"   , { "name:TEXT", "version:TEXT", "describe:TEXT", "created_by:TEXT", "db_name:TEXT"
                           , "time_created:NUMERIC", "time_closed:NUMERIC" } }
@@ -1029,59 +992,10 @@ namespace
         const std::string sql{ std::string("SELECT group_concat(name || ':' || type, ',') FROM pragma_table_info('") + table + "');" };
         return _query_text(path, sql.c_str());
     }
-
-    //! Returns every schema object of the main database as `type name`, sorted, separated by semicolons.
-    std::string _schema(const std::string& path)
-    {
-        return _query_text(path, "SELECT group_concat(type || ' ' || name, ';') FROM (SELECT type, name FROM sqlite_master ORDER BY type, name);");
-    }
-
-    //! Returns the bytes of a file, or an empty string if it cannot be read.
-    std::string _bytes(const std::string& path)
-    {
-        std::string result;
-        std::FILE* file{ std::fopen(path.c_str(), "rb") };
-        if (file != nullptr)
-        {
-            char buffer[4096];
-            for (size_t read = std::fread(buffer, 1, sizeof(buffer), file); read > 0; read = std::fread(buffer, 1, sizeof(buffer), file))
-            {
-                result.append(buffer, read);
-            }
-
-            std::fclose(file);
-        }
-
-        return result;
-    }
-
-    //! Writes a closed log file of five rows as a version before format revisions wrote it: no
-    //! file kind, revision 0, no delete trigger, and a markers table without the columns of a change,
-    //! holding one error marker with id 1 on row 3.
-    bool _write_revision_zero(const std::string& path)
-    {
-        {
-            LogDb db;
-            if ((db.connect(areg::String(path.c_str()), areg::DatabaseRole::Recorder) == false) || (_write_rows(db, 5u, 1000) == false))
-                return false;
-
-            db.disconnect();
-        }
-
-        return _exec(path,
-            "DROP TRIGGER trg_logs_remove_markers;"
-            "DROP TABLE markers;"
-            "CREATE TABLE markers (id INTEGER PRIMARY KEY AUTOINCREMENT, master_id INTEGER NOT NULL,"
-            " marker_prio INTEGER NOT NULL, author TEXT, note TEXT, time_set INTEGER);"
-            "CREATE INDEX idx_markers_master ON markers(master_id);"
-            "INSERT INTO markers (id, master_id, marker_prio, author, note, time_set) VALUES (1, 3, 1089, 'old', 'from an older version', 77);"
-            "PRAGMA user_version = 0;"
-            "PRAGMA application_id = 0;");
-    }
 }
 
 /**
- * \brief   A new file carries the file kind, revision 1, every released column and the delete trigger.
+ * \brief   A new file carries the file kind, revision 1, every column of the format and the delete trigger.
  **/
 TEST(LogSqliteDatabaseTest, test_newFileCarriesTheFormat)
 {
@@ -1096,12 +1010,12 @@ TEST(LogSqliteDatabaseTest, test_newFileCarriesTheFormat)
     EXPECT_EQ(_query_text(path, "PRAGMA user_version;"), "1");
     EXPECT_EQ(_query_text(path, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name = 'trg_logs_remove_markers';"), "1");
 
-    for (const ReleasedTable& released : _releasedFormat)
+    for (const FormatTable& expected : _logFormat)
     {
-        const std::string columns{ "," + _columns(path, released.table) + "," };
-        for (const char* column : released.columns)
+        const std::string columns{ "," + _columns(path, expected.table) + "," };
+        for (const char* column : expected.columns)
         {
-            EXPECT_NE(columns.find(std::string(",") + column + ","), std::string::npos) << released.table << " lacks " << column;
+            EXPECT_NE(columns.find(std::string(",") + column + ","), std::string::npos) << expected.table << " lacks " << column;
         }
     }
 }
@@ -1206,131 +1120,6 @@ TEST(LogSqliteDatabaseTest, test_restoreBringsBackTheMarker)
 }
 
 /**
- * \brief   A viewer reads a file of an older version without changing a byte of it; its first write
- *          adds what the file lacks, so the file then has the columns of a new file.
- **/
-TEST(LogSqliteDatabaseTest, test_olderFileGrowsAtTheFirstWrite)
-{
-    const std::string fresh{ _db_path("f4fresh.sqlog") };
-    {
-        LogDb db;
-        ASSERT_TRUE(db.connect(areg::String(fresh.c_str()), areg::DatabaseRole::Recorder));
-        db.disconnect();
-    }
-
-    const std::string path{ _db_path("f4older.sqlog") };
-    ASSERT_TRUE(_write_revision_zero(path));
-    const std::string before{ _bytes(path) };
-    ASSERT_FALSE(before.empty());
-
-    std::vector<LogDb::LogMarker> markers;
-    {
-        LogDb db;
-        ASSERT_TRUE(db.connect(areg::String(path.c_str()), areg::DatabaseRole::Viewer));
-        ASSERT_EQ(db.read_markers(markers), 1u);
-        EXPECT_EQ(markers[0].note, "from an older version");
-        EXPECT_EQ(markers[0].level, areg::LogPriority::PrioMarkerError);
-        EXPECT_TRUE(markers[0].editor.is_empty());
-        EXPECT_EQ(markers[0].timeEdited, 0);
-        db.disconnect();
-    }
-
-    EXPECT_EQ(_bytes(path), before);
-
-    {
-        LogDb db;
-        ASSERT_TRUE(db.connect(areg::String(path.c_str()), areg::DatabaseRole::Viewer));
-        EXPECT_NE(db.add_marker(4u, areg::LogPriority::PrioMarkerInfo, "viewer", "new"), 0u);
-        EXPECT_TRUE(db.update_marker(1u, areg::LogPriority::PrioMarkerWarning, "changed", "viewer", 5000));
-        ASSERT_EQ(db.read_markers(markers), 2u);
-        EXPECT_EQ(markers[0].editor, "viewer");
-        db.disconnect();
-    }
-
-    EXPECT_EQ(_query_text(path, "PRAGMA application_id;"), FILE_KIND);
-    EXPECT_EQ(_query_text(path, "PRAGMA user_version;"), "1");
-    EXPECT_EQ(_columns(path, "markers"), _columns(fresh, "markers"));
-    EXPECT_EQ(_schema(path), _schema(fresh));
-}
-
-/**
- * \brief   A recorder completes a file of an older version when it opens it.
- **/
-TEST(LogSqliteDatabaseTest, test_recorderCompletesAnOlderFile)
-{
-    const std::string path{ _db_path("f5recorder.sqlog") };
-    ASSERT_TRUE(_write_revision_zero(path));
-
-    LogDb db;
-    ASSERT_TRUE(db.connect(areg::String(path.c_str()), areg::DatabaseRole::Recorder));
-    db.disconnect();
-
-    EXPECT_EQ(_query_text(path, "PRAGMA user_version;"), "1");
-    EXPECT_EQ(_query_text(path, "PRAGMA application_id;"), FILE_KIND);
-    EXPECT_NE(_columns(path, "markers").find("time_edited:INTEGER"), std::string::npos);
-    EXPECT_EQ(_query_text(path, "SELECT note FROM markers WHERE id = 1;"), "from an older version");
-}
-
-/**
- * \brief   A file written by a later version, with a table and columns this version does not know and
- *          a higher revision, is read and written by this version, and keeps what it does not know.
- **/
-TEST(LogSqliteDatabaseTest, test_laterFileStaysUsable)
-{
-    const std::string path{ _db_path("f6later.sqlog") };
-    {
-        LogDb db;
-        ASSERT_TRUE(db.connect(areg::String(path.c_str()), areg::DatabaseRole::Recorder));
-        ASSERT_TRUE(_write_rows(db, 5u, 1000));
-        db.disconnect();
-    }
-
-    ASSERT_TRUE(_exec(path,
-        "CREATE TABLE later_notes (a TEXT);"
-        "INSERT INTO later_notes VALUES ('kept');"
-        "ALTER TABLE logs ADD COLUMN later_text TEXT DEFAULT 'x';"
-        "ALTER TABLE markers ADD COLUMN later_flag INTEGER DEFAULT 7;"
-        "PRAGMA user_version = 99;"));
-
-    {
-        LogDb db;
-        ASSERT_TRUE(db.connect(areg::String(path.c_str()), areg::DatabaseRole::Recorder));
-        ASSERT_TRUE(_write_rows(db, 3u, 2000));
-        const uint32_t id{ db.add_marker(7u, areg::LogPriority::PrioMarkerWarning, "owner", "on a later file") };
-        ASSERT_NE(id, 0u);
-        EXPECT_TRUE(db.update_marker(id, areg::LogPriority::PrioMarkerError, "changed", "mia", 5000));
-        EXPECT_NE(db.add_marker(3u, areg::LogPriority::PrioMarker, "owner", "row to remove"), 0u);
-
-        std::vector<LogDb::LogMarker> markers;
-        ASSERT_EQ(db.read_markers(markers), 2u);
-        EXPECT_TRUE(db.remove_marker(markers[0].markerId));
-        EXPECT_TRUE(db.restore_marker(markers[0]));
-        EXPECT_TRUE(db.begin());
-        EXPECT_TRUE(db.remove_log(3u));
-        EXPECT_TRUE(db.commit(true));
-        ASSERT_EQ(db.read_markers(markers), 1u);
-        EXPECT_EQ(markers[0].note, "changed");
-        db.disconnect();
-    }
-
-    EXPECT_EQ(_query_text(path, "PRAGMA user_version;"), "99");
-    EXPECT_EQ(_query_text(path, "SELECT a FROM later_notes;"), "kept");
-    EXPECT_EQ(_query_text(path, "SELECT later_flag FROM markers;"), "7");
-    EXPECT_EQ(_query_text(path, "SELECT COUNT(*) FROM logs WHERE later_text = 'x';"), _query_text(path, "SELECT COUNT(*) FROM logs;"));
-
-    LogDb db;
-    ASSERT_TRUE(db.connect(areg::String(path.c_str()), areg::DatabaseRole::Viewer));
-    areg::ext::SqliteStatement stmt(db.database());
-    ASSERT_TRUE(db.setup_statement_read_window(stmt, LogDb::LogPosition{}, 100));
-    std::vector<areg::SharedBuffer> logs;
-    std::vector<uint32_t> ids;
-    LogDb::LogPosition last{};
-    EXPECT_EQ(LogDb::fill_log_window(logs, stmt, 100, last, ids), std::stoi(_query_text(path, "SELECT COUNT(*) FROM logs;")));
-    stmt.finalize();
-    db.disconnect();
-}
-
-/**
  * \brief   A writer that deletes a log row without knowing about markers still removes its markers.
  **/
 TEST(LogSqliteDatabaseTest, test_deletedRowTakesItsMarkers)
@@ -1349,91 +1138,6 @@ TEST(LogSqliteDatabaseTest, test_deletedRowTakesItsMarkers)
     ASSERT_TRUE(_exec(path, "DELETE FROM logs WHERE id = 3;"));
     EXPECT_EQ(_query_text(path, "SELECT COUNT(*) FROM markers WHERE master_id = 3;"), "0");
     EXPECT_EQ(_query_text(path, "SELECT COUNT(*) FROM markers;"), "1");
-}
-
-/**
- * \brief   When the file cannot be completed, nothing of it changes: the viewer's write fails and a
- *          recorder refuses the file.
- **/
-TEST(LogSqliteDatabaseTest, test_failedCompletionLeavesTheFileUnchanged)
-{
-    const std::string path{ _db_path("f8failed.sqlog") };
-    ASSERT_TRUE(_write_revision_zero(path));
-    // With a table named like the markers index, completing fails after the markers table is made.
-    ASSERT_TRUE(_exec(path, "DROP TABLE markers; CREATE TABLE idx_markers_master (a TEXT);"));
-    const std::string schema{ _schema(path) };
-
-    {
-        LogDb db;
-        ASSERT_TRUE(db.connect(areg::String(path.c_str()), areg::DatabaseRole::Viewer));
-        EXPECT_EQ(db.add_marker(4u, areg::LogPriority::PrioMarker, "viewer", "fails"), 0u);
-        EXPECT_FALSE(db.remove_log(4u));
-        db.disconnect();
-    }
-
-    {
-        LogDb db;
-        EXPECT_FALSE(db.connect(areg::String(path.c_str()), areg::DatabaseRole::Recorder));
-        db.disconnect();
-    }
-
-    EXPECT_EQ(_schema(path), schema);
-    EXPECT_EQ(_query_text(path, "PRAGMA user_version;"), "0");
-    EXPECT_EQ(_query_text(path, "PRAGMA application_id;"), "0");
-    EXPECT_EQ(_query_text(path, "SELECT COUNT(*) FROM logs WHERE id = 4;"), "1");
-}
-
-/**
- * \brief   A column is found whatever the letter case of its name, as SQLite names are.
- **/
-TEST(LogSqliteDatabaseTest, test_columnNameCaseDoesNotMatter)
-{
-    const std::string path{ _db_path("f10case.sqlog") };
-    ASSERT_TRUE(_write_revision_zero(path));
-    ASSERT_TRUE(_exec(path, "ALTER TABLE markers ADD COLUMN EDITOR TEXT; ALTER TABLE markers ADD COLUMN Time_Edited INTEGER;"));
-
-    LogDb db;
-    ASSERT_TRUE(db.connect(areg::String(path.c_str()), areg::DatabaseRole::Viewer));
-    EXPECT_TRUE(db.update_marker(1u, areg::LogPriority::PrioMarkerWarning, "changed", "viewer", 5000));
-    std::vector<LogDb::LogMarker> markers;
-    ASSERT_EQ(db.read_markers(markers), 1u);
-    EXPECT_EQ(markers[0].editor, "viewer");
-    EXPECT_EQ(markers[0].timeEdited, 5000);
-    db.disconnect();
-}
-
-/**
- * \brief   Completing a file again changes nothing.
- **/
-TEST(LogSqliteDatabaseTest, test_completingAgainChangesNothing)
-{
-    const std::string path{ _db_path("f9again.sqlog") };
-    {
-        LogDb db;
-        ASSERT_TRUE(db.connect(areg::String(path.c_str()), areg::DatabaseRole::Recorder));
-        ASSERT_TRUE(_write_rows(db, 3u, 1000));
-        db.disconnect();
-    }
-
-    const std::string schema{ _schema(path) };
-    const std::string columns{ _columns(path, "markers") };
-    for (int i = 0; i < 2; ++i)
-    {
-        LogDb db;
-        ASSERT_TRUE(db.connect(areg::String(path.c_str()), areg::DatabaseRole::Recorder));
-        db.disconnect();
-    }
-
-    {
-        LogDb db;
-        ASSERT_TRUE(db.connect(areg::String(path.c_str()), areg::DatabaseRole::Viewer));
-        EXPECT_NE(db.add_marker(2u, areg::LogPriority::PrioMarker, "viewer", ""), 0u);
-        db.disconnect();
-    }
-
-    EXPECT_EQ(_schema(path), schema);
-    EXPECT_EQ(_columns(path, "markers"), columns);
-    EXPECT_EQ(_query_text(path, "PRAGMA user_version;"), "1");
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -3449,7 +3153,7 @@ TEST(LogSqliteDatabaseTest, test_writerSavesMoreRowsThanOneTransactionHolds)
 
 /**
  * \brief   Every query on a file whose tables were dropped returns nothing; a missing marker is
- *          removed without an error, and no marker is removed from a file without the markers table.
+ *          removed without an error, and no marker is removed once the markers table is dropped.
  **/
 TEST(LogSqliteDatabaseTest, test_queriesOfDroppedTablesReturnNothing)
 {
@@ -3464,10 +3168,7 @@ TEST(LogSqliteDatabaseTest, test_queriesOfDroppedTablesReturnNothing)
     ASSERT_TRUE(db.drop_table("logs"));
     ASSERT_TRUE(db.drop_table("scopes"));
     ASSERT_TRUE(db.drop_table("instances"));
-    if (db.table_exists("markers"))
-    {
-        ASSERT_TRUE(db.drop_table("markers"));
-    }
+    ASSERT_TRUE(db.drop_table("markers"));
 
     EXPECT_FALSE(db.remove_marker(1u));
 

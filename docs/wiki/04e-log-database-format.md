@@ -51,8 +51,7 @@ All three use the same writer, so the schema below is identical in every case.
 # What is in the file?
 sqlite3 ./logs/logcollector_2026_08_18_11_20_35_120.sqlog ".tables"
 # instances  logs  markers  scopes  sqlite_sequence  version
-# (sqlite_sequence is created by SQLite itself, it is not part of the log data;
-#  a file written by an older version may have no markers table)
+# (sqlite_sequence is created by SQLite itself, it is not part of the log data)
 
 # Which applications were recorded?
 sqlite3 ./logs/logcollector_2026_08_18_11_20_35_120.sqlog \
@@ -174,7 +173,7 @@ The log messages. This is the table that grows.
 | `time_received` | NUMERIC | When the recorder received it. The difference to `time_created` is the transport delay. |
 | `time_duration` | NUMERIC | Microseconds since the scope was entered: the whole scope on an exit row, the time so far on a message inside a scope, `0` on an enter row and outside a scope. |
 
-Indexes: `idx_logs_cookie` on `(cookie_id, time_created)` for the logs of one application, `idx_logs_time` on `(time_created, id)` for the logs of all of them. Files from earlier versions carry other indexes; every query here works on them.
+Indexes: `idx_logs_cookie` on `(cookie_id, time_created)` for the logs of one application, `idx_logs_time` on `(time_created, id)` for the logs of all of them.
 
 > [!IMPORTANT]
 > `msg_module`, `msg_thread` and `cookie_id` identify the **application that produced the log**, not the recorder. A log written by `myapp` keeps the name `myapp` in a file written by `logcollector`.
@@ -368,11 +367,8 @@ ORDER BY time_connected;
 ## 10. Notes and Limits
 
 - **The file is a normal SQLite database.** You may copy, compress, or archive it. Copy it only while the recorder is stopped, or use `sqlite3 <file> ".backup copy.sqlog"`.
-- **The format only grows.** A new version may add tables, columns that can be `NULL` or have a default, indexes and triggers. It never renames, removes or changes the type of one. So files of earlier and later versions open, read and write in this version, and nothing is converted:
-  - An older file gets what it lacks before its first write: a recorder adds it when it opens the file, a viewer at its first change. Opening a file only to read it never changes it.
-  - A newer file keeps the tables and columns this version does not know.
-  - Name every column in your own queries. `SELECT *` and `INSERT` without a column list break when a column is added.
-- **File kind and revision.** `PRAGMA application_id` is `1095910727` (`0x41524547`, the text `AREG`) in every file that a writer of this version has touched. `PRAGMA user_version` is the highest format revision that wrote the file: `0` for a file of version 2.0.0 release candidates, `1` from version 2.0.0 on. Both are information only: no writer refuses a file for its revision, and the revision is never lowered.
+- **The format only grows.** A later version may add tables, columns that can be `NULL` or have a default, indexes and triggers. It never renames, removes or changes the type of one, and nothing is ever converted. Name every column in your own queries: `SELECT *` and `INSERT` without a column list break when a column is added.
+- **File kind and revision.** `PRAGMA application_id` is `1095910727` (`0x41524547`, the text `AREG`). `PRAGMA user_version` is the format revision, `1` in this version. Both are information only.
 - **`scope_id` is unique per application only.** Always join `scopes` on `scope_id` **and** `cookie_id`. Joining on `scope_id` alone mixes the scopes of different applications.
 - **Viewing filters never touch the file.** Lusan and the log observer keep their filter rules (`filter_rules`) and refused time spans (`refused_spans`) in temporary tables of their own connection. They are never written to the file and are gone when the connection closes.
 - **No retention or rotation is built in.** The file grows until the recorder is stopped. Because the shipped file names contain the `%time%` mask, each start creates a new file, which is the intended way to keep files small.

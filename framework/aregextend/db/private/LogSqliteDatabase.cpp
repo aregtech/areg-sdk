@@ -238,49 +238,11 @@ namespace {
         "BEGIN DELETE FROM markers WHERE master_id = old.id; END;"
     };
 
-    //! Tables and indexes a file of an older version gains before its first write.
-    //! Each must stay cheap to create on a file of any size.
-    constexpr std::string_view  _sqlFormatTables[]
-    {
-          _sqlCreateTbMarkers
-        , _sqlCreateIdxMarkers
-    };
-
-    //! A column added to a table after the table was first released.
-    struct sAddedColumn
-    {
-        std::string_view    table;  //!< The table of the column.
-        std::string_view    column; //!< The name of the column.
-        std::string_view    sql;    //!< The statement that adds the column.
-    };
-
-    constexpr sAddedColumn _formatColumns[]
-    {
-          { "markers", "editor"     , "ALTER TABLE markers ADD COLUMN editor TEXT;"         }
-        , { "markers", "time_edited", "ALTER TABLE markers ADD COLUMN time_edited INTEGER;" }
-    };
-
-    constexpr std::string_view  _sqlFormatTriggers[]
-    {
-        _sqlCreateTrgMarkers
-    };
-
     //! The file kind written into the file header, "AREG".
     constexpr std::string_view  _sqlSetFileKind     { "PRAGMA application_id = 1095910727;" };
 
-    //! The revision of the format this version writes. A file keeps the highest revision that wrote it.
-    constexpr uint32_t          FORMAT_REVISION     { 1u };
-
-    constexpr std::string_view  _sqlGetRevision     { "PRAGMA user_version;" };
-
-    constexpr std::string_view  _sqlHasColumn
-    {
-        "SELECT 1 FROM pragma_table_info(?) WHERE name = ? COLLATE NOCASE;"
-    };
-
-    constexpr std::string_view  _sqlSavepointFormat { "SAVEPOINT ensure_format;" };
-    constexpr std::string_view  _sqlRollbackFormat  { "ROLLBACK TO ensure_format;" };
-    constexpr std::string_view  _sqlReleaseFormat   { "RELEASE ensure_format;" };
+    //! The revision of the format this version writes.
+    constexpr std::string_view  _sqlSetRevision     { "PRAGMA user_version = 1;" };
 
     constexpr std::string_view _sqlLogExists
     {
@@ -319,12 +281,6 @@ namespace {
     constexpr std::string_view _sqlReadMarkers
     {
         "SELECT id, master_id, marker_prio, time_set, author, note, editor, time_edited FROM markers ORDER BY id;"
-    };
-
-    //! Reads the markers of a file written before markers could be changed.
-    constexpr std::string_view _sqlReadMarkersUnchanged
-    {
-        "SELECT id, master_id, marker_prio, time_set, author, note, NULL, NULL FROM markers ORDER BY id;"
     };
 
     //! The rows that have a marker of the bound levels. The two `%s` are the filter condition and
@@ -1131,7 +1087,6 @@ LogSqliteDatabase::LogSqliteDatabase()
     , mDbInitPath           ( )
     , mIsInitialized        ( false )
     , mDbLogEnabled         ( true )
-    , mFormatReady          ( false )
     , mLock                 ( )
     , mCheckpointer         ( )
 {
@@ -1225,6 +1180,7 @@ inline bool LogSqliteDatabase::_create_schema() noexcept
     {
           _sqlCreateTbVersion, _sqlCreateTbInstances, _sqlCreateTbScopes, _sqlCreateTbLogs, _sqlCreateTbMarkers
         , _sqlCraeteIdxCookie, _sqlCreateIdxScopes, _sqlCreateIdxLogsCookie, _sqlCreateIdxLogsTime, _sqlCreateIdxMarkers
+        , _sqlCreateTrgMarkers, _sqlSetFileKind, _sqlSetRevision
     };
 
     for (const std::string_view sql : schema)
@@ -1359,10 +1315,7 @@ bool LogSqliteDatabase::connect(const String& dbPath, areg::DatabaseRole role)
         // Only a recorder creates a file.
         if ((File::has_file(target) || (role == areg::DatabaseRole::Recorder)) && _open(target, role, isEmpty))
         {
-            // A recorder completes the file before it writes; a viewer does it at its first write.
-            mFormatReady = false;
-            const bool formatted{ (isEmpty == false) || _create_schema() };
-            if ((formatted == false) || ((role == areg::DatabaseRole::Recorder) && (_ensure_format() == false)))
+            if (isEmpty && (_create_schema() == false))
             {
                 _stop_checkpointer();
                 mDatabase.disconnect();
@@ -1411,7 +1364,6 @@ void LogSqliteDatabase::disconnect()
 
     mDatabase.disconnect();
     mIsInitialized = false;
-    mFormatReady = false;
 }
 
 bool LogSqliteDatabase::execute(const String& sql)
@@ -1526,7 +1478,7 @@ uint32_t LogSqliteDatabase::max_log_id()
 uint32_t LogSqliteDatabase::max_marker_id()
 {
     Lock lock(mLock);
-    return (table_exists("markers") ? _max_id(_sqlMaxMarkerId) : 0u);
+    return _max_id(_sqlMaxMarkerId);
 }
 
 inline uint32_t LogSqliteDatabase::_max_id(std::string_view sql)
@@ -1541,8 +1493,8 @@ inline uint32_t LogSqliteDatabase::_max_id(std::string_view sql)
 bool LogSqliteDatabase::remove_log(uint32_t logId)
 {
     Lock lock(mLock);
-    // The trigger of the format removes the markers of the row.
-    if ((logId == 0u) || (mDatabase.is_operable() == false) || (_ensure_format() == false))
+    // The trigger of the markers table removes the markers of the row.
+    if ((logId == 0u) || (mDatabase.is_operable() == false))
     {
         return false;
     }
@@ -1586,7 +1538,7 @@ inline uint32_t LogSqliteDatabase::_insert_marker(uint32_t markerId, uint32_t ma
         return 0u;
     }
 
-    if ((_log_exists(masterId) == false) || (_ensure_format() == false))
+    if (_log_exists(masterId) == false)
     {
         return 0u;
     }
@@ -1611,67 +1563,10 @@ inline bool LogSqliteDatabase::_log_exists(uint32_t logId)
     return stmt.bind_uint32(0, logId) && (stmt.next() == SqliteStatement::QueryResult::HasMore);
 }
 
-inline bool LogSqliteDatabase::_has_column(std::string_view table, std::string_view column)
-{
-    SqliteStatement stmt(mDatabase, _sqlHasColumn);
-    return stmt.bind_text(0, String(table)) && stmt.bind_text(1, String(column)) &&
-           (stmt.next() == SqliteStatement::QueryResult::HasMore);
-}
-
-inline bool LogSqliteDatabase::_ensure_format()
-{
-    if (mFormatReady)
-        return true;
-
-    if (mDatabase.execute(_sqlSavepointFormat) == false)
-        return false;
-
-    bool result{ true };
-    for (const std::string_view sql : _sqlFormatTables)
-    {
-        result = result && mDatabase.execute(sql);
-    }
-
-    for (const sAddedColumn& entry : _formatColumns)
-    {
-        result = result && (_has_column(entry.table, entry.column) || mDatabase.execute(entry.sql));
-    }
-
-    for (const std::string_view sql : _sqlFormatTriggers)
-    {
-        result = result && mDatabase.execute(sql);
-    }
-
-    uint32_t revision{ 0u };
-    if (result)
-    {
-        SqliteStatement stmt(mDatabase, _sqlGetRevision);
-        result = (stmt.next() == SqliteStatement::QueryResult::HasMore);
-        revision = result ? stmt.as_uint32(0) : 0u;
-    }
-
-    result = result && mDatabase.execute(_sqlSetFileKind);
-    if (result && (revision < FORMAT_REVISION))
-    {
-        const std::string sql{ "PRAGMA user_version = " + std::to_string(FORMAT_REVISION) + ";" };
-        result = mDatabase.execute(String(sql.c_str()));
-    }
-
-    if (result == false)
-    {
-        mDatabase.execute(_sqlRollbackFormat);
-    }
-
-    mDatabase.execute(_sqlReleaseFormat);
-    mFormatReady = result;
-    return result;
-}
-
 bool LogSqliteDatabase::update_marker(uint32_t markerId, areg::LogPriority level, const String& note, const String& editor, TIME64 timeEdited)
 {
     Lock lock(mLock);
-    if ((markerId == 0u) || (LogSqliteDatabase::is_marker_level(level) == false) || (mDatabase.is_operable() == false) ||
-        (table_exists("markers") == false) || (_ensure_format() == false))
+    if ((markerId == 0u) || (LogSqliteDatabase::is_marker_level(level) == false) || (mDatabase.is_operable() == false))
     {
         return false;
     }
@@ -1695,7 +1590,7 @@ bool LogSqliteDatabase::restore_marker(const LogMarker& marker)
 {
     Lock lock(mLock);
     if ((marker.markerId == 0u) || (marker.masterId == 0u) || (LogSqliteDatabase::is_marker_level(marker.level) == false) ||
-        (mDatabase.is_operable() == false) || (_log_exists(marker.masterId) == false) || (_ensure_format() == false))
+        (mDatabase.is_operable() == false) || (_log_exists(marker.masterId) == false))
     {
         return false;
     }
@@ -1721,7 +1616,7 @@ bool LogSqliteDatabase::restore_marker(const LogMarker& marker)
 bool LogSqliteDatabase::remove_marker(uint32_t markerId)
 {
     Lock lock(mLock);
-    if ((markerId == 0u) || (mDatabase.is_operable() == false) || (table_exists("markers") == false))
+    if ((markerId == 0u) || (mDatabase.is_operable() == false))
     {
         return false;
     }
@@ -1734,13 +1629,12 @@ uint32_t LogSqliteDatabase::read_markers(std::vector<LogMarker>& markers)
 {
     Lock lock(mLock);
     markers.clear();
-    if ((mDatabase.is_operable() == false) || (table_exists("markers") == false))
+    if (mDatabase.is_operable() == false)
     {
         return 0u;
     }
 
-    // A file written by an older version may lack the columns of a change until its first write.
-    SqliteStatement stmt(mDatabase, _has_column("markers", "time_edited") ? _sqlReadMarkers : _sqlReadMarkersUnchanged);
+    SqliteStatement stmt(mDatabase, _sqlReadMarkers);
     while (stmt.next() == SqliteStatement::QueryResult::HasMore)
     {
         LogMarker marker;
@@ -1762,7 +1656,7 @@ uint32_t LogSqliteDatabase::setup_statement_read_marked_logs(SqliteStatement& st
 {
     Lock lock(mLock);
     stmt.finalize();
-    if ((mDatabase.is_operable() == false) || (table_exists("markers") == false))
+    if (mDatabase.is_operable() == false)
     {
         return 0u;
     }
