@@ -287,6 +287,28 @@ bool LoggerClient::remove_marker(uint32_t markerId)
         });
 }
 
+bool LoggerClient::update_marker(uint32_t markerId, areg::LogPriority level, const String& note, const String& editor, TIME64 timeEdited)
+{
+    if ((markerId == 0u) || (areg::ext::LogSqliteDatabase::is_marker_level(level) == false))
+        return false;
+
+    return mDbWriter.queue_task([markerId, level, note, editor, timeEdited](areg::ext::LogSqliteDatabase& database)
+        {
+            database.update_marker(markerId, level, note, editor, timeEdited);
+        });
+}
+
+bool LoggerClient::restore_marker(const areg::ext::LogSqliteDatabase::LogMarker& marker)
+{
+    if ((marker.markerId == 0u) || (areg::ext::LogSqliteDatabase::is_marker_level(marker.level) == false))
+        return false;
+
+    return mDbWriter.queue_task([marker](areg::ext::LogSqliteDatabase& database)
+        {
+            database.restore_marker(marker);
+        });
+}
+
 bool LoggerClient::open_logging_database(const char* dbPath /*= nullptr*/)
 {
     String filePath (dbPath);

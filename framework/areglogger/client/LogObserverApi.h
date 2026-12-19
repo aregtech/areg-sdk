@@ -606,13 +606,45 @@ LOGGER_API uint32_t log_observer_delivered_log_id(void);
 LOGGER_API uint32_t log_observer_add_marker(uint32_t masterId, uint16_t level, const char * author, const char * note);
 
 /**
- * \brief   Call to remove a marker from the logging database. A marker is never changed: remove it
- *          and set a new one.
+ * \brief   Call to remove a marker from the logging database.
  *
  * \param   markerId    The ID of the marker, as returned by `log_observer_add_marker()`.
  * \return  Returns true if the removal is queued. Otherwise, returns false.
  **/
 LOGGER_API bool log_observer_remove_marker(uint32_t markerId);
+
+/**
+ * \brief   Call to change the level and the note of a marker. The database records who changed it
+ *          and when; the log message, the author and the moment the marker was set stay. The change
+ *          is saved in order with the log messages.
+ *
+ * \param   markerId    The ID of the marker, as returned by `log_observer_add_marker()`.
+ * \param   level       The new level: 0x0401 (marker), 0x0501 (info marker), 0x0481 (warning
+ *                      marker) or 0x0441 (error marker).
+ * \param   note        The new note, cut to 1023 bytes. Can be null for none.
+ * \param   editor      The one who changes the marker, cut to 63 bytes. Can be null for none.
+ * \param   timeEdited  The moment of the change.
+ * \return  Returns true if the change is queued. Returns false if the ID is 0, the level is not a
+ *          marker level, or the database is not open.
+ **/
+LOGGER_API bool log_observer_update_marker(uint32_t markerId, uint16_t level, const char * note, const char * editor, TIME64 timeEdited);
+
+/**
+ * \brief   Call to put a marker back exactly as it was, with its ID, author, times and editor, for
+ *          example to undo its removal or its change. A marker with the same ID is replaced.
+ *
+ * \param   markerId    The ID of the marker.
+ * \param   masterId    The database ID of the log message the marker belongs to.
+ * \param   level       The level: 0x0401, 0x0501, 0x0481 or 0x0441.
+ * \param   author      The one who set the marker. Can be null for none.
+ * \param   note        The note. Can be null for none.
+ * \param   timeSet     The moment the marker was set.
+ * \param   editor      The one who changed it last. Null if never changed.
+ * \param   timeEdited  The moment of the last change. 0 if never changed.
+ * \return  Returns true if it is queued. Returns false if the ID is 0, the level is not a marker
+ *          level, or the database is not open. A marker whose log message is gone is not saved.
+ **/
+LOGGER_API bool log_observer_restore_marker(uint32_t markerId, uint32_t masterId, uint16_t level, const char * author, const char * note, TIME64 timeSet, const char * editor, TIME64 timeEdited);
 
 /**
  * \brief   Call to read the state of the queue of the log messages that wait to be saved in the

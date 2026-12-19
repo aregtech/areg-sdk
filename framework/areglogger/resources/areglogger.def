@@ -36,3 +36,5 @@ EXPORTS
     log_observer_delivered_log_id
     log_observer_add_marker
     log_observer_remove_marker
+    log_observer_update_marker
+    log_observer_restore_marker
