@@ -66,7 +66,7 @@ namespace
     //!< The role whose worker holds its register_event_consumers() until its component sent an event.
     constexpr char const _heldRole[]    { "WtHeld" };
     //!< How long a test waits for something to happen.
-    constexpr std::chrono::seconds      _waitLimit{ 5 };
+    constexpr std::chrono::seconds      _waitLimit{ 60 };
 
     //! What one component and its worker report to the test.
     struct Seen

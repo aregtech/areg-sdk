@@ -2892,40 +2892,35 @@ TEST(LogSqliteDatabaseTest, test_writerKeepsEveryRowWhileMarkersArrive)
     const std::string path{ _db_path("w3full.sqlog") };
     LogDb db;
     ASSERT_TRUE(db.connect(areg::String(path.c_str()), areg::DatabaseRole::Recorder));
+    const uint32_t first{ db.max_log_id() + 1u };
     LogWriter writer(db);
     ASSERT_TRUE(writer.start(0u));
 
-    std::atomic<uint32_t> lastQueued{ 0u };
+    // Gets one permit when the row of the next marker is queued.
+    areg::Semaphore rowQueued(static_cast<int32_t>(markerCount), 0);
     std::atomic<uint32_t> refused{ 0u };
-    std::thread source([&writer, &lastQueued, &refused]()
+    std::thread source([&writer, &rowQueued, &refused]()
         {
             for (uint32_t i = 0; i < rows; ++i)
             {
-                const uint32_t id{ writer.queue_log(_envelope(i)) };
-                if (id == 0u)
+                if (writer.queue_log(_envelope(i)) == 0u)
                 {
                     refused.fetch_add(1u);
                 }
-                else
+
+                if ((i % markerGap) == 0u)
                 {
-                    lastQueued.store(id);
+                    rowQueued.unlock();
                 }
             }
         });
 
-    uint32_t first{ 0u };
     std::vector<std::pair<uint32_t, uint32_t>> given;
     given.reserve(markerCount);
     for (uint32_t i = 0; i < markerCount; ++i)
     {
-        uint32_t master{ lastQueued.load() };
-        while ((master == 0u) || ((first != 0u) && (master < first + i * markerGap)))
-        {
-            std::this_thread::yield();
-            master = lastQueued.load();
-        }
-
-        first = (first == 0u ? master : first);
+        rowQueued.lock(areg::WAIT_INFINITE);
+        const uint32_t master{ first + i * markerGap };
         const areg::LogPriority level{ (i % 2u) == 0u ? areg::LogPriority::PrioMarker : areg::LogPriority::PrioMarkerError };
         given.emplace_back(writer.queue_marker(master, level, "tester", "full rate"), master);
     }

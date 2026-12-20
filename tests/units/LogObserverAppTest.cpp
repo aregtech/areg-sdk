@@ -19,6 +19,7 @@
 // Includes the Windows headers, which define macros with names of the headers above.
 #include "units/LogCollectorFake.hpp"
 
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -137,7 +138,7 @@ namespace
         bool serve()
         {
             areg::MessageEnvelope message;
-            bool result{ mFake.accept_source() && mFake.read(message)
+            bool result{ accept_observer(message)
                       && (message.message_id() == static_cast<uint32_t>(areg::FuncIdRange::SystemServiceConnect))
                       && mFake.send(areg::create_connect_notify(areg::COOKIE_LOGGER, log_fake::SOURCE_COOKIE)) };
             while (result && mFake.read(message))
@@ -149,6 +150,22 @@ namespace
         }
 
     private:
+        //!< Reads the first message of the first observer that stays connected. An observer drops a
+        //!< connection that completes after its connect timeout, and connects again.
+        bool accept_observer(areg::MessageEnvelope & message)
+        {
+            const auto deadline{ std::chrono::steady_clock::now() + std::chrono::milliseconds(log_fake::WAIT_MS) };
+            while (std::chrono::steady_clock::now() < deadline)
+            {
+                if (mFake.accept_source() && mFake.read(message, deadline))
+                    return true;
+
+                mFake.close_peer();
+            }
+
+            return false;
+        }
+
         bool answer(areg::FuncIdRange request, ITEM_ID target)
         {
             switch (request)
