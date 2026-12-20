@@ -2023,3 +2023,85 @@ TEST(ThreadAddressTextTest, stream_and_endpoint_read_text_round_trip)
     fromEnd.from_endpoint(end);
     EXPECT_EQ(areg::ThreadAddress::from_path(areg::ThreadAddress::to_path(fromEnd).as_string()), thread);
 }
+
+/**
+ * \brief   The address flags need both the cookie and the source or target: a channel of a remote cookie
+ *          without them, and an unknown cookie with them, are neither local nor public.
+ **/
+TEST(StubAddressTest, address_flags_need_the_cookie_and_the_channel_part)
+{
+    areg::StubAddress stub = make_stub();
+    stub.set_channel(areg::Channel(0u, 0u, areg::COOKIE_REMOTE_SERVICE));
+    EXPECT_FALSE(stub.is_source_public());
+    EXPECT_FALSE(stub.is_target_public());
+    EXPECT_FALSE(stub.is_source_local());
+    EXPECT_FALSE(stub.is_target_local());
+
+    stub.set_channel(areg::Channel(10u, 20u, areg::COOKIE_UNKNOWN));
+    EXPECT_FALSE(stub.is_source_public());
+    EXPECT_FALSE(stub.is_target_public());
+    EXPECT_FALSE(stub.is_source_local());
+    EXPECT_FALSE(stub.is_target_local());
+
+    areg::ProxyAddress proxy = make_proxy();
+    proxy.set_channel(areg::Channel(0u, 0u, areg::COOKIE_REMOTE_SERVICE));
+    EXPECT_FALSE(proxy.is_source_public());
+    EXPECT_FALSE(proxy.is_target_public());
+    proxy.set_channel(areg::Channel(10u, 20u, areg::COOKIE_UNKNOWN));
+    EXPECT_FALSE(proxy.is_source_public());
+    EXPECT_FALSE(proxy.is_target_public());
+    EXPECT_FALSE(proxy.is_target_local());
+}
+
+/**
+ * \brief   A stub that gets its own service address, copied or moved, keeps its thread and channel.
+ **/
+TEST(StubAddressTest, assigning_its_own_service_address_keeps_the_stub)
+{
+    areg::StubAddress stub = make_stub();
+    stub.set_source(5u);
+    const areg::StubAddress before(stub);
+
+    const areg::ServiceAddress& own{ stub };
+    stub = own;
+    EXPECT_EQ(stub, before);
+    EXPECT_EQ(stub.channel(), before.channel());
+    EXPECT_EQ(stub.thread(), before.thread());
+
+    areg::ServiceAddress& self{ stub };
+    stub = std::move(self);
+    EXPECT_EQ(stub, before);
+    EXPECT_EQ(stub.channel(), before.channel());
+    EXPECT_EQ(stub.thread(), before.thread());
+
+    areg::ServiceAddress service = make_service();
+    const areg::ServiceAddress saved(service);
+    areg::ServiceAddress& same{ service };
+    service = std::move(same);
+    EXPECT_EQ(service, saved);
+}
+
+/**
+ * \brief   Stubs of different services are different, whatever their cookies are.
+ **/
+TEST(StubAddressTest, stubs_of_different_roles_are_different_for_any_cookie)
+{
+    const areg::StubAddress stub = make_stub();
+    areg::StubAddress other(SVC_NUM, svc_version(), SVC_TYPE, ROLE_NUM + 1u, THREAD_NUM, ADDR_NUM + 1u);
+    EXPECT_FALSE(stub == other);
+    EXPECT_TRUE(stub != other);
+    other.set_cookie(areg::COOKIE_REMOTE_SERVICE);
+    EXPECT_FALSE(stub == other);
+    EXPECT_TRUE(stub != other);
+}
+
+/**
+ * \brief   Channels that differ in one part only are different, whichever part it is.
+ **/
+TEST(ChannelTest, one_different_part_makes_channels_different)
+{
+    const areg::Channel channel(1u, 2u, 3u);
+    EXPECT_FALSE(channel == areg::Channel(9u, 2u, 3u));
+    EXPECT_FALSE(channel == areg::Channel(1u, 9u, 3u));
+    EXPECT_FALSE(channel == areg::Channel(1u, 2u, 9u));
+}

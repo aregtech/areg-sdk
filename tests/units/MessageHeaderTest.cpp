@@ -252,3 +252,19 @@ TEST(MessageHeaderTest, cloned_response_keeps_the_call_type)
         expect_fields(byEndpoint, RESPONSE_ID, static_cast<uint32_t>(areg::ResultType::RequestOK), areg::EventType::EventLocalResponse, kind);
     }
 }
+
+// An event without an envelope has no source, and its copy for another proxy stays without one.
+TEST(MessageHeaderTest, event_without_an_envelope_has_no_source_and_no_valid_copy)
+{
+    const areg::ServiceRequestEvent request{ areg::MessageEnvelope() };
+    EXPECT_EQ(request.header(), nullptr);
+    EXPECT_FALSE(request.event_source().is_valid());
+
+    const areg::ProxyAddress proxy{ proxy_address() };
+    areg::Endpoint consumer{ };
+    areg::RawService service{ };
+    proxy.to_endpoint(service, consumer);
+    const areg::ServiceResponseEvent response{ areg::MessageEnvelope() };
+    EXPECT_EQ(response.clone_for_target(proxy).header(), nullptr);
+    EXPECT_EQ(response.clone_for_target(consumer, service).header(), nullptr);
+}

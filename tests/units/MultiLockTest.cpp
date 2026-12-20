@@ -29,6 +29,7 @@
 namespace
 {
     using areg::MultiLock;
+    using areg::Mutex;
     using areg::Semaphore;
     using areg::SyncEvent;
     using areg::SyncObject;
@@ -282,4 +283,45 @@ TEST(MultiLockTest, WaitAllWakesOnlyAfterTheLastSignal)
     signaller.join();
 
     EXPECT_TRUE(multi.unlock());
+}
+
+/**
+ * \brief   A collection of more than one mutex reports the release of a mutex its owner released already,
+ *          and still releases the others.
+ **/
+TEST(MultiLockTest, unlock_reports_an_object_released_before_and_releases_the_others)
+{
+    Mutex first(false);
+    Mutex second(false);
+    SyncObject* objects[]{ &first, &second };
+    MultiLock multi(objects, 2, false);
+    ASSERT_EQ(multi.lock(areg::WAIT_INFINITE, true), MultiLock::LOCK_INDEX_ALL);
+    ASSERT_TRUE(first.unlock());
+    EXPECT_FALSE(multi.unlock());
+
+    bool taken{ false };
+    std::thread other([&second, &taken]() { taken = second.lock(areg::DO_NOT_WAIT) && second.unlock(); });
+    other.join();
+    EXPECT_TRUE(taken);
+}
+
+//!< A collection of no objects locks and releases nothing.
+TEST(MultiLockTest, empty_collection_holds_nothing)
+{
+    MultiLock none(nullptr, 0);
+    EXPECT_TRUE(none.unlock());
+}
+
+//!< A semaphore created with a count out of its range is locked until a permit is given.
+TEST(MultiLockTest, semaphore_with_an_initial_count_out_of_range_is_locked)
+{
+    for (const int32_t count : { -1, 3 })
+    {
+        Semaphore semaphore(2, count);
+        EXPECT_EQ(semaphore.max_count(), 2u);
+        EXPECT_EQ(semaphore.current_count(), 0u);
+        EXPECT_FALSE(semaphore.lock(areg::DO_NOT_WAIT));
+        EXPECT_TRUE(semaphore.unlock());
+        EXPECT_TRUE(semaphore.lock(areg::DO_NOT_WAIT));
+    }
 }

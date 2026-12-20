@@ -253,3 +253,25 @@ TEST(ChunkQueueTest, queued_message_shares_its_buffer_until_it_leaves)
     EXPECT_TRUE(queue.empty());
     EXPECT_TRUE(message.is_unique());
 }
+
+// Two iterators are equal only at the same element: in one block, in two blocks, and at the end.
+TEST(ChunkQueueTest, iterators_are_equal_only_at_the_same_element)
+{
+    areg::ChunkQueue<uint32_t, 2u> queue;
+    for (uint32_t i = 0u; i < 3u; ++i)
+    {
+        ASSERT_TRUE(queue.push_back(uint32_t{ i }));
+    }
+
+    auto first{ queue.begin() };
+    auto other{ queue.begin() };
+    EXPECT_TRUE(first == other);
+    EXPECT_FALSE(first != other);
+    ++other;
+    EXPECT_FALSE(first == other);
+    EXPECT_TRUE(first != other);
+    ++other;
+    EXPECT_EQ(*other, 2u);
+    EXPECT_FALSE(first == other);
+    EXPECT_TRUE(first != other);
+}

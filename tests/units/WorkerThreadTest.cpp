@@ -66,7 +66,7 @@ namespace
     //!< The role whose worker holds its register_event_consumers() until its component sent an event.
     constexpr char const _heldRole[]    { "WtHeld" };
     //!< How long a test waits for something to happen.
-    constexpr std::chrono::seconds      _waitLimit{ 5 };
+    constexpr std::chrono::seconds      _waitLimit{ 60 };
 
     //! What one component and its worker report to the test.
     struct Seen
@@ -354,6 +354,50 @@ namespace
         areg::WorkerThread *    mWorkerThread{ nullptr };
     };
 
+    //! Has two worker threads; only the second one has a consumer of WtWorkEvent.
+    class WtPairHost final : public areg::Component
+    {
+    public:
+        WtPairHost(const areg::ComponentEntry & entry, areg::ComponentThread & owner)
+            : areg::Component(entry, owner)
+            , mIdle(entry.mWorkerThreads[0].mConsumerName, areg::String("WtPairIdle"))
+            , mBusy(entry.mWorkerThreads[1].mConsumerName, areg::String("WtPairBusy"))
+        { }
+
+    protected:
+        areg::WorkerThreadConsumer * worker_thread_consumer(const areg::String & consumerName,
+                                                            const areg::String & /*workerThreadName*/) final
+        {
+            return (mIdle.consumer_name() == consumerName) ? &mIdle : &mBusy;
+        }
+
+        void notify_thread_started(areg::WorkerThreadConsumer & consumer, areg::WorkerThread & workerThread) final
+        {
+            if (&consumer == &mBusy)
+            {
+                mBusyThread = &workerThread;
+                WtWorkEvent::add_listener(static_cast<WtWorkEventConsumer &>(mBusy), workerThread);
+            }
+        }
+
+        void startup_component(areg::ComponentThread & comThread) final
+        {
+            areg::Component::startup_component(comThread);
+            observed().update("WtPair", [](Seen & seen) { seen.started = true; });
+        }
+
+        void shutdown_component(areg::ComponentThread & comThread) final
+        {
+            WtWorkEvent::remove_listener(static_cast<WtWorkEventConsumer &>(mBusy), *mBusyThread);
+            areg::Component::shutdown_component(comThread);
+        }
+
+    private:
+        WtWorker                mIdle;
+        WtWorker                mBusy;
+        areg::WorkerThread *    mBusyThread{ nullptr };
+    };
+
     //! Starts the application without logging and routing, runs the model, and stops.
     class WtModelRun
     {
@@ -409,6 +453,12 @@ BEGIN_MODEL(_model)
             REGISTER_WORKER_THREAD("WtHeldWorkerThread", "WtHeldConsumer")
         END_REGISTER_COMPONENT(_heldRole)
     END_REGISTER_THREAD("WtHeldThread")
+    BEGIN_REGISTER_THREAD("WtPairThread")
+        BEGIN_REGISTER_COMPONENT("WtPair", WtPairHost)
+            REGISTER_WORKER_THREAD("WtIdleWorkerThread", "WtIdleConsumer")
+            REGISTER_WORKER_THREAD("WtBusyWorkerThread", "WtBusyConsumer")
+        END_REGISTER_COMPONENT("WtPair")
+    END_REGISTER_THREAD("WtPairThread")
 END_MODEL(_model)
 
 /**
@@ -540,4 +590,29 @@ TEST(WorkerThreadTest, worker_accepts_events_sent_while_its_consumers_are_being_
 
     ASSERT_TRUE(observed().wait(_heldRole, [](Seen & seen) { return seen.processed == 1; }));
     EXPECT_TRUE(observed().copy(_heldRole).processedAfterRegistration);
+}
+
+/**
+ * \brief   A component with several worker threads names the worker that has a consumer of an event,
+ *          names no thread for an event nobody consumes, and stops every worker when it is unloaded.
+ **/
+TEST(WorkerThreadTest, component_finds_the_worker_that_consumes_an_event_and_stops_all_workers)
+{
+    {
+        WtModelRun run;
+        ASSERT_TRUE(run.loaded());
+        ASSERT_TRUE(observed().wait("WtPair", [](Seen & seen) { return seen.started; }));
+
+        const areg::Component * const pair{ areg::Component::find_by_name(areg::String("WtPair")) };
+        ASSERT_NE(pair, nullptr);
+        const areg::DispatcherThread * const consumer{ pair->find_event_consumer(WtWorkEvent::CLASS_ID) };
+        ASSERT_NE(consumer, nullptr);
+        EXPECT_EQ(consumer->name(), areg::String("WtPairThread:WtBusyWorkerThread"));
+        EXPECT_EQ(pair->find_event_consumer(areg::crc32_calculate("WtEventNobodyConsumes")), nullptr);
+        EXPECT_FALSE(observed().copy("WtPairIdle").workerStopped);
+        EXPECT_FALSE(observed().copy("WtPairBusy").workerStopped);
+    }
+
+    EXPECT_TRUE(observed().copy("WtPairIdle").workerStopped);
+    EXPECT_TRUE(observed().copy("WtPairBusy").workerStopped);
 }

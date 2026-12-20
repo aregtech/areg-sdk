@@ -569,3 +569,20 @@ TEST( DateTimeTest, calendar_time_constructor_and_assignment_keep_the_time )
 
     EXPECT_EQ( areg::required_size<areg::DateTime>{ }( date ), static_cast<uint32_t>( sizeof( TIME64 ) ) );
 }
+
+/**
+ * \brief   A format without the milliseconds gives only the fields it names, in the local time zone.
+ **/
+TEST(DateTimeTest, format_without_milliseconds_gives_only_the_named_fields)
+{
+    const areg::DateTime date( 1'700'000'000'123'456ULL );
+    struct tm local{ };
+    ASSERT_TRUE( areg::to_local_tm( date.time( ), local ) );
+    char expected[ 32 ]{ };
+    areg::String::format_string( expected, 32, "%04d-%02d-%02d", local.tm_year + 1900, local.tm_mon + 1, local.tm_mday );
+
+    EXPECT_EQ( date.format_time( "%Y-%m-%d" ), areg::String( expected ) );
+    areg::String text;
+    areg::DateTime::format_time( date, text, "%Y-%m-%d" );
+    EXPECT_EQ( text, areg::String( expected ) );
+}
