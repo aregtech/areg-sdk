@@ -2816,6 +2816,79 @@ TEST(LogSqliteDatabaseTest, test_writerSavesMarkerOfQueuedRow)
 }
 
 /**
+ * \brief   Rows queued at full rate from one thread while markers are queued from another: the
+ *          file holds every row once and every marker on the row it was given, nothing is dropped.
+ **/
+TEST(LogSqliteDatabaseTest, test_writerKeepsEveryRowWhileMarkersArrive)
+{
+    constexpr uint32_t rows{ 200'000u };
+    constexpr uint32_t markerCount{ 2'000u };
+    constexpr uint32_t markerGap{ rows / markerCount };
+
+    const std::string path{ _db_path("w3full.sqlog") };
+    LogDb db;
+    ASSERT_TRUE(db.connect(areg::String(path.c_str()), areg::DatabaseRole::Recorder));
+    LogWriter writer(db);
+    ASSERT_TRUE(writer.start(0u));
+
+    std::atomic<uint32_t> lastQueued{ 0u };
+    std::atomic<uint32_t> refused{ 0u };
+    std::thread source([&writer, &lastQueued, &refused]()
+        {
+            for (uint32_t i = 0; i < rows; ++i)
+            {
+                const uint32_t id{ writer.queue_log(_envelope(i)) };
+                if (id == 0u)
+                {
+                    refused.fetch_add(1u);
+                }
+                else
+                {
+                    lastQueued.store(id);
+                }
+            }
+        });
+
+    uint32_t first{ 0u };
+    std::vector<std::pair<uint32_t, uint32_t>> given;
+    given.reserve(markerCount);
+    for (uint32_t i = 0; i < markerCount; ++i)
+    {
+        uint32_t master{ lastQueued.load() };
+        while ((master == 0u) || ((first != 0u) && (master < first + i * markerGap)))
+        {
+            std::this_thread::yield();
+            master = lastQueued.load();
+        }
+
+        first = (first == 0u ? master : first);
+        const areg::LogPriority level{ (i % 2u) == 0u ? areg::LogPriority::PrioMarker : areg::LogPriority::PrioMarkerError };
+        given.emplace_back(writer.queue_marker(master, level, "tester", "full rate"), master);
+    }
+
+    source.join();
+    const LogWriter::QueueState state{ writer.queue_state() };
+    writer.stop();
+
+    EXPECT_EQ(refused.load(), 0u);
+    EXPECT_EQ(state.dropped, 0u);
+    EXPECT_EQ(_query_text(path, "SELECT COUNT(*) FROM logs WHERE cookie_id = 77;"), std::to_string(rows));
+    EXPECT_EQ(_query_text(path, "SELECT COUNT(DISTINCT id) = COUNT(*) FROM logs;"), "1");
+
+    std::vector<LogDb::LogMarker> markers;
+    ASSERT_EQ(db.read_markers(markers), markerCount);
+    std::sort(markers.begin(), markers.end(), [](const LogDb::LogMarker& one, const LogDb::LogMarker& other) { return one.markerId < other.markerId; });
+    for (uint32_t i = 0; i < markerCount; ++i)
+    {
+        ASSERT_NE(given[i].first, 0u);
+        EXPECT_EQ(markers[i].markerId, given[i].first);
+        EXPECT_EQ(markers[i].masterId, given[i].second);
+    }
+
+    db.disconnect();
+}
+
+/**
  * \brief   Stopping the writer saves every row that was queued before the stop.
  **/
 TEST(LogSqliteDatabaseTest, test_writerStopSavesTheQueue)
