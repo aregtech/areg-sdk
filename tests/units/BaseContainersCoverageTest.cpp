@@ -285,6 +285,32 @@ TEST(BaseContainersCoverageTest, resource_map_next_key_of_missing_key_finds_noth
     EXPECT_EQ(key, 99);
 }
 
+// Taking the first resource gives every entry once; an empty map gives nothing and keeps the output.
+TEST(BaseContainersCoverageTest, resource_map_gives_its_first_resource_until_it_is_empty)
+{
+    int one{ 1 };
+    int two{ 2 };
+    areg::ResourceMap<uint32_t, int*> map;
+    map.register_resource_object(1u, &one);
+    map.register_resource_object(2u, &two);
+
+    std::pair<uint32_t, int*> entry{ 0u, nullptr };
+    int sum{ 0 };
+    for (uint32_t left = 2u; left != 0u; --left)
+    {
+        ASSERT_TRUE(map.remove_first_element(entry));
+        ASSERT_NE(entry.second, nullptr);
+        EXPECT_EQ(static_cast<int>(entry.first), *entry.second);
+        sum += *entry.second;
+        EXPECT_EQ(map.size(), left - 1u);
+    }
+
+    EXPECT_EQ(sum, 3);
+    const std::pair<uint32_t, int*> last{ entry };
+    EXPECT_FALSE(map.remove_first_element(entry));
+    EXPECT_EQ(entry, last);
+}
+
 // A resource list is found only for a registered key, in an empty and in a filled map, through both accessors.
 TEST(BaseContainersCoverageTest, resource_list_map_finds_a_list_only_for_a_registered_key)
 {

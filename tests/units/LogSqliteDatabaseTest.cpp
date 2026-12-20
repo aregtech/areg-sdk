@@ -1120,6 +1120,70 @@ TEST(LogSqliteDatabaseTest, test_restoreBringsBackTheMarker)
 }
 
 /**
+ * \brief   A marker the file refuses to change or to put back stays as it was, and the call reports it.
+ **/
+TEST(LogSqliteDatabaseTest, test_refusedMarkerChangeKeepsTheMarker)
+{
+    LogDb db;
+    ASSERT_TRUE(db.connect(areg::String(_db_path("f4refused.sqlog").c_str()), areg::DatabaseRole::Recorder));
+    ASSERT_TRUE(_write_rows(db, 5u, 1000));
+    const uint32_t id{ db.add_marker(3u, areg::LogPriority::PrioMarkerInfo, "owner", "original") };
+    ASSERT_NE(id, 0u);
+    std::vector<LogDb::LogMarker> markers;
+    ASSERT_EQ(db.read_markers(markers), 1u);
+    LogDb::LogMarker other{ markers[0] };
+    other.note = "other";
+
+    ASSERT_TRUE(db.execute(areg::String("CREATE TEMP TRIGGER no_update BEFORE UPDATE ON markers BEGIN SELECT RAISE(ABORT, 'refused'); END;")));
+    EXPECT_FALSE(db.update_marker(id, areg::LogPriority::PrioMarkerError, "changed", "mia", 5000));
+    ASSERT_TRUE(db.execute(areg::String("DROP TRIGGER no_update;")));
+
+    ASSERT_TRUE(db.execute(areg::String("CREATE TEMP TRIGGER no_insert BEFORE INSERT ON markers BEGIN SELECT RAISE(ABORT, 'refused'); END;")));
+    EXPECT_FALSE(db.restore_marker(other));
+    EXPECT_EQ(db.add_marker(4u, areg::LogPriority::PrioMarker, "owner", "new"), 0u);
+    ASSERT_TRUE(db.execute(areg::String("DROP TRIGGER no_insert;")));
+
+    ASSERT_EQ(db.read_markers(markers), 1u);
+    EXPECT_EQ(markers[0].markerId, id);
+    EXPECT_EQ(markers[0].level, areg::LogPriority::PrioMarkerInfo);
+    EXPECT_EQ(markers[0].note, "original");
+    EXPECT_TRUE(markers[0].editor.is_empty());
+    EXPECT_EQ(markers[0].timeEdited, 0);
+
+    EXPECT_TRUE(db.update_marker(id, areg::LogPriority::PrioMarkerError, "changed", "mia", 5000));
+    EXPECT_TRUE(db.restore_marker(other));
+    ASSERT_EQ(db.read_markers(markers), 1u);
+    EXPECT_EQ(markers[0].note, "other");
+    db.disconnect();
+}
+
+/**
+ * \brief   A marker without a master row is not put back, and a closed file changes and restores no marker.
+ **/
+TEST(LogSqliteDatabaseTest, test_markerOfNoRowOrClosedFileIsRefused)
+{
+    LogDb db;
+    ASSERT_TRUE(db.connect(areg::String(_db_path("f5closed.sqlog").c_str()), areg::DatabaseRole::Recorder));
+    ASSERT_TRUE(_write_rows(db, 2u, 1000));
+    const uint32_t id{ db.add_marker(1u, areg::LogPriority::PrioMarker, "owner", "note") };
+    ASSERT_NE(id, 0u);
+    std::vector<LogDb::LogMarker> markers;
+    ASSERT_EQ(db.read_markers(markers), 1u);
+    const LogDb::LogMarker marker{ markers[0] };
+    LogDb::LogMarker orphan{ marker };
+    orphan.masterId = 0u;
+    EXPECT_FALSE(db.restore_marker(orphan));
+    EXPECT_EQ(db.read_markers(markers), 1u);
+
+    db.disconnect();
+    EXPECT_FALSE(db.update_marker(id, areg::LogPriority::PrioMarkerError, "changed", "mia", 5000));
+    EXPECT_FALSE(db.restore_marker(marker));
+    EXPECT_FALSE(db.remove_marker(id));
+    EXPECT_EQ(db.read_markers(markers), 0u);
+    EXPECT_TRUE(markers.empty());
+}
+
+/**
  * \brief   A writer that deletes a log row without knowing about markers still removes its markers.
  **/
 TEST(LogSqliteDatabaseTest, test_deletedRowTakesItsMarkers)
@@ -3160,6 +3224,91 @@ TEST(LogSqliteDatabaseTest, test_writerStopCountsRowsAsDroppedWhileTheFileStaysL
         const std::string sql{ "SELECT COUNT(*) FROM logs WHERE id = " + std::to_string(id) + ";" };
         EXPECT_EQ(_query_text(path, sql.c_str()), "0") << "row " << id << " was counted as dropped and is in the file";
     }
+}
+
+/**
+ * \brief   Rows the database refuses are counted as dropped and reported in the file; the rows around
+ *          them are saved with the identifiers they got when they were queued.
+ **/
+TEST(LogSqliteDatabaseTest, test_writerCountsRefusedRowsAsDropped)
+{
+    constexpr uint32_t ROWS{ 10u };
+    constexpr uint32_t REFUSED{ 3u };
+
+    const std::string path{ _db_path("w16refused.sqlog") };
+    LogDb db;
+    ASSERT_TRUE(db.connect(areg::String(path.c_str()), areg::DatabaseRole::Recorder));
+    // The rows 2, 3 and 4 of _envelope() are created at 1002, 1003 and 1004.
+    ASSERT_TRUE(db.execute(areg::String("CREATE TEMP TRIGGER no_row BEFORE INSERT ON logs WHEN NEW.time_created BETWEEN 1002 AND 1004 BEGIN SELECT RAISE(ABORT, 'refused'); END;")));
+
+    LogWriter writer(db);
+    ASSERT_TRUE(writer.start(0u));
+    areg::SyncEvent gate(true, false);
+    _hold_writer(writer, gate);
+
+    std::vector<uint32_t> accepted;
+    for (uint32_t i = 0u; i < ROWS; ++i)
+    {
+        const uint32_t id{ writer.queue_log(_envelope(i)) };
+        ASSERT_NE(id, 0u);
+        if ((i < 2u) || (i > 4u))
+        {
+            accepted.push_back(id);
+        }
+    }
+
+    gate.set_signaled();
+    writer.stop();
+    EXPECT_EQ(writer.queue_state().dropped, REFUSED);
+    EXPECT_EQ(writer.queue_state().pending, 0u);
+    db.disconnect();
+
+    std::vector<uint32_t> saved;
+    for (const Row& row : _rows_in_time_order(path))
+    {
+        if (row.cookie == static_cast<uint32_t>(_writerCookie))
+        {
+            saved.push_back(row.id);
+        }
+    }
+
+    EXPECT_EQ(saved, accepted);
+    // One 'Dropped [ N ]' row is written per batch that had refused rows.
+    EXPECT_EQ(_query_text(path, "SELECT SUM(CAST(SUBSTR(msg_log, 11) AS INTEGER)) FROM logs WHERE msg_log LIKE 'Dropped [ %';"), "3");
+}
+
+/**
+ * \brief   A queued task that ends the transaction of the writer loses no row: the rows before and after
+ *          it are saved, and the writer goes on with a transaction of its own.
+ **/
+TEST(LogSqliteDatabaseTest, test_writerGoesOnAfterATaskEndedItsTransaction)
+{
+    const std::string path{ _db_path("w17ended.sqlog") };
+    LogDb db;
+    ASSERT_TRUE(db.connect(areg::String(path.c_str()), areg::DatabaseRole::Recorder));
+    LogWriter writer(db);
+    ASSERT_TRUE(writer.start(0u));
+
+    std::atomic<bool> ended{ false };
+    ASSERT_NE(writer.queue_log(_envelope(1u)), 0u);
+    ASSERT_TRUE(writer.queue_task([&ended](LogDb& database) { ended.store(database.commit(true)); }));
+    ASSERT_NE(writer.queue_log(_envelope(2u)), 0u);
+
+    std::string count;
+    const auto until{ std::chrono::steady_clock::now() + std::chrono::seconds(60) };
+    while ((count != "2") && (std::chrono::steady_clock::now() < until))
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        count = _query_text(path, "SELECT COUNT(*) FROM logs WHERE cookie_id = 77;");
+    }
+
+    EXPECT_EQ(count, "2");
+    EXPECT_TRUE(ended.load());
+    ASSERT_NE(writer.queue_log(_envelope(3u)), 0u);
+    writer.stop();
+    EXPECT_EQ(writer.queue_state().dropped, 0u);
+    db.disconnect();
+    EXPECT_EQ(_query_text(path, "SELECT COUNT(*) FROM logs WHERE cookie_id = 77;"), "3");
 }
 
 /**

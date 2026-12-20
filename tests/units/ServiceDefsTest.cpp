@@ -495,6 +495,12 @@ TEST(ServiceDefsTest, message_table_finds_every_entry_and_refuses_foreign_ids)
         EXPECT_LT(static_cast<uint32_t>(id * gTable.mtFactor) >> gTable.mtShift, 8u);
     }
 
+    // A table whose slots lead an ID to another entry does not find every entry.
+    const uint16_t wrongSlots[]{ 0u, 0u, 2u, 0u, 0u, 0u, 0u, 2u };
+    const areg::MessageTable wrong{ gSlotIds, wrongSlots, 3u, 1u, 29u };
+    EXPECT_EQ(wrong.find(gSlotIds[1]), areg::INVALID_MESSAGE_INDEX);
+    EXPECT_FALSE(wrong.finds_every_entry());
+
     const areg::MessageTable empty{ };
     EXPECT_EQ(empty.find(0u), areg::INVALID_MESSAGE_INDEX);
     EXPECT_TRUE(empty.finds_every_entry());
@@ -568,6 +574,8 @@ TEST(ServiceDefsTest, parameter_array_from_interface_data)
     EXPECT_TRUE(params.is_valid_index(0u));
     EXPECT_TRUE(params.is_valid_index(2u));
     EXPECT_FALSE(params.is_valid_index(3u));
+    EXPECT_FALSE(params.is_valid_index(0x80000000u));
+    EXPECT_FALSE(params.is_valid_index(areg::INVALID_MESSAGE_INDEX));
 
     EXPECT_EQ(params[0u].size(), 2u);
     EXPECT_EQ(params[1u].size(), 0u);

@@ -1126,6 +1126,33 @@ TEST(LogObserverApiTest, failed_receive_is_reported_to_the_messaging_failed_call
 }
 
 /**
+ * A failed send is reported to the messaging failed callback while one is set, and to nobody once
+ * the callbacks are removed.
+ **/
+TEST(LogObserverApiTest, failed_send_is_reported_to_the_messaging_failed_callback)
+{
+    AREG_EXPECT_IN_CHILD(
+        ObserverEvents events{ make_all_events() };
+        events.evtMessagingFailed = &on_failed;
+        areg::logger::LoggerClient & client{ areg::logger::LoggerClient::instance() };
+        client.set_callbacks(&events);
+        areg::SocketClient closed(areg::String(ADDRESS), 8383u);
+        areg::RemoteMessageHandler & handler{ (areg::RemoteMessageHandler &)client };
+        const areg::MessageEnvelope message{ log_message(FIRST, "text") };
+
+        handler.failed_send_message(message, closed);
+        AREG_CHILD_CHECK(_seen.failed == 1u);
+        AREG_CHILD_CHECK(_seen.texts.empty());
+
+        events.evtMessagingFailed = nullptr;
+        handler.failed_send_message(message, closed);
+        client.set_callbacks(nullptr);
+        handler.failed_send_message(message, closed);
+        AREG_CHILD_CHECK(_seen.failed == 1u);
+    );
+}
+
+/**
  * A message of an invalid socket, an empty message, and a duplicate role notification
  * are not delivered to the application.
  **/

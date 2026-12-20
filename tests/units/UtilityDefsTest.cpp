@@ -1254,3 +1254,28 @@ TEST(DateTimeFormatTest, day_of_week_counts_from_monday)
     const areg::DateTime thursday(rt(static_cast<TIME64>(0)));
     EXPECT_EQ(thursday.day_of_week(), 3u);
 }
+
+// A time whose local form has a year the structure cannot hold is not converted and stays as it was.
+TEST(DateTimeFormatTest, local_time_of_a_year_out_of_range_leaves_the_input)
+{
+    if constexpr (sizeof(time_t) < sizeof(int64_t))
+    {
+        GTEST_SKIP() << "time_t is converted through a year it can hold";
+    }
+
+    // The months move the date beyond the last year of 'tm_year'.
+    struct tm utc{};
+    utc.tm_year = std::numeric_limits<int32_t>::max() - 1900;
+    utc.tm_mon  = 2'000'000'000;
+    utc.tm_mday = 7;
+    utc.tm_hour = 8;
+    utc.tm_min  = 9;
+    utc.tm_sec  = 10;
+    areg::make_tm_local(utc);
+    EXPECT_EQ(utc.tm_year, std::numeric_limits<int32_t>::max() - 1900);
+    EXPECT_EQ(utc.tm_mon, 2'000'000'000);
+    EXPECT_EQ(utc.tm_mday, 7);
+    EXPECT_EQ(utc.tm_hour, 8);
+    EXPECT_EQ(utc.tm_min, 9);
+    EXPECT_EQ(utc.tm_sec, 10);
+}

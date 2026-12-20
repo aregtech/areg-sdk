@@ -964,6 +964,27 @@ TEST_F(StubBaseContractTest, cancel_sessions_ignores_an_unknown_request_index)
     EXPECT_TRUE(mStub.prepare_response(session));
 }
 
+//!< Cancelling the sessions of a request answers them and keeps the sessions of the other requests.
+TEST_F(StubBaseContractTest, cancel_sessions_ends_only_the_sessions_of_its_request)
+{
+    ASSERT_TRUE(mStub.begin_request(mFirst, 41));
+    const SessionID first{ mStub.unblock_current_request() };
+    ASSERT_TRUE(mStub.is_valid_session(first));
+    ASSERT_TRUE(mStub.begin_request(mSecond, 42, RESPONSES[1]));
+    const SessionID second{ mStub.unblock_current_request() };
+    ASSERT_TRUE(mStub.is_valid_session(second));
+
+    mStub.cancel_sessions(0u);
+    EXPECT_FALSE(mStub.is_valid_session(first));
+    EXPECT_TRUE(mStub.is_valid_session(second));
+    EXPECT_EQ(1u, mStub.attempts(REQUESTS[0], ResultType::RequestCanceled));
+    EXPECT_EQ(0u, mStub.attempts(REQUESTS[1], ResultType::RequestCanceled));
+
+    mStub.cancel_sessions(1u);
+    EXPECT_FALSE(mStub.is_valid_session(second));
+    EXPECT_EQ(1u, mStub.attempts(REQUESTS[1], ResultType::RequestCanceled));
+}
+
 TEST_F(StubBaseContractTest, response_error_fails_waiting_callers_and_spares_subscribers)
 {
     ASSERT_TRUE(mStub.add_notification_listener(RESPONSES[0], mSecond));
@@ -1097,6 +1118,67 @@ TEST_F(StubBaseContractTest, session_ids_skip_the_invalid_id_and_open_sessions_a
     const auto targets = mStub.respond();
     ASSERT_EQ(1u, targets.size());
     EXPECT_EQ(41u, targets[0].mSequenceNr);
+}
+
+/**
+ * \brief   A request marked as pending keeps its response busy, is answered with its sequence number
+ *          and can be unblocked like a request that was admitted.
+ **/
+TEST_F(StubBaseContractTest, request_marked_as_pending_is_answered_and_can_be_unblocked)
+{
+    ContractStub::Listener pending(REQUESTS[0], 1u, mFirst);
+    mStub.prepare_request(pending, 41u, 0u);
+    EXPECT_EQ(41u, pending.mSequenceNr);
+    EXPECT_TRUE(mStub.is_busy(RESPONSES[0]));
+    EXPECT_FALSE(mStub.is_busy(RESPONSES[1]));
+    EXPECT_FALSE(mStub.begin_request(mSecond, 42));
+
+    const ContractStub::StubListenerList targets{ mStub.respond(RESPONSES[0]) };
+    ASSERT_EQ(1u, targets.size());
+    EXPECT_TRUE(targets[0].proxy_matches(mFirst));
+    EXPECT_EQ(41u, targets[0].mSequenceNr);
+    EXPECT_FALSE(mStub.is_busy(RESPONSES[0]));
+
+    ContractStub::Listener released(REQUESTS[0], 1u, mSecond);
+    mStub.prepare_request(released, 43u, 0u);
+    const SessionID session{ mStub.unblock_current_request() };
+    ASSERT_NE(StubBase::INVALID_SESSION_ID, session);
+    EXPECT_TRUE(mStub.is_valid_session(session));
+    EXPECT_FALSE(mStub.is_busy(RESPONSES[0]));
+}
+
+//!< A request marked as pending for a response the interface does not have changes nothing.
+TEST_F(StubBaseContractTest, request_marked_as_pending_for_an_unknown_response_is_ignored)
+{
+    ContractStub::Listener pending(REQUESTS[0], 7u, mFirst);
+    mStub.prepare_request(pending, 41u, INVALID_MESSAGE_INDEX);
+    EXPECT_EQ(7u, pending.mSequenceNr);
+    EXPECT_FALSE(mStub.is_busy(RESPONSES[0]));
+    EXPECT_FALSE(mStub.is_busy(RESPONSES[1]));
+    EXPECT_EQ(StubBase::INVALID_SESSION_ID, mStub.unblock_current_request());
+}
+
+/**
+ * \brief   A request that is already answered cannot be unblocked: no session is created and the
+ *          subscriber of the response stays.
+ **/
+TEST_F(StubBaseContractTest, unblock_after_the_response_creates_no_session)
+{
+    ASSERT_TRUE(mStub.add_notification_listener(RESPONSES[0], mSecond));
+    ASSERT_TRUE(mStub.begin_request(mFirst, 41));
+    ASSERT_EQ(2u, mStub.respond(RESPONSES[0]).size());
+    EXPECT_EQ(StubBase::INVALID_SESSION_ID, mStub.unblock_current_request());
+    EXPECT_TRUE(mStub.exist(RESPONSES[0], mSecond));
+    EXPECT_FALSE(mStub.is_busy(RESPONSES[0]));
+}
+
+//!< A component is found by its address only if both the role and the thread of the address are its own.
+TEST_F(StubBaseContractTest, component_is_found_only_by_its_complete_address)
+{
+    const ComponentAddress own{ mComponent.address() };
+    EXPECT_EQ(&mComponent, Component::find_by_address(own));
+    EXPECT_EQ(nullptr, Component::find_by_address(ComponentAddress(own.thread_address(), String("StubContractNobody"))));
+    EXPECT_EQ(nullptr, Component::find_by_address(ComponentAddress(ThreadAddress(String("StubContractOtherThread")), own.role_name())));
 }
 
 TEST(StubBaseListenerTest, listener_of_a_message_has_no_sequence_flags_or_consumer)

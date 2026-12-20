@@ -859,3 +859,70 @@ TEST_F(SocketLoopbackTest, refused_connect_restores_the_original_blocking_flags)
     EXPECT_EQ(::fcntl(client.value(), F_GETFL, 0), flags);
 }
 #endif
+
+// A socket without a host name gets the address of the local host, as a client and as a server.
+TEST_F(SocketLoopbackTest, missing_host_name_resolves_to_the_local_host)
+{
+    const areg::SocketClient clients[]{ { static_cast<const char*>(nullptr), ANY_PORT }, { "", ANY_PORT }, { areg::String(), ANY_PORT } };
+    for (const areg::SocketClient& client : clients)
+    {
+        EXPECT_EQ(client.address().host_address(), areg::String(LOOPBACK));
+        EXPECT_EQ(client.address().host_port(), ANY_PORT);
+        EXPECT_FALSE(client.is_valid());
+    }
+
+    const areg::SocketServer servers[]{ { static_cast<const char*>(nullptr), ANY_PORT }, { "", ANY_PORT }, { areg::String(), ANY_PORT } };
+    for (const areg::SocketServer& server : servers)
+    {
+        EXPECT_EQ(server.address().host_address(), areg::String(LOOPBACK));
+        EXPECT_EQ(server.address().host_port(), ANY_PORT);
+        EXPECT_FALSE(server.is_valid());
+    }
+}
+
+// A host name no resolver accepts opens no socket and leaves no address of the previous host.
+TEST_F(SocketLoopbackTest, unknown_host_name_opens_no_socket)
+{
+    const std::string tooLong(300u, 'a');
+    areg::SocketClient client(areg::String(LOOPBACK), ANY_PORT);
+    EXPECT_FALSE(client.create(tooLong.c_str(), ANY_PORT));
+    EXPECT_FALSE(client.address().is_valid());
+    EXPECT_FALSE(client.create(areg::String(tooLong), ANY_PORT));
+    EXPECT_FALSE(client.is_valid());
+
+    areg::SocketServer server(areg::String(LOOPBACK), ANY_PORT);
+    EXPECT_FALSE(server.create(tooLong.c_str(), ANY_PORT));
+    EXPECT_FALSE(server.address().is_valid());
+    EXPECT_FALSE(server.create(areg::String(tooLong), ANY_PORT));
+    EXPECT_FALSE(server.is_valid());
+}
+
+// A server listens with a given and with the default queue size, and takes a client through the wait without a multiplexer.
+TEST_F(SocketLoopbackTest, server_listens_and_accepts_without_a_multiplexer)
+{
+    ReceiveModeGuard mode(areg::ReceiveMode::NoCache);
+    for (const int32_t queue : { 0, -1, 4 })
+    {
+        areg::SocketServer server;
+        uint16_t port{ 42'031u };
+        while ((server.create(areg::String(LOOPBACK), port) == false) && (port < 42'130u))
+        {
+            ++port;
+        }
+
+        ASSERT_TRUE(server.is_valid());
+        ASSERT_TRUE(server.listen(queue)) << "queue " << queue;
+
+        areg::SocketClient client(server.address());
+        ASSERT_TRUE(client.create());
+        areg::SocketAddress peer;
+        const OwnedSocket accepted(server.wait_connection_event(peer, nullptr, 0));
+        ASSERT_TRUE(areg::is_valid_socket(accepted.value()));
+        EXPECT_EQ(peer.host_address(), areg::String(LOOPBACK));
+        areg::SocketAddress local;
+        ASSERT_TRUE(local.resolve_socket(accepted.value()));
+        EXPECT_EQ(local, peer);
+        server.close();
+        EXPECT_FALSE(server.listen(queue));
+    }
+}
