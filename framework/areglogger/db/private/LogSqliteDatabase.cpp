@@ -7,17 +7,17 @@
  * If not, please contact to info[at]areg.tech
  *
  * \copyright   (c) 2017-2026 Aregtech (Artak Avetyan)
- * \file        aregextend/db/private/LogSqliteDatabase.cpp
+ * \file        areglogger/db/private/LogSqliteDatabase.cpp
  * \author      Artak Avetyan
- * \ingroup     Areg platform, extended library, SQLite Database log file.
+ * \ingroup     Areg platform, log observer library, SQLite Database log file.
  ************************************************************************/
 
 /************************************************************************
  * Include files.
  ************************************************************************/
-#include "aregextend/db/LogSqliteDatabase.hpp"
+#include "areglogger/db/LogSqliteDatabase.hpp"
 
-#include "aregextend/db/SqliteStatement.hpp"
+#include "areglogger/db/SqliteStatement.hpp"
 
 #include "areg/base/DateTime.hpp"
 #include "areg/base/File.hpp"
@@ -788,7 +788,7 @@ namespace {
     std::atomic<uint32_t>       _checkpointThreadSeq    { 0u };
 } // namespace
 
-namespace areg::ext {
+namespace areg::logger {
 
 //////////////////////////////////////////////////////////////////////////
 // LogDbCheckpointer class declaration and implementation.
@@ -2655,4 +2655,4 @@ bool LogSqliteDatabase::drop_table(const char* table)
     return result;
 }
 
-} // namespace areg::ext
+} // namespace areg::logger

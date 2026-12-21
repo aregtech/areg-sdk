@@ -2,7 +2,8 @@
 """Check docs/agent/members.json against what clang parses out of the public headers.
 
 build_members.py reads the headers line by line. This reads them the way a compiler
-does: every public header of framework/areg and framework/aregextend is included in
+does: every public header of framework/areg, framework/aregextend and
+framework/areglogger is included in
 one translation unit, clang dumps its syntax tree, and every function, method,
 scoped enumeration and class declared in a public header is looked up in the
 inventory of its own library. A declaration clang sees and the inventory lacks is a
@@ -27,7 +28,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 FRAMEWORK = os.path.join(ROOT, 'framework')
 TARGET = os.path.join(ROOT, 'docs', 'agent', 'members.json')
-LIBRARIES = ('areg', 'aregextend')
+LIBRARIES = ('areg', 'aregextend', 'areglogger')
 
 # A source location "file:line:col". A "line:" or "col:" one keeps the previous file.
 LOCATION = re.compile(r'([^\s:<>,=]+):\d+:\d+')
@@ -42,7 +43,7 @@ SCOPED_ENUM = re.compile(r'\bclass ([A-Za-z_]\w*)(?: \'|$)')
 
 
 def public_headers():
-    """Every public header of both libraries, as an include path below framework/."""
+    """Every public header of the libraries, as an include path below framework/."""
     found = []
     for library in LIBRARIES:
         for base, dirs, files in os.walk(os.path.join(FRAMEWORK, library)):
@@ -127,6 +128,9 @@ def inventory():
         'aregextend': {'members': set(extension.get('members') or []),
                        'enums': extension.get('enumerations') or {},
                        'classes': set(extension.get('classes') or [])},
+        'areglogger': {'members': set(extension.get('members') or []),
+                       'enums': extension.get('enumerations') or {},
+                       'classes': set(extension.get('classes') or [])},
     }
 
 
@@ -174,7 +178,7 @@ def main():
         with open(unit, 'w', encoding='ascii') as handle:
             handle.writelines('#include "{}"\n'.format(path) for path in headers)
         command = [compiler, '-std=c++17', '-fsyntax-only', '-fno-color-diagnostics',
-                   '-I' + FRAMEWORK, '-Xclang', '-ast-dump', unit]
+                   '-DIMP_LOGGER_LIB', '-I' + FRAMEWORK, '-Xclang', '-ast-dump', unit]
         process = subprocess.Popen(command, stdout=subprocess.PIPE,
                                    stderr=subprocess.PIPE, text=True,
                                    encoding='utf-8', errors='replace')

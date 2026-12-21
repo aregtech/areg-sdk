@@ -16,8 +16,8 @@ This guide provides technical information for developing service-enabled applica
 | Directory | Description |
 |-----------|-------------|
 | [framework/areg](../framework/areg/) | Core communication engine library |
-| [framework/aregextend](../framework/aregextend/) | Optional objects that extend `areg`: console, SQLite database, OS-managed services |
-| [framework/areglogger](../framework/areglogger/) | Log observer library for receiving logs |
+| [framework/aregextend](../framework/aregextend/) | Optional objects that extend `areg`: console, OS-managed services |
+| [framework/areglogger](../framework/areglogger/) | Log observer library: receives logs and reads and writes the `.sqlog` log database |
 | [framework/logcollector](../framework/logcollector/) | Log collection service (console or system service) |
 | [framework/logobserver](../framework/logobserver/) | Real-time log monitoring console application |
 | [framework/mtrouter](../framework/mtrouter/) | Multitarget Router for IPC (console or system service) |

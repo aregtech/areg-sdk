@@ -266,8 +266,8 @@ Understanding what's available:
 | Component | Type | Purpose | Required |
 |-----------|------|---------|----------|
 | **areg** | Library | Core framework (ORPC, threading) | ✅ Yes |
-| **aregextend** | Library | Extended utilities | ❌ Optional |
-| **areglogger** | Library | Log observer API | ❌ Optional |
+| **aregextend** | Library | Extended utilities: console, system service | ❌ Optional |
+| **areglogger** | Library | Log observer API and log database | ❌ Optional |
 | **mtrouter** | Executable | Message router for IPC/networking | ❌ No* |
 | **logcollector** | Executable | Remote log collection | ❌ No |
 | **codegen.jar** | Tool | Service interface generator | ✅ For ORPC |

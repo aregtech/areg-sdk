@@ -13,7 +13,7 @@
 # Usage ......: aregAddSource(<src-list-var> <base-dirpath> <files>)
 # Example ....:
 #       set(aregextend_SRC)
-#       aregAddSource(aregextend_SRC "${AREG_FRAMEWORK}" aregextend/db/private/LogSqliteDatabase.cpp ...)
+#       aregAddSource(areglogger_SRC "${AREG_FRAMEWORK}" areglogger/db/private/LogSqliteDatabase.cpp ...)
 # ---------------------------------------------------------------------------
 function(aregAddSource result_list src_base_dir)
     if (${ARGC} LESS 3)

@@ -8,7 +8,7 @@ if (WIN32 AND NOT MINGW)
     list(APPEND logger_SRC "${_resources}/logcollector.rc")
 endif()
 
-addExecutable(logcollector ${logger_SRC} ${AREG_SQLITE_LIB_REF})
+addExecutable(logcollector ${logger_SRC} areglogger)
 add_executable(areg::logcollector ALIAS logcollector)
 target_compile_options(logcollector PRIVATE "${AREG_OPT_DISABLE_WARN_TOOLS}")
 

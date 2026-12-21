@@ -298,7 +298,7 @@ bool LogObserverBase::update_marker(uint32_t markerId, areg::LogPriority level, 
 
 bool LogObserverBase::restore_marker(uint32_t markerId, uint32_t masterId, areg::LogPriority level, const std::string& author, const std::string& note, TIME64 timeSet, const std::string& editor, TIME64 timeEdited)
 {
-    areg::ext::LogSqliteDatabase::LogMarker marker;
+    areg::logger::LogSqliteDatabase::LogMarker marker;
     marker.markerId     = markerId;
     marker.masterId     = masterId;
     marker.level        = level;

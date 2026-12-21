@@ -1,5 +1,5 @@
-#ifndef AREG_AREGEXTEND_DB_SQLITEDATABASE_HPP
-#define AREG_AREGEXTEND_DB_SQLITEDATABASE_HPP
+#ifndef AREG_AREGLOGGER_DB_SQLITEDATABASE_HPP
+#define AREG_AREGLOGGER_DB_SQLITEDATABASE_HPP
 /************************************************************************
  * This file is part of the Areg SDK core engine.
  * Areg SDK is dual-licensed under Free open source (Apache version 2.0 License)
@@ -9,19 +9,20 @@
  * If not, please contact to info[at]areg.tech
  *
  * \copyright   (c) 2017-2026 Aregtech (Artak Avetyan)
- * \file        aregextend/db/SqliteDatabase.hpp
+ * \file        areglogger/db/SqliteDatabase.hpp
  * \author      Artak Avetyan
- * \ingroup     Areg platform, extended library, SQLite Database
+ * \ingroup     Areg platform, log observer library, SQLite Database
  ************************************************************************/
 
 /************************************************************************
  * Include files.
  ************************************************************************/
 #include "areg/base/areg_global.h"
+#include "areglogger/client/LogObserverSwitches.h"
 #include "areg/persist/DatabaseEngine.hpp"
 #include "areg/base/String.hpp"
 
-namespace areg::ext {
+namespace areg::logger {
 
 //////////////////////////////////////////////////////////////////////////
 // SqliteDatabase class declaration
@@ -30,7 +31,7 @@ namespace areg::ext {
  * \brief   SQLite database engine with connection management, transaction support, and query
  *          execution.
  **/
-class SqliteDatabase final : public DatabaseEngine
+class LOGGER_API SqliteDatabase final : public DatabaseEngine
 {
     friend class SqliteStatement;
     friend class LogSqliteDatabase;
@@ -176,6 +177,6 @@ inline const String& SqliteDatabase::path() const noexcept
     return mDbPath;
 }
 
-} // namespace areg::ext
+} // namespace areg::logger
 
-#endif // AREG_AREGEXTEND_DB_SQLITEDATABASE_HPP
+#endif // AREG_AREGLOGGER_DB_SQLITEDATABASE_HPP

@@ -281,7 +281,7 @@ uint32_t LoggerClient::add_marker(uint32_t masterId, areg::LogPriority level, co
 
 bool LoggerClient::remove_marker(uint32_t markerId)
 {
-    return (markerId != 0u) && mDbWriter.queue_task([markerId](areg::ext::LogSqliteDatabase& database)
+    return (markerId != 0u) && mDbWriter.queue_task([markerId](areg::logger::LogSqliteDatabase& database)
         {
             database.remove_marker(markerId);
         });
@@ -289,21 +289,21 @@ bool LoggerClient::remove_marker(uint32_t markerId)
 
 bool LoggerClient::update_marker(uint32_t markerId, areg::LogPriority level, const String& note, const String& editor, TIME64 timeEdited)
 {
-    if ((markerId == 0u) || (areg::ext::LogSqliteDatabase::is_marker_level(level) == false))
+    if ((markerId == 0u) || (areg::logger::LogSqliteDatabase::is_marker_level(level) == false))
         return false;
 
-    return mDbWriter.queue_task([markerId, level, note, editor, timeEdited](areg::ext::LogSqliteDatabase& database)
+    return mDbWriter.queue_task([markerId, level, note, editor, timeEdited](areg::logger::LogSqliteDatabase& database)
         {
             database.update_marker(markerId, level, note, editor, timeEdited);
         });
 }
 
-bool LoggerClient::restore_marker(const areg::ext::LogSqliteDatabase::LogMarker& marker)
+bool LoggerClient::restore_marker(const areg::logger::LogSqliteDatabase::LogMarker& marker)
 {
-    if ((marker.markerId == 0u) || (areg::ext::LogSqliteDatabase::is_marker_level(marker.level) == false))
+    if ((marker.markerId == 0u) || (areg::logger::LogSqliteDatabase::is_marker_level(marker.level) == false))
         return false;
 
-    return mDbWriter.queue_task([marker](areg::ext::LogSqliteDatabase& database)
+    return mDbWriter.queue_task([marker](areg::logger::LogSqliteDatabase& database)
         {
             database.restore_marker(marker);
         });

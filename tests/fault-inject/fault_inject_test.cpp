@@ -45,8 +45,8 @@
     #include "areglogger/client/LogObserverApi.h"
     #include "areglogger/client/private/LoggerClient.hpp"
     #include "logcollector/service/private/LogCollectorDatabase.hpp"
-    #include "aregextend/db/LogDbWriter.hpp"
-    #include "aregextend/db/LogSqliteDatabase.hpp"
+    #include "areglogger/db/LogDbWriter.hpp"
+    #include "areglogger/db/LogSqliteDatabase.hpp"
 
     #include <atomic>
 
@@ -2161,9 +2161,9 @@ TEST( FaultInjectTest, log_database_writer_refuses_a_task_or_marker_it_cannot_st
     AREG_EXPECT_IN_CHILD(
         const std::filesystem::path file{ private_database( "queue.sqlog" ) };
         {
-            areg::ext::LogSqliteDatabase database;
+            areg::logger::LogSqliteDatabase database;
             AREG_CHILD_CHECK( database.connect( areg::String( file.string( ).c_str( ) ), areg::DatabaseRole::Recorder ) );
-            areg::ext::LogDbWriter writer( database );
+            areg::logger::LogDbWriter writer( database );
             AREG_CHILD_CHECK( writer.start( 0u ) );
 
             areg::LogEntry entry{ areg::LogMessageType::MessageText };
@@ -2178,7 +2178,7 @@ TEST( FaultInjectTest, log_database_writer_refuses_a_task_or_marker_it_cannot_st
             AREG_CHILD_CHECK( first != 0u );
 
             std::atomic<uint32_t> ran{ 0u };
-            areg::ext::LogDbWriter::Task task{ [&ran]( areg::ext::LogSqliteDatabase & /*db*/ ) { ran.fetch_add( 1u ); } };
+            areg::logger::LogDbWriter::Task task{ [&ran]( areg::logger::LogSqliteDatabase & /*db*/ ) { ran.fetch_add( 1u ); } };
             {
                 areg_fault::FaultScope faults;
                 AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::Allocation, 0, 0u, 0u ) );
@@ -2188,7 +2188,7 @@ TEST( FaultInjectTest, log_database_writer_refuses_a_task_or_marker_it_cannot_st
             }
 
             AREG_CHILD_CHECK( writer.queue_marker( row, areg::LogPriority::PrioMarkerInfo, author, note ) == first + 1u );
-            AREG_CHILD_CHECK( writer.queue_task( [&ran]( areg::ext::LogSqliteDatabase & /*db*/ ) { ran.fetch_add( 10u ); } ) );
+            AREG_CHILD_CHECK( writer.queue_task( [&ran]( areg::logger::LogSqliteDatabase & /*db*/ ) { ran.fetch_add( 10u ); } ) );
             writer.stop( );
             AREG_CHILD_CHECK( ran.load( ) == 10u );
             database.disconnect( );
@@ -2201,7 +2201,7 @@ TEST( FaultInjectTest, log_database_writer_refuses_a_task_or_marker_it_cannot_st
 namespace
 {
     //!< Writes one log row in a transaction; returns true if the row is saved with the next identifier.
-    bool write_one_row( areg::ext::LogSqliteDatabase & database )
+    bool write_one_row( areg::logger::LogSqliteDatabase & database )
     {
         const uint32_t before{ database.max_log_id( ) };
         areg::LogEntry entry{ areg::LogMessageType::MessageText };
@@ -2226,7 +2226,7 @@ TEST( FaultInjectTest, log_database_whose_checkpoint_cannot_start_connects_and_s
         warm_up_threads( );
         const std::filesystem::path file{ parent_database( "checkpoint.sqlog" ) };
         const areg::String path( file.string( ).c_str( ) );
-        areg::ext::LogSqliteDatabase database;
+        areg::logger::LogSqliteDatabase database;
         {
             areg_fault::FaultScope faults;
             AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::ThreadCreate, THREAD_ERROR ) );
@@ -2242,7 +2242,7 @@ TEST( FaultInjectTest, log_database_whose_checkpoint_cannot_start_connects_and_s
         warm_up_threads( );
         const std::filesystem::path file{ parent_database( "checkpoint.sqlog" ) };
         const areg::String path( file.string( ).c_str( ) );
-        areg::ext::LogSqliteDatabase database;
+        areg::logger::LogSqliteDatabase database;
         bool connected{ false };
         uint32_t failed{ 0u };
         {

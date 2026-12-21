@@ -75,15 +75,6 @@
     <ClCompile Include="aregextend\service\private\SystemServiceBase.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="aregextend\db\private\SqliteDatabase.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="aregextend\db\private\LogDbWriter.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="aregextend\db\private\LogSqliteDatabase.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
     <ClCompile Include="aregextend\service\private\ServiceApplicationBase.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -91,12 +82,6 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="aregextend\service\private\win32\ServiceApplicationBaseWin32.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="aregextend\db\private\SqliteStatement.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="aregextend\db\private\SqliteRow.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="aregextend\service\private\ConnectionHandler.cpp">
@@ -111,9 +96,6 @@
       <Filter>Resource Files</Filter>
     </Text>
     <Text Include="aregextend\console\private\CMakeLists.txt">
-      <Filter>Resource Files</Filter>
-    </Text>
-    <Text Include="aregextend\db\private\CMakeLists.txt">
       <Filter>Resource Files</Filter>
     </Text>
   </ItemGroup>
@@ -169,25 +151,10 @@
     <ClInclude Include="aregextend\service\SystemServiceBase.hpp">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="aregextend\db\SqliteDatabase.hpp">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="aregextend\db\LogDbWriter.hpp">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="aregextend\db\LogSqliteDatabase.hpp">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="aregextend\service\ServiceApplicationBase.hpp">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="aregextend\resources\resource.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="aregextend\db\SqliteRow.hpp">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="aregextend\db\SqliteStatement.hpp">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="aregextend\service\ConnectionHandler.hpp">

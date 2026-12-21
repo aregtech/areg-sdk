@@ -7,15 +7,15 @@
  * If not, please contact to info[at]areg.tech
  *
  * \copyright   (c) 2017-2026 Aregtech (Artak Avetyan)
- * \file        aregextend/db/private/SqliteDatabase.cpp
+ * \file        areglogger/db/private/SqliteDatabase.cpp
  * \author      Artak Avetyan
- * \ingroup     Areg platform, extended library, SQLite database
+ * \ingroup     Areg platform, log observer library, SQLite database
  ************************************************************************/
 
 /************************************************************************
  * Include files.
  ************************************************************************/
-#include "aregextend/db/SqliteDatabase.hpp"
+#include "areglogger/db/SqliteDatabase.hpp"
 
 #include "areg/base/File.hpp"
 
@@ -42,7 +42,7 @@ namespace {
     }
 } // namespace
 
-namespace areg::ext {
+namespace areg::logger {
 
 SqliteDatabase::SqliteDatabase()
     : DatabaseEngine( )
@@ -160,4 +160,4 @@ bool SqliteDatabase::rollback()
     return commit(false);
 }
 
-} // namespace areg::ext
+} // namespace areg::logger

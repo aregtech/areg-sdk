@@ -50,12 +50,14 @@ Core middleware providing:
 - Logging system integration
 - Message routing
 
+**Areg Log Observer Library (`areglogger`)**  
+Log layer providing:
+- Live logs received from the log collector
+- Log persistence in `.sqlog` files (save/load operations)
+- Log queries and data transformation
+
 **Areg Extend Library (`aregextend`)**  
-Extended functionality layer providing:
-- Advanced logging control
-- Log persistence (save/load operations)
-- Log parsing and data transformation
-- Visualization support APIs
+Console and system service helpers, linked statically.
 
 **Qt Framework**  
 Cross-platform GUI toolkit providing:
@@ -67,7 +69,7 @@ Cross-platform GUI toolkit providing:
 
 If Areg SDK is not installed locally, the build system automatically:
 1. Clones the Areg SDK repository from GitHub
-2. Builds required Areg libraries (`areg`, `aregextend`)
+2. Builds required Areg libraries (`areg`, `aregextend`, `areglogger`)
 3. Links them with Lusan
 4. Copies runtime dependencies to the output directory
 
@@ -148,7 +150,7 @@ cmake --build build -j
 During the build, CMake automatically:
 1. **Checks for Areg SDK**: Searches for local Areg installation
 2. **Fetches Dependencies**: Clones Areg SDK from GitHub if not found
-3. **Builds Areg Libraries**: Compiles `areg` and `aregextend` static libraries
+3. **Builds Areg Libraries**: Compiles the shared `areg` and `areglogger` libraries and the static `aregextend` library
 4. **Builds Lusan**: Compiles the Lusan application
 5. **Builds Tools**: Compiles `mtrouter` and `logcollector` executables
 6. **Copies Runtime Libraries**: Deploys Qt libraries to output directory
@@ -163,7 +165,7 @@ build/
     ├── mtrouter            # Message router service
     ├── logcollector        # Log collection service
     ├── libareg.*           # Areg Framework library
-    ├── libaregextend.*     # Areg Extend library
+    ├── libareglogger.*     # Areg log observer library
     └── Qt*.dll / Qt*.so    # Qt runtime libraries
 ```
 
@@ -236,7 +238,7 @@ The build process generates a self-contained distribution in `build/bin/`:
 | `mtrouter` | Message router service (IPC backbone) |
 | `logcollector` | Log collection service (aggregates logs from applications) |
 | `libareg.*` | Areg Framework runtime library |
-| `libaregextend.*` | Areg Extend library (logging utilities) |
+| `libareglogger.*` | Areg log observer library (live logs, log database) |
 | `Qt*.dll` / `Qt*.so` / `Qt*.dylib` | Qt runtime libraries (Core, Widgets) |
 
 ### Configuration Files

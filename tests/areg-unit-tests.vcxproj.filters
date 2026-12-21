@@ -412,6 +412,21 @@
     <ClCompile Include="..\framework\areglogger\client\private\ObserverMessageProcessor.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\framework\areglogger\db\private\LogDbWriter.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="..\framework\areglogger\db\private\LogSqliteDatabase.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="..\framework\areglogger\db\private\SqliteDatabase.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="..\framework\areglogger\db\private\SqliteRow.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="..\framework\areglogger\db\private\SqliteStatement.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\framework\logobserver\app\private\LogObserver.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>

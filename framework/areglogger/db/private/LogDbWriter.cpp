@@ -7,17 +7,17 @@
  * If not, please contact to info[at]areg.tech
  *
  * \copyright   (c) 2017-2026 Aregtech (Artak Avetyan)
- * \file        aregextend/db/private/LogDbWriter.cpp
+ * \file        areglogger/db/private/LogDbWriter.cpp
  * \author      Artak Avetyan
- * \ingroup     Areg platform, extended library, SQLite Database log file.
+ * \ingroup     Areg platform, log observer library, SQLite Database log file.
  ************************************************************************/
 
 /************************************************************************
  * Include files.
  ************************************************************************/
-#include "aregextend/db/LogDbWriter.hpp"
+#include "areglogger/db/LogDbWriter.hpp"
 
-#include "aregextend/db/LogSqliteDatabase.hpp"
+#include "areglogger/db/LogSqliteDatabase.hpp"
 #include "areg/base/DateTime.hpp"
 
 #include <iterator>
@@ -30,7 +30,7 @@ namespace {
     constexpr uint64_t      _oneMegabyte        { 1024u * 1024u };
 }
 
-namespace areg::ext {
+namespace areg::logger {
 
 LogDbWriter::LogDbWriter(LogSqliteDatabase & database)
     : areg::ThreadConsumer  ( )
@@ -472,4 +472,4 @@ inline void LogDbWriter::_commit()
     mTxRows = 0u;
 }
 
-} // namespace areg::ext
+} // namespace areg::logger

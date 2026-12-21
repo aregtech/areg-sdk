@@ -1,5 +1,5 @@
-#ifndef AREG_AREGEXTEND_DB_SQLITEROW_HPP
-#define AREG_AREGEXTEND_DB_SQLITEROW_HPP
+#ifndef AREG_AREGLOGGER_DB_SQLITEROW_HPP
+#define AREG_AREGLOGGER_DB_SQLITEROW_HPP
 /************************************************************************
  * This file is part of the Areg SDK core engine.
  * Areg SDK is dual-licensed under Free open source (Apache version 2.0 License)
@@ -9,26 +9,27 @@
  * If not, please contact to info[at]areg.tech
  *
  * \copyright   (c) 2017-2026 Aregtech (Artak Avetyan)
- * \file        aregextend/db/SqliteRow.hpp
+ * \file        areglogger/db/SqliteRow.hpp
  * \author      Artak Avetyan
- * \ingroup     Areg platform, extended library, SQLite row object to get results.
+ * \ingroup     Areg platform, log observer library, SQLite row object to get results.
  ************************************************************************/
 
 /************************************************************************
  * Include files.
  ************************************************************************/
 #include "areg/base/areg_global.h"
+#include "areglogger/client/LogObserverSwitches.h"
 #include "areg/base/String.hpp"
 
 
 /************************************************************************
  * Dependencies
  ************************************************************************/
-namespace areg::ext {
+namespace areg::logger {
     class SqliteStatement;
-} // namespace areg::ext
+} // namespace areg::logger
 
-namespace areg::ext {
+namespace areg::logger {
 
 //////////////////////////////////////////////////////////////////////////
 // SqliteRow class declaration
@@ -37,7 +38,7 @@ namespace areg::ext {
  * \brief   Represents a single row of results from a SQLite query.
  *          Provides access to column values and metadata for the current row.
  **/
-class SqliteRow
+class LOGGER_API SqliteRow
 {
 //////////////////////////////////////////////////////////////////////////
 // Constructors / operators.
@@ -210,6 +211,6 @@ inline bool SqliteRow::is_valid() const noexcept
     return (mStatement != nullptr);
 }
 
-} // namespace areg::ext
+} // namespace areg::logger
 
-#endif // AREG_AREGEXTEND_DB_SQLITEROW_HPP
+#endif // AREG_AREGLOGGER_DB_SQLITEROW_HPP

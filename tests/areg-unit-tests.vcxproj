@@ -97,6 +97,11 @@
     <ClCompile Include="..\framework\areglogger\client\private\LogObserverBase.cpp" />
     <ClCompile Include="..\framework\areglogger\client\private\LoggerClient.cpp" />
     <ClCompile Include="..\framework\areglogger\client\private\ObserverMessageProcessor.cpp" />
+    <ClCompile Include="..\framework\areglogger\db\private\LogDbWriter.cpp" />
+    <ClCompile Include="..\framework\areglogger\db\private\LogSqliteDatabase.cpp" />
+    <ClCompile Include="..\framework\areglogger\db\private\SqliteDatabase.cpp" />
+    <ClCompile Include="..\framework\areglogger\db\private\SqliteRow.cpp" />
+    <ClCompile Include="..\framework\areglogger\db\private\SqliteStatement.cpp" />
     <ClCompile Include="..\framework\logobserver\app\private\LogObserver.cpp" />
     <ClCompile Include="units\LogScopesTest.cpp" />
     <ClCompile Include="units\BufferBaseTest.cpp" />

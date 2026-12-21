@@ -47,6 +47,11 @@ if (AREG_LOGGING)
         "${AREG_FRAMEWORK}/areglogger/client/private/LogObserverBase.cpp"
         "${AREG_FRAMEWORK}/areglogger/client/private/LoggerClient.cpp"
         "${AREG_FRAMEWORK}/areglogger/client/private/ObserverMessageProcessor.cpp"
+        "${AREG_FRAMEWORK}/areglogger/db/private/LogDbWriter.cpp"
+        "${AREG_FRAMEWORK}/areglogger/db/private/LogSqliteDatabase.cpp"
+        "${AREG_FRAMEWORK}/areglogger/db/private/SqliteDatabase.cpp"
+        "${AREG_FRAMEWORK}/areglogger/db/private/SqliteRow.cpp"
+        "${AREG_FRAMEWORK}/areglogger/db/private/SqliteStatement.cpp"
     )
     # Private logging helpers are not exported by the shared library.
     if (AREG_LIB_TYPE STREQUAL "shared")

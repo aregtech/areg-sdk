@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # ===========================================================================
 # Answers what one framework name is, from the public headers under
-# framework/areg and framework/aregextend. One name in, its declarations and the
-# header out.
+# framework/areg, framework/aregextend and framework/areglogger. One name in, its
+# declarations and the header out.
 #
 #   python3 tools/agent/api_help.py start_timer     # every declaration of a member
 #   python3 tools/agent/api_help.py Timer --class   # what one class declares
@@ -29,7 +29,8 @@ import textwrap
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 FRAMEWORK = os.path.join(ROOT, 'framework', 'areg')
-EXTENSION = os.path.join(ROOT, 'framework', 'aregextend')
+EXTENSION = [os.path.join(ROOT, 'framework', 'aregextend'),
+             os.path.join(ROOT, 'framework', 'areglogger')]
 
 sys.path.insert(0, HERE)
 from gen_skeleton import CLASSES as DESIGN_CLASSES, CLASS_HEADERS, WORKSHEET, snake  # noqa: E402
@@ -42,7 +43,7 @@ BLOCK_COMMENT = re.compile(r'/\*.*?\*/', re.S)
 LINE_COMMENT = re.compile(r'//[^\n]*')
 
 # "class AREG_API Timer final : public TimerBase" and "struct Entry".
-CLASS_HEAD = re.compile(r'^\s*(?:class|struct)\s+(?:AREG_API\s+)?([A-Za-z_]\w*)'
+CLASS_HEAD = re.compile(r'^\s*(?:class|struct)\s+(?:(?:AREG_API|LOGGER_API)\s+)?([A-Za-z_]\w*)'
                         r'(?!\s*;)(?![\w])')
 
 # "enum class DataState : uint8_t".
@@ -487,7 +488,7 @@ def load():
     headers = []
     if not os.path.isdir(FRAMEWORK):
         fail('framework/areg not found under {}'.format(ROOT))
-    roots = [FRAMEWORK] + ([EXTENSION] if os.path.isdir(EXTENSION) else [])
+    roots = [FRAMEWORK] + [root for root in EXTENSION if os.path.isdir(root)]
     for root in roots:
         for base, folders, files in os.walk(root):
             folders[:] = [f for f in folders if f != 'private']

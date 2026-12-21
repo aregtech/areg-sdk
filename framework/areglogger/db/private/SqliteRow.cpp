@@ -7,13 +7,13 @@
  * If not, please contact to info[at]areg.tech
  *
  * \copyright   (c) 2017-2026 Aregtech (Artak Avetyan)
- * \file        aregextend/db/SqliteRow.cpp
+ * \file        areglogger/db/SqliteRow.cpp
  * \author      Artak Avetyan
- * \ingroup     Areg platform, extended library, SQLite row object to get results.
+ * \ingroup     Areg platform, log observer library, SQLite row object to get results.
  ************************************************************************/
 
-#include "aregextend/db/SqliteRow.hpp"
-#include "aregextend/db/SqliteStatement.hpp"
+#include "areglogger/db/SqliteRow.hpp"
+#include "areglogger/db/SqliteStatement.hpp"
 
 #if defined(USE_SQLITE_PACKAGE) && (USE_SQLITE_PACKAGE != 0)
     #include <sqlite3.h>
@@ -28,7 +28,7 @@ namespace {
     }
 } // namespace
 
-namespace areg::ext {
+namespace areg::logger {
 
 SqliteRow::SqliteRow() noexcept
     : mStatement(nullptr)
@@ -167,4 +167,4 @@ int32_t SqliteRow::column_index(const String& columnName) const noexcept
     return areg::INVALID_INDEX; // Column not found
 }
 
-} // namespace areg::ext
+} // namespace areg::logger

@@ -28,8 +28,8 @@
 #include "areg/persist/ConfigListener.hpp"
 
 #include "areg/logging/LoggingDefs.hpp"
-#include "aregextend/db/LogDbWriter.hpp"
-#include "aregextend/db/LogSqliteDatabase.hpp"
+#include "areglogger/db/LogDbWriter.hpp"
+#include "areglogger/db/LogSqliteDatabase.hpp"
 
 #include "areglogger/client/private/ObserverMessageProcessor.hpp"
 
@@ -314,13 +314,13 @@ public:
      * \return  Returns true if it is queued; false if the ID is 0, the level is not a marker level,
      *          or the database is not open.
      **/
-    bool restore_marker(const areg::ext::LogSqliteDatabase::LogMarker& marker);
+    bool restore_marker(const areg::logger::LogSqliteDatabase::LogMarker& marker);
 
     /**
      * \brief   Returns the state of the queue of the logs waiting to be saved. Takes no lock.
      **/
     [[nodiscard]]
-    inline areg::ext::LogDbWriter::QueueState queue_state() const noexcept;
+    inline areg::logger::LogDbWriter::QueueState queue_state() const noexcept;
 
     /**
      * \brief   Creates or opens the logging database. If no path is specified, uses the location
@@ -690,12 +690,12 @@ private:
     /**
      * \brief   The logging database engine.
      **/
-    areg::ext::LogSqliteDatabase    mLogDatabase;
+    areg::logger::LogSqliteDatabase    mLogDatabase;
 
     /**
      * \brief   Saves the logs in the database on its own thread.
      **/
-    areg::ext::LogDbWriter          mDbWriter;
+    areg::logger::LogDbWriter          mDbWriter;
 
 //////////////////////////////////////////////////////////////////////////
 // Forbidden calls.
@@ -763,7 +763,7 @@ inline void LoggerClient::log_messages(std::vector<SharedBuffer>& messages, ITEM
     mLogDatabase.log_messages(messages, instId, scopeId);
 }
 
-inline areg::ext::LogDbWriter::QueueState LoggerClient::queue_state() const noexcept
+inline areg::logger::LogDbWriter::QueueState LoggerClient::queue_state() const noexcept
 {
     return mDbWriter.queue_state();
 }

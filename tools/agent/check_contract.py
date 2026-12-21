@@ -181,7 +181,7 @@ AREG_STATIC_CALL_RE = re.compile(r'\bareg::\w+::([A-Za-z]\w*)\s*\(')
 # docs/agent/members.json. Empty when the file is absent, which switches B-08 off.
 FRAMEWORK_MEMBERS = frozenset()
 
-# B-08. The aregextend names, and the classes whose calls may name them as well.
+# B-08. The aregextend and areglogger names, and the classes whose calls may name them as well.
 EXTENSION_MEMBERS = frozenset()
 EXTENSION_CLASSES = frozenset()
 ALL_MEMBERS = frozenset()
@@ -1079,7 +1079,7 @@ def check_file(path, lines, known, findings, serves=True):
                     'B-08', 'error', path, number + 1,
                     '"%s" is an areg::%s and no public %s header declares '
                     '%s(); the name is remembered, not real. %s'
-                    % (var, kind, 'areg or aregextend' if extended else 'areg', method,
+                    % (var, kind, 'areg, aregextend or areglogger' if extended else 'areg', method,
                        'api_help.py %s --class lists the methods that exist'
                        % kind.split('::')[-1] if extended else
                        'The methods that exist are in docs/agent/40-base-api.md')))
