@@ -27,7 +27,7 @@
 #include "areg/base/ThreadConsumer.hpp"
 #include "areg/component/ServiceDefs.hpp"
 #include "areg/logging/LoggingDefs.hpp"
-#include "aregextend/db/LogSqliteDatabase.hpp"
+#include "areglogger/db/LogSqliteDatabase.hpp"
 
 #include <atomic>
 #include <memory>
@@ -248,7 +248,7 @@ private:
 //////////////////////////////////////////////////////////////////////////
 private:
     //!< The SQLite database of the logs.
-    areg::ext::LogSqliteDatabase    mDatabase;
+    areg::logger::LogSqliteDatabase    mDatabase;
 
     //!< The thread that writes the queued entries in the database.
     areg::Thread                    mWriterThread;

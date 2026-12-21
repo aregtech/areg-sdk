@@ -188,8 +188,8 @@ aregDeployRuntime(hello)                            # the DLLs and config/areg.i
 | Target | What it is |
 |---|---|
 | `areg::areg` | The framework library, shared or static |
-| `areg::aregextend` | The static extension library (console, SQLite, utilities) |
-| `areg::areglogger` | The log observer library, for an application that receives logs |
+| `areg::aregextend` | The static extension library (console, system service, utilities) |
+| `areg::areglogger` | The log observer library and the `.sqlog` log database, for an application that receives or reads logs |
 | `areg::mtrouter`, `areg::logcollector`, `areg::logobserver` | The tools, as executables |
 
 <div align="right"><kbd><a href="#table-of-contents">↑ Back to top ↑</a></kbd></div>

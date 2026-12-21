@@ -391,7 +391,7 @@ ORDER BY time_connected;
 - [Areg Configuration Reference](./05b-areg-configuration-file.md) - The `log::*::db::*` properties
 
 **Source Code:**
-- [LogSqliteDatabase](../../framework/aregextend/db/) - The writer used by all components
+- [LogSqliteDatabase](../../framework/areglogger/db/) - The writer used by all components
 - [logcollector Module](../../framework/logcollector/) - Collector side implementation
 
 **Help:**

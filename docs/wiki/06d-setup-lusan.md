@@ -119,7 +119,7 @@ cmake --build build -j
 
 If the Areg SDK is not installed locally, the build system automatically:
 1. Fetches Areg SDK sources from GitHub
-2. Builds required Areg libraries (`areg`, `aregextend`)
+2. Builds required Areg libraries (`areg`, `aregextend`, `areglogger`)
 3. Links them with Lusan
 4. Copies runtime dependencies to the output directory
 

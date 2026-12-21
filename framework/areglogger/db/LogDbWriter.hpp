@@ -1,5 +1,5 @@
-#ifndef AREG_AREGEXTEND_DB_LOGDBWRITER_HPP
-#define AREG_AREGEXTEND_DB_LOGDBWRITER_HPP
+#ifndef AREG_AREGLOGGER_DB_LOGDBWRITER_HPP
+#define AREG_AREGLOGGER_DB_LOGDBWRITER_HPP
 /************************************************************************
  * This file is part of the Areg SDK core engine.
  * Areg SDK is dual-licensed under Free open source (Apache version 2.0 License)
@@ -9,15 +9,16 @@
  * If not, please contact to info[at]areg.tech
  *
  * \copyright   (c) 2017-2026 Aregtech (Artak Avetyan)
- * \file        aregextend/db/LogDbWriter.hpp
+ * \file        areglogger/db/LogDbWriter.hpp
  * \author      Artak Avetyan
- * \ingroup     Areg platform, extended library, SQLite Database log file.
+ * \ingroup     Areg platform, log observer library, SQLite Database log file.
  ************************************************************************/
 
 /************************************************************************
  * Include files.
  ************************************************************************/
 #include "areg/base/areg_global.h"
+#include "areglogger/client/LogObserverSwitches.h"
 
 #include "areg/base/MessageEnvelope.hpp"
 #include "areg/base/String.hpp"
@@ -31,9 +32,14 @@
 #include <memory>
 #include <vector>
 
-namespace areg::ext {
+namespace areg::logger {
 
 class LogSqliteDatabase;
+
+#if defined(_MSC_VER)
+    #pragma warning(push)
+    #pragma warning(disable: 4251)
+#endif  // _MSC_VER
 
 //////////////////////////////////////////////////////////////////////////
 // LogDbWriter class declaration
@@ -52,7 +58,7 @@ class LogSqliteDatabase;
  *          counted as dropped. Stopping the writer saves everything that was queued, unless the
  *          file stays locked by another connection for STOP_LOCKED_MS.
  **/
-class LogDbWriter final : private areg::ThreadConsumer
+class LOGGER_API LogDbWriter final : private areg::ThreadConsumer
 {
 //////////////////////////////////////////////////////////////////////////
 // Internal types and constants
@@ -318,6 +324,10 @@ private:
     AREG_NOCOPY_NOMOVE(LogDbWriter);
 };
 
+#if defined(_MSC_VER)
+    #pragma warning(pop)
+#endif  // _MSC_VER
+
 //////////////////////////////////////////////////////////////////////////
 // LogDbWriter class inline methods
 //////////////////////////////////////////////////////////////////////////
@@ -332,6 +342,6 @@ inline LogDbWriter & LogDbWriter::self()
     return (*this);
 }
 
-} // namespace areg::ext
+} // namespace areg::logger
 
-#endif  // AREG_AREGEXTEND_DB_LOGDBWRITER_HPP
+#endif  // AREG_AREGLOGGER_DB_LOGDBWRITER_HPP

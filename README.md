@@ -500,7 +500,7 @@ Practical tasks: [HOWTO](./docs/HOWTO.md). Building with a coding agent: [AGENTS
 
 <div align="center"><a href="./docs/img/lusan-live-log-gen.png"><img src="./docs/img/lusan-live-log-readme.png" alt="Lusan showing the collected logs of a provider and two consumers in one live view" width="560"/></a></div>
 
-Libraries: `areg` (core framework), `aregextend` (extended utilities, SQLite wrapper), `areglogger` (log observer API).
+Libraries: `areg` (core framework), `aregextend` (console and service helpers), `areglogger` (log observer API and `.sqlog` log database).
 
 <div align="right"><a href="#table-of-contents">Contents</a> · <a href="#top">Back to top ↑</a></div>
 

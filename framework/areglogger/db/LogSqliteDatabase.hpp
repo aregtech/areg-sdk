@@ -1,5 +1,5 @@
-#ifndef AREG_AREGEXTEND_DB_LOGSQLITEDATABASE_HPP
-#define AREG_AREGEXTEND_DB_LOGSQLITEDATABASE_HPP
+#ifndef AREG_AREGLOGGER_DB_LOGSQLITEDATABASE_HPP
+#define AREG_AREGLOGGER_DB_LOGSQLITEDATABASE_HPP
 /************************************************************************
  * This file is part of the Areg SDK core engine.
  * Areg SDK is dual-licensed under Free open source (Apache version 2.0 License)
@@ -9,18 +9,19 @@
  * If not, please contact to info[at]areg.tech
  *
  * \copyright   (c) 2017-2026 Aregtech (Artak Avetyan)
- * \file        aregextend/db/LogSqliteDatabase.hpp
+ * \file        areglogger/db/LogSqliteDatabase.hpp
  * \author      Artak Avetyan
- * \ingroup     Areg platform, extended library, SQLite Database log file.
+ * \ingroup     Areg platform, log observer library, SQLite Database log file.
  ************************************************************************/
 
 /************************************************************************
  * Include files.
  ************************************************************************/
 #include "areg/base/areg_global.h"
+#include "areglogger/client/LogObserverSwitches.h"
 
-#include "aregextend/db/SqliteDatabase.hpp"
-#include "aregextend/db/SqliteStatement.hpp"
+#include "areglogger/db/SqliteDatabase.hpp"
+#include "areglogger/db/SqliteStatement.hpp"
 #include "areg/component/ServiceDefs.hpp"
 #include "areg/logging/LoggingDefs.hpp"
 #include "areg/logging/LogDatabaseEngine.hpp"
@@ -33,9 +34,14 @@
 
 struct sqlite3;
 
-namespace areg::ext {
+namespace areg::logger {
 
 class LogDbCheckpointer;
+
+#if defined(_MSC_VER)
+    #pragma warning(push)
+    #pragma warning(disable: 4251)
+#endif  // _MSC_VER
 
 //////////////////////////////////////////////////////////////////////////
 // LogSqliteDatabase class declaration
@@ -43,7 +49,7 @@ class LogDbCheckpointer;
 /**
  * \brief   The logging database engine, responsible to log messages in the database.
  **/
-class LogSqliteDatabase final : public LogDatabaseEngine
+class LOGGER_API LogSqliteDatabase final : public LogDatabaseEngine
 {
 //////////////////////////////////////////////////////////////////////////
 // Internal types
@@ -687,7 +693,7 @@ public:
      *                      it should extract all available log scopes.
      * \return  Returns number of entries added to the vector.
      **/
-    static int32_t log_inst_scopes(std::vector<areg::ScopeEntry>& scopes, areg::ext::SqliteStatement& stmt, int32_t maxEntries = -1);
+    static int32_t log_inst_scopes(std::vector<areg::ScopeEntry>& scopes, areg::logger::SqliteStatement& stmt, int32_t maxEntries = -1);
 
     /**
      * \brief   Call to get log messages using SQLite Statement object. The SQLite Statement should
@@ -703,7 +709,7 @@ public:
      *                      it should extract all available log messages.
      * \return  Returns number of entries added to the vector.
      **/
-    static int32_t log_messages(std::vector<areg::SharedBuffer>& logs, areg::ext::SqliteStatement& stmt, int32_t maxEntries = -1);
+    static int32_t log_messages(std::vector<areg::SharedBuffer>& logs, areg::logger::SqliteStatement& stmt, int32_t maxEntries = -1);
 
     /**
      * \brief   Fills log instances in the specified array. The array should be initialized and it
@@ -719,7 +725,7 @@ public:
      *                          Statement should be already initialized and prepared to extract instance information.
      * \return  Returns number of entries set in the array.
      **/
-    static int32_t fill_log_instances(std::vector<areg::ConnectedInstance>& infos, areg::ext::SqliteStatement& stmt);
+    static int32_t fill_log_instances(std::vector<areg::ConnectedInstance>& infos, areg::logger::SqliteStatement& stmt);
 
     /**
      * \brief   Fills scope data in the specified array. The array should be initialized and it
@@ -743,7 +749,7 @@ public:
      *                          it should fetch all remaining scope entries.
      * \return  Returns number of entries set in the array.
      **/
-    static int32_t fill_inst_scopes(std::vector<areg::ScopeEntry>& scopes, areg::ext::SqliteStatement& stmt, uint32_t startAt, int32_t maxEntries = -1);
+    static int32_t fill_inst_scopes(std::vector<areg::ScopeEntry>& scopes, areg::logger::SqliteStatement& stmt, uint32_t startAt, int32_t maxEntries = -1);
 
     /**
      * \brief   Fills log message data in the specified array. The array should be initialized and
@@ -767,7 +773,7 @@ public:
      *                          it should fetch all remaining log messages.
      * \return  Returns number of entries set in the array.
      **/
-    static int32_t fill_log_messages(std::vector<areg::SharedBuffer>& logs, areg::ext::SqliteStatement& stmt, uint32_t startAt, int32_t maxEntries = -1);
+    static int32_t fill_log_messages(std::vector<areg::SharedBuffer>& logs, areg::logger::SqliteStatement& stmt, uint32_t startAt, int32_t maxEntries = -1);
 
     /**
      * \brief   Call to setup statement to read the list of logging scopes from log database. The
@@ -779,7 +785,7 @@ public:
      * \param       instId  The ID of instance to filter. If `areg::TARGET_ALL` is specified, it applies filter for all instances.
      * \return  Returns number of scopes of specified instance.
      **/
-    uint32_t setup_statement_read_scopes(areg::ext::SqliteStatement& stmt, ITEM_ID instId = areg::TARGET_ALL);
+    uint32_t setup_statement_read_scopes(areg::logger::SqliteStatement& stmt, ITEM_ID instId = areg::TARGET_ALL);
 
     /**
      * \brief   Call to setup statement to read the list of logs from logging database. The
@@ -794,7 +800,7 @@ public:
      * \return  Returns number of log messages of specified instance ID.
      **/
     uint32_t setup_statement_read_logs(
-        areg::ext::SqliteStatement& stmt,
+        areg::logger::SqliteStatement& stmt,
         ITEM_ID instId = areg::TARGET_ALL,
         int32_t limit = -1,
         uint32_t offset = 0
@@ -817,7 +823,7 @@ public:
      * \param       instId  The ID of instance to filter. If `areg::TARGET_ALL` is specified, it applies filter for all instances.
      * \return  Returns number of log entries after applying filter.
      **/
-    uint32_t setup_statement_read_filter_logs(areg::ext::SqliteStatement& stmt, ITEM_ID instId = areg::TARGET_ALL);
+    uint32_t setup_statement_read_filter_logs(areg::logger::SqliteStatement& stmt, ITEM_ID instId = areg::TARGET_ALL);
 
     /**
      * \brief   Returns number of log messages of specified instance ID. Returns number of all log
@@ -1057,7 +1063,7 @@ private:
      * \param   stmt    The SqliteStatement to extract the log message.
      * \param   buf     The SharedBuffer to copy the log message.
      **/
-    inline static void _copy_log_message(areg::ext::SqliteStatement& stmt, areg::SharedBuffer& buf);
+    inline static void _copy_log_message(areg::logger::SqliteStatement& stmt, areg::SharedBuffer& buf);
 
     /**
      * \brief   Extracts the log instance from the SqliteStatement and copies it to the areg::ConnectedInstance.
@@ -1065,7 +1071,7 @@ private:
      * \param   stmt    The SqliteStatement to extract the log instance.
      * \param   inst    The areg::ConnectedInstance to copy the log instance.
      **/
-    inline static void _copy_log_instances(areg::ext::SqliteStatement& stmt, areg::ConnectedInstance & inst);
+    inline static void _copy_log_instances(areg::logger::SqliteStatement& stmt, areg::ConnectedInstance & inst);
 
     /**
      * \brief   Extracts the log scope from the SqliteStatement and copies it to the areg::ScopeEntry.
@@ -1073,7 +1079,7 @@ private:
      * \param   stmt        The SqliteStatement to extract the log scope.
      * \param   scope       The areg::ScopeEntry to copy the log scope.
      **/
-    inline static void _copy_log_scopes(areg::ext::SqliteStatement& stmt, areg::ScopeEntry& scope);
+    inline static void _copy_log_scopes(areg::logger::SqliteStatement& stmt, areg::ScopeEntry& scope);
 
     /**
      * \brief   Updates the filter information for the specified instance.
@@ -1155,6 +1161,10 @@ private:
     AREG_NOCOPY_NOMOVE(LogSqliteDatabase);
 };
 
+#if defined(_MSC_VER)
+    #pragma warning(pop)
+#endif  // _MSC_VER
+
 //////////////////////////////////////////////////////////////////////////
 // LogSqliteDatabase class inline methods.
 //////////////////////////////////////////////////////////////////////////
@@ -1207,6 +1217,6 @@ inline const SqliteStatement& LogSqliteDatabase::statement() const noexcept
     return mStmtLogs;
 }
 
-} // namespace areg::ext
+} // namespace areg::logger
 
-#endif  // AREG_AREGEXTEND_DB_LOGSQLITEDATABASE_HPP
+#endif  // AREG_AREGLOGGER_DB_LOGSQLITEDATABASE_HPP

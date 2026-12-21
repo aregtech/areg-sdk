@@ -21,8 +21,8 @@ areg-sdk/                Root directory of Areg SDK
 ├── examples/            Working examples demonstrating framework features
 ├── framework/           Source code
 │   ├── areg/            Core communication engine library
-│   ├── aregextend/      Optional objects: console, SQLite database, services
-│   ├── areglogger/      Log observer library for receiving logs
+│   ├── aregextend/      Optional objects: console, services
+│   ├── areglogger/      Log observer library: live logs, .sqlog log database
 │   ├── logcollector/    Log collection service (console or system service)
 │   ├── logobserver/     Real-time log monitoring console application
 │   └── mtrouter/        Multitarget Router for IPC (console or system service)

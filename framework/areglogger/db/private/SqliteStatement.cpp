@@ -7,12 +7,12 @@
  * If not, please contact to info[at]areg.tech
  *
  * \copyright   (c) 2017-2026 Aregtech (Artak Avetyan)
- * \file        aregextend/db/SqliteStatement.cpp
+ * \file        areglogger/db/SqliteStatement.cpp
  * \author      Artak Avetyan
- * \ingroup     Areg platform, extended library, SQLite statement object.
+ * \ingroup     Areg platform, log observer library, SQLite statement object.
  ************************************************************************/
-#include "aregextend/db/SqliteStatement.hpp"
-#include "aregextend/db/SqliteDatabase.hpp"
+#include "areglogger/db/SqliteStatement.hpp"
+#include "areglogger/db/SqliteDatabase.hpp"
 
 #if defined(USE_SQLITE_PACKAGE) && (USE_SQLITE_PACKAGE != 0)
     #include <sqlite3.h>
@@ -37,7 +37,7 @@ namespace {
     }
 } // namespace
 
-namespace areg::ext {
+namespace areg::logger {
 
 SqliteStatement::SqliteStatement(SqliteDatabase& db, const String& sql)
     : mDatabase (db)
@@ -318,4 +318,4 @@ SqliteStatement::ColumnType SqliteStatement::column_type(int32_t index) const no
     }
 }
 
-} // namespace areg::ext
+} // namespace areg::logger

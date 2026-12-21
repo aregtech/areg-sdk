@@ -26,7 +26,6 @@
 // Use these options if compile for Windows with MSVC
 #ifdef _MSC_VER
     #pragma comment(lib, "areg")
-    #pragma comment(lib, "aregextend")
 
 #if defined(USE_SQLITE_PACKAGE) && (USE_SQLITE_PACKAGE != 0)
     #pragma comment(lib, "sqlite3")
@@ -531,7 +530,7 @@ LOGGER_API_IMPL bool log_observer_restore_marker(uint32_t markerId, uint32_t mas
     areg::Lock lock(theObserver.losLock);
     if (_is_initialized(theObserver.losState))
     {
-        areg::ext::LogSqliteDatabase::LogMarker marker;
+        areg::logger::LogSqliteDatabase::LogMarker marker;
         marker.markerId     = markerId;
         marker.masterId     = masterId;
         marker.level        = static_cast<areg::LogPriority>(level);
@@ -551,7 +550,7 @@ LOGGER_API_IMPL bool log_observer_queue_state(LogQueueState* state)
     if (state == nullptr)
         return false;
 
-    const areg::ext::LogDbWriter::QueueState queue{ areg::logger::LoggerClient::instance().queue_state() };
+    const areg::logger::LogDbWriter::QueueState queue{ areg::logger::LoggerClient::instance().queue_state() };
     state->lqDropped        = queue.dropped;
     state->lqPendingBytes   = queue.pendingBytes;
     state->lqPeakBytes      = queue.peakBytes;

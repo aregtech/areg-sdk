@@ -16,9 +16,9 @@
  * Include files.
  ************************************************************************/
 #include "units/GUnitTest.hpp"
-#include "aregextend/db/SqliteDatabase.hpp"
-#include "aregextend/db/SqliteRow.hpp"
-#include "aregextend/db/SqliteStatement.hpp"
+#include "areglogger/db/SqliteDatabase.hpp"
+#include "areglogger/db/SqliteRow.hpp"
+#include "areglogger/db/SqliteStatement.hpp"
 #include "areg/base/CommonDefs.hpp"
 #include "areg/base/File.hpp"
 #include "areg/base/Process.hpp"
@@ -44,11 +44,11 @@
 namespace
 {
     namespace fs = std::filesystem;
-    using Db    = areg::ext::SqliteDatabase;
-    using Stmt  = areg::ext::SqliteStatement;
-    using Row   = areg::ext::SqliteRow;
-    using Res   = areg::ext::SqliteStatement::QueryResult;
-    using Col   = areg::ext::SqliteStatement::ColumnType;
+    using Db    = areg::logger::SqliteDatabase;
+    using Stmt  = areg::logger::SqliteStatement;
+    using Row   = areg::logger::SqliteRow;
+    using Res   = areg::logger::SqliteStatement::QueryResult;
+    using Col   = areg::logger::SqliteStatement::ColumnType;
 
     //! Returns the directory of this process for the database files of the tests.
     fs::path _test_dir()

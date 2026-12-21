@@ -174,7 +174,15 @@ macro_add_unit_test("${AREG_UNIT_TEST_PROJECT}"
     RemoteEventRoutingTest.cpp
 )
 
-# The log database tests use the SQLite wrappers of aregextend, which every executable links.
+# The log database of the log observer library is built into the executable, with SQLite.
+target_compile_definitions("${AREG_UNIT_TEST_PROJECT}" PRIVATE IMP_LOGGER_LIB)
+target_sources("${AREG_UNIT_TEST_PROJECT}" PRIVATE
+    "${AREG_FRAMEWORK}/areglogger/db/private/LogDbWriter.cpp"
+    "${AREG_FRAMEWORK}/areglogger/db/private/LogSqliteDatabase.cpp"
+    "${AREG_FRAMEWORK}/areglogger/db/private/SqliteDatabase.cpp"
+    "${AREG_FRAMEWORK}/areglogger/db/private/SqliteRow.cpp"
+    "${AREG_FRAMEWORK}/areglogger/db/private/SqliteStatement.cpp"
+)
 target_link_libraries("${AREG_UNIT_TEST_PROJECT}" PRIVATE ${AREG_SQLITE_LIB_REF})
 
 # The log collector application is not part of a library.
@@ -189,7 +197,6 @@ target_sources("${AREG_UNIT_TEST_PROJECT}" PRIVATE
 
 # The tests reach private classes of the log observer library, so its sources are built into the executable.
 if (AREG_LOGGING)
-    target_compile_definitions("${AREG_UNIT_TEST_PROJECT}" PRIVATE IMP_LOGGER_LIB)
     target_sources("${AREG_UNIT_TEST_PROJECT}" PRIVATE
         "${AREG_UNIT_TEST_BASE}/LogObserverApiTest.cpp"
         "${AREG_UNIT_TEST_BASE}/LogObserverAppTest.cpp"

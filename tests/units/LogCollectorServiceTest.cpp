@@ -13,7 +13,7 @@
 #include "logcollector/app/LogCollector.hpp"
 #include "logcollector/service/private/LogCollectorDatabase.hpp"
 #include "areg/base/File.hpp"
-#include "aregextend/db/LogSqliteDatabase.hpp"
+#include "areglogger/db/LogSqliteDatabase.hpp"
 #include "areg/base/SharedBuffer.hpp"
 #include "areg/logging/LoggingDefs.hpp"
 
@@ -59,7 +59,7 @@ extern "C" __attribute__((visibility("default"))) int timerfd_settime(int fd, in
 namespace
 {
     using namespace service_harness;
-    using LogDb = areg::ext::LogSqliteDatabase;
+    using LogDb = areg::logger::LogSqliteDatabase;
     namespace fs = std::filesystem;
 
     constexpr uint32_t MAX_PAYLOAD  { 1u << 20 };

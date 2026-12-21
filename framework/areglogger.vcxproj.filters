@@ -33,6 +33,21 @@
     <ClInclude Include="areglogger\client\LogObserverBase.hpp">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="areglogger\db\LogDbWriter.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="areglogger\db\LogSqliteDatabase.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="areglogger\db\SqliteDatabase.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="areglogger\db\SqliteRow.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="areglogger\db\SqliteStatement.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="areglogger\client\private\LogObserverApi.cpp">
@@ -47,9 +62,27 @@
     <ClCompile Include="areglogger\client\private\LogObserverBase.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="areglogger\db\private\LogDbWriter.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="areglogger\db\private\LogSqliteDatabase.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="areglogger\db\private\SqliteDatabase.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="areglogger\db\private\SqliteRow.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="areglogger\db\private\SqliteStatement.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <Text Include="areglogger\client\private\CMakeLists.txt">
+      <Filter>Resource Files</Filter>
+    </Text>
+    <Text Include="areglogger\db\private\CMakeLists.txt">
       <Filter>Resource Files</Filter>
     </Text>
     <Text Include="areglogger\client\CMakeLists.txt">

@@ -325,7 +325,7 @@ uint32_t ObserverMessageProcessor::add_local_log(ITEM_ID cookie, areg::LogPriori
 
 bool ObserverMessageProcessor::remove_log(uint32_t logId)
 {
-    return (logId != 0u) && mLoggerClient.mDbWriter.queue_task([logId](areg::ext::LogSqliteDatabase& database)
+    return (logId != 0u) && mLoggerClient.mDbWriter.queue_task([logId](areg::logger::LogSqliteDatabase& database)
         {
             database.remove_log(logId);
         });
@@ -357,7 +357,7 @@ uint32_t ObserverMessageProcessor::_save_scopes(const areg::MessageEnvelope& msg
         ++count;
     }
 
-    mLoggerClient.mDbWriter.queue_task([activated = std::move(names), cookie, now](areg::ext::LogSqliteDatabase& database)
+    mLoggerClient.mDbWriter.queue_task([activated = std::move(names), cookie, now](areg::logger::LogSqliteDatabase& database)
         {
             database.log_scopes_deactivate(cookie, now);
             database.log_scopes_activate(activated, cookie, now);
@@ -392,7 +392,7 @@ void ObserverMessageProcessor::_clients_connected(const areg::MessageEnvelope& m
             auto added = mLoggerClient.mInstances.add_if_unique(client.ciCookie, client, false);
             if (added.second)
             {
-                mLoggerClient.mDbWriter.queue_task([client, now](areg::ext::LogSqliteDatabase& database)
+                mLoggerClient.mDbWriter.queue_task([client, now](areg::logger::LogSqliteDatabase& database)
                     {
                         database.log_instance_connected(client, now);
                     });
@@ -466,7 +466,7 @@ void ObserverMessageProcessor::_clients_disconnected(const areg::MessageEnvelope
                 listDisconnected.add(mLoggerClient.mInstances.value_at(client));
                 if (mLoggerClient.mInstances.remove_at(client))
                 {
-                    mLoggerClient.mDbWriter.queue_task([client, now](areg::ext::LogSqliteDatabase& database)
+                    mLoggerClient.mDbWriter.queue_task([client, now](areg::logger::LogSqliteDatabase& database)
                         {
                             database.log_instance_disconnected(client, now);
                         });

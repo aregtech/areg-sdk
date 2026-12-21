@@ -314,7 +314,7 @@ build directory.
 
 **Dependencies:**
 
-The core Areg Framework has no external dependencies. The extended library (`aregextend`) uses
+The core Areg Framework has no external dependencies. The log observer library (`areglogger`) uses
 `sqlite3`; if it is not available for the target, it is built from the sources located in the
 `./thirdparty` subdirectory:
 

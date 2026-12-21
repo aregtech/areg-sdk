@@ -226,4 +226,4 @@ for ts, mod, msg in db.execute(
 - [ ] Checked for a `Dropped [` row before trusting a count.
 
 Schema source of truth, if a column here ever disagrees:
-`framework/aregextend/db/private/LogSqliteDatabase.cpp`.
+`framework/areglogger/db/private/LogSqliteDatabase.cpp`.

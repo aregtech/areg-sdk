@@ -11,7 +11,7 @@ set(AREG_LIB_TYPE           @AREG_LIB_TYPE@)
 set(AREG_LOGGER_LIB_TYPE    @AREG_LOGGER_LIB_TYPE@)
 set(AREG_LOGGING            @AREG_LOGGING@)
 
-# The system SQLite3 package, which 'aregextend' links
+# The system SQLite3 package, which 'areglogger' links
 if (@AREG_SQLITE_FOUND@)
     find_dependency(SQLite3)
 endif()

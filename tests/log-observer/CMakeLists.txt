@@ -18,7 +18,7 @@ if (AREG_LOGGER_LIB_TYPE MATCHES "shared")
 else()
     addExecutable(${AREG_LOG_OBSERVER_PROJECT}
         "${AREG_TESTS_DIR}/log-observer/log_observer_test.cpp"
-        "areglogger;${AREG_SQLITE_LIB_REF}")
+        "areglogger")
     target_compile_definitions(${AREG_LOG_OBSERVER_PROJECT} PRIVATE IMP_LOGGER_LIB)
 endif()
 

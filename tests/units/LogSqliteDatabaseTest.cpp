@@ -16,9 +16,9 @@
  * Include files.
  ************************************************************************/
 #include "units/GUnitTest.hpp"
-#include "aregextend/db/LogDbWriter.hpp"
-#include "aregextend/db/LogSqliteDatabase.hpp"
-#include "aregextend/db/SqliteStatement.hpp"
+#include "areglogger/db/LogDbWriter.hpp"
+#include "areglogger/db/LogSqliteDatabase.hpp"
+#include "areglogger/db/SqliteStatement.hpp"
 #include "areg/base/File.hpp"
 #include "areg/base/DateTime.hpp"
 #include "areg/base/StringDefs.hpp"
@@ -60,7 +60,7 @@
 namespace
 {
     namespace fs = std::filesystem;
-    using LogDb = areg::ext::LogSqliteDatabase;
+    using LogDb = areg::logger::LogSqliteDatabase;
 
     //! The first connection SQLite opened since the last _capture_connections(). A writer opens its
     //! own connection first, then the one of its background checkpoint.
@@ -533,7 +533,7 @@ TEST(LogSqliteDatabaseTest, test_windowPlansUseTheTimeIndex)
     _write_mixed(db);
 
     const LogDb::LogPosition middle{ 1700, 5000u };
-    areg::ext::SqliteStatement stmt(db.database());
+    areg::logger::SqliteStatement stmt(db.database());
 
     ASSERT_TRUE(db.setup_statement_read_window(stmt, LogDb::LogPosition{}, 100));
     std::string plan{ _newest_plan(conn) };
@@ -569,7 +569,7 @@ TEST(LogSqliteDatabaseTest, test_windowEndsWithStatementReset)
     ASSERT_NE(conn, nullptr);
     ASSERT_TRUE(_write_rows(db, 1000u, 1000));
 
-    areg::ext::SqliteStatement stmt(db.database());
+    areg::logger::SqliteStatement stmt(db.database());
     ASSERT_TRUE(db.setup_statement_read_window(stmt, LogDb::LogPosition{}, 100));
     std::vector<areg::SharedBuffer> logs;
     LogDb::LogPosition last{};
@@ -603,7 +603,7 @@ TEST(LogSqliteDatabaseTest, test_preparedAgainFreesThePrevious)
     {
         LogDb db;
         ASSERT_TRUE(db.connect(areg::String(path.c_str()), areg::DatabaseRole::Recorder));
-        areg::ext::SqliteStatement stmt(db.database());
+        areg::logger::SqliteStatement stmt(db.database());
         for (int i = 0; i < 3; ++i)
         {
             EXPECT_TRUE(db.setup_statement_read_window(stmt, LogDb::LogPosition{}, 10));
@@ -633,7 +633,7 @@ TEST(LogSqliteDatabaseTest, test_closedWithPreparedStatementFreesTheConnection)
     {
         LogDb db;
         ASSERT_TRUE(db.connect(areg::String(path.c_str()), areg::DatabaseRole::Viewer));
-        areg::ext::SqliteStatement stmt(db.database());
+        areg::logger::SqliteStatement stmt(db.database());
         EXPECT_TRUE(db.setup_statement_read_window(stmt, LogDb::LogPosition{}, 10));
         db.disconnect();
         EXPECT_FALSE(db.is_operable());
@@ -661,7 +661,7 @@ TEST(LogSqliteDatabaseTest, test_windowReportsRowIds)
     _write_mixed(db);
     const std::vector<uint32_t> expected{ _ids(_rows_in_time_order(path)) };
 
-    areg::ext::SqliteStatement stmt(db.database());
+    areg::logger::SqliteStatement stmt(db.database());
     ASSERT_TRUE(db.setup_statement_read_window(stmt, LogDb::LogPosition{}, 100));
     std::vector<areg::SharedBuffer> logs;
     std::vector<uint32_t> ids;
@@ -689,7 +689,7 @@ TEST(LogSqliteDatabaseTest, test_keysetWindowsCoverEveryRowOnce)
     const std::vector<uint32_t> expected{ _ids(_rows_in_time_order(path)) };
     ASSERT_EQ(expected.size(), 10001u);
 
-    areg::ext::SqliteStatement stmt(db.database());
+    areg::logger::SqliteStatement stmt(db.database());
     std::vector<uint32_t> forward;
     LogDb::LogPosition pos{};
     for (int32_t read = 1, rounds = 0; read > 0; ++rounds)
@@ -772,7 +772,7 @@ TEST(LogSqliteDatabaseTest, test_filteredWindowsEqualTheFilteredSet)
         ASSERT_LT(expected.size(), all.size());
         const std::string index{ instId == areg::TARGET_ALL ? "idx_logs_time" : "idx_logs_cookie" };
 
-        areg::ext::SqliteStatement stmt(db.database());
+        areg::logger::SqliteStatement stmt(db.database());
         std::vector<uint32_t> forward;
         LogDb::LogPosition pos{};
         for (int32_t read = 1, rounds = 0; read > 0; ++rounds)
@@ -821,7 +821,7 @@ TEST(LogSqliteDatabaseTest, test_windowAtRowNumberEqualsTheKeysetSlice)
 
     const auto sweep = [&](ITEM_ID instId, bool filtered) -> std::vector<uint32_t>
     {
-        areg::ext::SqliteStatement stmt(db.database());
+        areg::logger::SqliteStatement stmt(db.database());
         std::vector<uint32_t> ids;
         LogDb::LogPosition pos{};
         for (int32_t read = 1, rounds = 0; (read > 0) && (rounds < 1000); ++rounds)
@@ -839,7 +839,7 @@ TEST(LogSqliteDatabaseTest, test_windowAtRowNumberEqualsTheKeysetSlice)
     {
         const std::vector<uint32_t> all{ sweep(instId, filtered) };
         ASSERT_GT(all.size(), 1000u);
-        areg::ext::SqliteStatement stmt(db.database());
+        areg::logger::SqliteStatement stmt(db.database());
         for (const uint32_t offset : { 0u, 1u, 99u, 4321u, static_cast<uint32_t>(all.size()) - 50u, static_cast<uint32_t>(all.size()) + 5u })
         {
             const bool ready{ filtered ? db.setup_statement_read_filter_window_at(stmt, instId, offset, 100) : db.setup_statement_read_window_at(stmt, offset, 100) };
@@ -918,7 +918,7 @@ TEST(LogSqliteDatabaseTest, test_markersAttachedToTheirMaster)
     EXPECT_EQ(markers[2].masterId, 5u);
     EXPECT_EQ(markers[2].level, areg::LogPriority::PrioMarker);
 
-    areg::ext::SqliteStatement stmt(db.database());
+    areg::logger::SqliteStatement stmt(db.database());
     std::vector<areg::SharedBuffer> logs;
     std::vector<uint32_t> ids;
     LogDb::LogPosition last{};
@@ -1210,8 +1210,8 @@ TEST(LogSqliteDatabaseTest, test_deletedRowTakesItsMarkers)
 
 namespace
 {
-    using Stmt  = areg::ext::SqliteStatement;
-    using Res   = areg::ext::SqliteStatement::QueryResult;
+    using Stmt  = areg::logger::SqliteStatement;
+    using Res   = areg::logger::SqliteStatement::QueryResult;
 
     constexpr uint32_t _prioAll{ static_cast<uint32_t>(areg::LogPriority::PrioScopeLogs) };
 
@@ -1392,7 +1392,7 @@ TEST(LogSqliteDatabaseTest, test_writeTransactionNeedsAnOpenFile)
 TEST(LogSqliteDatabaseTest, test_closedLogReadsNothing)
 {
     LogDb db;
-    areg::ext::SqliteStatement stmt(db.database());
+    areg::logger::SqliteStatement stmt(db.database());
     EXPECT_EQ(db.setup_statement_read_scopes(stmt, areg::TARGET_ALL), 0u);
     EXPECT_EQ(db.setup_statement_read_scopes(stmt, 1u), 0u);
     EXPECT_EQ(db.setup_statement_read_logs(stmt, areg::TARGET_ALL, -1, 0u), 0u);
@@ -1918,7 +1918,7 @@ TEST(LogSqliteDatabaseTest, test_cutMessageKeepsLengthBeforeTheCut)
     EXPECT_EQ(_log_of(allRows[0])->logMessageLen, 5000u);
     EXPECT_EQ(_log_of(allRows[1])->logMessageLen, areg::LOG_MSG_SIZE - 1u);
 
-    areg::ext::SqliteStatement stmt(db.database());
+    areg::logger::SqliteStatement stmt(db.database());
     ASSERT_EQ(db.setup_statement_read_logs(stmt, static_cast<ITEM_ID>(41u), -1, 0u), 1u);
     std::vector<areg::SharedBuffer> stmtRows;
     ASSERT_EQ(LogDb::log_messages(stmtRows, stmt), 1);
@@ -1949,7 +1949,7 @@ TEST(LogSqliteDatabaseTest, test_cutMessageKeepsLengthInWindowRead)
     ASSERT_TRUE(db.log_message(full));
     ASSERT_TRUE(db.log_message(shortText));
 
-    areg::ext::SqliteStatement stmt(db.database());
+    areg::logger::SqliteStatement stmt(db.database());
     ASSERT_TRUE(db.setup_statement_read_window(stmt, LogDb::LogPosition{ }, 100));
     std::vector<areg::SharedBuffer> rows;
     LogDb::LogPosition last{ };
@@ -2741,7 +2741,7 @@ TEST(LogSqliteDatabaseTest, test_recorderRefusesAnEmptyReadOnlyFile)
 
 namespace
 {
-    using LogWriter = areg::ext::LogDbWriter;
+    using LogWriter = areg::logger::LogDbWriter;
 
     //! The cookie of the rows the writer tests queue, other than the one of the header row.
     constexpr ITEM_ID _writerCookie{ 77u };
@@ -3429,11 +3429,11 @@ TEST(LogSqliteDatabaseTest, test_queriesOfDroppedTablesReturnNothing)
 //!< A scope filter and a refused span left at their defaults name scope 0 with no priority, and a span with zero times covers the whole file and is still open.
 TEST(LogSqliteDatabaseTypesTest, default_filter_and_span_are_empty_and_open)
 {
-    const areg::ext::LogSqliteDatabase::ScopeFilter filter{ };
+    const areg::logger::LogSqliteDatabase::ScopeFilter filter{ };
     EXPECT_EQ(filter.scopeId, 0u);
     EXPECT_EQ(filter.scopePrio, 0u);
 
-    const areg::ext::LogSqliteDatabase::RefusedSpan span{ };
+    const areg::logger::LogSqliteDatabase::RefusedSpan span{ };
     EXPECT_EQ(span.scopeId, 0u);
     EXPECT_EQ(span.targetId, 0u);
     EXPECT_EQ(span.fromTime, 0);

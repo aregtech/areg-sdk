@@ -27,8 +27,8 @@
 #include "areg/logging/private/DebugOutputLogger.hpp"
 #include "areg/logging/private/LoggingEvent.hpp"
 #include "areg/persist/ConfigManager.hpp"
-#include "aregextend/db/LogSqliteDatabase.hpp"
-#include "aregextend/db/SqliteStatement.hpp"
+#include "areglogger/db/LogSqliteDatabase.hpp"
+#include "areglogger/db/SqliteStatement.hpp"
 #include "units/ChildProcess.hpp"
 #include "units/LogCollectorFake.hpp"
 
@@ -363,7 +363,7 @@ namespace
         fs::path mWorkingDirectory;
         areg::LogConfiguration mConfig;
         RuntimeDatabase mDatabase;
-        std::unique_ptr<areg::ext::LogSqliteDatabase> mSqlite;
+        std::unique_ptr<areg::logger::LogSqliteDatabase> mSqlite;
         std::unique_ptr<RuntimeCollector> mCollector;
         bool mSetup;
         bool mOwnDirectory;
@@ -649,7 +649,7 @@ TEST_F(LoggingRuntimeCoverageTest, missing_configuration_reports_failure_and_res
 
 TEST_F(LoggingRuntimeCoverageTest, database_target_persists_rows_and_closes_the_sqlite_file)
 {
-    mSqlite = std::make_unique<areg::ext::LogSqliteDatabase>();
+    mSqlite = std::make_unique<areg::logger::LogSqliteDatabase>();
     areg::set_db_engine(mSqlite.get());
     mConfig.set_log_enabled(areg::LogTarget::Database, true);
     setup();
@@ -663,15 +663,15 @@ TEST_F(LoggingRuntimeCoverageTest, database_target_persists_rows_and_closes_the_
     EXPECT_TRUE(fs::is_regular_file(path));
     EXPECT_FALSE(fs::exists(path.string() + "-wal"));
     EXPECT_FALSE(fs::exists(path.string() + "-shm"));
-    areg::ext::LogSqliteDatabase reader;
+    areg::logger::LogSqliteDatabase reader;
     ASSERT_TRUE(reader.connect(path_string(path), areg::DatabaseRole::Viewer));
-    areg::ext::SqliteStatement statement(reader.database(), "SELECT msg_log FROM logs WHERE msg_log LIKE 'runtime-persisted-%' ORDER BY id;");
+    areg::logger::SqliteStatement statement(reader.database(), "SELECT msg_log FROM logs WHERE msg_log LIKE 'runtime-persisted-%' ORDER BY id;");
     ASSERT_TRUE(statement.is_valid());
-    ASSERT_EQ(statement.next(), areg::ext::SqliteStatement::QueryResult::HasMore);
+    ASSERT_EQ(statement.next(), areg::logger::SqliteStatement::QueryResult::HasMore);
     EXPECT_EQ(statement.as_text(0), "runtime-persisted-one");
-    ASSERT_EQ(statement.next(), areg::ext::SqliteStatement::QueryResult::HasMore);
+    ASSERT_EQ(statement.next(), areg::logger::SqliteStatement::QueryResult::HasMore);
     EXPECT_EQ(statement.as_text(0), "runtime-persisted-two");
-    EXPECT_EQ(statement.next(), areg::ext::SqliteStatement::QueryResult::HasNoMore);
+    EXPECT_EQ(statement.next(), areg::logger::SqliteStatement::QueryResult::HasNoMore);
     statement.finalize();
     reader.disconnect();
 }
@@ -684,7 +684,7 @@ TEST_F(LoggingRuntimeCoverageTest, blocked_database_path_does_not_prevent_file_l
         ASSERT_TRUE(file.is_open());
         file << "unchanged";
     }
-    mSqlite = std::make_unique<areg::ext::LogSqliteDatabase>();
+    mSqlite = std::make_unique<areg::logger::LogSqliteDatabase>();
     areg::set_db_engine(mSqlite.get());
     mConfig.set_db_path(path_string(blocker / "denied.sqlog"));
     mConfig.set_log_enabled(areg::LogTarget::Database, true);

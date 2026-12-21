@@ -55,6 +55,11 @@
     <ClCompile Include="..\..\framework\areglogger\client\private\LogObserverBase.cpp" />
     <ClCompile Include="..\..\framework\areglogger\client\private\LoggerClient.cpp" />
     <ClCompile Include="..\..\framework\areglogger\client\private\ObserverMessageProcessor.cpp" />
+    <ClCompile Include="..\..\framework\areglogger\db\private\LogDbWriter.cpp" />
+    <ClCompile Include="..\..\framework\areglogger\db\private\LogSqliteDatabase.cpp" />
+    <ClCompile Include="..\..\framework\areglogger\db\private\SqliteDatabase.cpp" />
+    <ClCompile Include="..\..\framework\areglogger\db\private\SqliteRow.cpp" />
+    <ClCompile Include="..\..\framework\areglogger\db\private\SqliteStatement.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\units\ChildProcess.hpp" />
@@ -65,6 +70,9 @@
   <ItemGroup>
     <ProjectReference Include="$(AregSdkRoot)framework\areg.vcxproj">
       <Project>{2df8165c-ede2-4f76-8d2c-2ffe82cb6ce5}</Project>
+    </ProjectReference>
+    <ProjectReference Include="$(AregSdkRoot)framework\aregextend.vcxproj">
+      <Project>{fbc5beae-01b9-4943-a5cb-0d3de2067eb3}</Project>
     </ProjectReference>
     <ProjectReference Include="areg-fault-inject.vcxproj">
       <Project>{bee59ad7-9d23-42c4-922c-10251a155ba1}</Project>

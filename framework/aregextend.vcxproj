@@ -44,11 +44,6 @@
     <ClCompile Include="aregextend\console\private\OptionParser.cpp" />
     <ClCompile Include="aregextend\console\private\posix\ConsoleTerminalPosix.cpp" />
     <ClCompile Include="aregextend\console\private\win32\ConsoleTerminalWin32.cpp" />
-    <ClCompile Include="aregextend\db\private\LogDbWriter.cpp" />
-    <ClCompile Include="aregextend\db\private\LogSqliteDatabase.cpp" />
-    <ClCompile Include="aregextend\db\private\SqliteDatabase.cpp" />
-    <ClCompile Include="aregextend\db\private\SqliteRow.cpp" />
-    <ClCompile Include="aregextend\db\private\SqliteStatement.cpp" />
     <ClCompile Include="aregextend\service\private\DataRateHelper.cpp" />
     <ClCompile Include="aregextend\service\private\SystemServiceDefs.cpp" />
     <ClCompile Include="aregextend\service\private\posix\ServiceApplicationBasePosix.cpp" />
@@ -72,7 +67,6 @@
   <ItemGroup>
     <Text Include="aregextend\CMakeLists.txt" />
     <Text Include="aregextend\console\private\CMakeLists.txt" />
-    <Text Include="aregextend\db\private\CMakeLists.txt" />
     <Text Include="aregextend\service\private\CMakeLists.txt" />
   </ItemGroup>
   <ItemGroup>
@@ -80,11 +74,6 @@
     <ClInclude Include="aregextend\console\private\AnsiWriter.hpp" />
     <ClInclude Include="aregextend\console\private\ConsoleTerminal.hpp" />
     <ClInclude Include="aregextend\console\OptionParser.hpp" />
-    <ClInclude Include="aregextend\db\SqliteDatabase.hpp" />
-    <ClInclude Include="aregextend\db\LogDbWriter.hpp" />
-    <ClInclude Include="aregextend\db\LogSqliteDatabase.hpp" />
-    <ClInclude Include="aregextend\db\SqliteRow.hpp" />
-    <ClInclude Include="aregextend\db\SqliteStatement.hpp" />
     <ClInclude Include="aregextend\service\DataRateHelper.hpp" />
     <ClInclude Include="aregextend\service\private\ServiceThreadHelper.hpp" />
     <ClInclude Include="aregextend\service\SystemServiceDefs.hpp" />

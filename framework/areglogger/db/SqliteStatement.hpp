@@ -1,5 +1,5 @@
-#ifndef AREG_AREGEXTEND_DB_SQLITESTATEMENT_HPP
-#define AREG_AREGEXTEND_DB_SQLITESTATEMENT_HPP
+#ifndef AREG_AREGLOGGER_DB_SQLITESTATEMENT_HPP
+#define AREG_AREGLOGGER_DB_SQLITESTATEMENT_HPP
 /************************************************************************
  * This file is part of the Areg SDK core engine.
  * Areg SDK is dual-licensed under Free open source (Apache version 2.0 License)
@@ -9,26 +9,27 @@
  * If not, please contact to info[at]areg.tech
  *
  * \copyright   (c) 2017-2026 Aregtech (Artak Avetyan)
- * \file        aregextend/db/SqliteStatement.hpp
+ * \file        areglogger/db/SqliteStatement.hpp
  * \author      Artak Avetyan
- * \ingroup     Areg platform, extended library, SQLite statement object.
+ * \ingroup     Areg platform, log observer library, SQLite statement object.
  ************************************************************************/
 
 /************************************************************************
  * Include files.
  ************************************************************************/
 #include "areg/base/areg_global.h"
+#include "areglogger/client/LogObserverSwitches.h"
 #include "areg/base/String.hpp"
-#include "aregextend/db/SqliteRow.hpp"
+#include "areglogger/db/SqliteRow.hpp"
 
 /************************************************************************
  * Dependencies
  ************************************************************************/
-namespace areg::ext {
+namespace areg::logger {
     class SqliteDatabase;
 }
 
-namespace areg::ext {
+namespace areg::logger {
 
 //////////////////////////////////////////////////////////////////////////
 // SqliteStatement class declaration
@@ -38,7 +39,7 @@ namespace areg::ext {
  * \brief   Prepared SQLite statement with parameter binding, result row iteration, and column value
  *          access.
  **/
-class SqliteStatement
+class LOGGER_API SqliteStatement
 {
     friend class SqliteRow;
 
@@ -426,6 +427,6 @@ inline uint32_t SqliteStatement::row_pos() const noexcept
     return mRowPos;
 }
 
-} // namespace areg::ext
+} // namespace areg::logger
 
-#endif // AREG_AREGEXTEND_DB_SQLITESTATEMENT_HPP
+#endif // AREG_AREGLOGGER_DB_SQLITESTATEMENT_HPP

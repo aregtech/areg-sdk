@@ -1,6 +1,7 @@
 set(areglogger_SRC)
 
 include("${AREG_FRAMEWORK}/areglogger/client/private/CMakeLists.txt")
+include("${AREG_FRAMEWORK}/areglogger/db/private/CMakeLists.txt")
 
 if (WIN32 AND NOT MINGW)
     set_source_files_properties("${AREG_FRAMEWORK}/areglogger/resources/areglogger.rc" PROPERTIES LANGUAGE RC)
@@ -16,14 +17,18 @@ if (AREG_LOGGER_LIB_TYPE STREQUAL "shared")
     if (NOT WIN32 OR MINGW)
         target_compile_options(areglogger PRIVATE "-Bdynamic" -fPIC)
     endif()
-    target_link_libraries(areglogger PRIVATE areg::aregextend ${AREG_SQLITE_LIB_REF} areg::areg)
+    target_link_libraries(areglogger PRIVATE ${AREG_SQLITE_LIB_REF} areg::areg)
+    # The static libraries inside the shared library stay private to it.
+    if (NOT MSVC AND NOT APPLE)
+        target_link_options(areglogger PRIVATE "LINKER:--exclude-libs,ALL")
+    endif()
 else()
     add_library(areglogger STATIC ${areglogger_SRC})
     target_compile_definitions(areglogger PRIVATE EXP_LOGGER_LIB _LIB INTERFACE IMP_LOGGER_LIB)
     if (NOT WIN32 OR MINGW)
         target_compile_options(areglogger PRIVATE -fPIC)
     endif()
-    target_link_libraries(areglogger PRIVATE areg::aregextend areg::areg)
+    target_link_libraries(areglogger PRIVATE ${AREG_SQLITE_LIB_REF} areg::areg)
 endif()
 add_library(areg::areglogger ALIAS areglogger)
 
