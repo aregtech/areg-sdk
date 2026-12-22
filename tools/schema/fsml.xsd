@@ -332,6 +332,28 @@
         </xs:simpleContent>
     </xs:complexType>
 
+    <xs:simpleType name="tAuthorName">
+        <xs:annotation><xs:documentation>The name of a person, as written: one line, at least one
+            character and at most 63.</xs:documentation></xs:annotation>
+        <xs:restriction base="xs:token">
+            <xs:minLength value="1"/>
+            <xs:maxLength value="63"/>
+        </xs:restriction>
+    </xs:simpleType>
+
+    <xs:complexType name="cAuthor">
+        <xs:attribute name="Name" type="tAuthorName" use="required"/>
+    </xs:complexType>
+
+    <xs:complexType name="cAuthorList">
+        <xs:annotation><xs:documentation>The people who wrote the document. The first is the author,
+            the others are co-authors in the order they joined. Optional; an empty list is the
+            same as no list.</xs:documentation></xs:annotation>
+        <xs:sequence>
+            <xs:element name="Author" type="cAuthor" minOccurs="0" maxOccurs="unbounded"/>
+        </xs:sequence>
+    </xs:complexType>
+
     <xs:complexType name="cBody">
         <xs:annotation><xs:documentation>Verbatim C++ code; stored as CDATA, never parsed by editor or generator.</xs:documentation></xs:annotation>
         <xs:simpleContent>
@@ -1009,6 +1031,7 @@
         <xs:all>
             <xs:element name="DeprecateHint" type="cDescription" minOccurs="0"/>
             <xs:element name="Description" type="cDescription" minOccurs="0"/>
+            <xs:element name="AuthorList" type="cAuthorList" minOccurs="0"/>
         </xs:all>
         <xs:attribute name="ID" type="tId" use="required"/>
         <xs:attribute name="Name" type="tIdentifier" use="required"/>
