@@ -471,6 +471,34 @@ def resolve(name, markers, where, expectations=()):
     return places[0]
 
 
+def refuse_ambiguous(names, markers, where):
+    """Refuses the section names that markers of several files carry, all in one message,
+    when there is more than one of them; resolve() words a single one."""
+    found = []
+    for name in names:
+        shown = [os.path.basename(place[0]) for place in markers.get(name) or []]
+        if len(shown) > 1 and len(set(shown)) == len(shown):
+            found.append('"{}" ({})'.format(name, ', '.join(shown)))
+    if len(found) > 1:
+        fail('{} names {} sections that several files carry: {}. Name each as '
+             '"<file>:<section>"'.format(where, len(found), '; '.join(found)))
+
+
+def without_empty_repeats(sections, places):
+    """(sections, the names left out): of two sections that fill one place, the one that
+    holds only comments is left out when the other holds code."""
+    held = {}
+    for (name, body), place in zip(sections, places):
+        if place is not None:
+            held.setdefault(place, []).append(
+                (name, any(text.split('//')[0].strip() for text in body)))
+    left = set()
+    for entries in held.values():
+        if len(entries) > 1 and sum(1 for _, code in entries if code) == 1:
+            left.update(name for name, code in entries if not code)
+    return [entry for entry in sections if entry[0] not in left], sorted(left)
+
+
 def unbuilt_note(places):
     """Which directories of same-named sources src/CMakeLists.txt does not build."""
     try:
@@ -659,6 +687,20 @@ def main():
 
     # Resolve every section before writing any file, so a refusal leaves the tree
     # exactly as it was rather than half filled.
+    def source(name):
+        return fix if name in fixed else args.bodies
+
+    for where in (args.bodies, fix):
+        refuse_ambiguous([name for name, _ in sections
+                          if name not in expectations and source(name) == where],
+                         addressable, where)
+    sections, left_out = without_empty_repeats(
+        sections, [None if name in expectations else
+                   resolve(name, addressable, source(name), expectations)[:2]
+                   for name, _ in sections])
+    if left_out:
+        print('  {} section(s) hold only comments and fill a marker another section fills '
+              'with code; they are left out: {}'.format(len(left_out), ', '.join(left_out)))
     planned = []
     claimed = {}
     sources = {}
@@ -692,9 +734,7 @@ def main():
                         args.scenarios, expectations[name]):
                     changed.append(name)
             continue
-        path, index, line, extra = resolve(name, addressable,
-                                           fix if name in fixed else args.bodies,
-                                           expectations)
+        path, index, line, extra = resolve(name, addressable, source(name), expectations)
         if (path, index) in claimed:
             fail('{} fills the same marker twice, as "{}" and as "{}"'
                  .format(args.bodies, claimed[(path, index)], name))

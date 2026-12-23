@@ -2921,6 +2921,7 @@ def run():
     check_marker_twice_in_file(report)
     check_tail_repeat(report)
     check_answer_file(report)
+    check_marker_repeats(report)
     check_peer_lost_scenario(report)
     check_generated_proofs(report)
     check_worksheet_changes_shown(report)
@@ -7234,14 +7235,17 @@ def watch_problems(provider, scenarios, killed, leader):
 def check_consumers_watch(report):
     """A "consumers" block that waits gives its provider the consumer tracking, its two
     sections and a consumer-lost run, in a design of two processes and one of programs;
-    a design without it gets none of them."""
+    with both numbers 0 it gives consumer_left and nothing that ends the provider. A
+    design without the block gets none of them, and one without "driver" numbers does not
+    end its consumer when the provider is lost."""
     tools = os.path.join(ROOT, 'tools', 'agent')
     watch = {'consumers': {'connect_seconds': 0, 'reconnect_seconds': 4}}
     here = os.getcwd()
     holder = tempfile.mkdtemp(prefix='areg-consumers-')
     found = {}
     try:
-        for label, keys in (('plain', None), ('watched', watch)):
+        served = {'consumers': {'connect_seconds': 0, 'reconnect_seconds': 0}}
+        for label, keys in (('plain', None), ('watched', watch), ('served', served)):
             project = os.path.join(holder, label)
             os.makedirs(project)
             os.chdir(project)
@@ -7254,6 +7258,10 @@ def check_consumers_watch(report):
             with open('scenarios.json', encoding='utf-8') as handle:
                 scenarios = json.load(handle)['scenarios']
             found[label] = (provider, scenarios)
+            if label == 'plain':
+                consumer_text = ''.join(
+                    open(path, encoding='utf-8').read() for path in sorted(
+                        glob.glob(os.path.join('src', '**', '*Consumer*.[ch]pp'), recursive=True)))
             os.chdir(holder)
         project = os.path.join(holder, 'programs')
         os.makedirs(project)
@@ -7293,6 +7301,24 @@ def check_consumers_watch(report):
     if 'mConsumerWait' in plain or 'consumer_left' in plain or \
             any(s.get('name') == 'consumer-lost' for s in plain_runs):
         problems.append('a design without a "consumers" block gets consumer tracking')
+    ending = re.search(r'c(Connect|Reconnect)Seconds\{ [1-9]', consumer_text)
+    if ending or 'giving up' in consumer_text or \
+            any(s.get('name') == 'peer-lost' for s in plain_runs):
+        problems.append('a design that gives no "driver" number ends its consumer when the '
+                        'provider is lost')
+    sys.path.insert(0, tools)
+    import gen_docs
+    two = {'interfaces': [{'name': 'Desk', 'driver': {'reconnect_seconds': 5}}, {'name': 'Stock'}],
+           'programs': [{'name': 'p', 'components': [{'uses': [{'service': 'Stock'}]}]}]}
+    if gen_docs.silent_losses(two) != (['Desk'], ['Stock']) or \
+            gen_docs.silent_losses(dict(two, programs=[])) != ([], []):
+        problems.append('a used service with no "driver" block, beside one whose loss ends the '
+                        'program, is not noted')
+    provider, runs = found['served']
+    if 'consumer_left' not in provider or 'mConsumerWait' in provider or \
+            'consumers_gone' in provider or any(s.get('name') == 'consumer-lost' for s in runs):
+        problems.append('a "consumers" block with both numbers 0 does not give its provider '
+                        'consumer_left alone, or ends it')
     provider, runs = found['watched']
     consumer = runs[0]['procs'][-1]
     problems += ['two processes: ' + text for text in watch_problems(
@@ -9148,6 +9174,10 @@ def check_step_output_whole(report):
               'and its last lines when it is longer')
 
 
+# A "driver" block whose loss ends the program, for the checks of that exit.
+LOSS_ENDS = {'connect_seconds': 10, 'reconnect_seconds': 10}
+
+
 def lay_example_app(tools, edit=None):
     """In the working directory: a scaffold, the example design and its application.
 
@@ -9164,6 +9194,8 @@ def lay_example_app(tools, edit=None):
     spec = subprocess.run([sys.executable, os.path.join(tools, 'gen_docs.py'), '--example'],
                           capture_output=True, text=True)
     design = json.loads(spec.stdout)
+    for entry in design['interfaces']:
+        entry.setdefault('driver', dict(LOSS_ENDS))
     if edit:
         edit(design)
     with open('design.json', 'w', encoding='utf-8') as handle:
@@ -9184,6 +9216,45 @@ def lay_example_app(tools, edit=None):
     if done.returncode != 0:
         return 'the example no longer generates an application: ' + done.stderr.strip()[:200]
     return ''
+
+
+def check_marker_repeats(report):
+    """fill_markers.py leaves out a comment-only section that fills the marker of another
+    holding code, refuses two that both hold code, and names every section that several
+    files carry in one refusal."""
+    tool = os.path.join(ROOT, 'tools', 'agent', 'fill_markers.py')
+    holder = tempfile.mkdtemp(prefix='areg-repeats-')
+
+    def filled(bodies):
+        os.makedirs(os.path.join(holder, 'src'), exist_ok=True)
+        for name in ('One.cpp', 'Two.cpp'):
+            with open(os.path.join(holder, 'src', name), 'w', encoding='utf-8') as handle:
+                handle.write('void f()\n{\n    // TODO(you) left: x.\n    // TODO(you) right: y.\n'
+                             + ('    // TODO(you) only: z.\n' if name == 'One.cpp' else '') + '}\n')
+        with open(os.path.join(holder, 'bodies.txt'), 'w', encoding='utf-8') as handle:
+            handle.write(bodies)
+        done = subprocess.run([sys.executable, tool, '--bodies', 'bodies.txt'], cwd=holder,
+                              capture_output=True, text=True)
+        with open(os.path.join(holder, 'src', 'One.cpp'), encoding='utf-8') as handle:
+            return done.returncode, done.stdout + done.stderr, handle.read()
+
+    try:
+        kept = filled('== One.cpp:only\nrun();\n== only\n// none\n')
+        both = filled('== One.cpp:only\nrun();\n== only\nstop();\n')
+        many = filled('== left\na();\n== right\nb();\n')
+    finally:
+        shutil.rmtree(holder, ignore_errors=True)
+    if kept[0] != 0 or 'run();' not in kept[2] or 'left out: only' not in kept[1]:
+        report.fail('marker-repeats', 'a comment-only section beside one with code for the same '
+                    'marker is not left out: {}'.format(kept[1].strip()[-300:]))
+    elif both[0] == 0 or 'same marker twice' not in both[1]:
+        report.fail('marker-repeats', 'two sections with code for one marker are not refused')
+    elif many[0] == 0 or '"left"' not in many[1] or '"right"' not in many[1]:
+        report.fail('marker-repeats', 'the sections several files carry are not all named: {}'
+                    .format(many[1].strip()[-300:]))
+    else:
+        report.ok('marker-repeats', 'a comment-only repeat of a section is left out, and every '
+                  'ambiguous section is named in one refusal')
 
 
 def check_answer_file(report):
@@ -10226,6 +10297,18 @@ def check_shared_request_action(report):
             report.fail('shared-action', 'the worksheet section of an action run on two '
                         'triggers does not name them: {!r}'.format(tail))
             return
+        made = gen_skeleton.Interface(document)
+        made.runs_on, made.runs_in = {}, {'enter': {'entry': ['OPEN']}}
+        told = gen_skeleton.runs_on(made, 'enter')
+        never = gen_skeleton.runs_on(made, 'unused')
+        made.runs_in['enter']['entry'].append('SHUT')
+        argued = gen_skeleton.runs_on(made, 'enter', params=[('phase', 'uint32_t')])
+        if 'entry of OPEN' not in told or 'which' in told or 'no state or transition' not in \
+                never or 'entry of OPEN, SHUT' not in argued or 'cannot tell' in argued:
+            report.fail('shared-action', 'the worksheet section of an action does not say the '
+                        'one state that runs it, that nothing does, or that its arguments '
+                        'tell which: {!r} {!r} {!r}'.format(told, never, argued))
+            return
     finally:
         shutil.rmtree(holder, ignore_errors=True)
     report.ok('shared-action', 'an action run on two answered request triggers is a '
@@ -10469,6 +10552,8 @@ def check_shared_client(report):
         return
     design = json.loads(example.stdout)
     design.pop('deployments', None)
+    for entry in design['interfaces']:
+        entry['driver'] = dict(LOSS_ENDS)
     programs = dict((program['name'], program) for program in design['programs'])
     programs['desk']['components'] += programs['customer']['components']
     design['programs'] = [programs['warehouse'], programs['desk']]
@@ -10835,6 +10920,7 @@ def check_used_clients(report):
         return
     design = json.loads(example.stdout)
     for entry in design['interfaces']:
+        entry['driver'] = dict(LOSS_ENDS)
         if entry['name'] == 'StockService':
             entry['attributes'] = entry['attributes'] + [
                 {'name': 'Nuts', 'type': 'uint32', 'notify': 'Always'}]

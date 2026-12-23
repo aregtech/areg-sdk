@@ -307,7 +307,7 @@ def client_class(owner, iface, roles, cls, reconnect, driving=False, steps=(), c
               ['            // The stall watchdog of the owner counts again from here.',
                '            mOwner.resume_pace();'] if driving else []) + [
               '            mKeepRunning = false;',
-              gs.marker('gone', 'what {} reports when this provider did not {}'
+              *([gs.marker('gone', 'what {} reports when this provider did not {}'
                         'within cReconnectSeconds; quit_with(1) follows unless this body '
                         'calls keep_running(){}'.format(
                             owner, 'connect within cConnectSeconds or come back '
@@ -318,7 +318,8 @@ def client_class(owner, iface, roles, cls, reconnect, driving=False, steps=(), c
                             .format(owner)
                             if shared else ''), 12),
               gs.placeholder('            GLOBAL_ERR("FAIL: %s did not {}", mRole.as_string());'
-                             .format('connect or come back' if connect else 'come back')),
+                             .format('connect or come back' if connect else 'come back'))]
+                if connect or reconnect else gs.filled('gone', 12)),
               '            if (!mKeepRunning)',
               '            {',
               '                quit_with(1);',
@@ -342,7 +343,7 @@ def client_class(owner, iface, roles, cls, reconnect, driving=False, steps=(), c
                   '    {'] + gs.request_failed_report(name, 'mRole.as_string()') + [
                   '    }',
                   '']
-    for name, _ in iface.broadcasts:
+    for name, params in iface.broadcasts:
         handed = forwards(steps, roles, 'broadcast', name, 8)
         lines += ['    void {}({}) final'.format(iface.spell('broadcast', name),
                                                 iface.generated_params('broadcast', name)),
@@ -350,7 +351,8 @@ def client_class(owner, iface, roles, cls, reconnect, driving=False, steps=(), c
                   gs.marker(iface.spell('broadcast', name),
                             'what this broadcast means to {}'.format(owner) + (
                                 '; it runs before the step_ check of the same broadcast'
-                                if handed else ''))] + handed + [
+                                if handed else gs.unused_buffer(iface, name, params)))
+                  ] + handed + [
                   '    }',
                   '']
     for attr_name, _ in iface.attributes:
@@ -587,8 +589,9 @@ def watcher_class(iface, cls, driver):
               '                     (status == areg::ServiceConnectionState::Shutdown))',
               '            {',
               '                mDeadline.stop_timer();',
-              '                GLOBAL_ERR("service is %s, giving up", areg::as_string(status));',
-              '                quit_with(1);',
+              '                GLOBAL_ERR("service is %s{}", areg::as_string(status));'
+              .format(', giving up' if driver['reconnect_seconds'] else '')] + (
+              ['                quit_with(1);'] if driver['reconnect_seconds'] else []) + [
               '            }',
               '        }',
               '',
@@ -1060,7 +1063,8 @@ def consumer_lost(components, specs, order, binary, driver):
         reconnect = max(gs.consumers_of(specs, c.iface)['reconnect_seconds'] for c in watching)
         found.append((program, gs.consumer_lost_scenario(
             gs.CONSUMER_LOST_SCENARIO, {'binary': binary(program), 'name': program['name']},
-            users, watching[0].cls, 0, reconnect, True, others)))
+            users, watching[0].cls, 0, reconnect, True, others,
+            driver.hold if driver and any('args' in spec for spec in users) else None)))
     return found
 
 

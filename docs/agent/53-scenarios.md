@@ -28,7 +28,7 @@ The file is `scenarios.json` unless `--file` says otherwise:
 | `expect` | regular expressions that must all match that process's lines |
 | `reject` | regular expressions that must **not** match them |
 | `stdin` | lines written to the process's standard input, then the stream is closed |
-| `exit` | required exit code; omit or `null` to accept any |
+| `exit` | required exit code, `null` for any. Omitted: 0 for the lead, any for the rest. A crash fails the scenario |
 | `router` | `true` starts `mtrouter` first. Default `false` |
 | `timeout` | seconds before the scenario is failed and killed. Default 60 |
 | `stop` | stops one process while the others run, so a peer can be seen reacting |
@@ -64,7 +64,7 @@ against every process's lines as they appear, a number of seconds, or absent for
 
 `gen_skeleton.py --app` writes it for a consumer with steps and a reconnect deadline (a
 trigger it cannot pick is a worksheet section), `start-order`, the consumer 3 s ahead, and
-`consumer-lost` for a `"consumers"` block. Your own scenario is `== scenario <name>`
+`consumer-lost` for a `"consumers"` block with one. Your own scenario is `== scenario <name>`
 and its JSON object in the `build_project.py` input: added, or replaced by name.
 
 **A scripted consumer on local IPC finishes in well under a second**, so a `stop` whose

@@ -2164,7 +2164,8 @@ THREAD_NAME = re.compile(r'^[A-Za-z_][\w-]*$')
 # these, so a tick count and a second are the same number here.
 DRIVER_TICK_SECONDS = 1
 
-DRIVER_DEFAULTS = {'connect_seconds': 10, 'reconnect_seconds': 10}
+# A lost peer ends a program only when the design gives a number of seconds.
+DRIVER_DEFAULTS = {'connect_seconds': 0, 'reconnect_seconds': 0}
 
 # The least default stall watchdog, in ticks.
 STALL_FLOOR_TICKS = 20
@@ -3256,7 +3257,6 @@ EXAMPLE = {
         "broadcasts": [{"name": "gate_moved", "description": "Sent on every move.",
                         "params": [{"name": "width", "type": "uint32"},
                                    {"name": "reading", "type": "GateTypes::Reading"}]}],
-        "driver": {"connect_seconds": 10, "reconnect_seconds": 10},
         "steps": [{"name": "open_wide", "send": "open", "args": {"width": 1200}},
                   {"name": "widen", "send": "widen", "args": {"by": 200}, "await": "Width",
                    "until": {"Width": 1400}},
@@ -3639,31 +3639,31 @@ TEMPLATE = {
                         "description": ""}]
         }],
         "driver": {
-            NOTE: ["What the generated consumer gives up after: the defaults, used as they",
-                   "stand; change a number, never a key.",
-                   "connect_seconds: how long to wait for the provider to appear.",
-                   "reconnect_seconds: how long to wait for it to come back.",
-                   "0 turns either off, waiting for ever.",
+            NOTE: ["When a lost provider ends the consumer program. 0, the default: never,",
+                   "it stays up and reconnects. Set a number only where the task says that",
+                   "the program ends, with exit 1: connect_seconds without a provider from",
+                   "its start, reconnect_seconds without the one it lost. Each interface has",
+                   "its own block, a used one too.",
                    "stall_ticks is left out: how long a step waits for what it",
                    "awaits, a tick a second. The generator makes it the largest of 20,",
                    "reconnect_seconds and each step's wait in seconds + 2."],
-            "connect_seconds": 10, "reconnect_seconds": 10
+            "connect_seconds": 0, "reconnect_seconds": 0
         },
         "consumers": {
-            NOTE: ["What the provider of this interface does when its consumers are gone;",
-                   "with both 0, as here, nothing: it serves whoever connects. Each value not",
-                   "0 is a deadline of its own, and it exits 1 when one runs out: no consumer",
-                   "connected within connect_seconds of its start, or none came back within",
+            NOTE: ["For a provider that reacts when a consumer leaves, in its consumer_left",
+                   "section, or ends without consumers; else delete it. With both 0 it goes on",
+                   "serving. Set a number only where the task says that it ends, with exit 1:",
+                   "no consumer within connect_seconds of its start, or none back within",
                    "reconnect_seconds of the last one lost: its process died or its connection",
-                   "broke. A released client starts none, even the last. Section consumer_left",
-                   "runs for each consumer that left, consumers_gone when a deadline ran out."],
+                   "broke. A released client starts no deadline, even the last."],
             "connect_seconds": 0, "reconnect_seconds": 0
         },
         "steps": [{
             NOTE: ["For a consumer that drives a scenario and then exits, branching included;",
                    "delete it only for one that stays up and reacts. The generator writes the",
                    "sequencing; a step that awaits gets one marker for its check, one that waits",
-                   "none. send: a request, with args {parameter: C++ value}; an enum value is",
+                   "none, so end on one that awaits.",
+                   "send: a request, with args {parameter: C++ value}; an enum value is",
                    "spelled whole: \"GateTypes::Quality::Good\", \"<Interface>::<Type>::<Value>\";",
                    "an expression \"raw:<c++>\".",
                    "await: a response, a broadcast or an attribute; a request with an answer",
@@ -3943,6 +3943,18 @@ def unchanged(path, text):
         return False
 
 
+def silent_losses(project):
+    """(interfaces whose loss ends a program, used interfaces with no "driver" block)."""
+    used = set(use.get('service') for program in project.get('programs') or []
+               for component in program.get('components') or [] if isinstance(component, dict)
+               for use in component.get('uses') or [] if isinstance(use, dict))
+    specs = [spec for spec in project['interfaces'] if isinstance(spec, dict)]
+    ending = [spec.get('name') for spec in specs if driver_of(spec)['reconnect_seconds']]
+    silent = [spec.get('name') for spec in specs
+              if not isinstance(spec.get('driver'), dict) and spec.get('name') in used]
+    return (ending, silent) if ending and silent else ([], [])
+
+
 def review(project, skipped):
     """Prints every note a design earns. Writes nothing and reads nothing back."""
     if skipped:
@@ -3950,13 +3962,13 @@ def review(project, skipped):
               'The document is written and this asks for no change: an entry left as '
               'the template spells it is not part of the design.'
               .format(skipped, 'y' if skipped == 1 else 'ies'))
-    for spec in project['interfaces']:
-        if isinstance(spec, dict) and spec.get('steps') \
-                and driver_of(spec)['connect_seconds'] == 0:
-            print('  note  the driver of "{}" has "connect_seconds": 0, so a consumer '
-                  'started without its provider waits for it for ever and never exits. '
-                  'A number of seconds ends that run with exit 1.'
-                  .format(spec.get('name', '?')))
+    ending, silent = silent_losses(project)
+    if silent:
+        print('  note  losing {} ends a program after its "reconnect_seconds"; {} ha{} no '
+              '"driver" block, so a program using it stays up when it is lost. Asks for a '
+              'change only when the task has that loss end the program too: "driver": '
+              '{{"reconnect_seconds": N}} there.'.format(
+                  ', '.join(ending), ', '.join(silent), 's' if len(silent) == 1 else 've'))
     unread = {}
     for spec in project['machines']:
         for name in unread_attributes(spec):

@@ -26,6 +26,7 @@ import platform
 import re
 import socket
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -56,10 +57,12 @@ Process: {"binary": "myapp", "args": [], "expect": ["regex"], "exit": 0}
   stdin    Lines written to the process's standard input once it has started;
            the stream is closed after the last one. Without this key the process
            still gets its own standard input, which nothing writes to or closes.
-  exit     Required exit code. Omit or null to accept any. A process other than
+  exit     Required exit code; null accepts any. Omitted, the lead has to exit 0
+           and any other process may exit with any code. A process other than
            the lead that has one is given until the timeout to end on its own
            after the lead has ended. A process the runner had to stop fails its
-           "exit", whatever code the stop gave it.
+           "exit", whatever code the stop gave it. A process that crashes fails
+           the scenario.
   lead     true to make this the process whose end ends the scenario. Default:
            the last one in the list.
   delay    Seconds to wait before starting the next process. Default 0.5.
@@ -1189,9 +1192,16 @@ def run_scenario(scenario, build_dirs, verbose, quiet, observed=None, reader_cla
     # line of that process.
     for index, (spec, handle) in enumerate(handles):
         wanted = spec.get('exit')
+        label = proc_name(spec)
+        crash = crash_name(handle.returncode) if handle.returncode != wanted else None
+        if crash:
+            return failed('{} crashed: {}'.format(label, crash))
+        # A lead that names no code has to succeed, unless the scenario stopped it.
+        if 'exit' not in spec and index == lead_index \
+                and not getattr(handle, 'stopped_by_scenario', False):
+            wanted = 0
         if wanted is None:
             continue
-        label = proc_name(spec)
         # The code of a process the runner stopped is the runner's, never its own.
         if index in own_exit and getattr(handle, 'stopped_by_runner', False):
             return failed('{} was still running when the scenario ended {:.0f}s in, so the '
@@ -1251,6 +1261,8 @@ def run_scenario(scenario, build_dirs, verbose, quiet, observed=None, reader_cla
                       tail=PASS_TAIL_LINES, scenario=name, trail=False)
         if actions:
             report_survivors(handles, at_lead_end, ended, lead_index)
+        else:
+            report_undeclared(handles, ended, lead_index)
     if not keep:
         shutil.rmtree(spool, ignore_errors=True)
     return True, name, 'ok'
@@ -1455,6 +1467,15 @@ def report_survivors(handles, outputs, ended, lead_index):
             proc_name(spec), state, lines[-1].strip()[:100] if lines else 'none'))
 
 
+def report_undeclared(handles, ended, lead_index):
+    """One line per process that ended on its own with a failure code no "exit" names."""
+    for index, (spec, handle) in enumerate(handles):
+        if index != lead_index and index in ended and handle.returncode \
+                and spec.get('exit') is None:
+            sys.stdout.write('      {:<20} exited {} on its own, and the scenario has no '
+                             '"exit" for it\n'.format(proc_name(spec), handle.returncode))
+
+
 def report_status(handles, outputs, ended, lead_index, quiet):
     """One line per process on a failure, the silent ones included.
 
@@ -1512,6 +1533,26 @@ def unnamed_programs(scenarios):
                 found.append('{} names no "binary" (its keys: {}): every process is '
                              '{{"binary": "<program>", ...}}'.format(where, keys))
     return found
+
+
+# The signals that end a crashed process on Linux and macOS.
+CRASH_SIGNALS = ('SIGSEGV', 'SIGABRT', 'SIGBUS', 'SIGFPE', 'SIGILL', 'SIGTRAP', 'SIGSYS')
+
+# Windows: exit codes from here up are exceptions, but for the one of Ctrl+C.
+WINDOWS_EXCEPTION = 0xC0000000
+WINDOWS_CTRL_C = 0xC000013A
+
+
+def crash_name(code, windows=None):
+    """What crashed a process that ended with this code, or None when nothing did."""
+    if code is None:
+        return None
+    if platform.system() == 'Windows' if windows is None else windows:
+        code &= 0xFFFFFFFF
+        return 'exception 0x{:08X}'.format(code) \
+            if code >= WINDOWS_EXCEPTION and code != WINDOWS_CTRL_C else None
+    return next((name for name in CRASH_SIGNALS
+                 if hasattr(signal, name) and code == -getattr(signal, name)), None)
 
 
 def lint_scenario(scenario):
@@ -1623,6 +1664,12 @@ echo "printer: printed twice"
 echo "printer: printed twice"
 echo "0 >>> ] printer: printed twice" >> "$log"
 sleep 1
+"""
+
+# A process that ends the way a crash ends one.
+SELF_TEST_CRASH = """#!/usr/bin/env bash
+echo "peer: up"
+kill -SEGV $$
 """
 
 # What a self-test fixture is named and what it holds. The name carries the
@@ -1837,7 +1884,7 @@ def self_test():
             'name': 'misplaced', 'timeout': 15,
             'procs': [{'binary': provider, 'name': 'provider',
                        'expect': ['consumer: one', 'consumer: two']},
-                      {'binary': quitter, 'name': 'consumer'}]}
+                      {'binary': quitter, 'name': 'consumer', 'exit': 1}]}
         passed, _, detail = run_scenario(misplaced, [root], False, True)
         if passed or 'consumer printed it, line 1' not in detail \
                 or 'consumer printed it, line 2' not in detail:
@@ -1851,7 +1898,7 @@ def self_test():
             'name': 'nearly', 'timeout': 15,
             'procs': [{'binary': provider, 'name': 'provider',
                        'expect': [r'provider serving\b']},
-                      {'binary': quitter, 'name': 'consumer'}]}
+                      {'binary': quitter, 'name': 'consumer', 'exit': 1}]}
         said = io.StringIO()
         with contextlib.redirect_stdout(said):
             passed, _, detail = run_scenario(nearly, [root], False, False)
@@ -1870,7 +1917,7 @@ def self_test():
             'name': 'foreign-router', 'timeout': 15, 'router': True,
             'procs': [{'binary': provider, 'name': 'provider',
                        'expect': ['provider: never printed']},
-                      {'binary': quitter, 'name': 'consumer'}]}
+                      {'binary': quitter, 'name': 'consumer', 'exit': 1}]}
         try:
             for stops in (False, True):
                 listener = socket.socket()
@@ -1941,6 +1988,53 @@ def self_test():
             print('self-test FAILED: without a stop, a process with "exit" that ended '
                   'after the lead was stopped instead of waited for: {}'.format(detail))
             return 1
+
+        # A lead with no "exit" has to exit 0; null accepts any code.
+        quitter = 'selftestfails' + SELF_TEST_SUFFIX
+        path = os.path.join(root, quitter)
+        with open(path, 'w', encoding='utf-8', newline=SELF_TEST_NEWLINE) as handle:
+            handle.write(SELF_TEST_QUITTER_BODY)
+        os.chmod(path, 0o755)
+        failing = {'name': 'lead-without-exit', 'timeout': 15,
+                   'procs': [{'binary': quitter, 'name': 'lead', 'expect': ['consumer: two']}]}
+        passed, _, detail = run_scenario(failing, [root], False, True)
+        failing['procs'][0]['exit'] = None
+        any_code, _, _ = run_scenario(failing, [root], False, True)
+        if passed or 'exited 1, expected 0' not in detail or not any_code:
+            print('self-test FAILED: a lead with no "exit" that exited 1 passed, or one with '
+                  '"exit": null did not: {}'.format(detail))
+            return 1
+
+        # A process other than the lead that exits 1 with no "exit" is named on a pass.
+        caught = io.StringIO()
+        with contextlib.redirect_stdout(caught):
+            passed, _, detail = run_scenario(
+                {'name': 'peer-exits-1', 'timeout': 15,
+                 'procs': [{'binary': quitter, 'name': 'peer'}, fired['procs'][1]]},
+                [root], False, False)
+        if not passed or 'peer                 exited 1 on its own' not in caught.getvalue():
+            print('self-test FAILED: a peer that exited 1 is not named: {} {}'
+                  .format(detail, caught.getvalue()))
+            return 1
+
+        # A process that crashed fails the scenario, whichever it is.
+        if crash_name(0xC0000005, True) is None or crash_name(-1073741819, True) is None \
+                or crash_name(1, True) or crash_name(WINDOWS_CTRL_C, True):
+            print('self-test FAILED: a Windows exception code is not told from an exit code')
+            return 1
+        if platform.system() != 'Windows':
+            crasher = os.path.join(root, 'selftestcrash')
+            with open(crasher, 'w', encoding='utf-8', newline='\n') as handle:
+                handle.write(SELF_TEST_CRASH)
+            os.chmod(crasher, 0o755)
+            passed, _, detail = run_scenario(
+                {'name': 'peer-crashes', 'timeout': 15,
+                 'procs': [{'binary': 'selftestcrash', 'name': 'peer'}, fired['procs'][1]]},
+                [root], False, True)
+            if passed or 'peer crashed: SIGSEGV' not in detail:
+                print('self-test FAILED: a scenario passed over a peer that crashed: {}'
+                      .format(detail))
+                return 1
 
         # Without a stop, one that never ends on its own is named, not judged by the
         # code the runner's stop gave it.
@@ -2028,7 +2122,7 @@ def self_test():
                   .format(quiet, busy))
             return 1
 
-        print('self-test ok: 25 case(s): end of input, an unfired stop, a fired stop, '
+        print('self-test ok: 28 case(s): end of input, an unfired stop, a fired stop, '
               'a peer left running by a stop, a stop on a peer\'s line, '
               'an exit failure naming an open expectation, a stop on the last line of an '
               'exited lead, a stop too late for the lead, '
@@ -2039,7 +2133,8 @@ def self_test():
               'stop and without one, an exit never reached after a stop and without one, a stop no process '
               'triggered, a line both printed and logged, where a FAIL line came from, '
               'output repeated in another order, '
-              'a failing run held to its budget, a busy scenario')
+              'a failing run held to its budget, a busy scenario, a failed lead with no "exit", '
+              'a peer that exited 1, a peer that crashed')
         return 0
     finally:
         shutil.rmtree(root, ignore_errors=True)

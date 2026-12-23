@@ -70,16 +70,25 @@ def filled(slot, indent=8):
     return [pad + '// body(you) ' + slot, pad + FILLED_LINE, pad + '// end(you) ' + slot]
 
 
-def runs_on(machine, action, most=4):
-    """Where an action runs, as the tail of its marker, or nothing for one place."""
+def runs_on(machine, action, most=4, params=(), hosted=False):
+    """Where an action runs, as the tail of its marker, or nothing when run_by() or
+    answers_on() names its one stimulus. hosted says that a hosted machine runs it too."""
     places = machine.runs_on.get(action) or []
     entered = getattr(machine, 'runs_in', {}).get(action) or {}
-    if len(set(place.split(' in ')[0] for place in places)) + len(entered) < 2:
+    if not places and not entered:
+        return '' if hosted else '; no state or transition calls it: call it in design.json, ' \
+                                 'or remove it there'
+    if not places and sum(len(states) for states in entered.values()) == 1:
+        kind, states = next(iter(entered.items()))
+        return '; it runs on {} of {}'.format(kind, states[0])
+    if len(set(place.split(' in ')[0] for place in places)) + len(entered) < 2 and not entered:
         return ''
     shown = ['{} of {}'.format(kind, ', '.join(states)) for kind, states in entered.items()]
     shown += places[:most]
     more = ' (+{} more)'.format(len(places) - most) if len(places) > most else ''
-    return '; it runs on {}{} and cannot tell which'.format(', '.join(shown), more)
+    return '; it runs on {}{} and {}'.format(
+        ', '.join(shown), more, 'only its arguments can tell which' if params
+        else 'cannot tell which')
 
 
 # The hint of every condition marker.
@@ -673,8 +682,9 @@ def bystander(scenario, spec):
     procs = scenario.get('procs', [])
     lead = next((one for one in procs if one.get('lead')), procs[-1] if procs else None)
     same = [one for one in procs if proc_label(one) == proc_label(spec)]
-    stopped = (scenario.get('stop') or {}).get('proc')
-    return bool(same) and same[0] is not lead and proc_label(spec) != stopped
+    stops = scenario.get('stop') or []
+    stopped = [entry.get('proc') for entry in (stops if isinstance(stops, list) else [stops])]
+    return bool(same) and same[0] is not lead and proc_label(spec) not in stopped
 
 
 def scenario_holes(path):
@@ -811,11 +821,12 @@ def scenario_runs(path, connect=0):
             'name, and the "==" line names it. Each proc takes any of "binary", "name" (one '
             'binary runs twice under two), '
             '"args", "lead", "stdin" (lines written once it starts, then closed), "expect", '
-            '"reject", "exit" (the code it ends with; without it any code passes, and a '
-            'proc other than the lead is stopped once the lead ends), "delay" (seconds '
+            '"reject", "exit" (the code it ends with; without it the lead has to exit 0, and '
+            'any other proc is stopped once the lead ends, any code passing), "delay" (seconds '
             'before the next proc starts, 0.5 by '
             'default); `"stop": {{"proc": "<name>", "after": "<regex>", "signal": "kill"}}` '
-            'beside "procs" takes one away mid-run.{}\n{}'
+            'beside "procs" takes one away mid-run, "after" matched against the lines of '
+            'every process.{}\n{}'
             '== scenario {}\n{}').format('; '.join(runs), held,
                                          ''.join(entry + '\n' for entry in stopped),
                                          name, json.dumps(example))
@@ -913,13 +924,13 @@ CONSUMER_LEFT_NOTE = ['a consumer that connects or leaves calls this provider\'s
                       'program ending through quit_with() does, whatever its exit code. A request',
                       'body names its caller as areg::ProxyAddress(*current_event()->header()),',
                       'equal to that client. A "consumers" block of the interface in design.json',
-                      'generates the override with deadlines instead']
+                      'generates the override instead, and a consumer_left section']
 
 # The same place in a provider whose interface has a "consumers" block: the override is generated.
 CONSUMERS_NOTE = ['consumer_connected() is generated: mConsumers, a',
                   'std::vector<areg::ProxyAddress>, holds the consumers connected now,',
-                  'consumer_left runs for each one that left and consumers_gone when the',
-                  'deadline ran out. A request body names its caller as',
+                  'consumer_left runs for each one that left and, with a deadline that is',
+                  'not 0, consumers_gone when it ran out. A request body names its caller as',
                   'areg::ProxyAddress(*current_event()->header()), equal to an entry of it']
 
 
@@ -985,13 +996,13 @@ UPDATE_STEPLESS_BRIEF = ['runs only for a valid value. Elsewhere read the getter
                          'its state: a copy misses an invalidation']
 
 
-PEER_LOST_NOTE = ['after this body the reconnect deadline starts: a provider not back within',
-                  'cReconnectSeconds ends the run through fail(), exit 1, so the body only',
-                  'reports the loss. A reconnect_seconds of 0 waits for ever instead']
+PEER_LOST_NOTE = ['the body only reports the loss: the framework reconnects on its own. With a',
+                  'cReconnectSeconds that is not 0, a provider not back in that time ends the',
+                  'run through fail(), exit 1; with 0 the program goes on waiting']
 
-WATCH_LOST_NOTE = ['after this body the reconnect deadline starts: a provider not back within',
-                   'cReconnectSeconds ends the run with exit 1, so the body only reports the',
-                   'loss. A reconnect_seconds of 0 waits for ever instead. While the provider',
+WATCH_LOST_NOTE = ['the body only reports the loss: the framework reconnects on its own. With a',
+                   'cReconnectSeconds that is not 0, a provider not back in that time ends the',
+                   'run with exit 1; with 0 the program goes on waiting. While the provider',
                    'is connected no deadline runs: its leaving, in order or lost, runs this section']
 
 # Added once per worksheet, to the first section where a client learns its provider left.
@@ -1006,8 +1017,8 @@ FRESH_NOTE = ['mFresh<Name> is true in the body of the value subscribing deliver
               'next arrival on']
 
 
-REFUSED_NOTE = ['after this body the run ends with quit_with(1), so the body only',
-                'reports it']
+REFUSED_NOTE = ['the body only reports it. The framework does not reconnect from here: the',
+                'run ends with exit 1 when cReconnectSeconds is not 0, else it goes on']
 
 
 # Formatted with the pacing interval, which is declared further down.
@@ -1216,7 +1227,7 @@ BASE_API_CONTAINERS = [
     '  l[i], l.clear()              the element at index i (a map: the value at key i); empties it',
     '  l.add(v)                     appends to an areg::ArrayList; l.push_last(v) to a LinkedList;',
     '                               a map takes l[key] = v',
-    '  l.contains(v), l.remove_at(i)  bool; removes index i of an ArrayList (a map: key i)',
+    '  l.contains(v), l.remove_at(i)  bool, of a map for key v; removes index i of an ArrayList (a map: key i)',
     '  l.data()                     the std container it wraps, const: std::vector for an ArrayList.',
     '                               l has no begin()/end(); a range-for goes over l.data()',
     '  Anything else: api_help.py <the class its type line names> --class.',
@@ -3171,12 +3182,14 @@ def consumer_includes(class_lines):
     return CONSUMERS_INCLUDES if any('mConsumers' in line for line in class_lines) else []
 
 
-def consumers_watch(iface, cls):
-    """The consumer_connected override of a provider that watches its consumers."""
-    return ['    //! Called in the consumers_gone body, keeps the program running past it.',
+def consumers_watch(iface, cls, timed=True):
+    """The consumer_connected override of a provider that watches its consumers. Without
+    timed no deadline runs, and consumer_left is written filled."""
+    kept = ['    //! Called in the consumers_gone body, keeps the program running past it.',
             '    inline void keep_running()',
             '    {   mKeepRunning = true; }',
-            '',
+            '']
+    return (kept if timed else []) + [
             '    bool consumer_connected(const areg::ProxyAddress & client, '
             'areg::ServiceConnectionState status) final',
             '    {',
@@ -3195,7 +3208,7 @@ def consumers_watch(iface, cls):
             '                mConsumers.push_back(client);',
             '            }',
             '',
-            '            mConsumerWait.stop_timer();',
+            ] + (['            mConsumerWait.stop_timer();'] if timed else []) + [
             '            if (mConsumers.size() == 1)',
             '            {',
             '                GLOBAL_INFO("{}");'.format(CONSUMER_JOINED.format(cls)),
@@ -3210,17 +3223,19 @@ def consumers_watch(iface, cls):
             marker('consumer_left', 'what {} does when a consumer left: lost is true when '
                    'that consumer\'s process died or its connection broke, false when it '
                    'released its client, as a program ending through quit_with() does, '
-                   'whatever its exit code; mConsumers holds the ones still connected. After '
-                   'this body, mConsumers empty and lost true start the '
-                   'cConsumerReconnectSeconds deadline, which any consumer connecting stops; '
-                   'lost false starts none, even for the last one'.format(cls), 16),
+                   'whatever its exit code; mConsumers holds the ones still connected. '
+                   .format(cls) + (
+                       'After this body, mConsumers empty and lost true start the '
+                       'cConsumerReconnectSeconds deadline, which any consumer connecting '
+                       'stops; lost false starts none, even for the last one' if timed else
+                       'The provider goes on serving after it'), 16)] + ([
             '                if (mConsumers.empty() && lost && (cConsumerReconnectSeconds != 0))',
             '                {',
             '                    mConsumerWait.stop_timer();',
             '                    mConsumerWait.start_timer(cConsumerReconnectSeconds * 1000, '
             'static_cast<areg::DispatcherThread &>(master_thread()),',
             '                                              areg::TimerBase::ONE_TIME);',
-            '                }',
+            '                }'] if timed else []) + [
             '            }',
             '        }',
             '',
@@ -3238,10 +3253,12 @@ def provider_class(iface, cls, machine=None, timers=(), workers=(), consumers=No
     it is their consumer: each has a member, a start and a stop helper, and a section
     in process_timer. Given workers, it owns each: the consumer, its thread once started,
     a send helper per event to the worker, and it is the consumer of the events to it.
-    Given consumers with a nonzero wait, it keeps the consumers connected now and ends
-    the run when none connected or came back in time.
+    Given consumers to watch, it keeps the consumers connected now and has a section for
+    each that left; with a nonzero wait it also ends the run when none connected or came
+    back in time.
     """
-    watching = bool(consumers) and any(consumers.values())
+    watching = bool(consumers) and consumers['watch']
+    timed = watching and bool(consumers['connect_seconds'] or consumers['reconnect_seconds'])
     pad = ' ' * (len(cls) + 13)
     inbound = [(worker, event) for worker in workers for event in worker['events']
                if event['to'] == 'provider']
@@ -3254,7 +3271,7 @@ def provider_class(iface, cls, machine=None, timers=(), workers=(), consumers=No
     if machine:
         lines.append('{}, protected {}ActionHandler'.format(pad, machine.name))
         lines += ['{}, protected {}'.format(pad, base) for base in hosted_bases(machine)]
-    if timers or watching:
+    if timers or timed:
         lines.append('{}, private   areg::TimerConsumer'.format(pad))
     lines += ['{}, protected {}'.format(pad, worker['report']['consumer'])
               for worker in reporting]
@@ -3266,7 +3283,7 @@ def provider_class(iface, cls, machine=None, timers=(), workers=(), consumers=No
     if machine:
         lines.append('        , {}ActionHandler()'.format(machine.name))
         lines += ['        , {}()'.format(base) for base in hosted_bases(machine)]
-    if timers or watching:
+    if timers or timed:
         lines.append('        , areg::TimerConsumer()')
     lines += ['        , {}()'.format(worker['report']['consumer']) for worker in reporting]
     if machine:
@@ -3288,8 +3305,10 @@ def provider_class(iface, cls, machine=None, timers=(), workers=(), consumers=No
             lines.append('        , m{}(entry.mWorkerThreads[{}].mConsumerName, owner)'
                          .format(worker['name'], automatic.index(worker)))
     if watching:
-        lines += ['        , mConsumers()',
-                  '        , mConsumerWait(static_cast<areg::TimerConsumer &>(self()), "ConsumerWait")']
+        lines.append('        , mConsumers()')
+    if timed:
+        lines.append('        , mConsumerWait(static_cast<areg::TimerConsumer &>(self()), '
+                     '"ConsumerWait")')
     lines.append('    {')
     lines += ['        {}::add_listener(static_cast<{} &>(self()), static_cast<areg::'
               'DispatcherThread &>(owner));'.format(worker['report']['event'],
@@ -3315,7 +3334,7 @@ def provider_class(iface, cls, machine=None, timers=(), workers=(), consumers=No
     if machine:
         lines.append('        mFsm.init_fsm(&comThread);')
     lines += ['        {}();'.format(timer['start']) for timer in started]
-    if watching:
+    if timed:
         lines += ['        if (cConsumerConnectSeconds != 0)',
                   '        {',
                   '            mConsumerWait.start_timer(cConsumerConnectSeconds * 1000, '
@@ -3331,7 +3350,7 @@ def provider_class(iface, cls, machine=None, timers=(), workers=(), consumers=No
     for timer in timers:
         lines.append('        {}();'.format(timer['stop']) if timer['instances'] > 1
                      else '        {}.stop_timer();'.format(timer['member']))
-    if watching:
+    if timed:
         lines.append('        mConsumerWait.stop_timer();')
     lines += ['        {}();'.format(worker['stop']) for worker in manual]
     for worker in automatic:
@@ -3383,11 +3402,11 @@ def provider_class(iface, cls, machine=None, timers=(), workers=(), consumers=No
                   '    }',
                   '']
     if watching:
-        lines += consumers_watch(iface, cls)
-    if timers or watching:
+        lines += consumers_watch(iface, cls, timed)
+    if timers or timed:
         lines += ['    void process_timer(areg::Timer & timer) final',
                   '    {']
-        if watching:
+        if timed:
             lines += ['        if (&timer == &mConsumerWait)',
                       '        {',
                       '            mKeepRunning = false;',
@@ -3445,6 +3464,8 @@ def provider_class(iface, cls, machine=None, timers=(), workers=(), consumers=No
         lines.append('    // A hosted machine\'s trigger, forwarded by the host:')
         lines += forward_calls(machine)
     raised = raised_calls(machine) if machine else {}
+    asked = set(name for name, _ in iface.requests)
+    unnamed = [calls[-1] for name, calls in raised.items() if name not in asked]
     for name, params in iface.requests:
         spelled = iface.spell('request', name)
         lines.append('    void {}({}) final'.format(spelled,
@@ -3457,6 +3478,12 @@ def provider_class(iface, cls, machine=None, timers=(), workers=(), consumers=No
                 rule += bare_answer(machine, name, len(calls) > 1)
         else:
             rule = 'the rule this request carries out'
+            if name in iface.response_of:
+                rule += '; it is answered by {}({})'.format(
+                    iface.spell('response', iface.response_of[name]),
+                    ', '.join(pname for pname, _ in answered.get(iface.response_of[name], ())))
+            if unnamed:
+                rule += '; the triggers no request is named after: ' + ', '.join(unnamed)
         lines.append(marker(spelled, rule))
         if name in answered:
             args = ', '.join(default_expr(iface, t) for _, t in answered[name])
@@ -3490,11 +3517,12 @@ def provider_class(iface, cls, machine=None, timers=(), workers=(), consumers=No
             spelled = machine.spell('action', name)
             lines.append('    void {}({}) final'.format(spelled,
                                                         machine.generated_params('action', name)))
+            hosted = hosted_runs(machine, 'action', spelled, iface)
             lines += ['    {',
-                      marker(spelled, 'perform the effect' + runs_on(machine, name)
+                      marker(spelled, 'perform the effect'
+                             + runs_on(machine, name, params=params, hosted=bool(hosted))
                              + run_by(machine, iface, name) + set_first(machine, name)
-                             + answers_on(machine, iface, name)
-                             + hosted_runs(machine, 'action', spelled, iface)),
+                             + answers_on(machine, iface, name) + hosted),
                       '    }',
                       '']
         lines += hosted_overrides(machine, service=iface)
@@ -3603,8 +3631,9 @@ def provider_class(iface, cls, machine=None, timers=(), workers=(), consumers=No
                   '']
     if watching:
         lines += ['    std::vector<areg::ProxyAddress> mConsumers;    //!< The consumers connected now.',
-                  '',
-                  '    areg::Timer mConsumerWait;    //!< How long a first or a lost consumer is waited for.',
+                  '']
+    if timed:
+        lines += ['    areg::Timer mConsumerWait;    //!< How long a first or a lost consumer is waited for.',
                   '',
                   '    bool mKeepRunning{ false };    //!< Set by keep_running() in the consumers_gone body.',
                   '',
@@ -3727,14 +3756,16 @@ def driver_of(specs, iface):
 
 
 def consumers_of(specs, iface):
-    """How long this service's provider waits for its consumers: both keys, 0 when not given."""
+    """How long this service's provider waits for its consumers: both keys, 0 when not given,
+    and "watch", true when the interface has a "consumers" block."""
     import gen_docs
-    settings = gen_docs.consumers_of({})
+    settings = dict(gen_docs.consumers_of({}), watch=False)
     for path in specs:
         spec, _skipped = gen_docs.load_spec(path)
         for entry in spec.get('interfaces') or []:
             if isinstance(entry, dict) and entry.get('name') == iface.name:
-                settings = gen_docs.consumers_of(entry)
+                settings = dict(gen_docs.consumers_of(entry),
+                                watch=isinstance(entry.get('consumers'), dict))
     return settings
 
 
@@ -4376,6 +4407,15 @@ def answer_names_request(source, response):
     asked = set(param for request, params in source.requests
                 if source.response_of.get(request) == response for param, _ in params)
     return any(param in asked for param, _ in answers)
+
+def unused_buffer(iface, name, params):
+    """What the marker of a broadcast that carries a buffer adds when no step awaits it."""
+    if not any('SharedBuffer' in type_name or type_name == 'BinaryBuffer'
+               for _, type_name in params):
+        return ''
+    return ('; every copy arrives whole, so when nothing uses it this body calls {}(false)'
+            .format(iface.spell('broadcast', name, 'notify')))
+
 
 def subscribe_order(attributes, steps, roles):
     """The attribute names of one provider in subscription order: declaration order, with
@@ -5234,11 +5274,13 @@ def consumer_class(iface, cls, steps=(), driver=None, hold=None):
               marker('service_refused',
                      'what a refused or shut-down service means here', 16),
               '                mDeadline.stop_timer();',
-              '                GLOBAL_ERR("service is %s, giving up", areg::as_string(status));']
+              '                GLOBAL_ERR("service is %s{}", areg::as_string(status));'
+              .format(', giving up' if driver['reconnect_seconds'] else '')]
     if stepped:
         lines.append('                mPace.stop_timer();')
-    lines += ['                quit_with(1);',
-              '            }',
+    if driver['reconnect_seconds']:
+        lines.append('                quit_with(1);')
+    lines += ['            }',
               '        }',
               '',
               '        return result;',
@@ -5332,6 +5374,8 @@ def consumer_class(iface, cls, steps=(), driver=None, hold=None):
             hint = 'what this broadcast means in every step'
         if dispatch:
             hint += '; it runs before the step_ check of the same broadcast'
+        else:
+            hint += unused_buffer(iface, name, params)
         if latch:
             hint += ('; one kept for a later step that awaits it runs here once, on arrival, '
                      'and later reaches only that step\'s check')
@@ -6860,9 +6904,9 @@ SCENARIO_TODO = ('TODO(you) {}: one regular expression per line, each a line thi
 # while it serves the consumer, and the consumer exits 1. Its one hole is the line
 # that marks "while it serves", which only the author of the bodies knows.
 PEER_LOST_SCENARIO = 'peer-lost'
-# The scenario that kills the consumers of a provider that watches them, and what it says.
+# The scenario that kills the consumers of a provider whose deadline ends it, and what it says.
 CONSUMER_LOST_SCENARIO = 'consumer-lost'
-CONSUMER_LOST_NOTE = ('  A "{}" scenario was added: it kills {} once {} logs its first consumer,\n'
+CONSUMER_LOST_NOTE = ('  A "{}" scenario was added: it kills {} while {} serves it,\n'
                       '  and {} has to exit 1 within the reconnect_seconds of its "consumers" block;\n'
                       '  it needs nothing from you.')
 # Printed when scenarios.json is the user's and generated runs it lacked were added to it.
@@ -6871,13 +6915,15 @@ KEPT_ADDED_NOTE = ('  added  {} to scenarios.json: the design asks for these run
 
 
 def consumer_lost_scenario(name, provider, consumers, provider_cls, timeout, reconnect,
-                           router=True, others=()):
-    """The run that kills every consumer process once the provider logged its first one.
+                           router=True, others=(), hold=None):
+    """The run that kills every consumer process once the provider logged its first one, or
+    at hold, the step a consumer started with --hold waits on in the middle of its work.
 
     provider, consumers and others are process entries of the scenario; the others run
     untouched, the provider leads and has to exit 1 within reconnect seconds of the loss.
     """
-    trigger = '^{}$'.format(CONSUMER_JOINED.format(provider_cls))
+    trigger = '^step {}$'.format(re.escape(hold['name'])) if hold else \
+        '^{}$'.format(CONSUMER_JOINED.format(provider_cls))
     stops = [{'proc': proc_label(spec), 'after': trigger, 'signal': 'kill'} for spec in consumers]
     return {'name': name, 'timeout': timeout + reconnect, 'router': router,
             'stop': stops[0] if len(stops) == 1 else stops,
@@ -6890,9 +6936,9 @@ START_ORDER_SCENARIO = 'start-order'
 
 # Printed when a stepped consumer gets no generated peer-lost scenario.
 NO_PEER_LOST_NOTE = ('  No "{}" scenario was added: the driver\'s reconnect_seconds is 0, so '
-                     'the generated consumer waits for a lost provider for ever. One that '
-                     'ends on the loss proves it in a scenario of its own with "stop", its '
-                     'shape in the worksheet\'s scenarios.json note.')
+                     'the generated consumer stays up and reconnects to a lost provider. A '
+                     'task that has the program end on the loss sets that number, and the '
+                     'scenario is generated.')
 START_ORDER_DELAY = 3
 START_ORDER_NOTE = ('  A "{}" scenario was added: {} starts {} s before the rest and has '
                     'to exit 0;\n  its steps are the proof, and it needs nothing from you.')
@@ -7066,12 +7112,14 @@ def update_scenarios(path, mode, iface, steps=(), reconnect=0, connect=0, consum
         if mode == 'ipc' and len(procs) > 1 and consumer_reconnect \
                 and not any(s.get('name') == CONSUMER_LOST_SCENARIO for s in scenarios):
             consumer = {'binary': procs[-1]['binary'], 'name': proc_label(procs[-1])}
-            if steps and peer_hold(steps):
+            hold = peer_hold(steps) if steps else None
+            if hold:
                 consumer['args'] = [HOLD_FLAG]
             provider = {'binary': procs[0]['binary'], 'name': proc_label(procs[0])}
             watched = consumer_lost_scenario(CONSUMER_LOST_SCENARIO, provider, [consumer],
                                              provider_name(iface), first['timeout'],
-                                             consumer_reconnect, first.get('router', True))
+                                             consumer_reconnect, first.get('router', True),
+                                             hold=hold)
         return ordered, lost, lost_written, lost_held, watched
 
     # An expectation that is not the scaffold's was written by whoever is using this

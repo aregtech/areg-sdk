@@ -109,8 +109,8 @@ is true for `Connected` and for nothing else.
 | `Disconnected` | The provider left in order | **Nothing. The framework reconnects.** |
 | `ConnectionLost` | The provider's process died or the connection broke | **Nothing. The framework reconnects.** |
 | `Failed` | The connection attempt failed | Nothing. The framework retries. |
-| `Rejected` | Version or interface mismatch | Terminal. Report and quit. |
-| `Shutdown` | The system is shutting down | Terminal. Clean up and quit. |
+| `Rejected` | Version or interface mismatch | Report it. No reconnect. |
+| `Shutdown` | The system is shutting down | Clean up. No reconnect. |
 
 **Quitting on `Disconnected` or `ConnectionLost` is the most common consumer defect.**
 A consumer that quits on them turns a one second provider restart into a dead
@@ -118,16 +118,16 @@ application.
 
 Starting a consumer before its provider is normal and supported. It waits.
 
-**Waiting for ever is the other half of it.** A service runs until it is stopped; a
-task with a deadline does not. Two constants the scaffold writes:
+**A lost peer ends a program only where the task says so.** Two constants, 0 by default,
+from the `"driver"` block of `design.json`:
 
 | Constant | Armed | Cancelled |
 |---|---|---|
 | `cConnectSeconds` | at startup | the first `Connected` |
 | `cReconnectSeconds` | on `Disconnected` or `ConnectionLost` | the next `Connected` |
 
-`0` waits for ever, right for a service that must outlive its provider. Set the one
-your scenario needs: the consumer then reports `FAIL:` and exits non-zero.
+`0` keeps the program running. With a number it reports `FAIL:` when that runs
+out and exits non-zero.
 
 ---
 

@@ -684,11 +684,12 @@ def existing_project(root):
     """True for a directory holding files, none of them a scaffold of this tool.
 
     Hidden entries do not count: an agent or an editor started in an empty directory
-    leaves its own state there, and that directory is still new.
+    leaves its own state there, and that directory is still new. Nor does design.json,
+    the input of the generator, written before the scaffold.
     """
     if not os.path.isdir(root):
         return False
-    names = [n for n in os.listdir(root) if not n.startswith('.')]
+    names = [n for n in os.listdir(root) if not n.startswith('.') and n != 'design.json']
     return bool(names) and not os.path.isfile(os.path.join(root, 'areg-project.json'))
 
 
@@ -917,7 +918,7 @@ def print_scenarios(root, mode):
         print('    build_project.py adds "peer-lost" (the provider killed mid-run) for a '
               'consumer with steps and a reconnect_seconds deadline, for a consumer with '
               'steps "start-order" (it starts first), and for an '
-              'interface whose "consumers" block waits "consumer-lost" (its consumers '
+              'interface whose "consumers" block has a reconnect_seconds "consumer-lost" (its consumers '
               'killed): do not write them, and open no page for them; a '
               '"== scenario <name>" worksheet section replaces one.')
     else:

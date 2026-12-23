@@ -98,13 +98,13 @@ in each section on the values it takes. Fill the values and keep the keys. A sam
 as written is skipped and an empty value counts as absent, so delete only a section the
 task does not need. The generator refuses, by name, a key it does not read.
 
-`gen_docs.py --example` prints a finished design of another application, 196 lines read
+`gen_docs.py --example` prints a finished design of another application, 195 lines read
 in one call: never page it. It shows the shape, and the `#|` notes are the rules. With
 both read, write `design.json` whole and build it in one call: section 5's command with
 `--write design.json`. `gen_docs.py` ignores the notes.
 
 A consumer that drives a scenario and then exits lists its sequence as `"steps"`,
-branching included, and when it gives up as `"driver"`. The generator writes them as
+branching included, and as `"driver"` when a loss ends it. The generator writes them as
 plain consumer code, no `.fsml`, and declares `stay()`, `go_to(Step::Name)` and
 `fail("why")` for each check; the template notes say what makes a step and what each one
 awaits. Writing that by hand is the largest avoidable cost.
