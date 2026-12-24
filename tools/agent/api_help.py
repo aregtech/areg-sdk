@@ -101,6 +101,14 @@ class Access:
         """True inside a private section of the innermost class body."""
         return bool(self._open) and self._open[-1][1] == 'private'
 
+    def public(self):
+        """True inside a public section of the innermost class body."""
+        return bool(self._open) and self._open[-1][1] == 'public'
+
+# A data member on one line: "Type  mName;", with or without an initializer.
+DATA_MEMBER = re.compile(r'^\s*(?!return\b|using\b|typedef\b)[\w:][\w:<>,\s*&]*[\s*&](m[A-Z]\w*)'
+                         r'\s*(?:\[[^\]]*\]\s*)?(?:\{.*\}|=.*)?\s*;')
+
 # "using Base::Base;" and "using Base::operator =;" inside a class.
 USING = re.compile(r'^\s*using\s+(?:[\w:]*::)?(\w+)::(operator\s*=|\w+)\s*;')
 
@@ -253,6 +261,7 @@ class Header(object):
         self.enum_briefs = {}    #!< (enumeration name, enumerator) -> its trailing //!< comment
         self.constants = {}      #!< constant name -> (owner, signature, doc)
         self.private = {}        #!< name declared only in a private section -> its class
+        self.data = {}           #!< public data member name -> [(class, declaration, doc)]
         self.bases = {}          #!< class name -> [public base class name]
         self.usings = {}         #!< class name -> {'constructors', 'operator='} it takes from a base
         self.aliases = {}        #!< type alias name -> (owner, declaration, doc, namespace)
@@ -286,6 +295,11 @@ class Header(object):
                 self._bases(pending, line, lines[number + 1:number + 4])
             if not in_body:
                 access.line(line)
+            data = DATA_MEMBER.match(line) if not in_body and access.public() else None
+            if data:
+                cls = next((entry[1] for entry in reversed(owners) if entry[1]), None)
+                self.data.setdefault(data.group(1), []).append(
+                    (cls, ' '.join(line.split()), doc_before(raw_lines, number)))
             used = USING.match(line) if not in_body else None
             if used:
                 cls = next((entry[1] for entry in reversed(owners) if entry[1] and entry[1] != BODY), None)
@@ -579,6 +593,17 @@ def answer_alias(headers, name):
         print('  {}'.format(signature))
         found = True
     return found
+
+
+def answer_data(headers, name):
+    """Every public data member of this name, with its class, header and brief."""
+    found = [(header, entry) for header in headers for entry in header.data.get(name, ())]
+    for header, (cls, declaration, doc) in found:
+        print('{} -- a public data member  ({})'.format(qualified(cls, header), header.relative))
+        print('  {}'.format(declaration))
+        if doc:
+            print('  {}'.format(doc))
+    return bool(found)
 
 
 def answer_macro(headers, name):
@@ -1118,7 +1143,8 @@ def main():
                         or answer_enumerator(headers, name)
                         or answer_constant(headers, name)
                         or answer_alias(headers, name)
-                        or answer_macro(headers, name))
+                        or answer_macro(headers, name)
+                        or answer_data(headers, name))
         if not answered:
             if answer_generated(name):
                 continue

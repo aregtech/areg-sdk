@@ -2940,6 +2940,9 @@ def run():
     check_provider_timers(report)
     check_owned_timers(report)
     check_give_up(report)
+    check_program_deadlines(report)
+    check_design_notes(report)
+    check_api_data_members(report)
     check_scaffold_routing(report)
     check_build_routes_next(report)
     check_change_note_route(report)
@@ -10519,9 +10522,17 @@ def check_give_up(report):
                             ('watcher', gen_programs.watcher_class(iface, 'One', driver))):
             text = '\n'.join(lines)
             if text.count('quit_with(1);') != 1 or '        run_failed(why);' not in text \
-                    or '// body(you) run_failed' not in text:
+                    or '// TODO(you) run_failed' not in text:
                 report.fail('give-up', 'a generated {} ends with exit 1 past its run_failed '
-                            'section'.format(what))
+                            'section, or leaves the section filled although a deadline ends '
+                            'it'.format(what))
+                return
+        never = dict(driver, connect_seconds=0, reconnect_seconds=0)
+        for what, lines in (('no deadline', gs.give_up_lines(never)),
+                            ('a provider in its own program', gs.give_up_lines(driver, False))):
+            if '// body(you) run_failed' not in '\n'.join(lines):
+                report.fail('give-up', 'a consumer with {} is asked for a run_failed '
+                            'body'.format(what))
                 return
         with open(spec, 'w', encoding='utf-8', newline='\n') as handle:
             json.dump(dict(_design, sources=[{'file': 'provider/Own.cpp'}]), handle)
@@ -10531,8 +10542,139 @@ def check_give_up(report):
             return
     finally:
         shutil.rmtree(holder, ignore_errors=True)
-    report.ok('give-up', 'every exit 1 of a generated consumer runs its run_failed section, and '
-              'a source file declares quit_with()')
+    report.ok('give-up', 'every exit 1 of a generated consumer runs its run_failed section, open '
+              'when a deadline can end it, and a source file declares quit_with()')
+
+
+def check_program_deadlines(report):
+    """Of three programs, two of which wait for the third: the hint that the first deadline
+    ends the program is written where a program has two, the example scenario starts both
+    waiting programs at once, and the clients of a service used under several roles are
+    listed by one method."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools', 'agent'))
+    import gen_docs
+    import gen_programs as gp
+
+    def service(name, connect):
+        return {'name': name, 'category': 'Public', 'description': name,
+                'attributes': [{'name': 'Level', 'type': 'uint32'}],
+                'requests': [{'name': 'ask', 'answer': [{'name': 'given', 'type': 'bool'}]}],
+                'driver': {'connect_seconds': connect, 'reconnect_seconds': 5}}
+    uses = [{'service': 'Store', 'role': role, 'connect_seconds': 5} for role in ('one', 'two')]
+    design = {'interfaces': [service('Store', 0), service('Desk', 5), service('Own', 5)],
+              'machines': [], 'datatypes': [],
+              'programs': [
+                  {'name': 'stores', 'components': [{'provides': 'Store', 'roles': ['one', 'two']},
+                                                    {'provides': 'Desk', 'roles': ['desk']}]},
+                  {'name': 'board', 'components': [{'watches': 'Desk', 'role': 'desk'}]},
+                  {'name': 'buyer', 'components': [
+                      {'provides': 'Own', 'roles': ['own'], 'uses': uses},
+                      {'watches': 'Own', 'role': 'own'}]}]}
+    holder = tempfile.mkdtemp()
+    try:
+        spec = os.path.join(holder, 'design.json')
+        with open(spec, 'w', encoding='utf-8') as handle:
+            json.dump(design, handle)
+        done = subprocess.run([sys.executable, gen_docs.__file__, '--outdir', holder, '--force',
+                               '--spec', spec], capture_output=True, text=True)
+        if done.returncode:
+            report.fail('deadlines', 'gen_docs.py refused the three programs: {}'.format(
+                (done.stderr or done.stdout).strip()[-300:]))
+            return
+        project = gp.load_project([spec])
+        components, _ = gp.components_of(project, [spec], holder)
+        programs = project['programs']
+        text = dict((program['name'], '\n'.join(
+            body for component in components if component.program is program
+            for _, body in gp.component_classes(component, [spec], 'src/services',
+                                                gp.waits_of(components, [spec], program))))
+            for program in programs)
+        told = [name for name in sorted(text) if 'the first to run out ends it' in text[name]]
+        if told != ['buyer']:
+            report.fail('deadlines', 'the hint on several deadlines is in {}, not in the one '
+                        'program that has several'.format(told or 'no program'))
+            return
+        if '// TODO(you) run_failed' not in text['board'] \
+                or '// TODO(you) run_failed' in text['buyer']:
+            report.fail('deadlines', 'run_failed is open where the provider is in the same '
+                        'program, or filled where it is not')
+            return
+        if 'std::array<StoreClient *, 2> store_clients()' not in text['buyer'] \
+                or '#include <array>' not in text['buyer']:
+            report.fail('deadlines', 'the clients of a service used under two roles have no '
+                        'method listing them')
+            return
+        name, alone = gp.alone_programs(components, [spec], programs, programs[2],
+                                        lambda program: program['name']) or (None, {})
+        started = [(proc['binary'], proc['exit'], bool(proc.get('expect')), bool(proc.get('lead')))
+                   for proc in alone.get('procs', [])]
+        if name != 'alone' or started != [('board', 1, True, False), ('buyer', 1, False, True)]:
+            report.fail('deadlines', 'the example scenario does not start the two waiting '
+                        'programs at once: {}'.format(started))
+            return
+    finally:
+        shutil.rmtree(holder, ignore_errors=True)
+    report.ok('deadlines', 'every deadline of a program counts for its hints, its example '
+              'scenario starts all waiting programs at once, and clients of several roles are '
+              'listed')
+
+
+def check_design_notes(report):
+    """A timer another transition of its state starts again is not noted as lapsed, a
+    connect deadline nothing waits by is, and an action hint names a place once."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools', 'agent'))
+    import types
+    import gen_docs
+    import gen_skeleton
+
+    def machine(again):
+        return {'timers': [{'name': 'Quiet'}], 'states': [
+            {'name': 'ASKING', 'entry': ['start Quiet'], 'transitions': [
+                {'on': 'Quiet', 'do': ['warn']},
+                {'on': 'key', 'do': ['stop Quiet', 'start Quiet'] if again else ['warn']}]}]}
+
+    if gen_docs.lapsed_timers(machine(True)) or not gen_docs.lapsed_timers(machine(False)):
+        report.fail('design-notes', 'the note on a timer that is not started again ignores '
+                    'the other transitions of its state')
+        return
+
+    def project(use):
+        return {'interfaces': [{'name': 'Store', 'driver': {'connect_seconds': 5}}],
+                'programs': [{'name': 'a', 'components': [{'provides': 'Own', 'uses': [use]}]}]}
+
+    if gen_docs.idle_connects(project({'service': 'Store'})) != ['Store'] or \
+            gen_docs.idle_connects(project({'service': 'Store', 'connect_seconds': 5})):
+        report.fail('design-notes', 'a connect deadline without effect is not noted, or one '
+                    'with its use covered is')
+        return
+    places = types.SimpleNamespace(runs_on={'act': ['Ended in WASHING'] * 3 + ['stop in IDLE']})
+    if gen_skeleton.runs_on(places, 'act').count('Ended in WASHING') != 1:
+        report.fail('design-notes', 'an action hint names one place several times')
+        return
+    report.ok('design-notes', 'the notes on lapsed timers and idle connect deadlines hold only '
+              'where they are true, and an action hint names a place once')
+
+
+def check_api_data_members(report):
+    """api_help.py answers a public data member, and does not offer a private one."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools', 'agent'))
+    import api_help
+    holder = tempfile.mkdtemp()
+    try:
+        path = os.path.join(holder, 'Sample.hpp')
+        with open(path, 'w', encoding='utf-8') as handle:
+            handle.write('namespace areg {\nclass Sample\n{\npublic:\n    int run()\n    {\n'
+                         '        int mLocal{ 0 };\n        return mLocal;\n    }\n'
+                         '    std::vector<int> mItems;\nprotected:\n    int mInner;\n'
+                         'private:\n    int mHidden{ 0 };\n};\n}\n')
+        found = sorted(api_help.Header(path, path).data)
+    finally:
+        shutil.rmtree(holder, ignore_errors=True)
+    if found != ['mItems']:
+        report.fail('api-data', 'api_help.py takes {} for the public data members of a class '
+                    'that has only mItems'.format(found))
+        return
+    report.ok('api-data', 'api_help.py answers public data members only')
 
 
 def check_shared_request_action(report):

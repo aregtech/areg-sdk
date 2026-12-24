@@ -3184,7 +3184,7 @@ def self_transitions(spec):
 
 def lapsed_timers(spec):
     """(state, timer, repeat) of each state that stays on a timer its "entry" starts,
-    where no transition staying on it starts it again and it is not repeating."""
+    where none of its transitions starts it again and it is not repeating."""
     repeats = timer_repeats(spec)
     found = []
 
@@ -3195,7 +3195,8 @@ def lapsed_timers(spec):
                 stays = [move for move in state.get('transitions') or []
                          if move.get('on') == name and not move.get('to')]
                 if stays and repeats.get(name, 0) != 0 and not any(
-                        'start ' + name in (move.get('do') or []) for move in stays):
+                        'start ' + name in (move.get('do') or [])
+                        for move in state['transitions']):
                     found.append((state.get('name'), name, repeats[name]))
             walk(state.get('states'))
 
@@ -3397,12 +3398,14 @@ EXAMPLE_PROGRAMS = {
            "sections and the buyer's first step awaits it; refusing an order while mStock",
            "is not connected is normal. A service used",
            "under several roles, one \"uses\" entry each, is also reached by role name:",
-           "StockService gives stock_service_client(role), nullptr for a role not used.",
+           "StockService gives stock_service_client(role), nullptr for a role not used,",
+           "and stock_service_clients(), all of them.",
            "A client waits",
            "for its first connection without limit; \"connect_seconds\": N on a use runs its",
            "\"gone\" section and exits 1 after N seconds without one. The role a component",
            "drives or watches is no use: it waits as the \"driver\" block says, a watcher",
-           "with a \"connect_seconds\" of its own as that. How long a lost one is waited for is",
+           "with a \"connect_seconds\" of its own as that; its first values come in the",
+           "order the attributes are declared. How long a lost one is waited for is",
            "\"reconnect_seconds\" of that interface's \"driver\" block, one value for every",
            "client of the service. A step with \"role\"",
            "sends to and awaits a used role: stock_left awaits the stock's Bolts, which",
@@ -3689,10 +3692,10 @@ TEMPLATE = {
         }],
         "driver": {
             NOTE: ["When a lost provider ends the consumer program. 0, the default: never,",
-                   "it stays up and reconnects. Set a number only where the task says that",
-                   "the program ends, with exit 1: connect_seconds without a provider from",
-                   "its start, reconnect_seconds without the one it lost. Each interface has",
-                   "its own block, a used one too.",
+                   "it stays up and reconnects. Set a number only where the task has the",
+                   "program end, with exit 1: connect_seconds without a provider from",
+                   "its start, to drive or watch, a use has its own;",
+                   "reconnect_seconds without the one it lost, for every client.",
                    "stall_ticks, left out: the seconds a step waits for what it awaits, by",
                    "default the largest of 20, reconnect_seconds and a step's wait + 2."],
             "connect_seconds": 0, "reconnect_seconds": 0
@@ -4004,6 +4007,19 @@ def silent_losses(project):
     return (ending, silent) if ending and silent else ([], [])
 
 
+def idle_connects(project):
+    """The used interfaces whose driver block has a connect_seconds nothing waits by: no
+    component drives or watches them, and a use has none of its own."""
+    held = set(service for _, _, kind, service in program_components(project)
+               if kind in ('drives', 'watches'))
+    bare = set(service for _, component, _, _ in program_components(project)
+               for service, _ in component_uses(component, project)
+               if not connect_seconds(component).get(service))
+    return [spec['name'] for spec in project['interfaces']
+            if isinstance(spec, dict) and spec.get('name') in bare - held
+            and driver_of(spec)['connect_seconds']]
+
+
 def review(project, skipped):
     """Prints every note a design earns. Writes nothing and reads nothing back."""
     if skipped:
@@ -4018,6 +4034,11 @@ def review(project, skipped):
               'change only when the task has that loss end the program too: "driver": '
               '{{"reconnect_seconds": N}} there.'.format(
                   ', '.join(ending), ', '.join(silent), 's' if len(silent) == 1 else 've'))
+    for name in idle_connects(project):
+        print('  note  "connect_seconds" in the "driver" block of {0} ends nothing: no '
+              'component drives or watches {0}, and a component that uses it waits for its '
+              'first connection without limit. When that has to end a program, put it on the '
+              'use: {{"service": "{0}", "connect_seconds": N}}.'.format(name))
     unread = {}
     for spec in project['machines']:
         for name in unread_attributes(spec):
@@ -4069,9 +4090,9 @@ def review(project, skipped):
                   'or give such a timer "repeat": 0.'
                   .format(spec.get('name', '?'), state, trigger))
         for state, timer, repeat in lapsed_timers(spec):
-            print('  note  {}: state "{}" stays on timer "{}" and never starts it again, so '
-                  'with "repeat": {} that transition runs {} time(s) per visit. To run it on '
-                  'every tick, add "start {}" to its "do", or give the timer "repeat": 0.'
+            print('  note  {}: state "{}" stays on timer "{}", whose "repeat": {} runs that '
+                  'transition {} time(s) per visit. Right for a deadline; to run it on every '
+                  'tick, add "start {}" to its "do", or give the timer "repeat": 0.'
                   .format(spec.get('name', '?'), state, timer, repeat, repeat, timer))
         coverage = trigger_coverage(spec, unanswered_requests(project, spec))
         if coverage:

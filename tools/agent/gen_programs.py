@@ -10,6 +10,7 @@ and worksheet.txt carries every one of them, as for an application of one servic
 
 A module of gen_skeleton.py, which runs it for --programs.
 """
+import itertools
 import json
 import os
 import re
@@ -51,12 +52,6 @@ class Component:
         self.thread = entry.get('thread')
         self.workers = ()
         self.timers = ()
-
-
-def drives_own(driver, components):
-    """True when the program of the driving consumer also provides the service it drives."""
-    return any(c.kind == 'provides' and c.program is driver.program
-               and c.iface.name == driver.iface.name for c in components)
 
 
 def load_project(specs):
@@ -197,6 +192,59 @@ def forwards(steps, roles, kind, name, indent):
     return lines
 
 
+def waits_of(components, specs, program):
+    """Every wait of one program on another that can end it, as (component, service, role,
+    connect seconds, reconnect seconds); a role provided in the program itself is none."""
+    home = set((c.iface.name, role) for c in components
+               if c.program is program and c.kind == 'provides' for role in c.roles)
+    found = []
+    for c in components:
+        if c.program is not program:
+            continue
+        if c.kind == 'provides':
+            lost = gs.consumers_of(specs, c.iface)['reconnect_seconds']
+            if lost:
+                found.append((c, c.iface.name, None, 0, lost))
+        else:
+            driver = gs.driver_of(specs, c.iface)
+            found.append((c, c.iface.name, c.role,
+                          c.entry.get('connect_seconds', driver['connect_seconds'])
+                          if c.kind == 'watches' else driver['connect_seconds'],
+                          driver['reconnect_seconds']))
+        for iface, roles in c.uses:
+            back = gs.driver_of(specs, iface)['reconnect_seconds']
+            found += [(c, iface.name, role, c.connects.get(iface.name, 0), back)
+                      for role in roles]
+    return [w for w in found if (w[1], w[2]) not in home and (w[3] or w[4])]
+
+
+def alone_programs(components, specs, order, lead, binary):
+    """The example scenario starting at once the programs that end by a connect deadline
+    without the others, the lead last; None when the lead has no such deadline."""
+    def ends(program, group):
+        there = set((c.iface.name, role) for c in components
+                    if c.program in group and c.kind == 'provides' for role in c.roles)
+        return [w for w in waits_of(components, specs, program)
+                if w[3] and (w[1], w[2]) not in there]
+    others = [p for p in order if p is not lead][:8]
+    group = next((list(some) + [lead] for size in range(len(others), -1, -1)
+                  for some in itertools.combinations(others, size)
+                  if all(ends(one, list(some) + [lead]) for one in list(some) + [lead])), [])
+    if not group or len(order) < 2:
+        return None
+    procs = []
+    for program in group:
+        spec = {'binary': binary(program), 'exit': 1}
+        if program is group[-1]:
+            spec['lead'] = True
+        if all(w[0].kind != 'provides' and w[2] == w[0].role and w[1] == w[0].iface.name
+               for w in ends(program, group)):
+            spec['expect'] = [gs.CONNECT_FAIL]
+        procs.append(spec)
+    longest = max(min(w[3] for w in ends(p, group)) for p in group)
+    return ('alone', {'router': True, 'timeout': max(30, longest + 10), 'procs': procs})
+
+
 def client_class(owner, iface, roles, cls, reconnect, driving=False, steps=(), connect=0,
                  shared=False):
     """The client of one used service: a consumer base, subscribed, every answer a marker.
@@ -205,7 +253,7 @@ def client_class(owner, iface, roles, cls, reconnect, driving=False, steps=(), c
     that service, and the section that runs then decides; 0 waits for ever. With connect
     seconds, the first connection is waited for that long once the owner starts. A
     message a step awaits with "role" goes on to the driver's check of that step. Shared
-    says the owner waits for other providers too, each on a deadline of its own.
+    says other parts of the program wait on deadlines too, in this component or another.
     """
     pad = ' ' * (len(cls) + 13)
     lines = ['class {} final : public    {}ConsumerBase'.format(cls, iface.name),
@@ -315,11 +363,7 @@ def client_class(owner, iface, roles, cls, reconnect, driving=False, steps=(), c
                             owner, 'connect within cConnectSeconds or come back '
                             if connect else 'come back ',
                             ', without run_failed,' if driving else '',
-                            '. Each provider {} waits for has its own deadline, and the '
-                            'first to run out ends the program: a loss expected after this '
-                            'one is reported only if this body calls keep_running()'
-                            .format(owner)
-                            if shared else ''), 12),
+                            gs.FIRST_ENDS if shared else ''), 12),
               gs.placeholder('            GLOBAL_ERR("FAIL: %s did not {}", mRole.as_string());'
                              .format('connect or come back' if connect else 'come back'))]
                 if connect or reconnect else gs.filled('gone', 12)),
@@ -435,6 +479,15 @@ def lookups(component):
                           '']
             lines += ['        return nullptr;',
                       '    }',
+                      '',
+                      '    //! Every client of the {} service, in the order of the design.'
+                      .format(iface.name),
+                      '    std::array<{}{} *, {}> {}s(){}'.format(
+                          const, name, len(roles), lookup_name(iface), ' const' if const else ''),
+                      '    {',
+                      '        return {{ {} }};'.format(', '.join(
+                          '&' + member_of(role) for role in roles)),
+                      '    }',
                       '']
     return lines
 
@@ -540,7 +593,7 @@ def with_clients(lines, component):
     return lines
 
 
-def watcher_class(iface, cls, driver, timers=()):
+def watcher_class(iface, cls, driver, timers=(), reached=True, shared=False):
     """A consumer that subscribes and reacts, and ends only when a rule of its own says so."""
     lines = ['class {} final : public    areg::Component'.format(cls),
              '{}, protected {}ConsumerBase'.format(' ' * (len(cls) + 13), iface.name),
@@ -672,7 +725,7 @@ def watcher_class(iface, cls, driver, timers=()):
               '                                  areg::TimerBase::ONE_TIME);',
               '        }',
               '    }',
-              ''] + gs.GIVE_UP + [
+              ''] + gs.give_up_lines(driver, reached, shared) + [
               '    areg::Timer  mDeadline;   //!< Ends the run when no provider is there.',
               '    bool         mConnected{ false };   //!< True once the service has '
               'connected.',
@@ -691,11 +744,14 @@ def watcher_class(iface, cls, driver, timers=()):
     return lines
 
 
-def component_classes(component, specs, include_root):
-    """The files of one component and of the clients it holds, under its program folder."""
+def component_classes(component, specs, include_root, waits=()):
+    """The files of one component and of the clients it holds, under its program folder.
+
+    waits is what waits_of() finds for the program of the component."""
     iface = component.iface
     folder = program_dir(component.program)
     machine = component.machine
+    own = any(w[0] is component and w[1] == iface.name for w in waits)
     if component.kind == 'provides':
         lines = gs.provider_class(iface, component.cls, machine, gs.timers_of(specs, iface),
                                   component.workers, gs.consumers_of(specs, iface))
@@ -719,7 +775,8 @@ def component_classes(component, specs, include_root):
         brief = 'Provider of the {} service.'.format(iface.name)
     elif component.kind == 'drives':
         lines = gs.consumer_class(iface, component.cls, component.steps,
-                                  gs.driver_of(specs, iface), component.hold, component.timers)
+                                  gs.driver_of(specs, iface), component.hold, component.timers,
+                                  own, len(waits) > 1)
         bases = ['#include "{}/{}ConsumerBase.hpp"'.format(include_root, iface.name)]
         slot = 'consumer_state'
         hint = ('the members and helpers your checks need, defined here, or one // line '
@@ -732,7 +789,8 @@ def component_classes(component, specs, include_root):
         driver = dict(gs.driver_of(specs, iface))
         if 'connect_seconds' in component.entry:
             driver['connect_seconds'] = component.entry['connect_seconds']
-        lines = watcher_class(iface, component.cls, driver, component.timers)
+        lines = watcher_class(iface, component.cls, driver, component.timers, own,
+                              len(waits) > 1)
         bases = ['#include "{}/{}ConsumerBase.hpp"'.format(include_root, iface.name)]
         slot, hint = 'watcher_state', None
         prelude = gs.QUIT_DECLARATION + (gs.ARGUMENT_DECLARATION if component.argued else [])
@@ -748,6 +806,8 @@ def component_classes(component, specs, include_root):
                  .format(timer['name'], component.cls, timer['member']))
     includes = gs.class_includes(iface, machine) + gs.timer_includes(lines) + \
         gs.consumer_includes(lines) + [''] + bases
+    if any(len(roles) > 1 for _, roles, _ in component.clients):
+        includes.insert(0, '#include <array>')
     includes += ['#include "{}.hpp"'.format(name) for _, _, name in component.clients]
     files = gs.component_files(component.cls, brief, includes, lines, slot,
                                prelude, **({'state_hint': hint} if hint else {}))
@@ -761,7 +821,7 @@ def component_classes(component, specs, include_root):
                               component.kind == 'drives' and bool(component.steps),
                               component.steps if component.kind == 'drives' else (),
                               component.connects.get(used.name, 0),
-                              len(component.clients) > 1 or component.kind != 'provides')
+                              len(waits) > 1)
         client_includes = gs.class_includes(used) + gs.timer_includes(client) + [
             '', '#include "{}/{}ConsumerBase.hpp"'.format(include_root, used.name)] + (
             [gs.includes_marker(name_slot(name), 'client')])
@@ -1283,7 +1343,9 @@ def wiring(programs, components, deployments=()):
         lines += ['A service used under several roles is also reached by role name:',
                   '{}(role) of {} returns that role\'s client,'
                   .format(lookup_name(iface), component.cls),
-                  'nullptr for a role it does not use, so a role added to "uses" needs no code.']
+                  'nullptr for a role it does not use; {}s() returns all'
+                  .format(lookup_name(iface)),
+                  'of them as a std::array, so a role added to "uses" needs no code.']
         renamed = [(role, phrase) for role in roles
                    for phrase in sorted(set(gen_docs.RENAMED_ROLES.get(role, [])))]
         if renamed:
@@ -1342,7 +1404,8 @@ def main(argv=None):
                                    os.getcwd()).replace('\\', '/')
     produced = []
     for component in components:
-        produced += component_classes(component, args.spec, include_root)
+        produced += component_classes(component, args.spec, include_root,
+                                      waits_of(components, args.spec, component.program))
     placements = [('default', gen_docs.placement(project))] + \
         [(d['name'], gen_docs.placement(project, d)) for d in project.get('deployments') or []]
     hosts = {}
@@ -1377,8 +1440,10 @@ def main(argv=None):
                                  contracts=contracts,
                                  extra=wiring(programs, components,
                                               project.get('deployments') or []),
-                                 connect=gs.driver_of(args.spec, driver.iface)['connect_seconds']
-                                 if driver and not drives_own(driver, components) else 0)
+                                 alone=alone_programs(
+                                     components, args.spec, programs,
+                                     driver.program if driver else programs[-1],
+                                     lambda p: '{}_{}'.format(project_name, p['name'])))
     gs.print_todos(retained, args.out, written is not None,
                    len(gs.scenario_holes(args.scenarios)), args.scenarios, first,
                    written or ())

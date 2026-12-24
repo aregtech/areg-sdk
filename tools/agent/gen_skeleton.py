@@ -71,6 +71,25 @@ def filled(slot, indent=8):
     return [pad + '// body(you) ' + slot, pad + FILLED_LINE, pad + '// end(you) ' + slot]
 
 
+# The tail of a hint on ending the program, when several parts of it wait on deadlines.
+FIRST_ENDS = ('; other parts of this program wait on deadlines of their own and the first '
+              'to run out ends it, so each reports the loss in the same words')
+
+
+def give_up_lines(driver, reached=True, shared=False):
+    """GIVE_UP, its run_failed section open when a deadline of driver can end the program.
+
+    Not reached says the provider lives in this program, so no deadline runs out. Shared
+    says other parts of the program wait on deadlines too."""
+    if not reached or not (driver['connect_seconds'] or driver['reconnect_seconds']):
+        return GIVE_UP
+    first = GIVE_UP.index(filled('run_failed')[0])
+    return GIVE_UP[:first] + [marker(
+        'run_failed', 'what whoever uses this program learns, in its window, status or '
+        'output, before a deadline, a failed request or a fail() ends it with exit 1; '
+        'why is logged already{}'.format(FIRST_ENDS if shared else ''))] + GIVE_UP[first + 3:]
+
+
 # What a generated consumer runs before it ends its program with exit 1.
 GIVE_UP = ['    //! Runs once, before this program ends with exit 1: why it gives up.',
            '    void run_failed([[maybe_unused]] const char * why)',
@@ -97,7 +116,7 @@ GAVE_UP = '    bool         mGaveUp{ false };   //!< True once give_up() has run
 def runs_on(machine, action, most=4, params=(), hosted=False):
     """Where an action runs, as the tail of its marker, or nothing when run_by() or
     answers_on() names its one stimulus. hosted says that a hosted machine runs it too."""
-    places = machine.runs_on.get(action) or []
+    places = list(dict.fromkeys(machine.runs_on.get(action) or []))
     entered = getattr(machine, 'runs_in', {}).get(action) or {}
     if not places and not entered:
         return '' if hosted else '; no state or transition calls it: call it in design.json, ' \
@@ -784,9 +803,10 @@ def own_scenario(procs, connect):
                                   for spec in procs]})
 
 
-def scenario_runs(path, connect=0):
+def scenario_runs(path, connect=0, alone=None):
     """What each scenario of a scenario file starts, as one note: its binaries, the lead
-    marked. connect is the lead's connect deadline in seconds, 0 for none."""
+    marked. connect is the lead's connect deadline in seconds, 0 for none; alone, when
+    given, is the example scenario of the note as (name, scenario)."""
     try:
         with open(path, encoding='utf-8') as handle:
             text = handle.read()
@@ -840,7 +860,7 @@ def scenario_runs(path, connect=0):
                 slot = slot or expect_slot(scenario['name'], lead)
     if not runs:
         return ''
-    name, example = own_scenario(first, connect)
+    name, example = alone or own_scenario(first, connect)
     held = ' For example:'
     if stopped:
         held = (' Lines a process writes in any scenario go in a section '
@@ -852,7 +872,11 @@ def scenario_runs(path, connect=0):
                           'sections write, then ' if smoke else '')
         stopped = ([smoke] if smoke else []) + stopped
     if name == 'alone':
-        held = held[:-1] + ', the lead started alone and ended by its connect deadline:'
+        held = held[:-1] + (
+            ', the lead started alone and ended by its connect deadline:'
+            if len(example['procs']) < 2 else
+            ', the programs started without what they wait for, each ended by its connect '
+            'deadline:')
     return ('This file runs {}. A scenario of your own is "== scenario <name>" and its '
             'JSON object, sent like a section: it adds one, or replaces the one of that '
             'name, and the "==" line names it. Each proc takes any of "binary", "name" (one '
@@ -1376,7 +1400,7 @@ def one_driven(lines, wanted, keep):
 
 
 def worksheet_lines(produced, out, iface, document, machine, machine_doc,
-                    scenarios=None, steps=(), contracts=None, extra=(), connect=0):
+                    scenarios=None, steps=(), contracts=None, extra=(), connect=0, alone=None):
     """The whole worksheet, ready to write."""
     sections = worksheet_sections(produced, out)
     holes = scenario_holes(scenarios) if scenarios else []
@@ -1639,7 +1663,7 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
         lines.append('#| [\\s\\S]* joins two lines in their order, both printed or both logged.')
         lines.append('#| A value the run measures, a time or a count that can vary, is a')
         lines.append('#| pattern such as \\d+ ms, never the number it should come to.')
-        note, _, example = scenario_runs(scenarios, connect).partition('\n')
+        note, _, example = scenario_runs(scenarios, connect, alone).partition('\n')
         for line in wrap_quoted(note, 77) + example.splitlines():
             lines.append('#| {}'.format(line))
         for name, hint in holes:
@@ -1721,7 +1745,7 @@ def hold_follows(text):
 
 
 def write_worksheet(produced, out, iface, document, machine, machine_doc,
-                    scenarios=None, steps=(), contracts=None, extra=(), connect=0):
+                    scenarios=None, steps=(), contracts=None, extra=(), connect=0, alone=None):
     """Write the worksheet. It carries no work, so it is rewritten every time.
 
     A bodies file holding only notes and empty sections is removed: it is the
@@ -5256,12 +5280,14 @@ def replayed(said, indent):
     return [pad + 'if (mReplaying == false)', pad + '{', said, pad + '}']
 
 
-def consumer_class(iface, cls, steps=(), driver=None, hold=None, timers=()):
+def consumer_class(iface, cls, steps=(), driver=None, hold=None, timers=(), reached=True,
+                   shared=False):
     """The consumer component, subscribed and handling everything it subscribed to.
 
     With steps it also carries the driver that runs them: the requests, their order and
     the exit code are generated, and the check a step makes is a marker. The deadlines
-    the driver gives up after come from the spec, so no marker asks for one.
+    the driver gives up after come from the spec, so no marker asks for one. Reached and
+    shared are those of give_up_lines().
     """
     import gen_docs
     driver = gen_docs.driver_of({}) if driver is None else driver
@@ -5712,7 +5738,7 @@ def consumer_class(iface, cls, steps=(), driver=None, hold=None, timers=()):
                   if steps else 'why'),
               '    }',
               '']
-    lines += GIVE_UP
+    lines += give_up_lines(driver, reached, shared)
     lines += [
               '    //! Starts the deadline timer for this many seconds. 0 stops it and',
               '    //! waits for ever.',
@@ -6676,7 +6702,8 @@ def app_files(iface, mode, include_root, machine=None, steps=(), driver=None, ti
                                     consumers if mode == 'ipc' else None)
     provider_base += ['#include "{}.hpp"'.format(worker['name']) for worker in workers]
     hold = peer_hold(steps) if mode == 'ipc' else None
-    consumer_lines = consumer_class(iface, consumer_cls, steps, driver, hold, consumer_timers)
+    consumer_lines = consumer_class(iface, consumer_cls, steps, driver, hold, consumer_timers,
+                                    mode == 'ipc')
     produced = [(PROVIDER_DIR[mode] + name, text) for name, text in component_files(
         provider_cls, 'Provider of the {} service.'.format(iface.name),
         class_includes(iface, machine) + timer_includes(provider_lines)

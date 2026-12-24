@@ -3,15 +3,13 @@
 Use one when the reaction to an input depends on what happened before. A service whose
 handlers are a chain of `if (mPhase == ...)` is a state machine written by hand.
 
-The machine is described in a `.fsml` document. The generator turns it into code the
-same way it turns a `.siml` into an interface's base classes. You write the actions, never the machine.
+The machine is described in a `.fsml` document, and the generator turns it into code as
+it does a `.siml`. You write the actions, never the machine.
 
-A working project that shows every piece: `recipes/06-state-machine/`. One machine that
-builds and runs, carrying a history marker, a guard, an internal transition, an event
-the machine sends itself, `OnFinal` and a final observer. It resumes an interrupted cycle
-and starts a fresh one in the same run. A reference, not a starting point: a project
-gets its machine from the `"machines"` block of `design.json`, and this page is its
-lookup.
+A working project that shows every piece: `recipes/06-state-machine/`. One machine with a history marker, a guard, an internal transition, an event
+the machine sends itself, `"final_event"` and a final observer. It resumes an interrupted
+cycle and starts a fresh one in the same run. A project gets its machine from the
+`"machines"` block of `design.json`; this page is its lookup.
 
 ## What gets generated
 
@@ -24,7 +22,7 @@ lookup.
 | `GateDefs.hpp` | namespace `Gate`: `FsmTimer`, `FsmEventValue`, `eHistory`, `InstanceDefaultName` |
 | `Gate.fsm.files` | the manifest CMake reads |
 
-The document name and the file name need not match. Everything follows `Overview/@Name`.
+Everything follows `Overview/@Name`, not the file name.
 
 ## The name contract
 
@@ -43,8 +41,7 @@ Names are kept exactly as written in the document; nothing is re-cased.
 `gen_skeleton.py --doc <the .fsml> --contract` prints this list for a document.
 
 The `EVENT_` prefix is added to event enumerators and to nothing else: a timer of the
-same name keeps it. The two lists are not symmetrical, and assuming they are is the
-usual reason a machine does not compile.
+same name keeps it. Assuming otherwise is the usual reason a machine does not compile.
 
 A trigger returns `bool`: `true` when a transition was taken, `false` when the current
 state has no transition for it. A trigger the current state ignores is not an error.
@@ -115,7 +112,7 @@ of them are optional:
 | `"types"` | any `"type"`; spelled as in `21-data-types.md` |
 | `"attributes"` | a `"set"` key, and an attribute operand of a guard |
 | `"events"` | `"on"` of an event, `{"send": ...}`, `"final_event"` |
-| `"timers"` | `"on"` of a timer, `"start X"` (fires `"repeat"` times, left out, 1; 0 until stopped: a tick its state stays on till a guard leaves; ignored while X runs: `"stop X", "start X"` restarts it) / `"stop X"` |
+| `"timers"` | `"on"` of a timer, `"start X"` (fires `"repeat"` times, left out, 1; 0 until stopped: a tick its state stays on till a guard leaves; ignored while X runs: `"stop X", "start X"` restarts it; the transition a one-shot X runs may start it again) / `"stop X"` |
 | `"triggers"`, `"actions"`, `"conditions"` | `"on"` of a trigger, `{"call": ...}`, a guard's `{"call": ...}` |
 | `"constants"` | a constant operand of a guard |
 | `"states"` | every `"to"` |
@@ -137,14 +134,15 @@ a resume re-enters where it left off. See "Re-entering a composite where it left
 | In the spec | Means |
 |---|---|
 | `"kind": "normal"`, the default | a state the machine occupies |
-| `"kind": "final"` | the level stops here and reports through the final observer |
+| `"kind": "final"` | the level stops here: the top level reports through the final observer, a nested one raises the `"final_event"` of its composite |
 | `"entry"` / `"exit"` | steps run on entering or leaving: an action, `start`/`stop <Timer>`, `send <Event>` |
 | a transition with `"to"` another state | leaves the state, runs its exit, then the target's entry |
 | a transition without `"to"`, or to its own state | runs its steps in place; the state is not left or re-entered |
 | `"on"` | the trigger, timer or event that fires it, read from those lists so it is never spelled twice |
 | `"do"` and `"set"` | between exit and entry, `"set"` first: a guard reads old values, `"do"` new |
 
-`"initial"` becomes the level's start marker and the transition out of it.
+`"initial"` becomes the level's start marker and the transition out of it. A state the
+task names and gives no way into is kept: warning `101` says so and stops nothing.
 
 A state may hold its own `"states"`. Its transitions then fire from anywhere inside
 that subtree, which is how one `power_off` trigger reaches every nested state at once.
@@ -178,7 +176,7 @@ A document using a marker states `FormatVersion="1.2.0"`; one that does not stay
 on the transition into the marker, not on the entry of the stage being resumed. A timer
 the entry starts and the exit stops restarts whole. The document fixes its length: for the
 time left, or one known at run time, an interface `"timers"` entry's `start_<name>(ms)`
-takes it.
+takes it, and its `timer_<name>` body calls a trigger.
 
 **A phase a consumer watches is published from each state's `entry` by one action
 that takes it**: `{"call": "publish_phase", "args": {"phase": "lit:<Enum>::<Value>"}}`,
@@ -187,18 +185,14 @@ the consumer hears it only if the value changed in between. A response sent in `
 arrives before that publish; one sent by a transition on an event `"do"` sends arrives
 after it, the request still open.
 
-### Leaving a level when it finishes: `OnFinal`
+### Leaving a level when it finishes: `"final_event"`
 
-A `Kind="Final"` substate stops its own level, not the machine, and a transition
-cannot cross out of a composite. `OnFinal` on the composite names an `Event` the
-machine sends to itself when the nested level reaches Final; a transition on the
-composite then carries it out of the subtree.
+A transition cannot cross out of a composite. Its `"final_event"`, `OnFinal` in the
+`.fsml`, names an event the machine sends to itself when the nested level reaches its
+`Kind="Final"` state; a transition of the composite on that event leaves the subtree.
+Without it a finished level simply stops.
 
-The `OPENING` state of `gen_docs.py --example` is that shape, whole: its own
-`"initial"`, its substates, a `"kind": "final"` and the `"final_event"` the transition
-out of it carries.
-
-Without `OnFinal` a finished level simply stops and nothing follows.
+The `OPENING` state of `gen_docs.py --example` is that shape, whole.
 
 **Keep the nested `Final` empty.** The self-event runs only after the step that reached
 the `Final` has settled, so an operation on the nested `Final` runs while the machine is

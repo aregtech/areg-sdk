@@ -12,11 +12,11 @@ Follow this page in order. Its four names:
 
 ## 1. Where you work
 
-The project root is the directory this session started in. Run every command there,
-and resolve every relative path against it. Never create a directory for the project
-and never `cd`. The scaffold command (section 2) refuses a root inside areg-sdk or one
-that already holds a project: a change to that project is `11-change-project.md`, not this
-page; asked for a new one there, **stop and report it**, and write nothing.
+The project root is the directory this session started in. Run every command there
+and never `cd`; create no directory for the project. The scaffold command (section 2)
+refuses a root inside areg-sdk or one that already holds a project: a change to that
+project is `11-change-project.md`, not this page; asked for a new one there, **stop,
+report it** and write nothing.
 
 ## 2. Scaffold first
 
@@ -32,7 +32,7 @@ python3 <areg-sdk>/tools/agent/setup_project.py --name <project> --root . --mode
 services and data types: `machine` (an answer depends on what came before),
 `timers` (delayed or periodic work, a wait that must end), `workers` (a provider's own thread:
 slow, periodic or many tasks, or one started on request), `steps` (a program that drives a
-sequence and exits), `sources` (files of your own: a class no feature writes).
+sequence and exits), `sources` (a class or helper of your own: `{"file": "<program>/<Name>.hpp"}`).
 `design.json` gets a block for each listed feature only; `gen_docs.py --rules <name>`
 prints the rules of one left out.
 
@@ -42,13 +42,13 @@ In `ipc` mode the scaffold writes:
 |---|---|
 | `CMakeLists.txt` | finds or fetches areg; never rewrite |
 | `src/CMakeLists.txt` | declares the service and the programs |
-| `src/services/*.siml` | an example contract; the documents written from `design.json` replace it |
-| `src/provider.cpp`, `src/consumer.cpp` | placeholders that section 5 replaces; `local` mode writes one `src/main.cpp` instead |
+| `src/services/*.siml` | an example; the documents written from `design.json` replace it |
+| `src/provider.cpp`, `src/consumer.cpp` | placeholders section 5 replaces; `local` writes one `src/main.cpp` instead |
 | `areg-project.json` | the spec files and features a later build reuses |
 | `config/project.init` | router and log settings; `main()` reads it |
 | `scenarios.json` | what a run starts, and the lines that prove it |
 | `run.sh`, `run.bat` | for a person: start the router and the programs; not in `local` |
-| `AGENTS.md` | the guide of a later session in this project; it repeats this page, so skip it |
+| `AGENTS.md` | for a later session; it repeats this page, skip it |
 
 ## 3. Design
 
@@ -62,13 +62,14 @@ chained output.
 
 1. `gen_docs.py --template - --features <list>`: the empty `design.json`, printed.
 2. `gen_docs.py --example service`, adding `programs` when the task has more than two
-   programs, more than one service or parts on threads of their own, `worker` for a
-   worker thread, and `submachine` when a machine hosts another (`service` holds a
-   machine). One call prints them.
+   programs, more than one service, several instances of one or parts on threads of
+   their own, `worker` for a worker thread, and `submachine` when a machine hosts
+   another (`service` holds a machine). One call prints them.
 3. `22-state-machine.md`, when an answer depends on what came before.
 4. `05-design.md`, only for a doubt that the rules in `design.json` leave.
 
-Open nothing else before `design.json` is written.
+Open nothing else before `design.json` is written but a page `AGENTS.md` names for a
+part no feature covers.
 
 **A provider reads its own attributes back.** An attribute gives the provider a getter
 as well as a setter, so state the service already carries needs no shadow member. Decide
@@ -94,8 +95,9 @@ values 0 or not, generates `consumer_left` and `mConsumers`; the quit is your bo
 ## 4. The documents
 
 The build writes every document from `design.json`: you write no XML, no `ID` and no
-`To`. The template section 3 printed has every key present and empty, and a `#|` note
-in each section on the values it takes. Fill the values and keep the keys. A sample left
+`To`. The template section 3 printed has every key present and empty, except
+`programs` and `deployments` (`--example programs`), and a `#|` note in each section on
+the values it takes. Fill the values and keep the keys. A sample left
 as written is skipped and an empty value counts as absent, so delete only a section the
 task does not need. The generator refuses, by name, a key it does not read.
 
