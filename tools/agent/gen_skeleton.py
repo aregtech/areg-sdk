@@ -619,8 +619,8 @@ def worksheet_sections(produced, out):
 
 
 # The line under a file's heading that names its slots written filled, before the names.
-FILLED_HEAD = ('every section of this file is open but these, filled with a // line '
-               'already, which does nothing; a section of the same name replaces only that '
+FILLED_HEAD = ('optional sections of this file, with no "==" line below: each holds a // '
+               'line that does nothing, and "== <its name>" with a body replaces only that '
                'line')
 # The tail of FILLED_HEAD in a file whose sections hold step_ checks.
 FILLED_STEPS = ', and any step_ check after it still runs'
@@ -630,8 +630,9 @@ FILLED_STEPS = ', and any step_ check after it still runs'
 FILLED_RUNS = {'unregister_event_consumers': 'runs on the worker thread as it stops, after '
                                              'its last event; during shutdown_component a '
                                              'send from it returns false and reaches nothing',
-               'run_failed': 'runs once before this program ends with exit 1, whatever ended '
-                             'it: a fail(), a deadline, a failed request. The log has why '
+               'run_failed': 'runs once before a fail(), a deadline or a failed request of '
+                             'this class ends the program with exit 1; a quit_with(1) in '
+                             'another section does not run it. The log has why '
                              'already; whoever uses the program learns it from this body, in '
                              'its window, status or output'}
 
@@ -802,8 +803,12 @@ def scenario_runs(path, connect=0):
         if not binaries:
             continue
         first = first or procs
-        said = 'the same' if binaries == before else ', '.join(binaries)
+        said = 'the same programs' if binaries == before else ', '.join(binaries)
         stop = scenario.get('stop')
+        if binaries == before and not stop and not any(spec.get('expect') for spec in procs):
+            said += ', expecting no line: its exit code proves it, and a line it has to ' \
+                    'write goes in `== {}`'.format(
+                        expect_slot(str(scenario.get('name', '?')), lead))
         if isinstance(stop, dict) and isinstance(stop.get('proc'), str):
             killed = next((spec.get('binary') for spec in procs
                            if stop['proc'] in (spec.get('name'), spec.get('binary'))), None)
@@ -934,6 +939,12 @@ ANSWER_NOTE = ['no step awaits this answer, so this body sits outside the step',
                'held by stay() or not. A step that has to react to this answer',
                'awaits it in design.json, which puts its check in a step_ section.',
                'With nothing to do here, write one // line: left out, it stays open']
+
+
+# The head of the same note when a step awaits the answer from another role: the roles
+# take the place of its first line.
+ANSWER_ROLES = ['only from {} does a step await this answer, in the section of that client;',
+                'from this provider no step does, so this body sits outside the step']
 
 
 # The section that is a header's private block. Two runs opened a generated header
@@ -1162,9 +1173,8 @@ def section_notes(sections, driven=(), connected=None, stepless=(), fresh=(), st
                                 and step['awaits'][0] == 'response'
                                 and 'response_' + snake(step['awaits'][1]) == name))
             notes[(file_name, name)] = ANSWER_NOTE if not others else [
-                'a step awaits this answer from {} only, in the section of that client;'
-                .format(', '.join('"{}"'.format(role) for role in others)),
-                'from this provider'] + ANSWER_NOTE
+                line.format(', '.join('"{}"'.format(role) for role in others))
+                for line in ANSWER_ROLES] + ANSWER_NOTE[1:]
     # A header carries its class's private block and its includes. Matching the
     # name instead takes "update_machine_state" with it.
     for name, hint, _, file_name, _ in sections:
@@ -2637,6 +2647,20 @@ def raised_calls(machine):
     return reach
 
 
+def raise_rule(calls, params):
+    """What a request body does with the calls that raise its trigger. An argument that is
+    no parameter of the request is named as the trigger's own."""
+    said = '; on false '.join(calls)
+    passed = [arg for call in calls for arg in call[call.index('(') + 1:-1].split(', ') if arg]
+    own = [arg for arg in dict.fromkeys(passed) if arg not in params]
+    if not own:
+        return 'raise {} and decide nothing'.format(said)
+    return ('raise {}, where the parameter{} the trigger\'s: pass the value this request gives '
+            'it, and decide nothing else'.format(
+                said, ' {} is'.format(own[0]) if len(own) == 1
+                else 's {} are'.format(', '.join(own))))
+
+
 def bare_answer(machine, trigger, chained):
     """How a request raising trigger is answered, when some of its transitions run no action."""
     bare = list(machine.bare_moves.get(trigger, []))
@@ -3588,7 +3612,7 @@ def provider_class(iface, cls, machine=None, timers=(), workers=(), consumers=No
         lines.append('    {')
         if name in raised:
             calls = raised[name]
-            rule = 'raise {} and decide nothing'.format('; on false '.join(calls))
+            rule = raise_rule(calls, [pname for pname, _ in params])
             if name in answered:
                 rule += bare_answer(machine, name, len(calls) > 1)
         else:
@@ -6617,8 +6641,8 @@ def own_sources(specs, folders, include_root):
             guard = '{}_{}'.format(stem.upper(), ext[1:].upper())
             text = ('#ifndef {guard}\n#define {guard}\n\n'
                     '// TODO(you) {marker}: ' + OWN_HEADER + '{what}) inside the include '
-                    'guard around them, included as "src/{name}"; a header generated from '
-                    'a document <Name> is "{root}/<Name>.hpp"\n\n#endif // {guard}\n').format(
+                    'guard, which is already written; included as "src/{name}"; a header '
+                    'generated from a document <Name> is "{root}/<Name>.hpp"\n\n#endif // {guard}\n').format(
                         guard=guard, marker=marker, what=what, name=name, root=include_root)
         produced.append((name, text))
     return produced

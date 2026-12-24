@@ -134,19 +134,31 @@ def is_listening(port, host='127.0.0.1'):
 
 # The router port line of a config/*.init file.
 PORT_RE = re.compile(r'^[ \t]*router::\*::port::tcpip[ \t]*=[ \t]*(\d+)', re.MULTILINE)
+# A key for mtrouter alone: only the file it reads itself has one.
+ROUTER_KEY_RE = re.compile(r'^[ \t]*\w+::mtrouter::', re.MULTILINE)
+
+
+def port_files(directory):
+    """(is it the file of mtrouter, text, port match) of each config/*.init in the
+    directory that names a router port, the files of the project first."""
+    files = []
+    for path in sorted(glob.glob(os.path.join(directory, 'config', '*.init'))):
+        try:
+            with open(path, encoding='utf-8', errors='replace') as handle:
+                text = handle.read()
+        except OSError:
+            continue
+        found = PORT_RE.search(text)
+        if found:
+            files.append((ROUTER_KEY_RE.search(text) is not None, text, found))
+    return sorted(files, key=lambda item: item[0])
 
 
 def router_port(directories):
     """The router port a config/*.init beside the binaries names, else ROUTER_PORT."""
     for directory in directories:
-        for path in sorted(glob.glob(os.path.join(directory, 'config', '*.init'))):
-            try:
-                with open(path, encoding='utf-8', errors='replace') as handle:
-                    found = PORT_RE.search(handle.read())
-            except OSError:
-                continue
-            if found:
-                return int(found.group(1))
+        for _, _, found in port_files(directory):
+            return int(found.group(1))
     return ROUTER_PORT
 
 
@@ -166,6 +178,18 @@ def find_service(name, directories):
             if os.path.isfile(path) and os.access(path, os.X_OK):
                 return path
     return None
+
+
+def router_config(binary, port):
+    """A copy of the file mtrouter reads, with this port, or None when it has the port."""
+    own = [entry for entry in port_files(os.path.dirname(os.path.abspath(binary))) if entry[0]]
+    if not own or int(own[0][2].group(1)) == port:
+        return None
+    _, text, found = own[0]
+    number, path = tempfile.mkstemp(prefix='mtrouter-', suffix='.init')
+    with os.fdopen(number, 'w', encoding='utf-8') as handle:
+        handle.write(text[:found.start(1)] + str(port) + text[found.end(1):])
+    return path
 
 
 def port_owner(port):
@@ -319,6 +343,21 @@ def foreign_router(port, searched):
 
 def start_service(binary, port, args=(), cwd=None, timeout=ROUTER_READY_SECONDS):
     """Starts a long-lived service and waits for the process it started to listen.
+
+    mtrouter gets the port of the project when its own configuration has another.
+    """
+    is_router = os.path.splitext(os.path.basename(binary))[0] == 'mtrouter'
+    config = router_config(binary, port) if is_router and not args else None
+    try:
+        return launch_service(binary, port, ['--load=' + config] if config else args,
+                              cwd, timeout)
+    finally:
+        if config:
+            os.remove(config)
+
+
+def launch_service(binary, port, args, cwd, timeout):
+    """Starts the service with these arguments and waits until it listens.
 
     Returns (handle, '') or (None, why). On POSIX --service is the unattended mode:
     no console loop, so a standard input at /dev/null cannot end it. On Windows it
@@ -1978,6 +2017,27 @@ def self_test():
                                  r'\S+/1-consumer\.log', said.getvalue()):
             print('self-test FAILED: a missed line did not name the nearest printed one '
                   'and the log files: {}'.format(detail))
+            return 1
+
+        # The port of the project counts, and mtrouter gets it with its own settings.
+        ported = os.path.join(root, 'ported')
+        os.makedirs(os.path.join(ported, 'config'))
+        settings = 'router::*::port::tcpip = {} # kept\nnet::mtrouter::tcpip::sndbuf = 1\n'
+        for name, text in (('default.init', settings.format(8181)),
+                           ('project.init', 'router::*::port::tcpip = 8300\n')):
+            with open(os.path.join(ported, 'config', name), 'w', encoding='utf-8') as handle:
+                handle.write(text)
+        router = os.path.join(ported, 'mtrouter')
+        copy = router_config(router, 8300)
+        given = ''
+        if copy:
+            with open(copy, encoding='utf-8') as handle:
+                given = handle.read()
+            os.remove(copy)
+        if router_port([ported]) != 8300 or router_config(router, 8181) is not None \
+                or given != settings.format(8300):
+            print('self-test FAILED: a router port set in the file of the project does '
+                  'not reach mtrouter: {}'.format(given))
             return 1
 
         # A router port another process serves is used, no router is started, and a

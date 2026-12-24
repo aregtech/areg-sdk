@@ -16,10 +16,11 @@ the change touches first, and keep their style and the behaviour nobody asked to
 1. Change `design.json`: a request, attribute, broadcast or type in its interface;
    `timers`, `workers`, `steps`, a `"machines"` block; a new service or program in
    `"interfaces"` and `"programs"`; a class of your own, such as a custom event, in
-   `"sources"`. `gen_docs.py --rules <name>` prints the rules of a block.
+   `"sources"`. `gen_docs.py --rules steps` prints the rules of a
+   block; so for `timers`, `workers`, `sources`, `machine`.
 2. Run `build_project.py`. It **merges** the change into `src/`: new handlers arrive with
    a marker, code of the project stays, and it prints the sections to write.
-3. Send those sections with `--write fix.txt --run`, with a scenario for the new behaviour.
+3. Pipe those sections to `--write fix.txt --run`, with a scenario for the new behaviour.
 
 - **`src/` is the only place code is kept.** Edit a body there, or send it as a section
   of `fix.txt`, which replaces it. Replacing code that is wrong is your decision.
@@ -80,12 +81,13 @@ Then `check_contract.py . --strict`, the project's own build, and its tests.
 
 ## 4. What a change must respect
 
-- **`Version` in the `.siml`, when programs are updated separately.** A consumer connects
+- **`Version` in the `.siml`, `"version"` of the interface in `design.json`, when programs are updated separately.** A consumer connects
   to a provider of the same major version and the same or a higher minor one. Something
   added: raise the minor, update the provider first. Something removed, or a parameter
   changed: raise the major, update both.
 - **A handler is not told who called.** When the answer depends on the caller, the request
-  carries a parameter that identifies it.
+  carries a parameter that identifies it. Nor does `consumer_connected` tell which of these
+  left: let a client renew its entry, and drop one not renewed in time.
 - **A thread runs one handler at a time**, so a long one delays every message and timer of
   its thread, the message asking it to stop included: a job that must be cancelled checks
   a `std::atomic_bool` that the other thread sets.

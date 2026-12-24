@@ -2858,6 +2858,7 @@ def run():
     check_held_until(report)
     check_shape_facts(report)
     check_point_facts(report)
+    check_hint_facts(report)
     check_programs_gathered(report)
     check_used_loss(report)
     check_consumers_watch(report)
@@ -8121,6 +8122,56 @@ def check_point_facts(report):
             return
     report.ok('point-facts', 'section names, "//" against expect_, as_string and the '
                              'history placement are stated where they are used')
+
+
+def check_hint_facts(report):
+    """A worksheet hint names no argument its body does not have, does not deny a step that
+    awaits the answer from another role, and says where a second placement's lines go."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools', 'agent'))
+    try:
+        import gen_skeleton as gs
+    except Exception as failure:                    # noqa: BLE001 - reported, not raised
+        report.fail('hint-facts', 'gen_skeleton.py does not import: {}'.format(failure))
+        return
+    wrong = []
+    for calls, params, own in ((['mFsm.call(floor)'], ['floor'], ''),
+                               (['mFsm.stop()'], [], ''),
+                               (['mFsm.call(target)'], ['floor'], 'the parameter target is'),
+                               (['mFsm.one(a)', 'mFsm.two(a, b, c)'], ['a'],
+                                'the parameters b, c are')):
+        said = gs.raise_rule(calls, params)
+        if any(call not in said for call in calls) or ("the trigger's" in said) != bool(own) \
+                or own not in said:
+            wrong.append('the hint of {} in a body taking {} reads "{}"'.format(
+                calls, params, said))
+    answer = ('response_hold', 'what it means', 'src/a/One.cpp', 'One.cpp', 'void f(bool ok)')
+    steps = [{'name': 'held', 'role': 'south', 'awaits': ('response', 'hold')}]
+    for given, says, denies in ((steps, '"south"', 'no step awaits this answer'),
+                                ([], 'no step awaits this answer', '"south"')):
+        said = ' '.join(gs.section_notes([answer], steps=given).get(('One.cpp', answer[0]), []))
+        if says not in said or denies in said:
+            wrong.append('the note of an answer reads "{}"'.format(said[:160]))
+    holder = tempfile.mkdtemp()
+    try:
+        path = os.path.join(holder, 'scenarios.json')
+        procs = [{'binary': 'app_host', 'name': 'host'},
+                 {'binary': 'app_desk', 'name': 'desk', 'lead': True, 'exit': 0}]
+        with open(path, 'w', encoding='utf-8') as handle:
+            json.dump({'scenarios': [
+                {'name': 'smoke', 'procs': [dict(procs[0]), dict(procs[1], expect=['x'])]},
+                {'name': 'smoke-near', 'procs': procs}]}, handle)
+        said = gs.scenario_runs(path)
+        if 'expecting no line' not in said or '`== expect_smoke_near_desk`' not in said:
+            wrong.append('a second placement does not say that it expects no line and which '
+                         'section adds one')
+    finally:
+        shutil.rmtree(holder, ignore_errors=True)
+    if wrong:
+        report.fail('hint-facts', '; '.join(wrong))
+        return
+    report.ok('hint-facts', 'a hint names only arguments its body has or says whose they are, a '
+                            'role that answers a step is not denied, and a second placement '
+                            'names the section of its lines')
 
 
 def check_shape_facts(report):

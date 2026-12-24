@@ -77,15 +77,15 @@ request gets its own action, a refusal too: each request has its own response.
 
 ## Writing the document
 
-**Do not write the XML. Describe the machine in `design.json` and generate it** with
-the same build command.
+**Do not write the XML: describe the machine in `design.json` and generate it** with
+the same build command; without a `design.json`, edit the `.fsml`.
 
 The spec's `"machines"` names states, triggers, timers, events, guards and transitions;
 the tool assigns every `ID`, resolves every `To`, binds every guard operand to the
 declaration it means, and refuses a name that is not declared. The same spec writes the
 `.siml` and the `.dtml`, so a type the service and the machine share is declared
-once. Only `Overview` and `StateList` are required, so no `Layout` block is
-needed; `fsml_layout.py <document>` adds one for the editor.
+once. Only `Overview` and `StateList` are required, no `Layout`;
+`fsml_layout.py <document>` adds one for the editor.
 
 Everything this page describes has a field: `"submachines"` and a state's
 `"submachine"`, `"kind": "history"` with `"depth"`, `"kind": "final"` with

@@ -40,7 +40,11 @@ default one. Edit the file in the project, not the copy: the next build overwrit
 copy with the project's file.
 
 `mtrouter`, `logcollector` and `logobserver` read the same file the same way, and
-each also accepts `--load <file>` to read another one.
+each also accepts `--load=<file>` to read another one.
+
+**A generated project has its settings in `config/project.init`**, which `mtrouter` does
+not read. Set another router port there: `run_scenarios.py` starts the router on it. A
+router started by hand needs `--load=<file>` with that port.
 
 ## 2. The key
 
@@ -60,8 +64,7 @@ is ignored.** That is the whole override rule, and it is how the shipped file gi
 `logcollector` and `logobserver` different logging from everything else. Write the
 common case once with `*` and override per executable only where it differs.
 
-A trailing `;` is allowed and changes nothing. The shipped file writes one on every
-scope line; matching that is the tidier habit.
+A trailing `;` is allowed and changes nothing.
 
 ## 3. The six namespaces
 
@@ -103,9 +106,6 @@ logger::*::address::tcpip = 192.168.1.40
 logger::*::port::tcpip    = 8282
 ```
 
-**8181 is the router, 8282 is the collector.** They are different services, and
-crossing the two ports points the application at the wrong one.
-
 ## 5. Never
 
 - **Never ship a file without `config::*::version` and `log::*::version`.** Nothing
@@ -124,5 +124,4 @@ crossing the two ports points the application at the wrong one.
 - [ ] Both `version` keys are present.
 - [ ] Every process of a multi-process application has the same `router::` address
       and port.
-- [ ] The router port and the collector port are not crossed.
 - [ ] Keys meant for one executable name that executable; everything else uses `*`.

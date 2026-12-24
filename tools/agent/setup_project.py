@@ -615,10 +615,20 @@ def write_run_bat(root, name, binaries):
              'set BIN=build\\bin',
              'rem The router runs in console mode, in a window of its own: --service is',
              'rem the Service Control Manager and returns at once from a command line.',
-             start.format('mtrouter', 'ROUTER'),
-             'rem Waits for the router to listen on 8181.',
+             'rem It gets its own settings with the router port of config\\project.init.',
+             'set PORT=8181',
+             'for /f "tokens=2 delims==" %%p in (\'findstr /l /b /c:"router::*::port::tcpip" '
+             'config\\project.init 2^>nul\') do set /a PORT=%%p',
+             'powershell -NoProfile -Command "(Get-Content \'%BIN%\\config\\areg.init\') -replace '
+             '\'^(router::\\*::port::tcpip\\s*=\\s*)\\d+\', (\'${1}\' + \'%PORT%\') | '
+             'Set-Content -Encoding ascii \'%BIN%\\mtrouter.init\'"',
+             'for /f %%p in (\'powershell -NoProfile -Command '
+             '"(Start-Process -FilePath \'%BIN%\\mtrouter.exe\' -ArgumentList '
+             '\'--load=.\\mtrouter.init\' -WorkingDirectory \'%BIN%\' -PassThru).Id"\') '
+             'do set ROUTER=%%p',
+             'rem Waits for the router to listen.',
              'for /l %%i in (1,1,20) do (',
-             '    netstat -an | findstr /r /c:":8181 .*LISTENING" >nul && goto ready',
+             '    netstat -an | findstr /r /c:":%PORT% .*LISTENING" >nul && goto ready',
              '    timeout /t 1 /nobreak >nul',
              ')',
              ':ready',
@@ -650,12 +660,17 @@ def write_run_script(root, name, binaries):
              'trap stop EXIT INT TERM',
              '# --service is the unattended mode; the console default draws a live',
              '# status display that only makes sense on a terminal.',
-             '"$BIN/mtrouter" --service &',
+             '# It gets its own settings with the router port of config/project.init.',
+             'KEY="router::\\*::port::tcpip[[:space:]]*=[[:space:]]*"',
+             'PORT=$(sed -nE "s/^$KEY([0-9]+).*/\\1/p" config/project.init 2>/dev/null || true)',
+             'PORT=${PORT:-8181}',
+             'sed -E "s/^($KEY)[0-9]+/\\1$PORT/" "$BIN/config/areg.init" > build/mtrouter.init',
+             '"$BIN/mtrouter" --service --load="$PWD/build/mtrouter.init" &',
              'STARTED="$!"',
              '# Wait for the router to accept a connection. Only one process can hold',
-             '# 8181, so this also catches one that was already running.',
+             '# the port, so this also catches one that was already running.',
              'for _ in $(seq 1 100); do',
-             '    (exec 3<>/dev/tcp/127.0.0.1/8181) 2>/dev/null && break',
+             '    (exec 3<>/dev/tcp/127.0.0.1/$PORT) 2>/dev/null && break',
              '    sleep 0.1',
              'done']
     lines += ['"$BIN/{}" &'.format(binaries[0]),

@@ -310,10 +310,11 @@ def client_class(owner, iface, roles, cls, reconnect, driving=False, steps=(), c
                '            mOwner.resume_pace();'] if driving else []) + [
               '            mKeepRunning = false;',
               *([gs.marker('gone', 'what {} reports when this provider did not {}'
-                        'within cReconnectSeconds; quit_with(1) follows unless this body '
+                        'within cReconnectSeconds; quit_with(1) follows{} unless this body '
                         'calls keep_running(){}'.format(
                             owner, 'connect within cConnectSeconds or come back '
                             if connect else 'come back ',
+                            ', without run_failed,' if driving else '',
                             '. Each provider {} waits for has its own deadline, and the '
                             'first to run out ends the program: a loss expected after this '
                             'one is reported only if this body calls keep_running()'
