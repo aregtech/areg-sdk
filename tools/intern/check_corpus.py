@@ -99,6 +99,9 @@ FEATURES = [
     ('worker_thread', 'a component worker thread',
      '38-workers.md',           'REGISTER_WORKER_THREAD', '07-worker-events',
      ('examples/18_pubworker',)),
+    ('change',        'changing a project that has code',
+     '11-change-project.md',    'addServiceInterface', None,
+     ('examples/12_svcmulti',)),
     ('timers',        'periodic and delayed work',
      '33-timers.md',            'start_timer',         '04-timer',
      ('examples/08_timer',)),
@@ -507,7 +510,7 @@ TOOLS = ['setup_project.py', 'gen_skeleton.py', 'fsml_layout.py', 'run_scenarios
 # set growing one locally-justified paragraph at a time: raising this number is a
 # deliberate edit in a reviewed file, and the commit that raises it says what it bought.
 # The headroom is deliberately small: a ceiling with room in it ratchets nothing.
-CORPUS_CEILING = 204603
+CORPUS_CEILING = 209560
 
 PAGE_CEILING = 8 * KB
 # The stop the exception mechanism did not have. An entry in .budgets raises the
@@ -2831,6 +2834,8 @@ def run():
     check_peer_loss_branch(report)
     check_peer_lost_named(report)
     check_bodies_read_back(report)
+    check_design_change_merged(report)
+    check_change_project_flow(report)
     check_section_spelling(report)
     check_set_first_shared(report)
     check_internal_names(report)
@@ -2932,6 +2937,8 @@ def run():
     check_stepped_evidence(report)
     check_shared_request_action(report)
     check_provider_timers(report)
+    check_owned_timers(report)
+    check_give_up(report)
     check_scaffold_routing(report)
     check_build_routes_next(report)
     check_change_note_route(report)
@@ -6111,15 +6118,15 @@ def check_step_fall_through(report):
             return
         report.ok('fall-through', 'every step_ section names where its check falls '
                                   'through, and a generation names each one that moved')
-        if not re.search(r'\bstep_reopen\b', said) or 'applies to it as before' in said:
+        if not re.search(r'\bstep_reopen\b', said) or 'every body stays in its source' in said:
             report.fail('new-section', 'a generation that added a worksheet section does '
                                        'not name it, so bodies.txt is written without it: {}'
                         .format(said.strip()[-200:]))
             return
         same = subprocess.run(again, capture_output=True, text=True).stdout
-        if 'applies to it as before' not in same or 'step_reopen' in same:
+        if 'every body stays in its source' not in same or 'step_reopen' in same:
             report.fail('new-section', 'a generation that added no section no longer says '
-                                       'bodies.txt applies as before: {}'
+                                       'the bodies stay: {}'
                         .format(same.strip()[-200:]))
             return
         design['interfaces'][0]['steps'].insert(-1, {'name': 'recheck', 'send': 'open',
@@ -6129,7 +6136,7 @@ def check_step_fall_through(report):
         with open('bodies.txt', 'w', encoding='utf-8', newline='\n') as handle:
             handle.write('== step_recheck\n    // any answer\n')
         written = subprocess.run(again, capture_output=True, text=True).stdout
-        if 'step_recheck' in written or 'applies to it as before' not in written:
+        if 'step_recheck' in written or 'every body stays in its source' not in written:
             report.fail('new-section', 'a generation says bodies.txt has no body for a '
                                        'section it already holds: {}'
                         .format(written.strip()[-200:]))
@@ -6152,7 +6159,7 @@ def check_step_fall_through(report):
         os.chdir(here)
         shutil.rmtree(holder, ignore_errors=True)
     report.ok('new-section', 'a generation names each worksheet section it added and '
-                             'bodies.txt lacks, and otherwise says bodies.txt applies as before')
+                             'no body fills, and otherwise says the bodies stay')
 
 
 def check_step_values_split(report):
@@ -7706,109 +7713,222 @@ def check_internal_names(report):
 
 
 def check_bodies_read_back(report):
-    """A body written into a source, anchored or over its marker, comes back into
-    bodies.txt; one changed in both places is refused; a generated line edited keeps
-    src/ from being called regenerable."""
+    """The sources are the one place a body is kept: code written over a marker becomes its
+    body, a generated line edited does not, and only what somebody wrote is a body."""
     sys.path.insert(0, os.path.join(ROOT, 'tools', 'agent'))
     try:
         import build_project
+        import merge_sources
     except Exception as failure:                    # noqa: BLE001 - reported, not raised
-        report.fail('read-back', 'build_project.py does not import: {}'.format(failure))
+        report.fail('read-back', 'a tool does not import: {}'.format(failure))
         return
-    pristine = ('void A::f()\n{\n    int x = 1;\n    // TODO(you) alpha: do alpha\n'
-                '    return;   // placeholder(you)\n}\nvoid A::g()\n{\n'
-                '    // TODO(you) beta: do beta\n}\n')
-    current = pristine.replace(
+    made = ('void A::f()\n{\n    int x = 1;\n    // TODO(you) alpha: do alpha\n'
+            '    return;   // placeholder(you)\n}\nvoid A::g()\n{\n'
+            '    // TODO(you) beta: do beta\n}\nvoid A::h()\n{\n    // body(you) gamma\n'
+            '    // nothing to do here\n    // end(you) gamma\n}\n')
+    edited = made.replace(
         '    // TODO(you) alpha: do alpha\n    return;   // placeholder(you)\n',
         '    // body(you) alpha\n    x += 2;\n    // end(you) alpha\n').replace(
         '    // TODO(you) beta: do beta\n', '    call_beta();\n')
     holder = tempfile.mkdtemp()
-    shown = io.StringIO()
     try:
-        for folder in ('src', os.path.join('build', build_project.PRISTINE)):
-            os.makedirs(os.path.join(holder, folder))
-        with open(os.path.join(holder, 'build', build_project.PRISTINE, 'a.cpp'), 'w') as out:
-            out.write(pristine)
-        with open(os.path.join(holder, 'src', 'a.cpp'), 'w') as out:
-            out.write(current)
-        with open(os.path.join(holder, 'build', build_project.APPLIED), 'w') as out:
-            json.dump({'alpha': ['x += 1;']}, out)
-        with open(os.path.join(holder, 'bodies.txt'), 'w') as out:
-            out.write('== alpha\nx += 1;\n')
-        with contextlib.redirect_stdout(shown):
-            clean = build_project.read_back(holder, 'build', 'bodies.txt')
-        with open(os.path.join(holder, 'bodies.txt')) as out:
-            sections = dict(build_project.fill_markers.read_bodies(
-                'bodies.txt', out.read().splitlines()))
-        with open(os.path.join(holder, 'src', 'a.cpp')) as out:
-            anchored = '// body(you) beta' in out.read()
-        if not (clean and sections.get('alpha') == ['x += 2;']
-                and sections.get('beta') == ['call_beta();'] and anchored):
-            report.fail('read-back', 'bodies written in a source are not taken into '
-                                     'bodies.txt and anchored: {} {}'
-                        .format(sections, shown.getvalue().strip()[:160]))
-            return
-        with open(os.path.join(holder, 'src', 'a.cpp'), 'w') as out:
-            out.write(current.replace('x += 2;', 'x += 3;').replace('void A::g()', 'void A::h()'))
-        with open(os.path.join(holder, 'bodies.txt'), 'w') as out:
-            out.write('== alpha\nx += 4;\n== beta\ncall_beta();\n')
-        refused = io.StringIO()
-        try:
-            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(refused):
-                build_project.read_back(holder, 'build', 'bodies.txt')
-            report.fail('read-back', 'a body changed both in its source and in bodies.txt '
-                                     'is not refused')
-            return
-        except SystemExit:
-            pass
-        if 'alpha' not in refused.getvalue():
-            report.fail('read-back', 'the refusal does not name the section: {}'
-                        .format(refused.getvalue().strip()[:160]))
-            return
-        with contextlib.redirect_stdout(io.StringIO()):
-            kept = build_project.read_back(holder, 'build', 'bodies.txt', regenerate=True)
-        if kept:
-            report.fail('read-back', 'a generated line edited outside every marker still '
-                                     'calls src/ regenerable')
-            return
-        with open(os.path.join(holder, 'build', build_project.APPLIED), 'w') as out:
-            json.dump({'alpha': ['x += 2;'], 'beta': ['call_beta();']}, out)
-        helper = '\nstatic int helper() { return 1; }\n'
-        for extra, regenerable in (('', True), (helper, False)):
-            with open(os.path.join(holder, 'src', 'a.cpp'), 'w') as out:
-                out.write(current + extra)
-            with open(os.path.join(holder, 'bodies.txt'), 'w') as out:
-                out.write('== alpha\nx += 2;\n== beta\ncall_beta();\n')
+        os.makedirs(os.path.join(holder, 'src'))
+        source = os.path.join(holder, 'src', 'a.cpp')
+        with open(os.path.join(holder, build_project.RECORD), 'w') as out:
+            json.dump({'design': 'x', 'sources': {'a.cpp': merge_sources.record_of(made)}}, out)
+        for text, expected in (
+                (edited, {'alpha': ['    x += 2;'], 'beta': ['    call_beta();']}),
+                (made, {}),
+                (made.replace('int x = 1;', 'int x = 5;'), {}),
+                (made.replace('// nothing to do here', 'gamma();'), {'gamma': ['    gamma();']})):
+            with open(source, 'w') as out:
+                out.write(text)
             with contextlib.redirect_stdout(io.StringIO()):
-                clean = build_project.read_back(holder, 'build', 'bodies.txt')
-            if clean != regenerable:
-                report.fail('read-back', 'src/ holding {} is called {}'.format(
-                    'a function added outside every marker' if extra else
-                    'only generated code and bodies.txt bodies',
-                    'regenerable, so the next design change discards it' if clean
-                    else 'edited, so a design change never reaches it'))
+                build_project.anchor_sources(holder)
+            found = dict((name, body) for _, name, _, body in build_project.bodies_in(holder))
+            if found != expected:
+                report.fail('read-back', 'the bodies of a source are {}, not {}'
+                            .format(found, expected))
                 return
-        with open(os.path.join(holder, 'build', build_project.APPLIED), 'w') as out:
-            json.dump({'a.cpp:alpha': ['x += 2;'], 'beta': ['call_beta();']}, out)
-        for edit, expected in (('x += 2;', ['x += 2;']), ('x += 3;', ['x += 3;'])):
-            with open(os.path.join(holder, 'src', 'a.cpp'), 'w') as out:
-                out.write(current.replace('x += 2;', edit))
-            with open(os.path.join(holder, 'bodies.txt'), 'w') as out:
-                out.write('== a.cpp:alpha\nx += 2;\n== beta\ncall_beta();\n')
-            with contextlib.redirect_stdout(io.StringIO()):
-                build_project.read_back(holder, 'build', 'bodies.txt')
-            with open(os.path.join(holder, 'bodies.txt')) as out:
-                sections = dict(build_project.fill_markers.read_bodies(
-                    'bodies.txt', out.read().splitlines()))
-            if 'alpha' in sections or sections.get('a.cpp:alpha') != expected:
-                report.fail('read-back', 'a section spelt "a.cpp:alpha" is not found for the '
-                                         'source body of alpha: {}'.format(sections))
+            with open(source) as out:
+                now = out.read()
+            for name in expected:
+                now = now.replace('    // body(you) {}\n'.format(name), '').replace(
+                    '    // end(you) {}\n'.format(name), '')
+                text = text.replace('    // body(you) {}\n'.format(name), '').replace(
+                    '    // end(you) {}\n'.format(name), '')
+            if now != text:
+                report.fail('read-back', 'naming a body changes the code of its source')
                 return
     finally:
         shutil.rmtree(holder, ignore_errors=True)
-    report.ok('read-back', 'source bodies come back into bodies.txt, anchored or over '
-                           'their marker; both edited is refused; a generated edit or an '
-                           'added line is kept')
+    report.ok('read-back', 'a body written in a source is found there, over its marker or '
+                           'between its lines; generated code is no body')
+
+
+def check_design_change_merged(report):
+    """A design change reaches sources that carry code of the project: what the generator
+    added goes in, what the project wrote stays, a line both changed is named, and
+    without a record of the last generation nothing is removed. The body somebody wrote
+    is in the merged source as it was."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools', 'agent'))
+    try:
+        import merge_sources
+    except Exception as failure:                    # noqa: BLE001 - reported, not raised
+        report.fail('design-merge', 'a tool does not import: {}'.format(failure))
+        return
+
+    def handler(name, args=''):
+        return 'void A::{0}({1})\n{{\n    // TODO(you) {0}: do it\n}}\n\n'.format(name, args)
+
+    base = '#include "a.hpp"\n\n' + handler('one') + handler('two')
+    ours = base.replace('    // TODO(you) one: do it\n',
+                        '    // body(you) one\n    help();\n    // end(you) one\n') + \
+        'void A::help()\n{\n    ++mCount;\n}\n'
+    new = '#include "a.hpp"\n\n' + handler('one', 'int since') + handler('two') + handler('three')
+    record = merge_sources.record_of(base)
+    for known in (record, None):
+        text, clashes = merge_sources.merge(known, ours, new)
+        wrong = [what for what, wrongly in (
+            ('the handler the design added is missing', text.count('void A::three()') != 1),
+            ('the function of the project is lost', 'void A::help()\n{\n    ++mCount;\n}' not in text),
+            ('the body somebody wrote is lost', '    // body(you) one\n    help();\n' not in text),
+            ('the changed parameter did not arrive', text.count('void A::one(int since)') != 1),
+            ('the old handler is left beside the new', 'void A::one()' in text),
+            ('a clash is reported where there is none', bool(clashes))) if wrongly]
+        if wrong:
+            report.fail('design-merge', '{} the last generation: {}'.format(
+                'without' if known is None else 'with', '; '.join(wrong)))
+            return
+    both = '#include "a.hpp"\n\n' + handler('one') + handler('two') + handler('left') + handler('right')
+    for side in ('left', 'right'):
+        one = '#include "a.hpp"\n\n' + handler('one') + handler('two') + handler(side)
+        for order in (('left', 'right'), ('right', 'left')):
+            mine = '#include "a.hpp"\n\n' + handler('one') + handler('two') + \
+                ''.join(handler(name) for name in order)
+            text, clashes = merge_sources.merge(merge_sources.record_of(one), mine, both)
+            if clashes or [text.count('void A::{}('.format(name)) for name in order] != [1, 1]:
+                report.fail('design-merge', 'after two branches are merged a handler of both is '
+                                            'in the source twice, or not at all')
+                return
+    without = '#include "a.hpp"\n\n' + handler('one')
+    if 'A::two' in merge_sources.merge(record, ours, without)[0] \
+            or 'A::two' not in merge_sources.merge(None, ours, without)[0]:
+        report.fail('design-merge', 'a handler the design dropped is removed only when the last '
+                                    'generation is known, and here it is not so')
+        return
+    text, clashes = merge_sources.merge(record, ours.replace('A::one()', 'A::one() /* ours */'), new)
+    if '/* ours */' not in text or not any('int since' in piece for piece in clashes):
+        report.fail('design-merge', 'a line changed by the project and by the generator is not '
+                                    'kept and named: {}'.format(clashes))
+        return
+    report.ok('design-merge', 'a design change is merged around the code of the project, a '
+                              'clash is named, and every body stays')
+
+
+# Runs build_project.py with the compiler steps left out: every step that writes src/ is real.
+CHANGE_BUILD = """
+import sys
+sys.path.insert(0, sys.argv.pop(1))
+import build_project
+real = build_project.run
+build_project.run = lambda step, *a, **k: step in ('configure', 'build') or real(step, *a, **k)
+build_project.build_config = lambda *a: ('Release', False)
+sys.exit(build_project.main())
+"""
+
+
+def check_change_project_flow(report):
+    """The whole build command over a project with code of its own, in a fresh clone: a
+    plain build changes no source, a request arrives beside the project's code and leaves
+    again, and a body is replaced by the newer one, sent or written in bodies.txt."""
+    tools = os.path.join(ROOT, 'tools', 'agent')
+    holder = tempfile.mkdtemp()
+    design = {'interfaces': [{'name': 'Store', 'category': 'Public', 'description': 'Keeps.',
+                              'requests': [{'name': 'put', 'description': 'Keep one.',
+                                            'params': [{'name': 'value', 'type': 'uint32'}],
+                                            'answer': [{'name': 'kept', 'type': 'bool'}]}]}]}
+    source = os.path.join(holder, 'src', 'provider', 'StoreProvider.cpp')
+
+    def build(*args, **kwargs):
+        with open(os.path.join(holder, 'design.json'), 'w') as out:
+            json.dump(design, out)
+        return subprocess.run([sys.executable, '-c', CHANGE_BUILD, tools] + list(args),
+                              cwd=holder, capture_output=True, text=True, timeout=120,
+                              input=kwargs.get('text', ''))
+
+    def held():
+        with open(source, encoding='utf-8') as handle:
+            return handle.read()
+
+    try:
+        made = subprocess.run([sys.executable, os.path.join(tools, 'setup_project.py'), '--name',
+                               'store', '--root', holder, '--mode', 'ipc', '--force', '--sdk-root',
+                               ROOT], capture_output=True, text=True, timeout=120)
+        first = build('--spec', 'design.json')
+        if made.returncode or first.returncode or not os.path.isfile(source):
+            report.fail('change-flow', 'the project is not generated: {}'.format(
+                (made.stdout + made.stderr if made.returncode
+                 else first.stdout + first.stderr)[-400:]))
+            return
+        filled = build('--write', 'bodies.txt',
+                       text='== request_put\nresponse_put(value != 1);\n')
+        text = held()
+        if 'response_put(value != 1);' not in text:
+            report.fail('change-flow', 'the first body is not applied: {}'.format(
+                (filled.stdout + filled.stderr)[-400:]))
+            return
+        text = text.replace('response_put(value != 1);', 'response_put(is_free(value));') + \
+            '\nbool StoreProvider::is_free(uint32_t value) const\n{\n    return value > 1;\n}\n'
+        with open(source, 'w', encoding='utf-8') as out:
+            out.write(text)
+        shutil.rmtree(os.path.join(holder, 'build'))
+        said = build()
+        if held() != text:
+            report.fail('change-flow', 'a plain build of a clone changes the code of the '
+                                       'project: {}'.format((said.stdout + said.stderr)[-400:]))
+            return
+        design['interfaces'][0]['requests'].append(
+            {'name': 'drop', 'description': 'Drop all.',
+             'answer': [{'name': 'count', 'type': 'uint32'}]})
+        said = build()
+        text = held()
+        for wanted in ('response_put(is_free(value));', 'StoreProvider::is_free(',
+                       'StoreProvider::request_drop('):
+            if text.count(wanted) != 1:
+                report.fail('change-flow', 'after a request is added the source holds "{}" {} '
+                                           'time(s): {}'.format(wanted, text.count(wanted),
+                                                                (said.stdout + said.stderr)[-400:]))
+                return
+        shutil.rmtree(os.path.join(holder, 'build'))
+        design['interfaces'][0]['requests'].pop()
+        said = build()
+        text = held()
+        if 'request_drop' in text or 'StoreProvider::is_free(' not in text:
+            report.fail('change-flow', 'in a clone a request the design dropped stays in the '
+                                       'source, or code of the project goes with it: {}'
+                        .format((said.stdout + said.stderr)[-400:]))
+            return
+        shutil.rmtree(os.path.join(holder, 'build'))
+        with open(os.path.join(holder, 'bodies.txt'), 'w') as out:
+            out.write('== request_put\nresponse_put(value > 9);\n')
+        said = build()
+        if 'response_put(value > 9);' not in held() or \
+                os.path.exists(os.path.join(holder, 'bodies.txt')):
+            report.fail('change-flow', 'in a clone the code of a bodies.txt file is not applied, '
+                                       'or the file stays as a second copy: {}'
+                        .format((said.stdout + said.stderr)[-400:]))
+            return
+        said = build('--write', 'fix.txt', text='== request_put\nresponse_put(true);\n')
+        text = held()
+        if 'response_put(true);' not in text or 'value > 9' in text:
+            report.fail('change-flow', 'a section that is sent does not replace the body: {}'
+                        .format((said.stdout + said.stderr)[-400:]))
+            return
+    finally:
+        shutil.rmtree(holder, ignore_errors=True)
+    report.ok('change-flow', 'a build keeps the code of the project, merges a new request '
+                             'beside it, removes one the design dropped, and keeps one copy of a body')
 
 
 def check_section_spelling(report):
@@ -8299,7 +8419,7 @@ def check_worker_declared(report):
 def check_edit_blocks(report):
     """build_project.py --edit applies a block that matches once, in several files at
     once, and refuses every block, writing nothing, when one matches no place, several
-    places, or a source written from bodies.txt."""
+    places, or a generated source."""
     import importlib.util
     spec = importlib.util.spec_from_file_location(
         'edit_build', os.path.join(ROOT, 'tools', 'agent', 'build_project.py'))
@@ -8317,14 +8437,19 @@ def check_edit_blocks(report):
     cases = (('match in two files', block('design.json', '  "c": 2', '  "c": 3')
               + block('src/Own.cpp', 'int f();', 'int g();'), True,
               ('"c": 3', 'int g();')),
+             ('a body in its source', block('src/P.cpp', 'int a;', 'int b;'), True,
+              ('    int b;\n',)),
+             ('a body named by the input file', block('bodies.txt', 'int a;', 'int b;'), True,
+              ('    int b;\n',)),
              ('no match', block('design.json', '  "c": 9', '  "c": 3'), False, ()),
              ('two matches', block('design.json', '{"x": 1}', '{"x": 2}'), False, ()),
              ('generated source', block('src/Own.cpp', 'int f();', 'int g();')
-              + block('src/P.cpp', '    int a;', '    int b;'), False, ()))
+              + block('src/services/S.cpp', 'int s;', 'int t;'), False, ()))
     for label, text, applies, expected in cases:
         with tempfile.TemporaryDirectory() as root:
-            os.makedirs(os.path.join(root, 'src'))
+            os.makedirs(os.path.join(root, 'src', 'services'))
             files = {'design.json': design, 'src/Own.cpp': 'int f();\n',
+                     'src/services/S.cpp': 'int s;\n',
                      'src/P.cpp': 'void p()\n{\n    // body(you) request_p\n    int a;\n'
                                   '    // end(you) request_p\n}\n'}
             for name, content in files.items():
@@ -8375,27 +8500,6 @@ def check_edit_blocks(report):
             report.fail('edit-blocks', '--edit, {}: {}, fix.txt {!r}'.format(
                 label, 'applied' if applied else 'refused', added))
             return
-    scenarios = {'scenarios': [{'name': 'smoke', 'procs': [
-        {'name': 'app', 'expect': ['^ready$', 'done']}]}]}
-    with tempfile.TemporaryDirectory() as root:
-        with open(os.path.join(root, 'scenarios.json'), 'w', newline='\n') as handle:
-            json.dump(scenarios, handle, indent=2)
-        with open(os.path.join(root, 'bodies.txt'), 'w', newline='\n') as handle:
-            handle.write('== step_go\n//\n\n== expect_smoke_app\n^ready$\ndone\n')
-        try:
-            with contextlib.redirect_stdout(io.StringIO()), \
-                    contextlib.redirect_stderr(io.StringIO()):
-                module.apply_edits(root, block('scenarios.json', '        "done"',
-                                               '        "done",\n        "left \\\\. 2"'),
-                                   [('src/services', 'design.json')])
-            bodies = open(os.path.join(root, 'bodies.txt')).read()
-        except SystemExit:
-            bodies = 'refused'
-    if 'done\nleft \\. 2\n' not in bodies or '== step_go\n//\n' not in bodies:
-        report.fail('edit-blocks', '--edit of an expect list in scenarios.json is not '
-                    'written into its bodies.txt section, so the next fill undoes it: '
-                    '{!r}'.format(bodies))
-        return
     with tempfile.TemporaryDirectory() as root:
         with open(os.path.join(root, 'design.json'), 'w', newline='\n') as handle:
             handle.write(design)
@@ -8422,7 +8526,7 @@ def check_edit_blocks(report):
             '== scenario late\n{"procs": [{"name": "app", "exit": 0}]}\n'
             '== scenario lost\n{"procs": [{"name": "app"}]}\n== step_go\n//\n')
         with contextlib.redirect_stdout(io.StringIO()):
-            module.apply_scenarios(root, found, 'bodies.txt')
+            module.apply_scenarios(root, found)
         with open(os.path.join(root, 'scenarios.json'), encoding='utf-8') as handle:
             names = [(s['name'], s['procs'][0].get('exit'))
                      for s in json.load(handle)['scenarios']]
@@ -8430,7 +8534,7 @@ def check_edit_blocks(report):
             with contextlib.redirect_stdout(io.StringIO()), \
                     contextlib.redirect_stderr(io.StringIO()):
                 module.apply_scenarios(root, module.split_scenarios(
-                    '== scenario bad\n{"procs": [}\n')[0], 'bodies.txt')
+                    '== scenario bad\n{"procs": [}\n')[0])
             broken = 'applied'
         except SystemExit:
             broken = 'refused'
@@ -8452,8 +8556,7 @@ def check_edit_blocks(report):
               'refuses every block when one matches nothing (naming the file that holds '
               'it), twice (naming the JSON object of each), a section inside a JSON block, '
               'or a generated source; sections outside a block, or in a fix.txt block with '
-              'no search lines, are added; an edited expect list is written into its '
-              'bodies.txt section; "== scenario <name>" adds or replaces one scenario')
+              'no search lines, are added; "== scenario <name>" adds or replaces one scenario')
 
 
 def check_worker_entry_name(report):
@@ -9659,9 +9762,7 @@ def check_worksheet_changes_shown(report):
         os.makedirs(os.path.join(holder, 'src'))
         with open(os.path.join(holder, 'src', 'P.cpp'), 'w', newline='\n') as handle:
             handle.write('void p()\n{\n    // TODO(you) timer_new: what fires.\n}\n')
-        with open(os.path.join(holder, 'bodies.txt'), 'w', newline='\n') as handle:
-            handle.write('== request_old\nanswer();\n')
-        closing = build_project.closing_lines(holder, 'bodies.txt', ['design.json'])
+        closing = build_project.closing_lines(holder, ['design.json'])
         said = io.StringIO()
         with contextlib.redirect_stdout(said):
             build_project.run('scenarios', [sys.executable, '-c', 'raise SystemExit(1)'],
@@ -9965,13 +10066,13 @@ def check_build_routes_next(report):
             handle.write('void f()\n{\n    // TODO(you) body: write it.\n}\n')
         with open(os.path.join(holder, 'worksheet.txt'), 'w', encoding='utf-8') as handle:
             handle.write('#| one\n== body\n')
-        open_said = build_project.closing_lines(holder, 'bodies.txt', ['design.json'])
-        with open(os.path.join(holder, 'bodies.txt'), 'w', encoding='utf-8') as handle:
-            handle.write('== other\n    int kept{ 0 };\n')
-        partial_said = build_project.closing_lines(holder, 'bodies.txt', ['design.json'])
-        os.remove(os.path.join(holder, 'bodies.txt'))
+        open_said = build_project.closing_lines(holder, ['design.json'])
+        with open(os.path.join(source, 'Q.cpp'), 'w', encoding='utf-8') as handle:
+            handle.write('void q()\n{\n    // body(you) other\n    int kept{ 0 };\n'
+                         '    // end(you) other\n}\n')
+        partial_said = build_project.closing_lines(holder, ['design.json'])
         os.remove(os.path.join(source, 'P.cpp'))
-        filled_said = build_project.closing_lines(holder, 'bodies.txt', ['design.json'])
+        filled_said = build_project.closing_lines(holder, ['design.json'])
     finally:
         shutil.rmtree(holder, ignore_errors=True)
 
@@ -9989,7 +10090,7 @@ def check_build_routes_next(report):
     partial = ' '.join(partial_said)
     if 'every section' in partial or 'body' not in partial or '--run' not in partial:
         report.fail('build-route',
-                    'a build whose bodies.txt already carries code asks for every section '
+                    'a build whose sources already carry a body asks for every section '
                     'again instead of naming the open ones: "{}"'.format(partial))
         return
     if 'worksheet.txt' in ' '.join(filled_said):
@@ -10037,13 +10138,11 @@ def change_note_route_failure(tools):
         for _ in range(2):
             del build_project.CHANGES_ASKED[:]
             build_project.collapse_notes(lines, record)
-            said.append(' '.join(build_project.closing_lines(holder, 'bodies.txt',
-                                                              ['design.json'])))
+            said.append(' '.join(build_project.closing_lines(holder, ['design.json'])))
         del build_project.CHANGES_ASKED[:]
         build_project.collapse_notes([line for line in lines if 'forwards' not in line
                                       and 'runs on' not in line], os.path.join(holder, 'x'))
-        said.append(' '.join(build_project.closing_lines(holder, 'bodies.txt',
-                                                          ['design.json'])))
+        said.append(' '.join(build_project.closing_lines(holder, ['design.json'])))
     finally:
         shutil.rmtree(holder, ignore_errors=True)
     if 'change to design.json' not in said[0] or 'before reading worksheet.txt' not in said[0]:
@@ -10244,6 +10343,145 @@ def check_provider_timers(report):
         shutil.rmtree(holder, ignore_errors=True)
     report.ok('provider-timers', 'a provider timer in design.json becomes a member, '
               'start and stop helpers, a process_timer branch and a worksheet section')
+
+
+def worker_design(holder):
+    """The worker example written to a design.json in holder: (its path, the design, its service)."""
+    tools = os.path.join(ROOT, 'tools', 'agent')
+    sys.path.insert(0, tools)
+    import gen_docs
+    import gen_skeleton as gs
+    spec = os.path.join(holder, 'design.json')
+    design = json.loads(json.dumps(gen_docs.EXAMPLE_WORKER))
+    with open(spec, 'w', encoding='utf-8', newline='\n') as handle:
+        json.dump(design, handle)
+    subprocess.run([sys.executable, os.path.join(tools, 'gen_docs.py'), '--spec', spec,
+                    '--outdir', holder, '--force', '--chained'], capture_output=True, text=True)
+    return spec, design, gs.Interface(os.path.join(holder, 'Meter.siml'))
+
+
+def check_owned_timers(report):
+    """A consumer, a watcher and a worker own timers as a provider does, and a timer in the
+    wrong place is refused with the right one."""
+    holder = tempfile.mkdtemp()
+    try:
+        spec, design, iface = worker_design(holder)
+        import gen_programs
+        import gen_skeleton as gs
+        service = design['interfaces'][0]
+        service['timers'] = [{'name': 'Silence', 'owner': 'consumer', 'timeout': 700,
+                              'repeat': 1, 'start': True},
+                             {'name': 'Refresh', 'timeout': 90, 'repeat': 0}]
+        service['workers'][0]['timers'] = [{'name': 'Settle', 'timeout': 80, 'repeat': 1,
+                                            'start': True}]
+        with open(spec, 'w', encoding='utf-8', newline='\n') as handle:
+            json.dump(design, handle)
+        files = dict(gs.app_files(iface, 'ipc', 'src/services', driver=gs.driver_of([spec], iface),
+                                  timers=gs.timers_of([spec], iface),
+                                  workers=gs.workers_of([spec], iface),
+                                  consumer_timers=gs.timers_of([spec], iface, 'consumer')))
+        text = dict((name, files.get(name + '.hpp', '') + files.get(name + '.cpp', ''))
+                    for name in ('consumer/MeterConsumer', 'provider/MeterProvider',
+                                 'provider/Sampler'))
+        text['watcher'] = '\n'.join(gen_programs.watcher_class(
+            iface, 'MeterWatcher', gs.driver_of([spec], iface),
+            gs.timers_of([spec], iface, 'consumer')))
+        wrong = []
+        for where, name in (('consumer/MeterConsumer', 'Silence'), ('watcher', 'Silence'),
+                            ('provider/MeterProvider', 'Refresh'), ('provider/Sampler', 'Settle')):
+            low = name.lower()
+            for needle in ('m{}(static_cast<areg::TimerConsumer &>(self()), "{}")'.format(name, name),
+                           'if (&timer == &m{})'.format(name), 'TODO(you) timer_{}:'.format(low),
+                           'inline void start_{}(uint32_t ms = '.format(low),
+                           'areg::Timer m{};'.format(name)):
+                if needle not in text[where]:
+                    wrong.append('{} lacks {}'.format(where, needle))
+            if name != 'Refresh' and '    start_{}();'.format(low) not in text[where]:
+                wrong.append('{} does not start {} with its owner'.format(where, name))
+        if 'mSilence' in text['provider/MeterProvider'] or \
+                'mRefresh' in text['consumer/MeterConsumer']:
+            wrong.append('a timer is generated in both ends of the service')
+        if 'mSettle.stop_timer();' not in text['provider/Sampler'].split(
+                'unregister_event_consumers')[-1]:
+            wrong.append('the worker does not stop its timer as its thread ends')
+
+        def refused(change, said):
+            bad = json.loads(json.dumps(design))
+            change(bad)
+            path = os.path.join(holder, 'bad.json')
+            with open(path, 'w', encoding='utf-8', newline='\n') as handle:
+                json.dump(bad, handle)
+            done = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'agent',
+                                                                'gen_docs.py'),
+                                   '--outdir', os.path.join(holder, 'bad'), '--force', '--spec',
+                                   path], capture_output=True, text=True)
+            if not done.returncode or said not in ' '.join((done.stdout + done.stderr).split()):
+                wrong.append('not refused with "{}"'.format(said))
+
+        def programs(bad, provider=(), watcher=()):
+            bad['programs'] = [
+                {'name': 'meter', 'components': [dict({'provides': 'Meter', 'roles': ['meter']},
+                                                      **dict(provider))]},
+                {'name': 'view', 'components': [dict({'watches': 'Meter', 'role': 'meter'},
+                                                     **dict(watcher))]}]
+            bad['interfaces'][0].pop('steps', None)
+
+        def on_provider(bad):
+            bad['interfaces'][0]['timers'].pop(0)
+            programs(bad, provider={'timers': [{'name': 'Late', 'timeout': 5}]})
+
+        def bad_timeout(bad):
+            bad['interfaces'][0]['workers'][0]['timers'][0]['timeout'] = 0
+
+        def bad_owner(bad):
+            bad['interfaces'][0]['timers'][0]['owner'] = 'worker'
+
+        def taken(bad):
+            bad['interfaces'][0]['timers'][0]['name'] = 'Deadline'
+
+        refused(taken, 'Pace, Hold and Late are taken')
+        refused(programs, 'put it in "timers" of the component that drives or watches')
+        refused(on_provider, 'are "timers" of the interface "Meter"')
+        refused(bad_timeout, 'a whole number of milliseconds above 0')
+        refused(bad_owner, 'goes in "timers" of its "workers" entry')
+        if wrong:
+            report.fail('owned-timers', '; '.join(wrong))
+            return
+    finally:
+        shutil.rmtree(holder, ignore_errors=True)
+    report.ok('owned-timers', 'a consumer, a watcher and a worker own timers as a provider does, '
+              'and a timer in the wrong place is refused with the right one')
+
+
+def check_give_up(report):
+    """A generated consumer or watcher that ends its program with exit 1 first runs one body
+    that can tell the user why, and a source file of the project can end the program."""
+    holder = tempfile.mkdtemp()
+    try:
+        spec, _design, iface = worker_design(holder)
+        import gen_programs
+        import gen_skeleton as gs
+        driver = dict(gs.driver_of([spec], iface), connect_seconds=5, reconnect_seconds=5)
+        steps = gs.steps_of([spec], iface)
+        for what, lines in (('stepped consumer', gs.consumer_class(iface, 'One', steps, driver)),
+                            ('consumer', gs.consumer_class(iface, 'One', (), driver)),
+                            ('watcher', gen_programs.watcher_class(iface, 'One', driver))):
+            text = '\n'.join(lines)
+            if text.count('quit_with(1);') != 1 or '        run_failed(why);' not in text \
+                    or '// body(you) run_failed' not in text:
+                report.fail('give-up', 'a generated {} ends with exit 1 past its run_failed '
+                            'section'.format(what))
+                return
+        with open(spec, 'w', encoding='utf-8', newline='\n') as handle:
+            json.dump(dict(_design, sources=[{'file': 'provider/Own.cpp'}]), handle)
+        sources = dict(gs.own_sources([spec], {'provider/'}, 'src/services'))
+        if 'void quit_with(int code);' not in sources.get('provider/Own.cpp', ''):
+            report.fail('give-up', 'a source file of the design does not declare quit_with()')
+            return
+    finally:
+        shutil.rmtree(holder, ignore_errors=True)
+    report.ok('give-up', 'every exit 1 of a generated consumer runs its run_failed section, and '
+              'a source file declares quit_with()')
 
 
 def check_shared_request_action(report):
@@ -11318,7 +11556,7 @@ def check_names_carry_signatures(report):
 def check_worksheet_rewrite(report):
     """A body the filler has written stays addressable by the same section.
 
-    The worksheet is the only place a body is edited after a build, so a filled body
+    A body is edited by its section after a build, so a filled body
     has to keep its name: the filler leaves an anchor pair around it, finds that pair
     again, and rewrites the body between them and nothing else. Without this every
     later fix is a hunt through a generated file.
@@ -11371,13 +11609,10 @@ def check_worksheet_rewrite(report):
             report.fail('worksheet-rewrite', 'the first pass wrote no body')
             return
 
-        # The worksheet is the durable copy: a section applied is still there.
-        with open(sheet, encoding='utf-8') as handle:
-            kept = handle.read()
-        if '== step_one' not in kept or 'first();' not in kept:
-            report.fail('worksheet-rewrite',
-                        'the filler took an applied section out of the worksheet, so '
-                        'the body it wrote can no longer be changed from it')
+        # The source is the one copy: the input is gone once it is applied.
+        if os.path.exists(sheet):
+            report.fail('worksheet-rewrite', 'an applied bodies.txt stays, a second copy of '
+                                             'every body that goes stale')
             return
 
         # The anchors that make a written body addressable again.
@@ -11421,6 +11656,7 @@ def check_worksheet_rewrite(report):
             return
 
         # Writing the same worksheet again writes the same file.
+        write('rewritten();')
         again = fill()
         if text() != after:
             report.fail('worksheet-rewrite',
@@ -11434,7 +11670,7 @@ def check_worksheet_rewrite(report):
     finally:
         shutil.rmtree(holder, ignore_errors=True)
 
-    report.ok('worksheet-rewrite', 'the worksheet keeps every body it writes, and a '
+    report.ok('worksheet-rewrite', 'the source is the one copy of a body, and a '
               'changed section rewrites that body in place')
 
 
@@ -11485,7 +11721,7 @@ def check_section_named_again(report):
 
 
 def check_fix_file(report):
-    """A repair goes in fix.txt, a file that starts absent, and is folded into bodies.txt.
+    """A repair goes in fix.txt, a file that starts absent, and replaces those bodies.
 
     A file that does not exist is written in one call; an existing one is edited one
     section per request. Every repair route names fix.txt, and a refused fix changes
@@ -11528,13 +11764,15 @@ def check_fix_file(report):
         write(sheet, '== step_one\nfirst();\n== step_two\nsecond();\n')
         write(fix, '== step_one\nfixed();\n== step_three\nthird();\n== step_two\n\n')
         done = subprocess.run(filler, cwd=holder, capture_output=True, text=True)
-        text, bodies, left = read(source), read(sheet), read(fix)
+        text, left = read(source), [name for name in (sheet, fix) if read(name) is not None]
         write(fix, '== step_one\nagain();\n== step_nine\nnine();\n')
         refused = subprocess.run(filler, cwd=holder, capture_output=True, text=True)
-        after = (read(source), read(sheet), read(fix))
-        write(source, 'void g()\n{\n    // TODO(you) step_four: check the rest.\n}\n')
+        after = (read(source), read(fix))
+        write(source, 'void g()\n{\n    // body(you) step_one\n    first();\n'
+                      '    // end(you) step_one\n'
+                      '    // TODO(you) step_four: check the rest.\n}\n')
         routes['closing lines'] = ' '.join(build_project.closing_lines(
-            holder, 'bodies.txt', ['design.json']))
+            holder, ['design.json']))
     finally:
         shutil.rmtree(holder, ignore_errors=True)
     silent = [name for name, said in routes.items() if 'fix.txt' not in said]
@@ -11543,26 +11781,19 @@ def check_fix_file(report):
                     .format(', '.join(silent)))
         return
     if done.returncode != 0:
-        report.fail('fix-file', 'fix.txt is not folded into bodies.txt: {}'
+        report.fail('fix-file', 'fix.txt is not applied over bodies.txt: {}'
                     .format((done.stderr or done.stdout).strip()[:160]))
         return
-    if (left is not None or not text or 'fixed();' not in text or 'first();' in text
+    if (left or not text or 'fixed();' not in text or 'first();' in text
             or 'second();' not in text or 'third();' not in text):
         report.fail('fix-file', 'fix.txt did not replace, add and keep the bodies it '
                                 'should, or was left behind')
         return
-    if (bodies is None or bodies.count('== step_one') != 1 or 'first();' in bodies
-            or 'second();' not in bodies or 'third();' not in bodies):
-        report.fail('fix-file', 'bodies.txt does not hold the folded sections once each: '
-                                '{!r}'.format(bodies))
+    if (refused.returncode == 0 or after[0] != text or after[1] is None):
+        report.fail('fix-file', 'a refused fix.txt changed the sources, or was removed')
         return
-    if (refused.returncode == 0 or after[0] != text or after[1] != bodies
-            or after[2] is None):
-        report.fail('fix-file', 'a refused fix.txt changed the sources or bodies.txt, '
-                                'or was removed')
-        return
-    report.ok('fix-file', 'a repair written to fix.txt is folded into bodies.txt section '
-                          'by section, and a refused one changes nothing')
+    report.ok('fix-file', 'a repair written to fix.txt replaces a body section by section and '
+                          'is removed, and a refused one changes nothing')
 
 
 def check_unread_attribute_note(report):

@@ -50,6 +50,7 @@ class Component:
         self.name = entry.get('name')
         self.thread = entry.get('thread')
         self.workers = ()
+        self.timers = ()
 
 
 def drives_own(driver, components):
@@ -109,6 +110,7 @@ def components_of(project, specs, services_dir):
                 component.machine, component.machine_doc = machines[service]
         else:
             component.role = entry.get('role') or gen_docs.consumed_role(project, service)
+            component.timers = gs.timer_entries(entry.get('timers'))
         component.connects = gen_docs.connect_seconds(entry)
         # Entries naming one service, each with its own role, are one client class.
         merged = {}
@@ -537,7 +539,7 @@ def with_clients(lines, component):
     return lines
 
 
-def watcher_class(iface, cls, driver):
+def watcher_class(iface, cls, driver, timers=()):
     """A consumer that subscribes and reacts, and ends only when a rule of its own says so."""
     lines = ['class {} final : public    areg::Component'.format(cls),
              '{}, protected {}ConsumerBase'.format(' ' * (len(cls) + 13), iface.name),
@@ -548,14 +550,15 @@ def watcher_class(iface, cls, driver):
              '        : areg::Component(entry, owner)',
              '        , {}ConsumerBase(entry.mDependencyServices[0].mRoleName, owner)'.format(iface.name),
              '        , areg::TimerConsumer()',
-             '        , mDeadline(static_cast<areg::TimerConsumer &>(self()), "Deadline")',
+             '        , mDeadline(static_cast<areg::TimerConsumer &>(self()), "Deadline")'] + \
+            gs.timer_inits(timers) + [
              '    { }',
              '',
              'protected:',
              '    void startup_component(areg::ComponentThread & thread) final',
              '    {',
              '        areg::Component::startup_component(thread);',
-             '        arm_deadline(cConnectSeconds);',
+             '        arm_deadline(cConnectSeconds);'] + gs.timer_starts(timers) + [
              '    }',
              '',
              '    bool service_connected(areg::ServiceConnectionState status, areg::ProxyBase & proxy) final',
@@ -591,7 +594,8 @@ def watcher_class(iface, cls, driver):
               '                mDeadline.stop_timer();',
               '                GLOBAL_ERR("service is %s{}", areg::as_string(status));'
               .format(', giving up' if driver['reconnect_seconds'] else '')] + (
-              ['                quit_with(1);'] if driver['reconnect_seconds'] else []) + [
+              ['                give_up("the service refused this program or was shut down");']
+              if driver['reconnect_seconds'] else []) + [
               '            }',
               '        }',
               '',
@@ -602,12 +606,14 @@ def watcher_class(iface, cls, driver):
               '    {',
               '        if (&timer == &mDeadline)',
               '        {',
-              '            GLOBAL_ERR("FAIL: %s", mConnected ? "the provider did not come back '
+              '            const char * why = mConnected ? "the provider did not come back '
               'within the reconnect deadline of {} s"'.format(driver['reconnect_seconds']),
-              '                                              : "no provider connected within '
-              'the connect deadline of {} s");'.format(driver['connect_seconds']),
-              '            quit_with(1);',
-              '        }',
+              '                                          : "no provider connected within '
+              'the connect deadline of {} s";'.format(driver['connect_seconds']),
+              '            GLOBAL_ERR("FAIL: %s", why);',
+              '            give_up(why);',
+              '            return;',
+              '        }'] + ([''] if timers else []) + gs.timer_branches(timers, True) + [
               '    }',
               '']
     for name, _ in iface.responses:
@@ -621,7 +627,7 @@ def watcher_class(iface, cls, driver):
                       iface.spell('request', name, 'failed'),
                       iface.generated_params('request', name, 'failed').strip()),
                   '    {'] + gs.request_failed_report(name) + [
-                  '        quit_with(1);',
+                  '        give_up("request {} failed");'.format(name),
                   '    }',
                   '']
     for name, _ in iface.broadcasts:
@@ -646,6 +652,7 @@ def watcher_class(iface, cls, driver):
                   '        }',
                   '    }',
                   '']
+    lines += gs.timer_helpers(timers)
     lines += ['private:',
               '    //! This component as a reference, for a member initialiser that takes one.',
               '    inline {} & self()'.format(cls),
@@ -664,11 +671,12 @@ def watcher_class(iface, cls, driver):
               '                                  areg::TimerBase::ONE_TIME);',
               '        }',
               '    }',
-              '',
+              ''] + gs.GIVE_UP + [
               '    areg::Timer  mDeadline;   //!< Ends the run when no provider is there.',
               '    bool         mConnected{ false };   //!< True once the service has '
               'connected.',
-              '',
+              gs.GAVE_UP,
+              ''] + gs.timer_members(timers) + [
               '    //! Seconds to wait for the provider to appear. 0 waits for ever.',
               '    static constexpr uint32_t cConnectSeconds{{ {} }};'
               .format(driver['connect_seconds']),
@@ -710,7 +718,7 @@ def component_classes(component, specs, include_root):
         brief = 'Provider of the {} service.'.format(iface.name)
     elif component.kind == 'drives':
         lines = gs.consumer_class(iface, component.cls, component.steps,
-                                  gs.driver_of(specs, iface), component.hold)
+                                  gs.driver_of(specs, iface), component.hold, component.timers)
         bases = ['#include "{}/{}ConsumerBase.hpp"'.format(include_root, iface.name)]
         slot = 'consumer_state'
         hint = ('the members and helpers your checks need, defined here, or one // line '
@@ -723,7 +731,7 @@ def component_classes(component, specs, include_root):
         driver = dict(gs.driver_of(specs, iface))
         if 'connect_seconds' in component.entry:
             driver['connect_seconds'] = component.entry['connect_seconds']
-        lines = watcher_class(iface, component.cls, driver)
+        lines = watcher_class(iface, component.cls, driver, component.timers)
         bases = ['#include "{}/{}ConsumerBase.hpp"'.format(include_root, iface.name)]
         slot, hint = 'watcher_state', None
         prelude = gs.QUIT_DECLARATION + (gs.ARGUMENT_DECLARATION if component.argued else [])
@@ -732,6 +740,11 @@ def component_classes(component, specs, include_root):
         bases.append(gs.includes_marker(slot, 'consumer' if component.kind == 'drives'
                                         else 'watcher'))
     lines = with_clients(lines, component)
+    for timer in component.timers:
+        if sum(1 for line in lines
+               if re.match(r'    [\w:]+\s+{}[;\[{{]'.format(timer['member']), line)) > 1:
+            fail('timer "{}" of {} and a generated member are both {}: rename the timer'
+                 .format(timer['name'], component.cls, timer['member']))
     includes = gs.class_includes(iface, machine) + gs.timer_includes(lines) + \
         gs.consumer_includes(lines) + [''] + bases
     includes += ['#include "{}.hpp"'.format(name) for _, _, name in component.clients]
@@ -1239,8 +1252,9 @@ def wiring(programs, components, deployments=()):
     for deployment in deployments:
         moves = ', '.join('{} in {}'.format(k, v)
                           for k, v in sorted((deployment.get('place') or {}).items()))
-        lines.append('  deployment {}: {}; main() takes --deployment {}, and a role '
-                     'is reached the same way wherever it runs'
+        lines.append('  deployment {}: {}; every program is started with --deployment {}, '
+                     'none for the placement above, and a role is reached the same way '
+                     'wherever it runs'
                      .format(deployment['name'], moves or 'as above', deployment['name']))
     if any(c.clients for c in components):
         member = member_of(next(r for c in components for _, rs, _ in c.clients for r in rs))
@@ -1309,7 +1323,9 @@ def main(argv=None):
     parser.add_argument('--scenarios', default='scenarios.json')
     parser.add_argument('--force', action='store_true')
     parser.add_argument('--manifest')
+    parser.add_argument('--carried', default=gs.CARRIED_BODIES)
     args = parser.parse_args(argv)
+    gs.CARRIED_BODIES = args.carried
 
     project = load_project(args.spec)
     programs = project.get('programs') or []

@@ -91,7 +91,7 @@ KEYS = {
     'deployment': ('name', 'description', 'place'),
     'program': ('name', 'description', 'components'),
     'component': ('name', 'provides', 'roles', 'drives', 'watches', 'role', 'uses', 'thread',
-                  'connect_seconds', 'description'),
+                  'connect_seconds', 'timers', 'description'),
     'use': ('service', 'role', 'roles', 'connect_seconds'),
     'datatypes': ('name', 'description', 'version', 'declare', 'includes'),
     'interface': ('name', 'category', 'description', 'version', 'types', 'attributes',
@@ -112,8 +112,9 @@ KEYS = {
     'constant': ('name', 'type', 'value', 'description'),
     'include': ('name', 'description', 'alias', 'version'),
     'timer': ('name', 'timeout', 'repeat', 'description'),
-    'service timer': ('name', 'timeout', 'repeat', 'start', 'instances', 'description'),
-    'worker': ('name', 'period_ms', 'start', 'events', 'description'),
+    'service timer': ('name', 'owner', 'timeout', 'repeat', 'start', 'instances', 'description'),
+    'owned timer': ('name', 'timeout', 'repeat', 'start', 'instances', 'description'),
+    'worker': ('name', 'period_ms', 'start', 'timers', 'events', 'description'),
     'worker event': ('name', 'to', 'params', 'description'),
     'condition': ('name', 'description', 'params', 'implement', 'body', 'return'),
     'submachine': ('name', 'path', 'version', 'description'),
@@ -1189,6 +1190,8 @@ def check_shape(project):
         for worker in check_list(spec, 'workers', 'worker', where):
             check_list(worker, 'events', 'worker event', 'worker "{}" of {}'
                        .format(worker.get('name', '?'), where))
+            check_list(worker, 'timers', 'owned timer', 'worker "{}" of {}'
+                       .format(worker.get('name', '?'), where))
     for spec in project['machines']:
         if not isinstance(spec, dict):
             continue
@@ -1976,6 +1979,13 @@ def check_component(project, component, here, name, services, roles, provided, d
              'client member each'.format(where, kind, service))
     if kind == 'drives':
         driven.append((service, where))
+    if component.get('timers') and kind == 'provides':
+        fail('{} gives "timers". A provider\'s are "timers" of the interface "{}"'
+             .format(where, service))
+    check_list(component, 'timers', 'owned timer', where)
+    check_timer_list(component.get('timers'), where)
+    for entry in component.get('timers') or []:
+        check_consumer_timer(entry['name'], where)
     if 'connect_seconds' in component:
         seconds = component['connect_seconds']
         if kind != 'watches':
@@ -2246,41 +2256,77 @@ def check_consumers(project):
 
 
 def check_service_timers(project):
-    """A provider's own timers: unique names, a timeout in ms, a count, a start flag."""
+    """The timers of every provider, consumer, watcher and worker, each on its owner's entry."""
     for spec in project['interfaces']:
-        timers = spec.get('timers') if isinstance(spec, dict) else None
-        if not timers:
+        if not isinstance(spec, dict):
             continue
-        where = 'the timers of "{}"'.format(spec.get('name', '?'))
-        if not isinstance(timers, list):
-            fail('{} are a list of timer objects'.format(where))
-        seen = set()
-        for entry in timers:
-            name = entry.get('name') if isinstance(entry, dict) else None
-            if not isinstance(name, str) or not IDENTIFIER.match(name):
-                fail('{}: a timer is {{"name": "<identifier>", "timeout": <ms>}}; got {!r}'
-                     .format(where, entry))
-            if name in seen:
-                fail('{} declare "{}" twice'.format(where, name))
-            seen.add(name)
-            here = 'timer "{}" of "{}"'.format(name, spec.get('name', '?'))
-            timeout, repeat = entry.get('timeout'), entry.get('repeat', 1)
-            if not whole(timeout) or timeout <= 0:
-                fail('{} gives timeout {!r}: a whole number of milliseconds above 0'
-                     .format(here, timeout))
-            if not whole(repeat) or repeat < 0:
-                fail('{} gives repeat {!r}: how many times it fires, 0 until stopped'
-                     .format(here, repeat))
-            if not isinstance(entry.get('start', False), bool):
-                fail('{} gives start {!r}: true starts it with the component'
-                     .format(here, entry.get('start')))
-            instances = entry.get('instances', 1)
-            if not whole(instances) or not 1 <= instances <= 64:
-                fail('{} gives instances {!r}: how many run at once, 1 to 64'
-                     .format(here, instances))
-            if instances > 1 and (repeat != 1 or entry.get('start')):
-                fail('{} runs {} instances: each fires once, so it takes "repeat": 1 '
-                     'and no "start"'.format(here, instances))
+        of = '"{}"'.format(spec.get('name', '?'))
+        check_timer_list(spec.get('timers'), of)
+        for entry in listed(spec, 'timers'):
+            owner = entry.get('owner', 'provider')
+            if owner not in ('provider', 'consumer'):
+                fail('timer "{}" of {} gives owner {!r}: "provider", the default, or '
+                     '"consumer". A worker\'s timer goes in "timers" of its "workers" entry'
+                     .format(entry.get('name'), of, owner))
+            if owner == 'consumer':
+                check_consumer_timer(entry['name'], of)
+            if owner == 'consumer' and project.get('programs'):
+                fail('timer "{}" of {} gives owner "consumer", and "programs" names the '
+                     'consumers: put it in "timers" of the component that drives or watches'
+                     .format(entry.get('name'), of))
+        for worker in listed(spec, 'workers'):
+            check_timer_list(worker.get('timers'), 'worker "{}"'.format(worker.get('name')))
+            if worker.get('period_ms') and any(
+                    entry.get('name', '').lower() == 'tick' for entry in listed(worker, 'timers')):
+                fail('worker "{}" has a period_ms and a timer "Tick", which are both mTick: '
+                     'rename the timer'.format(worker.get('name')))
+
+
+# The timers every generated consumer has already, as m<Name>.
+CONSUMER_TIMERS = ('deadline', 'pace', 'hold', 'late')
+
+
+def check_consumer_timer(name, where):
+    """A consumer's own timer is not named like one its generated class has."""
+    if str(name).lower() in CONSUMER_TIMERS:
+        fail('timer "{}" of {} has the name of a timer the generated consumer has: Deadline, '
+             'Pace, Hold and Late are taken'.format(name, where))
+
+
+def check_timer_list(timers, of):
+    """The "timers" of one owner: unique names, a timeout in ms, a count, a start flag."""
+    if not timers:
+        return
+    where = 'the timers of {}'.format(of)
+    if not isinstance(timers, list):
+        fail('{} are a list of timer objects'.format(where))
+    seen = set()
+    for entry in timers:
+        name = entry.get('name') if isinstance(entry, dict) else None
+        if not isinstance(name, str) or not IDENTIFIER.match(name):
+            fail('{}: a timer is {{"name": "<identifier>", "timeout": <ms>}}; got {!r}'
+                 .format(where, entry))
+        if name in seen:
+            fail('{} declare "{}" twice'.format(where, name))
+        seen.add(name)
+        here = 'timer "{}" of {}'.format(name, of)
+        timeout, repeat = entry.get('timeout'), entry.get('repeat', 1)
+        if not whole(timeout) or timeout <= 0:
+            fail('{} gives timeout {!r}: a whole number of milliseconds above 0'
+                 .format(here, timeout))
+        if not whole(repeat) or repeat < 0:
+            fail('{} gives repeat {!r}: how many times it fires, 0 until stopped'
+                 .format(here, repeat))
+        if not isinstance(entry.get('start', False), bool):
+            fail('{} gives start {!r}: true starts it with the component'
+                 .format(here, entry.get('start')))
+        instances = entry.get('instances', 1)
+        if not whole(instances) or not 1 <= instances <= 64:
+            fail('{} gives instances {!r}: how many run at once, 1 to 64'
+                 .format(here, instances))
+        if instances > 1 and (repeat != 1 or entry.get('start')):
+            fail('{} runs {} instances: each fires once, so it takes "repeat": 1 '
+                 'and no "start"'.format(here, instances))
 
 
 WORKER_TARGETS = ('provider', 'worker')
@@ -3364,8 +3410,10 @@ EXAMPLE_PROGRAMS = {
            "less the 2 ordered: the value from subscribing is the one from before the",
            "order. \"thread\" puts components of one program in one thread; without it, each",
            "has one of its own. deployments: named alternatives, each placing a role or a",
-           "named component in another program or program/thread; main() takes --deployment",
-           "<name>. Without programs, a design is one service."],
+           "named component in another program or program/thread; every program is started",
+           "with the same --deployment <name>, without it \"programs\" places them. \"timers\"",
+           "on a component that drives or watches are its own, keys as an interface's.",
+           "Without programs, a design is one service."],
     "interfaces": [
         {"name": "StockService", "category": "Public", "description": "Items in stock.",
          "attributes": [{"name": "Bolts", "type": "uint32", "notify": "Always"}],
@@ -3586,10 +3634,10 @@ TEMPLATE = {
                "provider must send; with no answer key, none. Broadcasts reach every subscriber.",
                "A request with an answer stays busy until its response is sent: another call",
                "of it meanwhile fails with RequestBusy. Answered inside the handler, it is free",
-               "again at once, so a caller's answers come in the order it asked. A provider",
-               "that answers later (on a timer, a signal or another service's answer) and must",
-               "take the next call meanwhile releases it with unblock_current_request() and",
-               "answers by prepare_response(session), then response_<name>(...). Several open",
+               "again at once, so a caller's answers come in the order it asked. A handler",
+               "that returns unanswered (a timer, a signal, another service's answer comes",
+               "first) releases it with unblock_current_request(); the answer is",
+               "prepare_response(session), then response_<name>(...). Several open",
                "may be answered in any order: the caller tells them apart by the answer",
                "fields; a response carries only those, never the request's parameters. Nothing",
                "times a request out: while its provider stays connected it waits until answered,",
@@ -3609,16 +3657,17 @@ TEMPLATE = {
                         "params": [{"name": "", "type": "", "description": ""}]}],
         "constants": [{"name": "", "type": "", "value": "", "description": ""}],
         "timers": [{
-            NOTE: ["Timers the provider owns, for periodic or delayed work of its own;",
-                   "delete it when there is none. timeout: milliseconds. repeat: how many times",
-                   "it fires, 0 until stopped. start: true starts it with the component;",
+            NOTE: ["The provider's timers: periodic or delayed work, a wait that must end;",
+                   "delete it when there is none. \"owner\": \"consumer\": the consumer's. A",
+                   "worker and, in \"programs\", a component that drives or watches has",
+                   "\"timers\" on its own entry. timeout: milliseconds. repeat: how many times",
+                   "it fires, 0 until stopped. start: true starts it with its owner;",
                    "otherwise a body calls start_<name>(). Each gets a timer_<name> section,",
-                   "<name> in snake_case: SessionDeadline gives",
-                   "start_session_deadline(), stop_session_deadline(), timer_session_deadline.",
+                   "<name> in snake_case: SessionDeadline gives start_session_deadline() and",
+                   "stop_session_deadline().",
                    "Delays that overlap: \"instances\": N (2 to 64), N timers of repeat 1, one",
                    "per key: start_<name>(key), key a uint32_t such as a session, is false when",
-                   "all N run for other keys, stop_<name>(key), and timer_<name> reads key, the",
-                   "one start_<name>() took. 1, the default, is one timer without a key. A",
+                   "all N run for other keys, stop_<name>(key), and timer_<name> reads key. A",
                    "deadline on silence is repeat 1, started again by start_<name>() on each",
                    "arrival; never a short repeat 0 that compares clocks."],
             "name": "", "timeout": 1000, "repeat": 0, "start": False, "description": ""
@@ -3644,9 +3693,8 @@ TEMPLATE = {
                    "the program ends, with exit 1: connect_seconds without a provider from",
                    "its start, reconnect_seconds without the one it lost. Each interface has",
                    "its own block, a used one too.",
-                   "stall_ticks is left out: how long a step waits for what it",
-                   "awaits, a tick a second. The generator makes it the largest of 20,",
-                   "reconnect_seconds and each step's wait in seconds + 2."],
+                   "stall_ticks, left out: the seconds a step waits for what it awaits, by",
+                   "default the largest of 20, reconnect_seconds and a step's wait + 2."],
             "connect_seconds": 0, "reconnect_seconds": 0
         },
         "consumers": {
@@ -3694,8 +3742,8 @@ TEMPLATE = {
                    "before the first step's request, so an until on a value it can hold before",
                    "the work (idle, closed, 0) ends the step at once. Await a value only the",
                    "work produces, its response (only after the request), or a broadcast sent",
-                   "at the work's end (on every call, several values together). On subscribing,",
-                   "the first step's awaited value comes after the provider's others; two providers' in no order.",
+                   "at the work's end (on every call, several values together). On subscribing, the",
+                   "value a role's first step awaits comes after its others; two providers' in no order.",
                    "role: one of this program's \"uses\" roles, spelled as there; the step sends to and",
                    "awaits it instead. A step collects the answers of one role: one per role in flight."],
             "name": "", "role": "", "send": "", "args": {}, "await": "", "until": {}, "wait": 0,
@@ -3709,7 +3757,8 @@ TEMPLATE = {
                "contract: consumers see requests and broadcasts, never states. What it declares",
                "the bodies do not carry, so giving it up means writing the same logic by hand.",
                "The provider owns it: a request handler fires a trigger, an action performs an",
-               "effect, and every decision is a guard here.",
+               "effect, and every decision is a guard here. Name a trigger after the request",
+               "that fires it.",
                "Every name a state uses is declared in a list of this machine. A trigger, a",
                "timer and an event never share a name; a state name is unique across levels.",
                "Attribute X has accessors x() and set_x(), so no trigger is named X, x or set_x.",

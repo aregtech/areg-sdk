@@ -1610,13 +1610,16 @@ def other_branch(text):
 
 def user_lines(text, code):
     """A test of a position in code: whether its line lies inside a written body, or
-    None when the text holds no written body, so all of it is the user's."""
+    None when the text holds no written body, so all of it is the user's. A body still
+    as the generator filled it is not a written one."""
     regions, opened = [], None
-    for number, line in enumerate(text.splitlines(), 1):
+    lines = text.splitlines()
+    for number, line in enumerate(lines, 1):
         if fill_markers.BODY_OPEN.search(line):
             opened = number
         elif opened is not None and fill_markers.BODY_END.search(line):
-            regions.append((opened, number))
+            if any(inner.strip() != fill_markers.UNTOUCHED for inner in lines[opened:number - 1]):
+                regions.append((opened, number))
             opened = None
     if not regions:
         return None

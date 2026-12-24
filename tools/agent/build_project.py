@@ -13,10 +13,10 @@
 #   python3 tools/agent/build_project.py --spec design.json --regenerate
 #
 # The application is written once. A later run keeps the sources as they are and
-# only builds them, so filled-in markers are never overwritten; --regenerate asks
-# for them back, and discards what is in them that bodies.txt does not carry. The
-# worksheet step writes every body it does carry, so a body is changed there and
-# reaches the build in the same command.
+# only builds them; a design change is merged into them, so the code around the
+# bodies stays. The sources are the only place a body is kept: bodies.txt and
+# fix.txt are input, applied to them and removed. --regenerate writes the sources again and drops the
+# code outside the bodies, a copy of which it keeps under the build directory.
 #
 # Exit code 0 when every step passed, 1 otherwise.
 # ===========================================================================
@@ -43,6 +43,7 @@ sys.path.insert(0, HERE)
 import gen_docs  # noqa: E402
 import fill_markers  # noqa: E402
 import gen_skeleton  # noqa: E402
+import merge_sources  # noqa: E402
 import run_scenarios  # noqa: E402
 
 # Parallel compile jobs: every processor of this machine.
@@ -99,7 +100,7 @@ def record_pass(root, build):
 
 # The one-call form of every change, named where a step fails.
 EDIT_HOW = ('Send every section you change as fix.txt with this command, in one call: '
-            '--write fix.txt <<\'AREG_EOF\'; it is folded into bodies.txt. The same '
+            '--write fix.txt <<\'AREG_EOF\'; it is applied to src/. The same '
             'here-document carries a few lines of design.json, scenarios.json or a file of '
             'your own: "== <file>", "<<<<<<< SEARCH", the lines as they are, "=======", the '
             'lines that replace them, ">>>>>>> REPLACE", several blocks and files; and a '
@@ -127,8 +128,8 @@ ADVICE = {
     'build': 'the compiler refused a source. The errors are above, each with the '
              'line it is on: no second command is needed to see them. Never edit the '
              'code codegen.jar generated. A provider that is abstract means the document gained a '
-             'request the application has no handler for: add the handler, or '
-             '--regenerate and fill the markers again. ' + EDIT_HOW,
+             'request the application has no handler for: the design change was not '
+             'merged into src/, or the handler was removed from it. ' + EDIT_HOW,
 }
 
 
@@ -302,9 +303,8 @@ EDIT_CLOSE = re.compile(r'^>{7}(\s.*)?$')
 EDIT_SHAPE = ('"== <file>", "<<<<<<< SEARCH", the lines as they are, "=======", the lines '
               'that replace them, ">>>>>>> REPLACE"')
 
-# A body lives in bodies.txt; a source holding one of these lines is written from it.
-GENERATED_SOURCE = re.compile(r'//\s*(TODO|body)\(you\)\s')
-WRITTEN_FROM_BODIES = 'it is written from bodies.txt'
+# A file named in a block that is input only: its sections are in the sources once applied.
+INPUTS = (fill_markers.FIX_FILE, 'bodies.txt')
 
 
 def opens_block(lines, index):
@@ -429,7 +429,8 @@ def split_file_edits(root, text):
 
     def opens_edit(index):
         named = EDIT_FILE.match(lines[index])
-        if not named or not os.path.isfile(os.path.join(root, named.group(1))):
+        if not named or not (named.group(1) == INPUTS[-1] or
+                             os.path.isfile(os.path.join(root, named.group(1)))):
             return False
         after = next((line for line in lines[index + 1:] if line.strip()), '')
         return bool(EDIT_OPEN.match(after))
@@ -462,8 +463,7 @@ def apply_file_blocks(root, target, text, made, appendable, refused=None):
     edits, rest = split_file_edits(root, text)
     if not edits.strip():
         return text
-    # A fix text is folded into the bodies file after its blocks applied, so only a
-    # bodies text, which replaces that file whole, refuses a block on it.
+    # A bodies text replaces that file whole, so it refuses a block on it.
     closed = appendable if os.path.basename(target) == os.path.basename(appendable[-1]) \
         else (os.path.basename(target),)
     if any(EDIT_FILE.match(line) and os.path.basename(
@@ -474,10 +474,7 @@ def apply_file_blocks(root, target, text, made, appendable, refused=None):
                  target, ' or '.join(closed),
                  '; a block on {} goes in --write {}'.format(appendable[-1], appendable[0])
                  if len(closed) > 1 else ''))
-    # The sections of a bodies text replace the bodies file after the blocks applied.
-    kept = os.path.basename(target) != os.path.basename(appendable[-1]) or not rest.strip()
-    found = apply_edits(root, edits, made, appendable, refuse=refused is None,
-                        redirect=kept)
+    found = apply_edits(root, edits, made, appendable, refuse=refused is None)
     if refused is not None:
         refused += found
     return rest
@@ -493,67 +490,37 @@ def edit_refusal(root, target, path, generated_dirs):
         inside = False
     if not inside:
         return 'the file is outside the project root {}'.format(root)
-    if not os.path.isfile(path) and rel != fill_markers.FIX_FILE:
+    if not os.path.isfile(path) and rel not in INPUTS:
         return 'no such file. --write writes a whole file; a file of your own is an entry ' \
                'of design.json "sources"'
     if rel == 'worksheet.txt':
-        return 'the generator rewrites it on every generation: change design.json or bodies.txt'
+        return 'the generator rewrites it on every generation: change design.json or src/'
     for where, what in generated_dirs:
         if rel.startswith(where.rstrip('/') + '/'):
             return 'it is generated from {}: change that instead'.format(what)
-    if body_names(path) is not None:
-        return WRITTEN_FROM_BODIES
     return None
 
 
-def body_names(path):
-    """The section names of the bodies a source file is written from, or None when
-    no body or marker of bodies.txt is in it."""
-    if not path.endswith(('.cpp', '.hpp', '.h')) or not os.path.isfile(path):
-        return None
-    with open(path, encoding='utf-8', errors='replace') as handle:
-        text = handle.read()
-    if not GENERATED_SOURCE.search(text):
-        return None
-    names = []
-    for line in text.split('\n'):
-        found = fill_markers.BODY_OPEN.search(line) or fill_markers.MARKER.search(line)
-        if found and found.group(1) not in names:
-            names.append(found.group(1))
-    return names
-
-
-def section_above(text, at):
-    """The "== <section>" name of a bodies text that holds the character at, or None."""
-    for line in reversed(text[:at].split('\n')):
-        found = fill_markers.HEADER.match(line)
-        if found:
-            return found.group(1)
-    return None
-
-
-def body_columns(text, old, new):
-    """old and new moved left to the column the bodies text holds those lines at, which
-    is left of the source file when a body is written from column one."""
+def source_columns(text, old, new):
+    """new moved right to the column text holds the lines of old at, for lines sent from
+    column one."""
     stripped = [line.strip() for line in old]
     first = next((index for index, line in enumerate(stripped) if line), None)
     lines = text.split('\n')
     starts = [index for index in range(len(lines) - len(old) + 1)
               if [line.strip() for line in lines[index:index + len(old)]] == stripped]
     if first is None or len(starts) != 1:
-        return old, new
+        return new
     have, got = old[first], lines[starts[0] + first]
-    cut = (len(have) - len(have.lstrip())) - (len(got) - len(got.lstrip()))
-    if cut <= 0:
-        return old, new
-    move = [line[min(cut, len(line) - len(line.lstrip())):] for line in old + new]
-    return move[:len(old)], move[len(old):]
+    pad = (len(got) - len(got.lstrip())) - (len(have) - len(have.lstrip()))
+    return [' ' * pad + line if line.strip() else line for line in new] if pad > 0 else new
 
 
-def bodies_refusal(bodies, names, why):
-    """The refusal of a block for a source written from bodies, naming its sections."""
-    return 'it is written from {}, its sections {}; {}. A whole section goes in fix.txt' \
-        .format(bodies, ', '.join('"== {}"'.format(name) for name in names) or 'none', why)
+def holding_source(root, old):
+    """The one application source that holds the lines old once, or None."""
+    found = [path for path in app_sources(os.path.join(root, 'src')).values()
+             if replace_once(read_text(path), old, old)[0] is not None]
+    return found[0] if len(found) == 1 else None
 
 
 def json_compact(text):
@@ -703,7 +670,7 @@ def split_scenarios(text):
     return [(name, line, '\n'.join(body)) for name, line, body in found], '\n'.join(rest)
 
 
-def apply_scenarios(root, found, bodies):
+def apply_scenarios(root, found):
     """Adds each scenario of found to scenarios.json, or replaces the one of its name,
     or refuses them all and writes nothing."""
     if not found:
@@ -730,7 +697,6 @@ def apply_scenarios(root, found, bodies):
                   'names it'.format(name, line, scenario['name']))
             scenario['name'] = name
         given.append(scenario)
-    held = held_lists(path)
     for scenario in given:
         at = next((index for index, old in enumerate(listed)
                    if isinstance(old, dict) and old.get('name') == scenario['name']), None)
@@ -743,7 +709,6 @@ def apply_scenarios(root, found, bodies):
     with open(path, 'w', encoding='utf-8', newline='\n') as handle:
         json.dump(document, handle, indent=2)
         handle.write('\n')
-    carry_lists(root, path, held, bodies)
 
 
 # A section line of bodies.txt or fix.txt, which no JSON file holds.
@@ -753,10 +718,9 @@ SECTION_LINE = re.compile(r'^==\s+[\w.:]+\s*$')
 SEARCHED_INPUTS = ('design.json', 'scenarios.json')
 
 
-def held_elsewhere(root, name, old, appendable):
+def held_elsewhere(root, name, old):
     """The one other project input that holds the search lines old, or None."""
-    others = [other for other in SEARCHED_INPUTS + tuple(appendable[-1:])
-              if other != name and other != fill_markers.FIX_FILE]
+    others = [other for other in SEARCHED_INPUTS if other != name]
     found = []
     for other in others:
         path = os.path.join(root, other)
@@ -791,16 +755,14 @@ def json_problem(text):
     return None
 
 
-def apply_edits(root, text, generated_dirs, appendable=None, refuse=True, redirect=True):
+def apply_edits(root, text, generated_dirs, appendable=INPUTS, refuse=True):
     """Applies every --edit block, or refuses them all and writes nothing. A block with
     no search lines adds its lines to the end of a file in appendable. With refuse
-    false, the refusals are returned instead of ending the call; [] when all applied.
-    With redirect, a block for a source written from the bodies file is applied to the
-    bodies file instead."""
-    appendable = (fill_markers.FIX_FILE, 'bodies.txt') if appendable is None else appendable
+    false, the refusals are returned instead of ending the call; [] when all applied. A
+    block that searches lines of an input file is applied to the source that holds them."""
     edits = parse_edits(text, root)
     files, order, refused, notes = {}, [], [], []
-    redirected, starts = {}, {}
+    starts = {}
 
     def load(path, name):
         """The entry of one file: its text, whether it is CRLF, blocks applied, name."""
@@ -821,34 +783,12 @@ def apply_edits(root, text, generated_dirs, appendable=None, refuse=True, redire
     for target, start, old, new in edits:
         path = os.path.abspath(target if os.path.isabs(target) else os.path.join(root, target))
         name = os.path.relpath(path, root).replace(os.sep, '/')
-        if path not in files and path not in redirected:
+        if path not in files:
             why = edit_refusal(root, target, path, generated_dirs)
-            names = body_names(path) if why == WRITTEN_FROM_BODIES else None
-            if names is not None and redirect:
-                redirected[path] = names
-            elif why:
-                if names is not None:
-                    why = bodies_refusal(appendable[-1], names, 'this call writes {} whole, '
-                                         'so change the section there'.format(appendable[-1]))
+            if why:
                 refused.append('block of line {}, {}: {}'.format(start, target, why))
                 files[path] = None
                 continue
-        if path in redirected:
-            bodies = appendable[-1]
-            kept = load(os.path.join(root, bodies), bodies)
-            moved, how = replace_once(kept[0], *body_columns(kept[0], old, new))
-            if moved is None:
-                refused.append('block of line {}, {}: {}'.format(
-                    start, name, bodies_refusal(bodies, redirected[path],
-                                                'the block was searched there: ' + how)))
-                continue
-            section = section_above(moved, len(os.path.commonprefix([kept[0], moved])))
-            kept[0] = moved
-            kept[2] += 1
-            notes.append('block of line {}: {} is written from {}, so its search was applied '
-                         'to {}{}'.format(start, name, bodies, bodies,
-                                          ' section "== {}"'.format(section) if section else ''))
-            continue
         entry = load(path, name)
         if entry is None:
             continue
@@ -861,33 +801,36 @@ def apply_edits(root, text, generated_dirs, appendable=None, refuse=True, redire
                            'line, not JSON: end the block with ">>>>>>> REPLACE" before it, '
                            'and the sections follow the blocks'.format(start, name, section))
             continue
+        if name.endswith(('.cpp', '.hpp', '.h')):
+            new = source_columns(entry[0], old, new)
         result, why = replace_once(entry[0], old, new, name.endswith('.json'))
-        if result is None and name != fill_markers.FIX_FILE:
-            elsewhere = held_elsewhere(root, name, old, appendable)
+        if result is None and name not in appendable:
+            elsewhere = held_elsewhere(root, name, old)
             if elsewhere:
                 why += '; these lines are in {}: name that file'.format(elsewhere)
-        if result is None and name == fill_markers.FIX_FILE:
-            # fix.txt is folded into the bodies and removed by every run, so a search
-            # of it is meant for the bodies it went into.
-            bodies = appendable[-1]
-            kept = load(os.path.join(root, bodies), bodies)
-            moved, _ = replace_once(kept[0], old, new)
-            if moved is not None:
-                kept[0] = moved
-                kept[2] += 1
-                notes.append('block of line {}: fix.txt is folded into {} by every run, so '
-                             'its search was applied to {}'.format(start, bodies, bodies))
-                continue
+        if result is None and name in appendable:
+            held = holding_source(root, old)
+            if held:
+                kept = load(held, os.path.relpath(held, root).replace(os.sep, '/'))
+                moved = replace_once(kept[0], old, source_columns(kept[0], old, new))[0]
+                if moved is not None:
+                    kept[0] = moved
+                    kept[2] += 1
+                    notes.append('block of line {}: {} is input, removed once applied; its '
+                                 'search was applied to {}, which holds the lines'
+                                 .format(start, name, kept[3]))
+                    continue
             if section_names(old) and section_names(new) \
                     and set(section_names(old)) <= set(section_names(new)):
-                append(entry, new)
-                notes.append('block of line {}: fix.txt is folded into {} by every run; its '
-                             'replacement is whole sections, sent as fix.txt as they are'
-                             .format(start, bodies))
+                append(load(os.path.join(root, appendable[0]), appendable[0]), new)
+                notes.append('block of line {}: its replacement is whole sections, sent as '
+                             '{} as they are'.format(start, appendable[0]))
                 continue
-            why += ('. fix.txt is folded into {} and removed by every run: whole sections go '
-                    'in a block with no search lines, and lines inside a body are searched '
-                    'in {}'.format(bodies, bodies))
+            elsewhere = held_elsewhere(root, name, old)
+            why += ('; these lines are in {}: name that file'.format(elsewhere) if elsewhere else
+                    '. {} is input, removed once applied, and no source holds these lines '
+                    'once: whole sections go in a block with no search lines, and a line '
+                    'of a body is searched in its source'.format(name))
         if result is None:
             refused.append('block of line {}, {}: {}'.format(start, name, why))
             continue
@@ -905,8 +848,6 @@ def apply_edits(root, text, generated_dirs, appendable=None, refuse=True, redire
         if not refuse:
             return refused
         fail('--edit applied nothing, every file is as it was:\n  ' + '\n  '.join(refused))
-    scenarios = os.path.join(root, 'scenarios.json')
-    held = held_lists(scenarios) if scenarios in order else {}
     for path in order:
         content, crlf, count, name = files[path]
         if not count:
@@ -916,45 +857,8 @@ def apply_edits(root, text, generated_dirs, appendable=None, refuse=True, redire
         print('== edit: {}, {} block(s)'.format(name, count))
     for note in notes:
         print('   ' + note)
-    if held:
-        carry_lists(root, scenarios, held, appendable[-1])
     return []
 
-
-def held_lists(scenarios):
-    """Every expect list and stop line of a scenario file, by the section that fills it."""
-    places, _ = fill_markers.expectations_of(scenarios)
-    lists = {}
-    for name, place in places.items():
-        try:
-            lists[name] = fill_markers.held_expectations(scenarios, place)
-        except (KeyError, IndexError, TypeError, ValueError):
-            continue
-    return lists
-
-
-def carry_lists(root, scenarios, before, bodies):
-    """Writes each list an edit of the scenario file changed into its section of bodies,
-    which the filler writes back into the scenario file."""
-    path = os.path.join(root, bodies)
-    if not os.path.isfile(path):
-        return
-    with open(path, encoding='utf-8', newline='') as handle:
-        raw = handle.read()
-    lines = raw.replace('\r\n', '\n').split('\n')
-    owned = {name for name, _ in fill_markers.blocks_of(lines)[1:]}
-    after = held_lists(scenarios)
-    fixes = []
-    for name in sorted(after):
-        if name in owned and name in before and after[name] != before[name]:
-            fixes += ['== ' + name] + [str(entry) for entry in after[name]] + ['']
-    if not fixes:
-        return
-    folded, replaced, _ = fill_markers.fold(lines, fixes)
-    with open(path, 'w', encoding='utf-8', newline='\r\n' if '\r\n' in raw else '\n') as handle:
-        handle.write('\n'.join(folded))
-    print('   scenarios.json: {} is filled from {}, so the edit is written there too'
-          .format(', '.join(replaced), bodies))
 
 
 def show(lines, tail):
@@ -1379,8 +1283,8 @@ def raw_member_advice(lines, specs, bodied):
     return said + ' ' + EDIT_HOW
 
 
-def body_sections(root, bodies, lines):
-    """The section of bodies that holds each error line inside a filled body, as the
+def body_sections(root, lines):
+    """The section that holds each error line inside a filled body, as the
     lines that list them, or nothing when no error line is inside one."""
     src = os.path.realpath(os.path.join(root, 'src'))
     sources = app_sources(src)
@@ -1427,9 +1331,8 @@ def body_sections(root, bodies, lines):
                     break
     if not hits:
         return []
-    said = ['The error lines inside a body, by the {} section that holds it; a section '
-            'sent as {} replaces that body:'.format(os.path.basename(bodies),
-                                                    fill_markers.FIX_FILE)]
+    said = ['The error lines inside a body, by the section that holds it; a section '
+            'sent as {} replaces that body:'.format(fill_markers.FIX_FILE)]
     for name, where in list(hits.items())[:SECTIONS_SHOWN]:
         said.append('  == {}   ({})'.format(name, '; '.join(
             '{}:{}'.format(base, ', '.join(str(number) for number in numbers))
@@ -1577,60 +1480,67 @@ def app_present(root, document):
     return len(found)
 
 
-APP_STAMP = '.app-design'
+# What the last generation wrote, kept in the project and committed with it: the digest of
+# the design, the files, and the record of each source. A clone merges a design change by it.
+RECORD = 'areg-generated.json'
 # The sources the last generation wrote, a JSON list of paths under src/.
 APP_FILES = '.app-files'
 
 
 def design_digest(specs):
-    """One digest of every spec's content, in order."""
+    """One digest of every spec's content, in order, whatever its line ends."""
     digest = hashlib.sha256()
     for spec in specs:
         with open(spec, 'rb') as handle:
-            digest.update(handle.read())
+            digest.update(handle.read().replace(b'\r\n', b'\n'))
     return digest.hexdigest()
 
 
-def sources_digest(root):
-    """One digest of every application source under src/, by path and content."""
-    digest = hashlib.sha256()
-    source_root = os.path.join(root, 'src')
-    for folder, dirs, files in os.walk(source_root):
-        dirs[:] = sorted(d for d in dirs if d not in ('services', 'build'))
-        for name in sorted(files):
-            if name.endswith(('.cpp', '.hpp', '.h', '.cc', '.cxx')):
-                path = os.path.join(folder, name)
-                digest.update(os.path.relpath(path, source_root).encode('utf-8'))
-                with open(path, 'rb') as handle:
-                    digest.update(handle.read())
-    return digest.hexdigest()
-
-
-def read_stamp(root, build):
-    """The design digest and the sources digest of the last generation, or None."""
+def read_record(root):
+    """The record of the last generation: {'design': digest, 'files': [path], 'sources':
+    {path: record}},
+    or {} when the project has none that can be read."""
     try:
-        with open(os.path.join(root, build, APP_STAMP), encoding='utf-8') as handle:
-            lines = handle.read().split()
-    except OSError:
-        return None, None
-    return (lines[0] if lines else None), (lines[1] if len(lines) > 1 else None)
+        with open(os.path.join(root, RECORD), encoding='utf-8') as handle:
+            record = json.load(handle)
+    except (OSError, ValueError):
+        return {}
+    return record if isinstance(record, dict) and isinstance(record.get('sources'), dict) else {}
 
 
-def app_untouched(root, build):
-    """True when src/ is exactly what the last generation wrote."""
-    _design, sources = read_stamp(root, build)
-    return sources is not None and sources == sources_digest(root)
+def seed_manifest(root, manifest):
+    """Gives the generator the files the last generation wrote, as the record lists them."""
+    files = read_record(root).get('files')
+    if isinstance(files, list):
+        os.makedirs(os.path.dirname(manifest), exist_ok=True)
+        with open(manifest, 'w', encoding='utf-8') as handle:
+            json.dump(files, handle)
 
 
-def app_older_than(root, build, specs):
+def write_record(root, specs, manifest):
+    """Records the design and src/ as just generated, before the bodies are in it."""
+    try:
+        with open(manifest, encoding='utf-8') as handle:
+            files = sorted(json.load(handle))
+    except (OSError, ValueError, TypeError):
+        files = []
+    record = {'design': design_digest(specs), 'files': files,
+              'sources': dict((rel, merge_sources.record_of(text)) for rel, text in
+                              sorted(app_texts(os.path.join(root, 'src')).items()))}
+    with open(os.path.join(root, RECORD), 'w', encoding='utf-8', newline='\n') as handle:
+        json.dump(record, handle, indent=1)
+        handle.write('\n')
+
+
+def app_older_than(root, specs):
     """True when the design changed after src/ was last generated from it.
 
-    The digest written by the last generation answers it. A build directory without
-    one falls back to the times: a spec newer than every application source.
+    The record of the last generation answers it. A project without one falls back to
+    the times: a spec newer than every application source.
     """
     if not specs:
         return False
-    design, _sources = read_stamp(root, build)
+    design = read_record(root).get('design')
     if design is not None:
         return design != design_digest(specs)
     newest = 0.0
@@ -1642,11 +1552,8 @@ def app_older_than(root, build, specs):
     return newest > 0 and max(os.path.getmtime(spec) for spec in specs) > newest
 
 
-# The sources as the last generation wrote them, before any body, and the sections of
-# bodies.txt the last fill applied. Together they tell a body edited in a source from
-# one edited in bodies.txt.
-PRISTINE = 'pristine'
-APPLIED = '.bodies-applied.json'
+# The bodies of the sources a generation replaces, under the build directory while it runs.
+CARRIED = '.bodies-carried'
 
 
 def app_sources(base):
@@ -1661,24 +1568,6 @@ def app_sources(base):
     return found
 
 
-def keep_pristine(root, build):
-    """Copies src/ as just generated, so a later call can find the bodies in it."""
-    target = os.path.join(root, build, PRISTINE)
-    shutil.rmtree(target, ignore_errors=True)
-    for rel, path in app_sources(os.path.join(root, 'src')).items():
-        os.makedirs(os.path.dirname(os.path.join(target, rel)), exist_ok=True)
-        shutil.copyfile(path, os.path.join(target, rel))
-
-
-def keep_applied(root, build, bodies):
-    """Records the sections of bodies.txt a fill has just applied."""
-    path = os.path.join(root, bodies)
-    sections = fill_markers.read_bodies(path) if worksheet_has_code(path) else []
-    os.makedirs(os.path.join(root, build), exist_ok=True)
-    with open(os.path.join(root, build, APPLIED), 'w', encoding='utf-8') as handle:
-        json.dump({name: body for name, body in sections}, handle)
-
-
 def dedent(lines):
     """The lines without their common indentation and trailing spaces."""
     lines = [line.rstrip() for line in lines]
@@ -1691,162 +1580,153 @@ def dedent(lines):
     return [line[cut:] for line in lines]
 
 
-def source_bodies(pristine, current):
-    """{marker: (body lines, first, end, pad)} found in current where pristine holds the
-    marker, first and end bounding an unanchored body in current (None when anchored),
-    pad the marker's indentation; and the count of lines changed, removed or added
-    outside every body found, blank lines not counted. A body the generator wrote filled counts as a marker, and is found only
-    once it differs from what the generator wrote."""
-    lines = current.splitlines()
-    plain = pristine.splitlines()
-    mapped = {}
-    matcher = difflib.SequenceMatcher(None, plain, lines, autojunk=False)
-    for tag, i1, i2, j1, _j2 in matcher.get_opcodes():
-        if tag == 'equal':
-            for offset in range(i2 - i1):
-                mapped[i1 + offset] = j1 + offset
-    bodies, inside, covered = {}, set(), set()
-    for index, line in enumerate(plain):
-        hit = fill_markers.MARKER.search(line) or fill_markers.BODY_OPEN.search(line)
-        if not hit:
-            continue
-        last = index
-        written = bool(fill_markers.BODY_OPEN.search(line))
-        if written:
-            last = next((end for end in range(index + 1, len(plain))
-                         if fill_markers.BODY_END.search(plain[end])), index)
-        while last + 1 < len(plain) and fill_markers.PLACEHOLDER.search(plain[last + 1]):
-            last += 1
-        inside.update(range(index, last + 1))
-        before, after = mapped.get(index - 1), mapped.get(last + 1)
-        if before is None or after is None or after <= before:
-            continue
-        body = lines[before + 1:after]
-        span = None
-        if body and fill_markers.BODY_OPEN.search(body[0]) \
-                and fill_markers.BODY_END.search(body[-1]):
-            body = body[1:-1]
-        elif any(fill_markers.MARKER.search(text) for text in body):
-            continue
-        else:
-            span = (before + 1, after)
-        if written and dedent(body) == dedent(plain[index + 1:last]):
-            continue
-        bodies[hit.group(1)] = (dedent(body), span, fill_markers.indent_of(line))
-        covered.update(range(before + 1, after))
-    kept = set(mapped.values())
-    edited = sum(1 for index in range(len(plain))
-                 if index not in mapped and index not in inside) + \
-        sum(1 for index, text in enumerate(lines)
-            if index not in kept and index not in covered and text.strip())
-    return bodies, edited
+def anchored_at(lines, marker):
+    """The lines around the one written body of marker: (the line before its opening
+    anchor, the line after its closing one), or (None, None)."""
+    first = [index for index, line in enumerate(lines)
+             if (fill_markers.BODY_OPEN.search(line) or [None, None])[1] == marker]
+    last = [index for index, line in enumerate(lines)
+            if (fill_markers.BODY_END.search(line) or [None, None])[1] == marker]
+    if len(first) == 1 and len(last) == 1 and first[0] < last[0]:
+        return first[0] - 1, last[0] + 1
+    return None, None
 
 
-def write_section(path, name, body):
-    """Replaces the body of one bodies.txt section, or appends the section."""
-    lines = fill_markers.read_lines(path) if os.path.isfile(path) else []
-    start = next((index for index, line in enumerate(lines)
-                  if fill_markers.HEADER.match(line)
-                  and fill_markers.section_name(fill_markers.HEADER.match(line)) == name),
-                 None)
-    if start is None:
-        lines += ['== {}'.format(name)] + body
-    else:
-        end = next((index for index in range(start + 1, len(lines))
-                    if fill_markers.HEADER.match(lines[index])), len(lines))
-        lines[start + 1:end] = body + ([''] if end < len(lines) else [])
+# What a build replaced or dropped, kept under the build directory.
+REPLACED = 'replaced'
+
+
+def keep_replaced(root, build, rel, text):
+    """Keeps text under the build directory as rel; the path to name in a message."""
+    path = os.path.join(root, build, REPLACED, rel)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, 'w', encoding='utf-8', newline='\n') as handle:
-        handle.write('\n'.join(lines) + '\n')
+        handle.write(text)
+    return os.path.relpath(path, root).replace(os.sep, '/')
 
 
-def spelled(sections, rel, marker, name):
-    """The key sections holds the body of marker in rel under: name, or the "<file>:marker"
-    spelling fill_markers.py also takes for it."""
-    if name in sections:
-        return name
-    for key in sections:
-        wanted, _, bare = key.rpartition(':')
-        if bare == marker and wanted and ('/' + rel).endswith('/' + wanted):
-            return key
-    return name
+def bodies_in(root):
+    """Every body somebody wrote in src/, as [(file, marker, section name, lines)]. The
+    section name carries the file when several files hold that marker."""
+    held, owners = [], {}
+    for rel, text in sorted(app_texts(os.path.join(root, 'src')).items()):
+        lines = text.splitlines()
+        for name in set(hit.group(1) for hit in
+                        (fill_markers.BODY_OPEN.search(line) or fill_markers.MARKER.search(line)
+                         for line in lines) if hit):
+            owners[name] = owners.get(name, 0) + 1
+            before, after = anchored_at(lines, name)
+            body = lines[before + 2:after - 1] if before is not None else []
+            if ''.join(body).strip() and dedent(body) != [fill_markers.UNTOUCHED]:
+                held.append((rel, name, body))
+    return [(rel, name, name if owners[name] < 2 else
+             '{}:{}'.format(os.path.basename(rel), name), body) for rel, name, body in held]
 
 
-def read_back(root, build, bodies, regenerate=False):
-    """Takes every body written or edited in a source into bodies.txt.
+def write_carried(path, sections):
+    """Writes sections, [(name, lines)], as a bodies file, or removes the file without any."""
+    if not sections:
+        if os.path.exists(path):
+            os.remove(path)
+        return
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'w', encoding='utf-8', newline='\n') as handle:
+        for name, body in sections:
+            handle.write('\n'.join(['== ' + name] + list(body) + ['', '']))
 
-    A source body differing from the last generation and the last fill is taken when
-    its bodies.txt section did not change since that fill; both changed is refused,
-    unless regenerate, where bodies.txt is kept. Returns True when src/ then differs from the last generation in bodies alone.
-    """
-    base = os.path.join(root, build, PRISTINE)
-    if not os.path.isdir(base):
+
+def carried_left(root, build, path):
+    """Leaves in the carried bodies those the new sources have an open marker for. One the
+    new sources have no place for is kept under the build directory and named."""
+    if not os.path.isfile(path):
         return False
-    try:
-        with open(os.path.join(root, build, APPLIED), encoding='utf-8') as handle:
-            applied = json.load(handle)
-    except (OSError, ValueError):
-        applied = {}
-    path = os.path.join(root, bodies)
-    written = dict(fill_markers.read_bodies(path)) if worksheet_has_code(path) else {}
-    pristine = app_sources(base)
-    current = app_sources(os.path.join(root, 'src'))
-    owners = {}
-    for rel, where in pristine.items():
-        with open(where, encoding='utf-8') as handle:
-            for name in set(hit.group(1) for hit in
-                            (fill_markers.MARKER.search(line) or
-                             fill_markers.BODY_OPEN.search(line) for line in handle)
-                            if hit):
-                owners.setdefault(name, []).append(rel)
-    clean, taken, both = True, [], []
-    for rel, where in sorted(pristine.items()):
-        if rel not in current:
-            clean = False
+    src = os.path.join(root, 'src')
+    markers, written = fill_markers.markers_of(src), fill_markers.bodies_of(src)
+    left, lost = [], []
+    for name, text in fill_markers.blocks_of(fill_markers.read_lines(path))[1:]:
+        wanted, _, bare = name.rpartition(':')
+
+        def here(places):
+            return [place for place in places.get(bare, ())
+                    if not wanted or os.path.basename(place[0]) == wanted]
+
+        if here(markers):
+            left.append((name, text[1:]))
             continue
-        with open(where, encoding='utf-8') as handle:
-            old = handle.read()
-        with open(current[rel], encoding='utf-8') as handle:
-            new = handle.read()
-        if old == new:
+        body = dedent(text[1:])
+        held = [dedent(read_text(place[0]).split('\n')[place[1] + 1:place[1] + place[3]])
+                for place in here(written)]
+        if held and [fill_markers.UNTOUCHED] in held:
+            left.append((name, text[1:]))
+        elif body not in held:
+            lost.append((name, text[1:]))
+    write_carried(path, left)
+    if lost:
+        where = os.path.join(root, build, REPLACED, 'bodies.txt')
+        write_carried(where, lost)
+        print('   the new sources have no place for the body of {}; a copy is in {}.'.format(
+            ', '.join(name for name, _ in lost), os.path.relpath(where, root).replace(os.sep, '/')))
+    return bool(left)
+
+
+def anchor_sources(root):
+    """Names each body somebody wrote in a source over its marker, so a section replaces it."""
+    record = read_record(root).get('sources', {})
+    for rel, text in app_texts(os.path.join(root, 'src')).items():
+        if rel not in record:
             continue
-        found, edited = source_bodies(old, new)
-        clean = clean and edited == 0
-        anchors = []
-        for marker, (body, span, pad) in sorted(found.items()):
-            name = marker if len(owners.get(marker, ())) < 2 else \
-                '{}:{}'.format(os.path.basename(rel), marker)
-            name = spelled(written, rel, marker, name)
-            section = written.get(name)
-            last = applied.get(spelled(applied, rel, marker, name))
-            if section is not None and dedent(section) == body:
-                if span:
-                    anchors.append((span, pad, marker))
-                continue
-            if last is not None and dedent(last) == body:
-                continue
-            if section is not None and (last is None or dedent(section) != dedent(last)):
-                if not regenerate:
-                    both.append('{} ({})'.format(name, rel))
-                continue
-            write_section(path, name, body)
-            taken.append(name)
-            if span:
-                anchors.append((span, pad, marker))
-        if anchors:
-            lines = new.splitlines()
-            for (first, end), pad, marker in sorted(anchors, reverse=True):
-                lines[first:end] = fill_markers.anchored(lines[first:end], pad, marker)
-            with open(current[rel], 'w', encoding='utf-8', newline='\n') as handle:
-                handle.write('\n'.join(lines) + '\n')
-    if both:
-        fail('{} changed both in its source and in {} since the last build, so neither '
-             'is taken. Keep one: --regenerate keeps the {} section, or delete that '
-             'section and the source body is taken.'
-             .format(', '.join(both), bodies, bodies))
-    if taken:
-        print('== bodies: {} body(ies) written in the sources are now sections of {}: '
-              '{}'.format(len(taken), bodies, ', '.join(taken)))
-    return clean and len(current) == len(pristine)
+        anchored, names = merge_sources.anchor_bodies(record[rel], text)
+        if names:
+            with open(os.path.join(root, 'src', rel), 'w', encoding='utf-8',
+                      newline='\n') as handle:
+                handle.write(anchored)
+            print('== bodies: src/{} holds the body of {}'.format(rel, ', '.join(names)))
+
+
+def app_texts(base):
+    """{relative path: text} of every application source under base."""
+    texts = {}
+    for rel, path in app_sources(base).items():
+        with open(path, encoding='utf-8') as handle:
+            texts[rel] = handle.read()
+    return texts
+
+
+def written_here(texts):
+    """True when a source carries a marker or a body: the generator wrote src/."""
+    return any(fill_markers.MARKER.search(line) or fill_markers.BODY_OPEN.search(line)
+               for text in texts.values() for line in text.splitlines())
+
+
+def merge_generation(root, build, record, ours, discard):
+    """Puts the code of ours, src/ before this generation, back around the bodies.
+
+    record holds the sources of the generation before, {} when it is not known. Returns
+    (files that keep code of their own, [(file, piece)] the generation wanted and src/ has
+    otherwise). With discard nothing is put back; the files that lose code are kept aside.
+    """
+    src = os.path.join(root, 'src')
+    fresh = app_texts(src)
+    kept, clashes = [], []
+    for rel, mine in sorted(ours.items()):
+        shape = merge_sources.record_of(mine)
+        if rel not in fresh:
+            if not os.path.isfile(os.path.join(src, rel)) and record.get(rel) != shape:
+                kept.append(rel)
+                keep_replaced(root, build, 'src/' + rel, mine)
+            continue
+        merged, missed = merge_sources.merge(record.get(rel), mine, fresh[rel])
+        own = missed or merge_sources.record_of(merged) != merge_sources.record_of(fresh[rel])
+        if own:
+            kept.append(rel)
+        if discard:
+            if own:
+                keep_replaced(root, build, 'src/' + rel, mine)
+            continue
+        with open(os.path.join(src, rel), 'w', encoding='utf-8', newline='\n') as handle:
+            handle.write(merged)
+        clashes += [(rel, piece) for piece in missed]
+    return kept, clashes
 
 
 # The project's own record of which files describe it. Without it a later call
@@ -1855,7 +1735,7 @@ def read_back(root, build, bodies, regenerate=False):
 MANIFEST = 'areg-project.json'
 
 
-def closing_lines(root, bodies, specs):
+def closing_lines(root, specs):
     """What to do next, after a build that did not run the scenarios.
 
     Which call comes next depends on whether a body has been written yet. Naming
@@ -1871,9 +1751,9 @@ def closing_lines(root, bodies, specs):
     if not still_open:
         return ['Every step passed.'] + changes + [
                 'Next, and after every fix, the same command with --run:',
-                'it applies the worksheet, builds, runs the scenarios and the final check:',
+                'it builds, runs the scenarios and the final check:',
                 '{} --run'.format(same)]
-    if worksheet_has_code(os.path.join(root, bodies)):
+    if bodies_in(root):
         names = []
         for path in gen_skeleton.marker_sources(os.path.join(root, 'src')):
             try:
@@ -1882,11 +1762,11 @@ def closing_lines(root, bodies, specs):
                               if hit]
             except OSError:
                 pass
-        return ['Every step passed. {} has no body yet for {} marker(s): {}.'
-                .format(bodies, still_open, ', '.join(names))] + changes + [
-                'Send those sections from {}, and any section you change, as {}; '
-                'it is folded into {}. Write, apply, build and run in one call:'
-                .format(gen_skeleton.WORKSHEET, fill_markers.FIX_FILE, bodies),
+        return ['Every step passed. {} marker(s) have no body yet: {}.'
+                .format(still_open, ', '.join(names))] + changes + [
+                'Send those sections from {}, and any section you change, as {}. '
+                'Write, apply, build and run in one call:'
+                .format(gen_skeleton.WORKSHEET, fill_markers.FIX_FILE),
                 "{} --write {} --run <<'AREG_EOF'".format(same, fill_markers.FIX_FILE)]
     length = ''
     try:
@@ -1912,8 +1792,8 @@ def closing_lines(root, bodies, specs):
                     '' if shown else 'read {}{}{}, then '.format(
                         gen_skeleton.WORKSHEET, length,
                         ', or only what changed' if changes else ''),
-                    gen_skeleton.WORKSHEET if shown else 'it', bodies),
-            "{} --write {} --run <<'AREG_EOF'".format(same, bodies)]
+                    gen_skeleton.WORKSHEET if shown else 'it', INPUTS[-1]),
+            "{} --write {} --run <<'AREG_EOF'".format(same, INPUTS[-1])]
 
 
 # The counts in the worksheet notes that move with every marker added or removed.
@@ -2104,8 +1984,8 @@ def main():
                         help='default: read from scenarios.json')
     parser.add_argument('--build', default='build', help='the build directory')
     parser.add_argument('--bodies', default='bodies.txt',
-                        help='the bodies applied before the build (default: '
-                             'bodies.txt)')
+                        help='the bodies applied to src/ before the build, then '
+                             'removed (default: bodies.txt)')
     parser.add_argument('--no-fill', action='store_true',
                         help='do not apply the bodies before the build')
     parser.add_argument('--jobs', type=int, default=DEFAULT_JOBS,
@@ -2119,7 +1999,7 @@ def main():
     parser.add_argument('--verbose', action='store_true',
                         help='print every line each process wrote; implies --run')
     parser.add_argument('--regenerate', action='store_true',
-                        help='write the application again, discarding what is in it')
+                        help='write the application again without the code outside its bodies')
     parser.add_argument('--no-check', action='store_true',
                         help='skip the contract check')
     parser.add_argument('--write', metavar='FILE', action='append', default=[],
@@ -2158,7 +2038,7 @@ def main():
         print('== edit: standard input is search/replace blocks, applied as --edit')
     if args.edit or stray.strip():
         found, text = split_scenarios(stray if stray.strip() else read_input('--edit'))
-        apply_scenarios(root, found, appendable[-1])
+        apply_scenarios(root, found)
         if text.strip() or not found:
             apply_edits(root, text, made, appendable)
     for target in args.write:
@@ -2166,13 +2046,13 @@ def main():
         refused = []
         if os.path.basename(target) in appendable:
             found, text = split_scenarios(text)
-            apply_scenarios(root, found, appendable[-1])
+            apply_scenarios(root, found)
             text = apply_file_blocks(root, target, text, made, appendable, refused)
         elif edit_blocks(text):
             print('== write: the input is search/replace blocks, applied as --edit; {} is not '
                   'replaced'.format(target))
             found, text = split_scenarios(text)
-            apply_scenarios(root, found, appendable[-1])
+            apply_scenarios(root, found)
             if text.strip() or not found:
                 apply_edits(root, text, made, appendable)
             text = ''
@@ -2191,7 +2071,7 @@ def main():
         with open(path, encoding='utf-8') as handle:
             text = handle.read()
         found, rest = split_scenarios(text)
-        apply_scenarios(root, found, appendable[-1])
+        apply_scenarios(root, found)
         rest = apply_file_blocks(root, target, rest, made, appendable)
         if rest != text:
             with open(path, 'w', encoding='utf-8') as handle:
@@ -2282,19 +2162,23 @@ def main():
             print('   removed {} -- the placeholder document the spec replaced'
                   .format(path))
 
-    if not args.no_fill and read_back(root, args.build, args.bodies, args.regenerate):
-        design, _sources = read_stamp(root, args.build)
-        if design is not None:
-            with open(os.path.join(root, args.build, APP_STAMP), 'w',
-                      encoding='utf-8') as handle:
-                handle.write(design + '\n' + sources_digest(root) + '\n')
+    if not args.no_fill:
+        anchor_sources(root)
     present = programs_present(root, programs) if programs else app_present(root, document)
-    stale = present == 2 and app_older_than(root, args.build, specs)
-    untouched = stale and app_untouched(root, args.build)
-    if untouched and not args.regenerate:
-        print('== application: {} changed and src/ holds only generated code and '
-              'bodies.txt, so it is written again.'.format(', '.join(os.path.basename(s) for s in specs)))
-    if args.regenerate or present == 0 or untouched:
+    changed = app_older_than(root, specs)
+    stale = present == 2 and changed
+    before_it = app_texts(os.path.join(root, 'src')) if present else {}
+    ours = written_here(before_it)
+    merged = ours and changed and not args.regenerate and not args.no_fill
+    if merged:
+        print('== application: {} changed, so the change is merged into src/; the code '
+              'around the bodies stays.'.format(', '.join(os.path.basename(s) for s in specs)))
+    clashes = []
+    if args.regenerate or present == 0 or merged:
+        base = read_record(root).get('sources', {})
+        carried = os.path.join(args.build, CARRIED)
+        write_carried(os.path.join(root, carried),
+                      [(name, body) for _, _, name, body in bodies_in(root)] if ours else [])
         if programs:
             command = [PYTHON, os.path.join(HERE, 'gen_skeleton.py'), '--programs',
                        '--services', args.outdir, '--force']
@@ -2305,9 +2189,16 @@ def main():
             command += ['--machine', machine]
         for spec in specs:
             command += ['--spec', spec]
-        command += ['--manifest', os.path.join(args.build, APP_FILES)]
+        manifest = os.path.join(args.build, APP_FILES)
+        seed_manifest(root, os.path.join(root, manifest))
+        command += ['--manifest', manifest, '--carried', carried]
         before = worksheet_sections(os.path.join(root, gen_skeleton.WORKSHEET))
         if not run('application', command, root, kept=200):
+            for rel, text in before_it.items():
+                os.makedirs(os.path.dirname(os.path.join(root, 'src', rel)), exist_ok=True)
+                with open(os.path.join(root, 'src', rel), 'w', encoding='utf-8',
+                          newline='\n') as handle:
+                    handle.write(text)
             return 1
         after = worksheet_sections(os.path.join(root, gen_skeleton.WORKSHEET))
         filled = fill_markers.expectations_of(os.path.join(root, 'scenarios.json'))[0]
@@ -2318,12 +2209,22 @@ def main():
         WORKSHEET_CHANGES[:] = worksheet_changes(before, after, filled, written=written)
         WORKSHEET_POINTER[:] = worksheet_changes(before, after, filled, pointer=True,
                                                  written=written)
-        keep_pristine(root, args.build)
-        if specs:
-            os.makedirs(os.path.join(root, args.build), exist_ok=True)
-            with open(os.path.join(root, args.build, APP_STAMP), 'w',
-                      encoding='utf-8') as handle:
-                handle.write(design_digest(specs) + '\n' + sources_digest(root) + '\n')
+        write_record(root, specs, os.path.join(root, manifest))
+        held = []
+        if ours:
+            held, clashes = merge_generation(root, args.build, base, before_it, args.regenerate)
+        gone = [rel for rel in held
+                if args.regenerate or not os.path.isfile(os.path.join(root, 'src', rel))]
+        if gone:
+            print('   code outside the bodies is no longer in src/: {}. A copy of each file is '
+                  'under {}/{}/src/.'.format(', '.join(gone), args.build.replace(os.sep, '/'),
+                                             REPLACED))
+        elif held:
+            print('   code of the project is kept in {}.'.format(', '.join(held)))
+        if carried_left(root, args.build, os.path.join(root, carried)):
+            if not run('worksheet', [PYTHON, os.path.join(HERE, 'fill_markers.py'),
+                                     '--bodies', carried], root, kept=1):
+                return 1
     elif present == 1:
         print('== application: src/ holds only part of the application of {}, so it is '
               'kept as it is.'.format(os.path.basename(document)))
@@ -2332,33 +2233,37 @@ def main():
     elif stale:
         print('== application: kept src/ as it is, but {} changed after src/ was generated from it.'
               .format(', '.join(os.path.basename(spec) for spec in specs)))
-        print('   A request, action or step added since has no marker in it, and one')
-        print('   removed still has. --regenerate writes src/ again from the design and')
-        print('   bodies.txt puts every body back; code outside the markers is not kept.')
+        print('   src/ was not written by gen_skeleton.py, so it is yours to change: add what')
+        print('   the design added, in the sources.')
     else:
-        print('== application: kept src/ as it is. --regenerate writes it again.')
+        print('== application: kept src/ as it is.')
 
-    # bodies.txt is the source of the bodies, so it is applied on every call: a
-    # section changed since the last one is written, and a --regenerate that reset the
-    # sources gets every body back. Filling the same body twice writes the same file.
+    # The input is applied to src/ and removed; one that is refused stays to be corrected.
     worksheet = os.path.join(root, args.bodies)
     fix = os.path.join(os.path.dirname(worksheet), fill_markers.FIX_FILE)
     if not args.no_fill and (worksheet_has_code(worksheet) or os.path.exists(fix)):
-        # src/ that holds only generated code and bodies.txt stays regenerable: the stamp
-        # takes the filled sources, and a later design change writes src/ again by itself.
-        filled_only = app_untouched(root, args.build)
+        found = os.path.exists(worksheet) and not args.write
+        former = dict((entry[:2], entry) for entry in bodies_in(root)) if found else {}
         if not run('worksheet',
                    [PYTHON, os.path.join(HERE, 'fill_markers.py'),
                     '--bodies', args.bodies],
                    root, kept=3):
             return 1
-        keep_applied(root, args.build, args.bodies)
-        if filled_only:
-            design, _sources = read_stamp(root, args.build)
-            with open(os.path.join(root, args.build, APP_STAMP), 'w',
-                      encoding='utf-8') as handle:
-                handle.write(design + '\n' + sources_digest(root) + '\n')
-
+        now = dict((entry[:2], entry[3]) for entry in bodies_in(root)) if former else {}
+        old = [(name, body) for at, (_, _, name, body) in sorted(former.items())
+               if dedent(now.get(at, [])) != dedent(body)]
+        if old:
+            where = os.path.join(root, args.build, REPLACED, 'bodies.txt')
+            write_carried(where, old)
+            print('   {} was in the project, so it replaced the body of {} in src/; a copy of '
+                  'each is in {}.'.format(args.bodies, ', '.join(name for name, _ in old),
+                                          os.path.relpath(where, root).replace(os.sep, '/')))
+    if clashes:
+        fail('the design change is merged into src/, except where src/ was changed by hand '
+             'on the same lines. Those lines are as they were; the generator has there:\n{}\n'
+             'Change them in the source, then run this command again'.format(
+                 '\n'.join('  src/{}:\n{}'.format(rel, '\n'.join(
+                     '    ' + line for line in piece.split('\n'))) for rel, piece in clashes)))
     # The scaffold pass allows an open marker: the generated files are promised to
     # compile and run as written, and a marker is where a body goes. The final pass
     # after the scenarios does not.
@@ -2366,7 +2271,7 @@ def main():
         if not run('contract',
                    [PYTHON, os.path.join(HERE, 'check_contract.py'), '.', '--strict',
                     '--allow-todo'],
-                   root, kept=1, explain=lambda lines: body_sections(root, args.bodies, lines)):
+                   root, kept=1, explain=lambda lines: body_sections(root, lines)):
             return 1
 
     # The first build compiles the framework itself, which is minutes rather than
@@ -2385,9 +2290,9 @@ def main():
     if not run('build',
                ['cmake', '--build', args.build, '-j', str(args.jobs)]
                + (['--config', config] if several else []), root, kept=3,
-               explain=lambda lines: body_sections(root, args.bodies, lines),
+               explain=lambda lines: body_sections(root, lines),
                advise=lambda lines: raw_member_advice(
-                   lines, specs, os.path.isfile(os.path.join(root, args.bodies)))):
+                   lines, specs, bool(bodies_in(root)))):
         return 1
 
     print('')
@@ -2432,7 +2337,7 @@ def main():
                              [PYTHON, os.path.join(HERE, 'check_contract.py'), '.',
                               '--strict'],
                              root, kept=1,
-                             explain=lambda lines: body_sections(root, args.bodies, lines))
+                             explain=lambda lines: body_sections(root, lines))
             said = (said if passed else brief) + checked.stream.getvalue()
         if not passed:
             sys.stdout.write(said)
@@ -2447,7 +2352,7 @@ def main():
         return 0
 
     print('')
-    for line in closing_lines(root, args.bodies, args.spec):
+    for line in closing_lines(root, args.spec):
         print(line)
     return 0
 

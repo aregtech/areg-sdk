@@ -15,7 +15,8 @@ Follow this page in order. Its four names:
 The project root is the directory this session started in. Run every command there,
 and resolve every relative path against it. Never create a directory for the project
 and never `cd`. The scaffold command (section 2) refuses a root inside areg-sdk or one
-that already holds a project: then **stop and report it**, and write nothing.
+that already holds a project: a change to that project is `11-change-project.md`, not this
+page; asked for a new one there, **stop and report it**, and write nothing.
 
 ## 2. Scaffold first
 
@@ -28,12 +29,12 @@ python3 <areg-sdk>/tools/agent/setup_project.py --name <project> --root . --mode
 ```
 
 `<list>` is comma-separated, or `""` for none. A feature is a part of the design beyond
-services and data types: `machine` (an answer depends on what came before), `timers` (a
-provider's delayed or periodic work), `workers` (a provider's own thread: slow, periodic
-or many tasks, or one started on request), `steps` (a program that drives a sequence and
-exits), `sources` (files of your own: a class no feature writes). `design.json` gets a
-block for each listed feature only; `gen_docs.py --rules <name>` prints the rules of one
-left out.
+services and data types: `machine` (an answer depends on what came before),
+`timers` (delayed or periodic work, a wait that must end), `workers` (a provider's own thread:
+slow, periodic or many tasks, or one started on request), `steps` (a program that drives a
+sequence and exits), `sources` (files of your own: a class no feature writes).
+`design.json` gets a block for each listed feature only; `gen_docs.py --rules <name>`
+prints the rules of one left out.
 
 In `ipc` mode the scaffold writes:
 
@@ -87,8 +88,8 @@ awaits, so a step awaits the message sent last.
 
 **What is sent just before `quit_with()` may never leave the process.** A provider whose
 last message must reach its consumers quits in `consumer_left` once `mConsumers` is
-empty, each consumer ending on that message; an interface's `"consumers"` block with a
-value not 0 generates `consumer_left` and `mConsumers`; the quit is your body.
+empty, each consumer ending on that message; an interface's `"consumers"` block, its
+values 0 or not, generates `consumer_left` and `mConsumers`; the quit is your body.
 
 ## 4. The documents
 
@@ -156,11 +157,10 @@ the old lines, `=======`, the new lines, `>>>>>>> REPLACE`.
 
 The command runs these steps and stops at the first failure, which it names:
 `documents` (from the spec), `application` (from the documents), `worksheet`
-(`bodies.txt` applied), `contract` (mistakes that compile and fail later), `configure`,
-`build`, and with `--run` the `scenarios`. Every later build is this command, in
-seconds.
-`src/` is written again only after a `design.json` change; `--regenerate` writes it
-again anyway, **discarding what `bodies.txt` does not carry**.
+(the bodies you send, into `src/`), `contract` (mistakes that compile and fail later),
+`configure`, `build`, and with `--run` the `scenarios`. Every later build is this
+command, in seconds.
+A `design.json` change is merged into `src/`, and code of yours there stays.
 
 **A state machine is folded into the provider** when the spec declares one: the action
 handler is a base, every action is declared, and there is no separate host component to
@@ -177,13 +177,13 @@ every `notify_on_*` subscription are already correct and need no page; `scenario
 names the generated programs.
 
 Each place your logic goes is one marker line, `// TODO(you) <name>: <what>`. The
-command prints every marker; `gen_skeleton.py --todos` reprints those left, each as its
-`bodies.txt` section.
+command prints every marker; `gen_skeleton.py --todos` reprints those left, each as the
+section that fills it.
 
 **Two kinds of code.** Generated code, in `build/generate/` and `src/services/`, is
-written again: never edit it. The rest of `src/` is yours: change it only through
-`bodies.txt` and `fix.txt`, which fill its markers. Code the tool writes no shape for --
-a consumer's worker thread -- is a file of your own, registered in `main.cpp` (`37-threads.md`,
+written again: never edit it. The rest of `src/` is yours, and the only place a body
+is kept: `bodies.txt` and `fix.txt` are input that fills its markers, then removed.
+Code the tool writes no shape for -- a consumer's worker thread -- is a file of your own, registered in `main.cpp` (`37-threads.md`,
 `32-model.md`, `10-new-project.md`): a `"sources"` entry of `design.json`, compiled, its
 code one worksheet section.
 
@@ -207,10 +207,9 @@ stands until the marker above it is filled, which removes it. An untagged line u
 marker is real code and stays.
 
 **After a build or a run, a changed body goes in `fix.txt`**: send every section you
-change with `--write fix.txt` on section 7's command. It is folded into `bodies.txt`,
-which keeps every body, so each is rewritten where it stands and `--regenerate` gets it
-back. A failing check names its own section, and that is the section to change: the fix
-is one call, and no generated file is opened.
+change with `--write fix.txt` on section 7's command. Each body is rewritten
+where it stands. A failing check names the section to change: the fix is one call, and
+no generated file is opened.
 
 `30-provider.md`, `31-consumer.md` and `32-model.md` describe code the tool already
 wrote: open them only to add what it does not write, or for a numbered section

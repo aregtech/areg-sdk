@@ -72,7 +72,9 @@ Stop: {"proc": "provider", "after": "consumer: ready", "signal": "term"}
   after    A regular expression: the process is stopped once this matches a
            line of any process. A number instead waits that many seconds. Omitted, the
            process is stopped as soon as it is running.
-  signal   "term" (default) or "kill". "kill" is an abrupt loss of the peer.
+  signal   "term" (default), "kill" or "freeze". "kill" is an abrupt loss of the
+           peer. "freeze" suspends it: it stays connected and answers nothing, so a
+           deadline on a silent peer is seen; it is killed when the scenario ends.
   A list of these runs them in order.
 
 The lines of a failing process are printed with the verdict, and a passing
@@ -548,11 +550,29 @@ def send_stdin(handle, lines):
         pass
 
 
+STOP_SIGNALS = ('term', 'kill', 'freeze')
+
+
+def freeze(handle):
+    """Suspend one running process: it keeps its connections and runs nothing."""
+    if SUFFIX:
+        import ctypes
+        suspend = ctypes.WinDLL('ntdll').NtSuspendProcess
+        suspend.argtypes = [ctypes.c_void_p]
+        if suspend(int(handle._handle)) < 0:
+            raise OSError('the process could not be suspended')
+    else:
+        handle.send_signal(signal.SIGSTOP)
+
+
 def stop_handle(handle, signal_name):
-    """Stop one running process, abruptly for "kill"."""
+    """Stop one running process, abruptly for "kill"; "freeze" suspends it."""
     if handle.poll() is not None:
         return
-    if signal_name == 'kill':
+    if signal_name == 'freeze':
+        handle.frozen = True
+        freeze(handle)
+    elif signal_name == 'kill' or getattr(handle, 'frozen', False):
         handle.kill()
     else:
         handle.terminate()
@@ -810,6 +830,14 @@ def resolve_stops(scenario, handles, index_of):
         target = entry.get('proc')
         if target not in index_of:
             return 'stop names {!r}, which is not a process in this scenario'.format(target)
+        if entry.get('signal', 'term') not in STOP_SIGNALS:
+            return 'stop gives signal {!r}: it is one of {}'.format(
+                entry['signal'], ', '.join(STOP_SIGNALS))
+        if entry.get('signal') == 'freeze' and index_of[target] == next(
+                (i for i, spec in enumerate(scenario['procs']) if spec.get('lead')),
+                len(scenario['procs']) - 1):
+            return ('stop freezes {!r}, the lead, whose end ends the scenario: freeze a peer '
+                    'and let the program that has the deadline lead'.format(target))
         pending.append({'handle': handles[index_of[target]][1],
                         'proc': target,
                         'after': entry.get('after'),
@@ -1130,7 +1158,7 @@ def run_scenario(scenario, build_dirs, verbose, quiet, observed=None, reader_cla
         for index, (_, handle) in enumerate(handles):
             if handle.poll() is None:
                 handle.stopped_by_runner = True
-                handle.terminate()
+                stop_handle(handle, 'term')
             try:
                 handle.wait(timeout=5)
             except subprocess.TimeoutExpired:
@@ -1487,7 +1515,9 @@ def report_status(handles, outputs, ended, lead_index, quiet):
     for index, (spec, handle) in enumerate(handles):
         text = (outputs.get(index) or '').strip()
         said = '{} line(s) of output'.format(len(text.splitlines())) if text else 'no output'
-        if index not in ended:
+        if getattr(handle, 'frozen', False):
+            state = 'frozen by "stop", killed when the scenario ended'
+        elif index not in ended:
             state = 'still running when the scenario ended, stopped by the runner'
         elif getattr(handle, 'stopped_by_scenario', False):
             state = 'stopped by "stop" after {:.1f}s'.format(ended[index])
@@ -1672,6 +1702,21 @@ echo "peer: up"
 kill -SEGV $$
 """
 
+# A peer that answers a second after it came up, unless it is suspended meanwhile.
+SELF_TEST_ANSWERS = """#!/usr/bin/env bash
+echo "peer: up"
+sleep 1
+echo "peer: answered"
+sleep 5
+"""
+
+SELF_TEST_ANSWERS_BATCH = """@echo off
+echo peer: up
+ping -n 2 127.0.0.1 >nul
+echo peer: answered
+ping -n 6 127.0.0.1 >nul
+"""
+
 # What a self-test fixture is named and what it holds. The name carries the
 # extension the platform can start, and find_binary falls back to the bare name,
 # so the fixture is named in full and no suffix is appended to it a second time.
@@ -1746,6 +1791,32 @@ def self_test():
             print('self-test FAILED: a stop whose trigger matched did not pass: {}'
                   .format(detail))
             return 1
+
+        # A frozen peer stays up and silent, and is gone once the scenario ended.
+        answers = 'selftestanswers' + SELF_TEST_SUFFIX
+        path = os.path.join(root, answers)
+        with open(path, 'w', encoding='utf-8', newline=SELF_TEST_NEWLINE) as handle:
+            handle.write(SELF_TEST_ANSWERS_BATCH if SUFFIX else SELF_TEST_ANSWERS)
+        os.chmod(path, 0o755)
+        frozen = {'name': 'freeze', 'timeout': 15,
+                  'stop': {'proc': 'peer', 'after': 'peer: up', 'signal': 'freeze'},
+                  'procs': [{'binary': answers, 'name': 'peer', 'expect': ['peer: up'],
+                             'reject': ['peer: answered']},
+                            {'binary': consumer, 'name': 'consumer', 'exit': 0}]}
+        thawed = dict(frozen, name='no-freeze')
+        del thawed['stop']
+        passed, _, detail = run_scenario(frozen, [root], False, True)
+        control, _, _ = run_scenario(thawed, [root], False, True)
+        if not passed or control:
+            print('self-test FAILED: "freeze" does not silence a peer: {}'.format(
+                detail if not passed else 'the peer is silent without it too'))
+            return 1
+        for stop, said in (({'proc': 'consumer', 'signal': 'freeze'}, 'the lead'),
+                           ({'proc': 'peer', 'signal': 'pause'}, 'it is one of')):
+            passed, _, detail = run_scenario(dict(frozen, stop=stop), [root], False, True)
+            if passed or said not in detail:
+                print('self-test FAILED: the stop {} is not refused: {}'.format(stop, detail))
+                return 1
 
         # After a stop, a peer the stop left running is named with its last line.
         watched = dict(fired, name='stop-and-a-watcher')
@@ -2122,7 +2193,7 @@ def self_test():
                   .format(quiet, busy))
             return 1
 
-        print('self-test ok: 28 case(s): end of input, an unfired stop, a fired stop, '
+        print('self-test ok: 29 case(s): end of input, an unfired stop, a fired stop, a frozen peer, '
               'a peer left running by a stop, a stop on a peer\'s line, '
               'an exit failure naming an open expectation, a stop on the last line of an '
               'exited lead, a stop too late for the lead, '

@@ -93,12 +93,12 @@ into a directory of your own and never under your home.
 python3 <sdk>/tools/agent/setup_project.py --name app --root . --mode local
 python3 <sdk>/tools/agent/gen_docs.py --template design.json    # every key, empty: fill it
 python3 <sdk>/tools/agent/build_project.py --spec design.json   # documents, application,
-                                                               # bodies.txt, contract, configure, build
+                                                               # contract, configure, build
 python3 <sdk>/tools/agent/build_project.py --run    # and every scenario; exit 0 means it works
 ```
 
-Without `--spec` it reads `areg-project.json`. A `design.json` change rewrites `src/` with
-every `bodies.txt` body; code outside a marker keeps `src/` until `--regenerate` drops it.
+Without `--spec` it reads `areg-project.json`. A `design.json` change is merged
+into `src/`: code of the project stays (`11-change-project.md`).
 
 On Windows the interpreter is `python` and a binary is `build\bin\name.exe`; nothing
 else differs. Needs CMake 3.25+, a Java 17+ runtime, a C++17 compiler.

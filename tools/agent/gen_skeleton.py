@@ -23,6 +23,7 @@ import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import codegen_names  # noqa: E402
+import fill_markers  # noqa: E402
 
 # Predefined document types that map to a C++ type. Anything absent is a type
 # the document declares, and is resolved through the declaration.
@@ -60,7 +61,7 @@ def marker(slot, what, indent=8):
 
 # A slot written filled: FILLED_LINE between the two lines fill_markers.py writes around
 # a body, so a section of its name replaces it.
-FILLED_LINE = '// nothing to do here'
+FILLED_LINE = fill_markers.UNTOUCHED
 FILLED = re.compile(r'^\s*//\s*body\(you\)\s+([A-Za-z_]\w*)\s*$')
 
 
@@ -68,6 +69,29 @@ def filled(slot, indent=8):
     """The lines of a slot written filled with FILLED_LINE, named after the slot."""
     pad = ' ' * indent
     return [pad + '// body(you) ' + slot, pad + FILLED_LINE, pad + '// end(you) ' + slot]
+
+
+# What a generated consumer runs before it ends its program with exit 1.
+GIVE_UP = ['    //! Runs once, before this program ends with exit 1: why it gives up.',
+           '    void run_failed([[maybe_unused]] const char * why)',
+           '    {'] + filled('run_failed') + [
+           '    }',
+           '',
+           '    //! Ends this program with exit 1 after run_failed(why); once it is ending,',
+           '    //! a call does nothing.',
+           '    void give_up(const char * why)',
+           '    {',
+           '        if (mGaveUp || is_quitting())',
+           '        {',
+           '            return;',
+           '        }',
+           '',
+           '        mGaveUp = true;',
+           '        run_failed(why);',
+           '        quit_with(1);',
+           '    }',
+           '']
+GAVE_UP = '    bool         mGaveUp{ false };   //!< True once give_up() has run.'
 
 
 def runs_on(machine, action, most=4, params=(), hosted=False):
@@ -191,6 +215,8 @@ TOOLS_DIR = os.path.dirname(os.path.abspath(__file__)).replace(os.sep, '/')
 WORKSHEET = 'worksheet.txt'
 BODIES = 'bodies.txt'
 FIX_FILE = 'fix.txt'
+# The bodies of the sources being replaced, as sections; build_project.py names its file.
+CARRIED_BODIES = BODIES
 
 
 # Every marker of a project is filled in one command, from a file the generator
@@ -228,13 +254,13 @@ STEP_TIMING = ('A check that times arrivals counts from the point it names: N ar
 # The worksheet rewritten by a later generation.
 WORKSHEET_AGAIN = (
     '  {total} hole(s) in {files} file(s). {path} is rewritten from this design,\n'
-    '  {lines} line(s); {bodies} applies to it as before.')
+    '  {lines} line(s); every body stays in its source.')
 
 
 # The same, when the new worksheet has sections the one it replaces lacked.
 WORKSHEET_ADDED = (
     '  {total} hole(s) in {files} file(s). {path} is rewritten from this design,\n'
-    '  {lines} line(s). New in it, so {bodies} has no body for them yet: {names}.')
+    '  {lines} line(s). New in it, with no body yet: {names}.')
 
 
 # The same markers, listed by --todos after the worksheet has been consumed.
@@ -248,7 +274,7 @@ TODOS_BUILD = ("#|   python3 {build} --spec design.json --write {file} --run <<'
                '#|   == <section>\n'
                '#|   <code>\n'
                '#|   AREG_EOF')
-TODOS_FILL = '#| Saved as {file}, they are applied by python3 {tool} --bodies {bodies}.'
+TODOS_FILL = '#| Saved as {bodies}, they are applied by python3 {tool} --bodies {bodies}.'
 
 
 # What a class already carries, so a body uses those names and declares no second one.
@@ -257,8 +283,8 @@ DECLARED = re.compile(r'^\s{4}(?:static\s+)?(?:constexpr\s+)?[\w:]+(?:\s*[&*])?\
                       r'([mc][A-Z]\w*)\s*[;{=]')
 HELPER = re.compile(r'^\s{4}(?:inline\s+)?[\w:]+(?:\s*[&*])?\s+(\w+)\s*\([^)]*\)\s*[;{]?\s*$')
 RESERVED = ('if', 'while', 'for', 'switch', 'return')
-# Helpers of a worker that only the generated provider calls.
-WIRING = ('add_listeners', 'remove_listeners')
+# Helpers only the generated code calls: a worker's listeners and how a consumer gives up.
+WIRING = ('add_listeners', 'remove_listeners', 'run_failed', 'give_up')
 
 
 def defined_names(text, cls=None):
@@ -433,12 +459,15 @@ def helper_docs(text):
 
 
 def _bodies_sections():
-    """The section names bodies.txt in the current directory holds, or none without it."""
-    try:
-        with open(BODIES, encoding='utf-8') as handle:
-            return {line[3:].strip() for line in handle if line.startswith('== ')}
-    except OSError:
-        return set()
+    """The section names with a body: carried from the sources, or in bodies.txt."""
+    names = set()
+    for path in {CARRIED_BODIES, BODIES}:
+        try:
+            with open(path, encoding='utf-8') as handle:
+                names |= {line[3:].strip() for line in handle if line.startswith('== ')}
+        except OSError:
+            continue
+    return names
 
 
 def print_todos(produced, out, written, holes=0, scenarios='', first=True, added=()):
@@ -499,15 +528,15 @@ def print_todos(produced, out, written, holes=0, scenarios='', first=True, added
 PARTS_OVER = 60
 PARTS = """ One here-document is the cheapest
 #| at any length; parts, one program each, cost a request each: the first --write
-#| {bodies}, each later one --write fix.txt (folded in), only the last with --run."""
+#| {bodies}, each later one --write fix.txt, only the last with --run."""
 
 WORKSHEET_HEAD = """\
 #| The worksheet of this project: one section per open marker, in file order.
 #| The generator rewrites this file on every generation, so no body goes in it.
 #| The bodies are the input of build_project.py, a bulk-edit tool: from one
-#| here-document it fills every marker of every source file, keeps the input as
-#| {bodies}, builds and runs the scenarios. For each section, its "==" line and
-#| under it the code that replaces that marker:
+#| here-document it fills every marker of every source file, builds and runs the
+#| scenarios. For each section, its "==" line and under it the code that replaces
+#| that marker:
 #|
 #|   python3 {build} --spec design.json --write {bodies} --run <<'AREG_EOF'
 #|   == <marker>
@@ -515,9 +544,8 @@ WORKSHEET_HEAD = """\
 #|   AREG_EOF
 #|
 #| An editor, or a shell with no here-document, writes {bodies} or fix.txt whole
-#| and runs the command without --write: a request more. A body patched into its
-#| source file instead comes back into {bodies} on the next build, and each file
-#| patched is a request of its own: {files} requests here.
+#| and runs the command without --write: a request more. A body may be written in
+#| its source file too, and each file is a request of its own: {files} requests here.
 #|
 #| A project with no design.json applies it with python3 {tool} --bodies {bodies}.
 #|
@@ -550,8 +578,8 @@ WORKSHEET_HEAD = """\
 #| time is {total} requests instead, and a request is billed for the whole
 #| conversation again.{parts}
 #|
-#| {bodies} keeps every body it writes. A body already written stays addressable by
-#| the same section: send only the sections you change with --write fix.txt on the
+#| The sources keep every body; {bodies} and fix.txt are input, removed once applied.
+#| A body already written stays addressable by the same section: send only the sections you change with --write fix.txt on the
 #| same command, and each body alone is rewritten where it stands. A scenario that
 #| fails names the section its check is in, so the section to change is the one the
 #| failure printed, and no source file is opened to find it.
@@ -601,7 +629,11 @@ FILLED_STEPS = ', and any step_ check after it still runs'
 # What areg does around the framework callback a slot written filled sits in, by callback.
 FILLED_RUNS = {'unregister_event_consumers': 'runs on the worker thread as it stops, after '
                                              'its last event; during shutdown_component a '
-                                             'send from it returns false and reaches nothing'}
+                                             'send from it returns false and reaches nothing',
+               'run_failed': 'runs once before this program ends with exit 1, whatever ended '
+                             'it: a fail(), a deadline, a failed request. The log has why '
+                             'already; whoever uses the program learns it from this body, in '
+                             'its window, status or output'}
 
 
 def filled_sections(produced, out):
@@ -826,7 +858,7 @@ def scenario_runs(path, connect=0):
             'before the next proc starts, 0.5 by '
             'default); `"stop": {{"proc": "<name>", "after": "<regex>", "signal": "kill"}}` '
             'beside "procs" takes one away mid-run, "after" matched against the lines of '
-            'every process.{}\n{}'
+            'every process; "signal": "freeze" leaves it connected and silent.{}\n{}'
             '== scenario {}\n{}').format('; '.join(runs), held,
                                          ''.join(entry + '\n' for entry in stopped),
                                          name, json.dumps(example))
@@ -1125,7 +1157,14 @@ def section_notes(sections, driven=(), connected=None, stepless=(), fresh=(), st
     for name, hint, _, file_name, _ in sections:
         if (name.startswith('response_') and 'before the step_ check' not in hint
                 and file_name not in stepless):
-            notes[(file_name, name)] = ANSWER_NOTE
+            others = sorted(set(step['role'] for step in steps
+                                if step.get('role') and step.get('awaits')
+                                and step['awaits'][0] == 'response'
+                                and 'response_' + snake(step['awaits'][1]) == name))
+            notes[(file_name, name)] = ANSWER_NOTE if not others else [
+                'a step awaits this answer from {} only, in the section of that client;'
+                .format(', '.join('"{}"'.format(role) for role in others)),
+                'from this provider'] + ANSWER_NOTE
     # A header carries its class's private block and its includes. Matching the
     # name instead takes "update_machine_state" with it.
     for name, hint, _, file_name, _ in sections:
@@ -1587,6 +1626,7 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
         lines.append('#| The dialect is Python re, searched and not anchored, with')
         lines.append('#| MULTILINE on: ^ and $ meet every line, and a plain substring')
         lines.append('#| is a valid pattern. Escape . ( ) [ ] * + ? that mean themselves.')
+        lines.append('#| [\\s\\S]* joins two lines in their order, both printed or both logged.')
         lines.append('#| A value the run measures, a time or a count that can vary, is a')
         lines.append('#| pattern such as \\d+ ms, never the number it should come to.')
         note, _, example = scenario_runs(scenarios, connect).partition('\n')
@@ -1777,12 +1817,12 @@ def renamed_sections(before, after):
 
 
 def carry_renamed_sections(before, after):
-    """Renames in bodies.txt each section of a source a design change renamed, so its
+    """Renames in the carried bodies each section of a source a design change renamed, so its
     body fills the same marker of the renamed class. Returns the new names carried."""
     renamed = renamed_sections(before, after)
-    if not renamed or not os.path.exists(BODIES):
+    if not renamed or not os.path.exists(CARRIED_BODIES):
         return set()
-    with open(BODIES, encoding='utf-8', errors='replace') as handle:
+    with open(CARRIED_BODIES, encoding='utf-8', errors='replace') as handle:
         lines = handle.read().splitlines()
     carried = []
     for index, line in enumerate(lines):
@@ -1797,10 +1837,10 @@ def carry_renamed_sections(before, after):
             carried.append((name, target))
     if not carried:
         return set()
-    with open(BODIES, 'w', encoding='utf-8', newline='\n') as handle:
+    with open(CARRIED_BODIES, 'w', encoding='utf-8', newline='\n') as handle:
         handle.write('\n'.join(lines).rstrip('\n') + '\n')
-    print('  {}: a class this design renamed keeps its bodies: {}.'
-          .format(BODIES, ', '.join('{} is now {}'.format(old, new) for old, new in carried)))
+    print('  a class this design renamed keeps its bodies: {}.'
+          .format(', '.join('{} is now {}'.format(old, new) for old, new in carried)))
     return set(new for _, new in carried)
 
 
@@ -1809,15 +1849,15 @@ REMOVED_LINES_SHOWN = 30
 
 
 def drop_removed_sections(known, kept, lost=()):
-    """Remove from bodies.txt each section of a marker the replaced worksheet had and
+    """Remove from the carried bodies each section of a marker the replaced worksheet had and
     this one lacks, or spelt with a file name in lost, and name every one removed."""
     def bare(name):
         return name.rpartition(':')[2]
     gone = set(bare(name) for name in known) - set(bare(name) for name in kept)
     lost = set(lost)
-    if not (gone or lost) or not os.path.exists(BODIES):
+    if not (gone or lost) or not os.path.exists(CARRIED_BODIES):
         return
-    with open(BODIES, encoding='utf-8', errors='replace') as handle:
+    with open(CARRIED_BODIES, encoding='utf-8', errors='replace') as handle:
         lines = handle.read().splitlines()
     out, dropped, skipping = [], [], False
     for line in lines:
@@ -1833,10 +1873,10 @@ def drop_removed_sections(known, kept, lost=()):
             out.append(line)
     if not dropped:
         return
-    with open(BODIES, 'w', encoding='utf-8', newline='\n') as handle:
+    with open(CARRIED_BODIES, 'w', encoding='utf-8', newline='\n') as handle:
         handle.write('\n'.join(out).rstrip('\n') + '\n')
-    print('  {}: removed {}, the body of a marker this design no longer has.'
-          .format(BODIES, ', '.join(name for name, _ in dropped)))
+    print('  removed {}, the body of a marker this design no longer has.'
+          .format(', '.join(name for name, _ in dropped)))
     for name, body in dropped:
         code = [line for line in body if line.strip() and not line.strip().startswith('//')]
         if not code:
@@ -3054,7 +3094,11 @@ def default_expr(iface, type_name):
     return '{}{{}}'.format(iface.cpp_type(type_name)[0])
 
 
-def pooled_timer_helpers(timer):
+# The thread argument of a timer a component owns: the component's own thread.
+OWNER_THREAD = ', static_cast<areg::DispatcherThread &>(master_thread())'
+
+
+def pooled_timer_helpers(timer, thread=OWNER_THREAD):
     """The start and stop helpers of a timer with instances, one instance per key."""
     member, size = timer['member'], timer['instances']
     return ['    //! Starts the {} instance of key again from now, or a free one when none runs for '
@@ -3068,8 +3112,7 @@ def pooled_timer_helpers(timer):
             '        {',
             '            if ({0}Busy[i] && ({0}Key[i] == key))'.format(member),
             '            {',
-            '                {0}[i].start_timer(ms, static_cast<areg::DispatcherThread &>'
-            '(master_thread()), 1);'.format(member),
+            '                {}[i].start_timer(ms{}, 1);'.format(member, thread),
             '                return true;',
             '            }',
             '        }',
@@ -3080,8 +3123,7 @@ def pooled_timer_helpers(timer):
             '            {',
             '                {0}Busy[i] = true;'.format(member),
             '                {0}Key[i] = key;'.format(member),
-            '                {0}[i].start_timer(ms, static_cast<areg::DispatcherThread &>'
-            '(master_thread()), 1);'.format(member),
+            '                {}[i].start_timer(ms{}, 1);'.format(member, thread),
             '                return true;',
             '            }',
             '        }',
@@ -3180,6 +3222,114 @@ CONSUMER_JOINED = '{}: a consumer connected'
 def consumer_includes(class_lines):
     """CONSUMERS_INCLUDES when the emitted class watches its consumers, else nothing."""
     return CONSUMERS_INCLUDES if any('mConsumers' in line for line in class_lines) else []
+
+
+def timer_inits(timers):
+    """The initialisers of the timers a class owns."""
+    lines = []
+    for timer in timers:
+        if timer['instances'] > 1:
+            lines.append('        , {}{{ {} }}'.format(timer['member'], ', '.join(
+                'areg::Timer(static_cast<areg::TimerConsumer &>(self()), "{}_{}")'
+                .format(timer['name'], index) for index in range(timer['instances']))))
+        else:
+            lines.append('        , {}(static_cast<areg::TimerConsumer &>(self()), "{}")'
+                         .format(timer['member'], timer['name']))
+    return lines
+
+
+def timer_starts(timers):
+    """The calls that start the timers which start with their owner."""
+    return ['        {}();'.format(timer['start']) for timer in timers if timer['autostart']]
+
+
+def timer_stops(timers):
+    """The statements that stop every timer of a class."""
+    return ['        {}();'.format(timer['stop']) if timer['instances'] > 1
+            else '        {}.stop_timer();'.format(timer['member']) for timer in timers]
+
+
+def timer_branches(timers, ends=False):
+    """The process_timer() branch of each timer; with ends, each one returns."""
+    lines = []
+    pooled = [timer for timer in timers if timer['instances'] > 1]
+    single = [timer for timer in timers if timer['instances'] == 1]
+    for timer in pooled:
+        lines += ['        for (uint32_t i = 0; i < {}; ++i)'.format(timer['instances']),
+                  '        {',
+                  '            if (&timer == &{}[i])'.format(timer['member']),
+                  '            {',
+                  '                {}Busy[i] = false;'.format(timer['member']),
+                  '                [[maybe_unused]] const uint32_t key = {}Key[i];'
+                  .format(timer['member']),
+                  marker(timer['slot'], 'what happens when {} fires for key, the one {}() '
+                         'took{}'.format(timer['name'], timer['start'], '' if ends else
+                             '; a request answered here passes as key its session, from '
+                             'unblock_current_request(), and answers with if '
+                             '(prepare_response(key)) response_<name>(...) after the set_ '
+                             'calls the answer reports'), 16),
+                  '                return;',
+                  '            }',
+                  '        }']
+    for index, timer in enumerate(single):
+        lines += ['        {}if (&timer == &{})'.format(
+                      '' if index == 0 or ends else 'else ', timer['member']),
+                  '        {',
+                  marker(timer['slot'], 'what happens each time {} fires'
+                         .format(timer['name']), 12)] + (
+                  ['            return;'] if ends else []) + [
+                  '        }'] + ([''] if ends and index + 1 < len(single) else [])
+    return lines
+
+
+def timer_helpers(timers, thread=OWNER_THREAD):
+    """The start and stop helpers of each timer; thread None fires it on the calling thread."""
+    thread = thread or ''
+    lines = []
+    for timer in timers:
+        if timer['instances'] > 1:
+            lines += pooled_timer_helpers(timer, thread)
+            continue
+        every = 'every {} ms until stopped'.format(timer['timeout']) \
+            if timer['count'].endswith('CONTINUOUSLY') \
+            else 'once, at least {} ms after the call'.format(timer['timeout']) \
+            if timer['count'] == '1' \
+            else '{} times, every {} ms'.format(timer['count'], timer['timeout'])
+        lines += ['    //! Starts {} again from now: it fires {}; an ms passed replaces the {}.'
+                  .format(timer['name'], every, timer['timeout']),
+                  '    inline void {}(uint32_t ms = {})'.format(timer['start'], timer['timeout']),
+                  '    {',
+                  '        {}.stop_timer();'.format(timer['member']),
+                  '        {}.start_timer(ms{}, {});'.format(
+                      timer['member'], thread, timer['count']),
+                  '    }',
+                  '',
+                  '    //! Stops {}; safe whether or not it runs.'.format(timer['name']),
+                  '    inline void {}()'.format(timer['stop']),
+                  '    {',
+                  '        {}.stop_timer();'.format(timer['member']),
+                  '    }',
+                  '']
+    return lines
+
+
+def timer_members(timers):
+    """The members of each timer of a class."""
+    lines = []
+    for timer in timers:
+        count = '[{}]'.format(timer['instances']) if timer['instances'] > 1 else ''
+        lines += ['    areg::Timer {}{};    //!< {}'.format(
+            timer['member'], count,
+            timer['description'] or 'The timer "{}".'.format(timer['name'])),
+            '']
+        if count:
+            lines += ['    uint32_t {}Key{}{{}};    //!< The key each instance runs for.'
+                      .format(timer['member'], count),
+                      '',
+                      '    bool {}Busy{}{{}};    //!< True while an instance runs.'
+                      .format(timer['member'], count),
+                      '']
+    return lines
 
 
 def consumers_watch(iface, cls, timed=True):
@@ -3288,14 +3438,7 @@ def provider_class(iface, cls, machine=None, timers=(), workers=(), consumers=No
     lines += ['        , {}()'.format(worker['report']['consumer']) for worker in reporting]
     if machine:
         lines.append('        , mFsm({})'.format(', '.join(handler_casts(machine))))
-    for timer in timers:
-        if timer['instances'] > 1:
-            lines.append('        , {}{{ {} }}'.format(timer['member'], ', '.join(
-                'areg::Timer(static_cast<areg::TimerConsumer &>(self()), "{}_{}")'
-                .format(timer['name'], index) for index in range(timer['instances']))))
-        else:
-            lines.append('        , {}(static_cast<areg::TimerConsumer &>(self()), "{}")'
-                         .format(timer['member'], timer['name']))
+    lines += timer_inits(timers)
     automatic =[worker for worker in workers if not worker['manual']]
     manual = [worker for worker in workers if worker['manual']]
     for worker in workers:
@@ -3322,7 +3465,6 @@ def provider_class(iface, cls, machine=None, timers=(), workers=(), consumers=No
                 iface.spell('attribute', attr_name, 'set'), default_expr(iface, type_name))))
     lines += ['    }', '', 'protected:']
 
-    started = [timer for timer in timers if timer['autostart']]
     lines += ['    void startup_component(areg::ComponentThread & comThread) final',
               '    {',
               marker('startup', (STARTUP_HINT_WORKERS if automatic else
@@ -3333,7 +3475,7 @@ def provider_class(iface, cls, machine=None, timers=(), workers=(), consumers=No
               '        areg::Component::startup_component(comThread);']
     if machine:
         lines.append('        mFsm.init_fsm(&comThread);')
-    lines += ['        {}();'.format(timer['start']) for timer in started]
+    lines += timer_starts(timers)
     if timed:
         lines += ['        if (cConsumerConnectSeconds != 0)',
                   '        {',
@@ -3347,9 +3489,7 @@ def provider_class(iface, cls, machine=None, timers=(), workers=(), consumers=No
               '    {',
               marker('shutdown', SHUTDOWN_HINT + (SHUTDOWN_HINT_MACHINE if machine else '')
                      + shutdown_tail(machine, timers, manual, automatic))]
-    for timer in timers:
-        lines.append('        {}();'.format(timer['stop']) if timer['instances'] > 1
-                     else '        {}.stop_timer();'.format(timer['member']))
+    lines += timer_stops(timers)
     if timed:
         lines.append('        mConsumerWait.stop_timer();')
     lines += ['        {}();'.format(worker['stop']) for worker in manual]
@@ -3424,32 +3564,7 @@ def provider_class(iface, cls, machine=None, timers=(), workers=(), consumers=No
                       '            return;',
                       '        }',
                       '']
-        pooled = [timer for timer in timers if timer['instances'] > 1]
-        single = [timer for timer in timers if timer['instances'] == 1]
-        for timer in pooled:
-            lines += ['        for (uint32_t i = 0; i < {}; ++i)'.format(timer['instances']),
-                      '        {',
-                      '            if (&timer == &{}[i])'.format(timer['member']),
-                      '            {',
-                      '                {}Busy[i] = false;'.format(timer['member']),
-                      '                [[maybe_unused]] const uint32_t key = {}Key[i];'
-                      .format(timer['member']),
-                      marker(timer['slot'], 'what happens when {} fires for key, the one {}() '
-                             'took; a request answered here passes as key its session, from '
-                             'unblock_current_request(), and answers with if '
-                             '(prepare_response(key)) response_<name>(...) after the set_ '
-                             'calls the answer reports'
-                             .format(timer['name'], timer['start']), 16),
-                      '                return;',
-                      '            }',
-                      '        }']
-        for index, timer in enumerate(single):
-            lines += ['        {}if (&timer == &{})'.format('' if index == 0 else 'else ',
-                                                          timer['member']),
-                      '        {',
-                      marker(timer['slot'], 'what happens each time {} fires'
-                             .format(timer['name']), 12),
-                      '        }']
+        lines += timer_branches(timers)
         lines += ['    }',
                   '']
 
@@ -3483,7 +3598,8 @@ def provider_class(iface, cls, machine=None, timers=(), workers=(), consumers=No
                     iface.spell('response', iface.response_of[name]),
                     ', '.join(pname for pname, _ in answered.get(iface.response_of[name], ())))
             if unnamed:
-                rule += '; the triggers no request is named after: ' + ', '.join(unnamed)
+                rule += ('; no trigger has its name: raise the one that stands for it, whose '
+                         'action answers, or answer here when the machine has no part in it')
         lines.append(marker(spelled, rule))
         if name in answered:
             args = ', '.join(default_expr(iface, t) for _, t in answered[name])
@@ -3527,30 +3643,7 @@ def provider_class(iface, cls, machine=None, timers=(), workers=(), consumers=No
                       '']
         lines += hosted_overrides(machine, service=iface)
 
-    for timer in timers:
-        if timer['instances'] > 1:
-            lines += pooled_timer_helpers(timer)
-            continue
-        every = 'every {} ms until stopped'.format(timer['timeout']) \
-            if timer['count'].endswith('CONTINUOUSLY') \
-            else 'once, at least {} ms after the call'.format(timer['timeout']) \
-            if timer['count'] == '1' \
-            else '{} times, every {} ms'.format(timer['count'], timer['timeout'])
-        lines += ['    //! Starts {} again from now: it fires {}; an ms passed replaces the {}.'
-                  .format(timer['name'], every, timer['timeout']),
-                  '    inline void {}(uint32_t ms = {})'.format(timer['start'], timer['timeout']),
-                  '    {',
-                  '        {}.stop_timer();'.format(timer['member']),
-                  '        {0}.start_timer(ms, static_cast<areg::DispatcherThread &>'
-                  '(master_thread()), {1});'.format(timer['member'], timer['count']),
-                  '    }',
-                  '',
-                  '    //! Stops {}; safe whether or not it runs.'.format(timer['name']),
-                  '    inline void {}()'.format(timer['stop']),
-                  '    {',
-                  '        {}.stop_timer();'.format(timer['member']),
-                  '    }',
-                  '']
+    lines += timer_helpers(timers)
     for worker in manual:
         listens = any(event['to'] == 'worker' for event in worker['events'])
         lines += ['    //! Starts {}\'s thread; false when it runs already or did not start.'
@@ -3610,19 +3703,7 @@ def provider_class(iface, cls, machine=None, timers=(), workers=(), consumers=No
     if machine:
         lines += ['    {}FSM  mFsm;    //!< The state machine this component drives.'
                   .format(machine.name), '']
-    for timer in timers:
-        count = '[{}]'.format(timer['instances']) if timer['instances'] > 1 else ''
-        lines += ['    areg::Timer {}{};    //!< {}'.format(
-            timer['member'], count,
-            timer['description'] or 'The timer "{}".'.format(timer['name'])),
-            '']
-        if count:
-            lines += ['    uint32_t {}Key{}{{}};    //!< The key each instance runs for.'
-                      .format(timer['member'], count),
-                      '',
-                      '    bool {}Busy{}{{}};    //!< True while an instance runs.'
-                      .format(timer['member'], count),
-                      '']
+    lines += timer_members(timers)
     for worker in workers:
         lines += ['    {0} m{0};    //!< The worker thread consumer {0}.'.format(worker['name']),
                   '',
@@ -3774,12 +3855,8 @@ def snake(name):
     return re.sub(r'(?<=[a-z0-9])([A-Z])', r'_\1', name).lower()
 
 
-def timers_of(specs, iface):
-    """The timers the specs give this service's provider, in declaration order.
-
-    Each is a dict: name, member, slot, start and stop (helper names), timeout (ms),
-    count (C++ text), autostart and instances (more than 1: one timer per key).
-    """
+def timers_of(specs, iface, owner='provider'):
+    """The timers the specs give this service's provider, or its consumer, in declaration order."""
     import gen_docs
     declared = []
     for path in specs:
@@ -3787,8 +3864,17 @@ def timers_of(specs, iface):
         for entry in spec.get('interfaces') or []:
             if isinstance(entry, dict) and entry.get('name') == iface.name:
                 declared = entry.get('timers') or []
+    return timer_entries(timer for timer in declared if timer.get('owner', 'provider') == owner)
+
+
+def timer_entries(declared):
+    """What the generators write for each timer of a "timers" list, in its order.
+
+    Each is a dict: name, member, slot, start and stop (helper names), timeout (ms),
+    count (C++ text), autostart and instances (more than 1: one timer per key).
+    """
     timers = []
-    for entry in declared:
+    for entry in declared or ():
         name, repeat = entry['name'], entry.get('repeat', 1)
         timers.append({'name': name, 'member': 'm' + pascal(name),
                        'slot': 'timer_' + snake(name),
@@ -3834,7 +3920,7 @@ def workers_of(specs, iface):
                            'description': event.get('description') or ''})
         period = entry.get('period_ms')
         manual = entry.get('start') is False
-        workers.append({'name': name, 'slot': snake(declared_name) + '_state',
+        workers.append({'timers': timer_entries(entry.get('timers')), 'name': name, 'slot': snake(declared_name) + '_state',
                         'tick': snake(declared_name) + '_tick' if period else None,
                         'exit': snake(declared_name) + '_exit',
                         'period': period, 'description': entry.get('description') or '',
@@ -3938,8 +4024,9 @@ def worker_class(iface, worker):
     inbound = [event for event in worker['events'] if event['to'] == 'worker']
     outbound = [event for event in worker['events'] if event['to'] == 'provider']
     pad = ' ' * (len(cls) + 13)
+    timers = worker['timers']
     lines = ['class {} final : public    areg::WorkerThreadConsumer'.format(cls)]
-    if worker['period']:
+    if worker['period'] or timers:
         lines.append('{}, private   areg::TimerConsumer'.format(pad))
     command = worker['command']
     if inbound:
@@ -3948,7 +4035,7 @@ def worker_class(iface, worker):
               'public:',
               '    {}(const areg::String & name, areg::ComponentThread & owner)'.format(cls),
               '        : areg::WorkerThreadConsumer(name)']
-    if worker['period']:
+    if worker['period'] or timers:
         lines.append('        , areg::TimerConsumer()')
     if inbound:
         lines.append('        , {}()'.format(command['consumer']))
@@ -3956,6 +4043,7 @@ def worker_class(iface, worker):
     if worker['period']:
         lines.append('        , mTick(static_cast<areg::TimerConsumer &>(self()), "{}Tick")'
                      .format(cls))
+    lines += timer_inits(timers)
     lines += ['    {   }', '']
     if worker['manual']:
         lines += ['    //! Ends every hold() of this worker until rearm(); {}() calls it on the '
@@ -3990,22 +4078,27 @@ def worker_class(iface, worker):
                   '        return mStopping.lock(ms);',
                   '    }',
                   '']
-    if worker['period']:
-        lines += ['    void register_event_consumers(areg::WorkerThread & workThread, '
-                  'areg::ComponentThread & /*masterThread*/) final',
-                  '    {',
+    if worker['period'] or timers:
+        lines += ['    void register_event_consumers(areg::WorkerThread & {}, '
+                  'areg::ComponentThread & /*masterThread*/) final'
+                  .format('workThread' if worker['period'] else '/*workThread*/'),
+                  '    {'] + ([
                   '        mTick.start_timer({}, static_cast<areg::DispatcherThread &>(workThread), '
-                  'areg::TimerBase::CONTINUOUSLY);'.format(worker['period']),
+                  'areg::TimerBase::CONTINUOUSLY);'.format(worker['period'])]
+                  if worker['period'] else []) + timer_starts(timers) + [
                   '    }',
                   '',
                   '    //! Runs on this worker\'s thread as it ends.',
                   '    void unregister_event_consumers(areg::WorkerThread & /*workThread*/) final',
-                  '    {',
-                  '        mTick.stop_timer();'] + filled(worker['exit']) + [
+                  '    {'] + (['        mTick.stop_timer();'] if worker['period'] else []) + \
+                  timer_stops(timers) + filled(worker['exit']) + [
                   '    }',
                   '',
                   '    void process_timer(areg::Timer & timer) final',
-                  '    {',
+                  '    {'] + timer_branches(timers, True) + (
+                      [''] if timers and worker['period'] else [])
+        if worker['period']:
+            lines += [
                   marker(worker['tick'], 'what {} does every {} ms on its own thread{}{}{}'.format(
                       cls, worker['period'], ': read, then {} to the provider'.format(
                           ' or '.join('send_{}(...)'.format(event['name']) for event in outbound))
@@ -4014,9 +4107,10 @@ def worker_class(iface, worker):
                       'here, every period grows by this body\'s time{}'.format(
                           '. Ticks due while a handler is in hold() run back to back after it, '
                           'unless {}() ended it'.format(worker['stop'])
-                          if worker['manual'] else ''))),
-                  '    }',
+                          if worker['manual'] else '')))]
+        lines += ['    }',
                   '']
+        lines += timer_helpers(timers, None)
     else:
         lines += ['    //! Runs on this worker\'s thread as it ends.',
                   '    void unregister_event_consumers(areg::WorkerThread & /*workThread*/) final',
@@ -4050,6 +4144,7 @@ def worker_class(iface, worker):
     if worker['period']:
         lines += ['    areg::Timer mTick;    //!< Fires every {} ms on this worker\'s thread.'
                   .format(worker['period']), '']
+    lines += timer_members(timers)
     if worker['manual']:
         lines += ['    areg::SyncEvent mStopping{{ true, false }};    //!< Signaled from {}() until '
                   '{}().'.format(worker['stop'], worker['start']), '']
@@ -5137,7 +5232,7 @@ def replayed(said, indent):
     return [pad + 'if (mReplaying == false)', pad + '{', said, pad + '}']
 
 
-def consumer_class(iface, cls, steps=(), driver=None, hold=None):
+def consumer_class(iface, cls, steps=(), driver=None, hold=None, timers=()):
     """The consumer component, subscribed and handling everything it subscribed to.
 
     With steps it also carries the driver that runs them: the requests, their order and
@@ -5175,13 +5270,14 @@ def consumer_class(iface, cls, steps=(), driver=None, hold=None):
         lines.append('        , mHold(static_cast<areg::TimerConsumer &>(self()), "Hold")')
     if latches:
         lines.append('        , mLate(static_cast<areg::TimerConsumer &>(self()), "Late")')
+    lines += timer_inits(timers)
     lines += ['    { }',
               '',
               'protected:',
               '    void startup_component(areg::ComponentThread & thread) final',
               '    {',
               '        areg::Component::startup_component(thread);',
-              '        arm_deadline(cConnectSeconds);',
+              '        arm_deadline(cConnectSeconds);'] + timer_starts(timers) + [
               '    }',
               '',
               '    bool service_connected(areg::ServiceConnectionState status, areg::ProxyBase & proxy) final',
@@ -5279,7 +5375,7 @@ def consumer_class(iface, cls, steps=(), driver=None, hold=None):
     if stepped:
         lines.append('                mPace.stop_timer();')
     if driver['reconnect_seconds']:
-        lines.append('                quit_with(1);')
+        lines.append('                give_up("the service refused this program or was shut down");')
     lines += ['            }',
               '        }',
               '',
@@ -5316,6 +5412,7 @@ def consumer_class(iface, cls, steps=(), driver=None, hold=None):
                   '            return;',
                   '        }',
                   '']
+    lines += timer_branches(timers, True) + ([''] if timers else [])
     if stepped:
         # The watchdog counts a pace tick before the author's code runs, so a return
         # in that code never stops it counting.
@@ -5360,7 +5457,7 @@ def consumer_class(iface, cls, steps=(), driver=None, hold=None):
         lines += ['    {'] + request_failed_report(name)
         if stepped:
             lines.append('        mPace.stop_timer();')
-        lines += ['        quit_with(1);',
+        lines += ['        give_up("request {} failed");'.format(name),
                   '    }',
                   '']
 
@@ -5415,6 +5512,7 @@ def consumer_class(iface, cls, steps=(), driver=None, hold=None):
                   '    }',
                   '']
     lines += role_methods(steps, latches)
+    lines += timer_helpers(timers)
     lines += ['private:',
               '    //! This component as a reference, for a member initialiser that takes one.',
               '    inline {} & self()'.format(cls),
@@ -5565,7 +5663,7 @@ def consumer_class(iface, cls, steps=(), driver=None, hold=None):
                   .format(fresh_flag(name)) for name in fresh_attributes(steps, iface)]
         lines += ['']
     lines += ['    //! Ends the scenario as a failure: an error log line names what went',
-              '    //! wrong{}, and the exit code is 1.'.format(
+              '    //! wrong{}, run_failed() gets it, and the exit code is 1.'.format(
                   ' and the step, "FAIL [step_<name>]: why"' if steps else ', "FAIL: why"'),
               '    void fail(const char * why)',
               '    {']
@@ -5585,9 +5683,13 @@ def consumer_class(iface, cls, steps=(), driver=None, hold=None):
         lines.append('        mHold.stop_timer();')
     if latches:
         lines.append('        mLate.stop_timer();')
-    lines += ['        quit_with(1);',
+    lines += ['        give_up({});'.format(
+                  '(why != nullptr) ? why : "the scenario stopped making progress"'
+                  if steps else 'why'),
               '    }',
-              '',
+              '']
+    lines += GIVE_UP
+    lines += [
               '    //! Starts the deadline timer for this many seconds. 0 stops it and',
               '    //! waits for ever.',
               '    void arm_deadline(uint32_t seconds)',
@@ -5605,7 +5707,10 @@ def consumer_class(iface, cls, steps=(), driver=None, hold=None):
               '    areg::Timer  mDeadline;   //!< Ends the run when no provider is there.',
               '    bool         mConnected{ false };   //!< True once the service '
               'has connected.',
-              '',
+              GAVE_UP,
+              '']
+    lines += timer_members(timers)
+    lines += [
               '    //! Seconds to wait for the provider to appear. 0 waits for ever.',
               '    static constexpr uint32_t cConnectSeconds{{ {} }};'
               .format(driver['connect_seconds']),
@@ -6499,10 +6604,13 @@ def own_sources(specs, folders, include_root):
         if ext == '.cpp':
             own = os.path.splitext(name)[0] + '.hpp'
             own = own if own in names else ''
-            text = ('#include "areg/logging/areg_log.h"\n{include}\nGLOBAL_LOG_SCOPE({stem}, log);\n\n'
+            text = ('#include "areg/logging/areg_log.h"\n{include}\n{quit}\n'
+                    'GLOBAL_LOG_SCOPE({stem}, log);\n\n'
                     '// TODO(you) {marker}: the whole source ({what}) below its log scope{has}; '
-                    'it logs with GLOBAL_INFO(...) and declares no scope of its own\n').format(
+                    'it logs with GLOBAL_INFO(...) and declares no scope of its own; '
+                    'quit_with(code), declared above, ends this program\n').format(
                         stem=stem, marker=marker, what=what,
+                        quit='\n'.join(QUIT_DECLARATION),
                         include='#include "src/{}"\n'.format(own) if own else '',
                         has=' and its own header' if own else '')
         else:
@@ -6523,7 +6631,7 @@ SCAFFOLD_MAINS = {'provider.cpp': 'provider/main.cpp',
 
 
 def app_files(iface, mode, include_root, machine=None, steps=(), driver=None, timers=(),
-              workers=(), consumers=None):
+              workers=(), consumers=None, consumer_timers=()):
     """The whole application: one .hpp and .cpp per component, and the model with main().
 
     Returns a list of (file name, text). The result compiles and runs as written;
@@ -6544,7 +6652,7 @@ def app_files(iface, mode, include_root, machine=None, steps=(), driver=None, ti
                                     consumers if mode == 'ipc' else None)
     provider_base += ['#include "{}.hpp"'.format(worker['name']) for worker in workers]
     hold = peer_hold(steps) if mode == 'ipc' else None
-    consumer_lines = consumer_class(iface, consumer_cls, steps, driver, hold)
+    consumer_lines = consumer_class(iface, consumer_cls, steps, driver, hold, consumer_timers)
     produced = [(PROVIDER_DIR[mode] + name, text) for name, text in component_files(
         provider_cls, 'Provider of the {} service.'.format(iface.name),
         class_includes(iface, machine) + timer_includes(provider_lines)
@@ -7275,11 +7383,11 @@ def report_todos(out, mode, scenarios='scenarios.json'):
         print('== {}'.format(name))
         print('#| {}'.format(hint))
         print('')
-    target = FIX_FILE if os.path.exists(BODIES) else BODIES
+    target = FIX_FILE
     if os.path.exists('design.json'):
         command = TODOS_BUILD.format(build=BUILDER, file=target)
     else:
-        command = TODOS_FILL.format(file=target, tool=FILLER, bodies=BODIES)
+        command = TODOS_FILL.format(tool=FILLER, bodies=BODIES)
     print(TODOS_NOTE.format(total=len(found) + len(holes),
                             files=len({p for p, _, _ in found}) + (1 if holes else 0),
                             command=command))
@@ -7327,11 +7435,14 @@ def main():
     parser.add_argument('--contract', action='store_true',
                         help='print the names the document generates and write no '
                              'file: what a caller needs from whoever wrote it')
+    parser.add_argument('--carried', default=CARRIED_BODIES,
+                        help='the bodies of the sources this call replaces, as sections')
     parser.add_argument('--manifest',
                         help='with --app: a JSON list of the sources the last '
                              'generation wrote; one this design no longer writes is '
                              'removed, and the list is rewritten')
     args = parser.parse_args()
+    globals()['CARRIED_BODIES'] = args.carried
     if args.todos and not args.contract:
         return report_todos(args.out or 'src', args.mode, args.scenarios)
     if args.doc is None:
@@ -7382,7 +7493,8 @@ def main():
         steps = steps_of(args.spec, iface)
         produced = app_files(iface, args.mode, include_root, machine, steps,
                              driver_of(args.spec, iface), timers_of(args.spec, iface),
-                             workers_of(args.spec, iface), consumers_of(args.spec, iface))
+                             workers_of(args.spec, iface), consumers_of(args.spec, iface),
+                             timers_of(args.spec, iface, 'consumer'))
         folders = set((PROVIDER_DIR[args.mode], CONSUMER_DIR[args.mode]))
         produced += own_sources(args.spec, folders, include_root)
         kept = [file_name for file_name, _ in produced

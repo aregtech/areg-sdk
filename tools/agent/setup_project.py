@@ -306,7 +306,7 @@ it routes each task to the one page that answers it. Never search the SDK.{moved
 |---|---|
 | Add areg to this project's CMake build | `{sdk}/docs/wiki/02b-cmake-integrate.md` |
 | Decide the services and their interfaces | `{sdk}/docs/agent/05-design.md` |
-| Add a service, a provider or a consumer | `{sdk}/docs/agent/00-cheatsheet.md` |
+| Add or change a service, provider, consumer, event, timer, worker or state machine | `{sdk}/docs/agent/11-change-project.md` |
 | The signature of one framework name | `python3 {tools}/agent/api_help.py <name>` |
 | Check the code against the areg contract | `python3 {tools}/agent/check_contract.py <dir> --strict` |
 | Work out why it does not work | `{sdk}/docs/agent/51-debug.md` |
@@ -495,6 +495,8 @@ src/provider/main.cpp the model and main() of a process; each process gets a fol
                       (provider/, consumer/, or the names of "programs"); local is flat
 areg-project.json     names the design files; build_project.py reads it when no
                       --spec is given, so an edited design still reaches the build
+areg-generated.json   what the generator wrote last; the build merges a design change by
+                      it. Commit it, never edit it
 CMakeLists.txt        finds or fetches the AREG SDK
 src/CMakeLists.txt    names the documents and each executable's sources
 ```
@@ -508,13 +510,14 @@ src/CMakeLists.txt    names the documents and each executable's sources
 | **Build this application, start to finish** | `docs/agent/01-runbook.md` - every command in order, if you are not already following it |
 | **Anything ordinary** | `docs/agent/00-cheatsheet.md` - what the tools do not write |
 | Decide the services and their interfaces | the rules in `design.json`; `docs/agent/05-design.md` for a doubt they leave |
-| Change the service contract | `docs/agent/20-service-interface.md` |
+| **Change it**: a service, provider, consumer, event, timer, worker, state machine | `docs/agent/11-change-project.md` |
+| What a document generates: what to override, what to call | `docs/agent/20-service-interface.md` section 3 |
 | Declare a structure, enum or container | `docs/agent/21-data-types.md` |
 | Behaviour that depends on what happened before | `docs/agent/22-state-machine.md` (a `.fsml`) |
 | `areg::String` and the containers | the worksheet's list, else `docs/agent/40-base-api.md` before the first line |
 | The signature of one framework name | `python3 {tools}/agent/api_help.py <name>` -- never a page, never a header |
 | Implement a provider, a consumer, or the model | nothing: `gen_skeleton.py --app` wrote all three. Open `docs/agent/30-provider.md`, `docs/agent/31-consumer.md` or `docs/agent/32-model.md` only at a numbered section `51-debug.md` or `05-design.md` names; several services in one component: `docs/agent/24-component.md` |
-| Periodic or delayed work | a provider's: `timers` of its service in `design.json`; any other timer: `docs/agent/33-timers.md` |
+| Periodic or delayed work | `timers` in `design.json`, for a provider, a consumer or a worker; in a class of your own: `docs/agent/33-timers.md` |
 | A custom event between threads | `docs/agent/23-events.md` |
 | Worker threads; watchdogs, a run-time model | a provider's worker: `workers` of its service in `design.json`; otherwise `docs/agent/38-workers.md`; `docs/agent/37-threads.md` |
 | The application, components, time, files | `docs/agent/42-runtime-api.md` |

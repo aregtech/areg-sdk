@@ -9,7 +9,7 @@ printing a result. Diagnostics stay in the log (`34-logging.md`).
 ## 1. Reading a quit command
 
 A thread of its own reads the console; no component thread blocks on input. Both parts
-are worksheet sections of the program's `main.cpp`, written in `bodies.txt`:
+are worksheet sections of the program's `main.cpp`, sent like any other:
 
 ```text
 == main_top_station

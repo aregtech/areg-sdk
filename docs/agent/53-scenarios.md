@@ -51,7 +51,9 @@ prints what the process wrote. Never start the processes by hand with `&`, `slee
 
 `stop` ends one process while the rest run on. `after` is a regular expression matched
 against every process's lines as they appear, a number of seconds, or absent for
-"as soon as it is running"; `"signal": "kill"` is an abrupt loss, `"term"` the default:
+"as soon as it is running"; `"signal": "kill"` is an abrupt loss, `"term"` the default.
+`"freeze"` suspends the process until the scenario ends: it stays connected and silent, which
+proves a deadline on a peer that hangs. The program with the deadline leads:
 
 ```json
 { "name": "peer-lost", "router": true,
