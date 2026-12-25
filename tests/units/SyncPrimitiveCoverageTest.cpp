@@ -672,7 +672,8 @@ TEST(SyncPrimitiveCoverageTest, objects_are_destroyed_at_end_of_scope)
  **/
 TEST(SyncPrimitiveCoverageTest, wait_clock_conversion_and_distance)
 {
-    constexpr auto tolerance{ std::chrono::seconds(1) };
+    // Only the time between two clock reads; a wrong sign is 120 seconds off, a wrong clock decades.
+    constexpr auto tolerance{ std::chrono::seconds(30) };
     const auto steadyNow{ std::chrono::steady_clock::now() };
     const auto systemNow{ std::chrono::system_clock::now() };
 

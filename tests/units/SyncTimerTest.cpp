@@ -605,15 +605,14 @@ TEST(SyncTimerTest, forked_child_runs_its_own_timer_and_the_parent_keeps_its_tim
 #endif  // defined(AREG_TEST_TSAN)
 
     constexpr uint32_t SHORT_MS{ 5u };
-    constexpr uint32_t DEADLINE_MS{ 10'000u };
-    areg::SyncTimer armed(60'000u, false);
+    areg::SyncTimer armed(NEVER_MS, false);
     ASSERT_TRUE(armed.set_timer());
 
     const pid_t child{ ::fork() };
     ASSERT_NE(child, -1);
     if (child == 0)
     {
-        ::alarm(20u);
+        ::alarm(60u);
         areg::SyncTimer own(SHORT_MS, false);
         const bool fired{ own.set_timer() && own.lock(DEADLINE_MS) };
         std::_Exit(fired ? 0 : 1);

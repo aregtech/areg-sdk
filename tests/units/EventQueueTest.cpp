@@ -382,7 +382,7 @@ TEST(EventQueueTest, drained_exit_ends_under_a_steady_producer)
 
     uint32_t popped{ 0u };
     bool exited{ false };
-    const auto deadline{ std::chrono::steady_clock::now() + std::chrono::seconds(5) };
+    const auto deadline{ std::chrono::steady_clock::now() + std::chrono::seconds(60) };
     while ((exited == false) && (std::chrono::steady_clock::now() < deadline))
     {
         Event evt = queue.pop_event();

@@ -25,7 +25,7 @@ jobs:
     # Sets 'run' when the change touches the agent corpus, the tools or the framework,
     # and 'docs' when it touches a document, whose commands the references job checks.
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     outputs:
       run: ${{ steps.plan.outputs.run }}
       docs: ${{ steps.plan.outputs.docs }}
@@ -140,6 +140,8 @@ jobs:
         run: |
           python tools\agent\setup_project.py --name gatecheck --root "${{ runner.temp }}\gatecheck" --mode ipc --sdk-root "${{ github.workspace }}"
           python tools\agent\gen_docs.py --example | Set-Content -Encoding ascii "${{ runner.temp }}\gatecheck\design.json"
+          # The example waits for its provider for ever; the run of the consumer alone needs a deadline.
+          python -c "import json,sys;p=sys.argv[1];d=json.load(open(p));d['interfaces'][0]['driver']=dict(connect_seconds=10);json.dump(d,open(p,'w'),indent=2)" "${{ runner.temp }}\gatecheck\design.json"
 
       - name: Run the chain
         id: chain
@@ -168,8 +170,8 @@ jobs:
             Write-Host ('{0,-20} {1,9} bytes in {2,6:N2} s' -f $name, $size, $clock.Elapsed.TotalSeconds)
           }
 
-      # Starts a real binary: the consumer alone, ended by its generated connect
-      # deadline with exit 1. This is the first start of the freshly built router.
+      # Starts a real binary: the consumer alone, ended by the connect deadline of
+      # the design with exit 1. This is the first start of the freshly built router.
       # A watcher beside it records a router that does not listen within 5 s of its
       # creation: a memory dump and the stacks of every thread, taken before the
       # runner stops it.
@@ -395,6 +397,8 @@ jobs:
                   --root "${RUNNER_TEMP}/gatecheck" --mode ipc \
                   --sdk-root "${GITHUB_WORKSPACE}"
           python3 tools/agent/gen_docs.py --example > "${RUNNER_TEMP}/gatecheck/design.json"
+          # The example waits for its provider for ever; the run of the consumer alone needs a deadline.
+          python3 -c "import json,sys;p=sys.argv[1];d=json.load(open(p));d['interfaces'][0]['driver']=dict(connect_seconds=10);json.dump(d,open(p,'w'),indent=2)" "${RUNNER_TEMP}/gatecheck/design.json"
 
       # Documents, application, contract, configure, build: one call, as the runbook
       # writes it. addStateMachine() reaches a compiler only here, and the state
@@ -418,7 +422,7 @@ jobs:
           python3 $TOOLS/build_project.py --spec design.json
 
       # The generated scenarios wait on bodies a person writes. The consumer alone
-      # needs none: its generated connect deadline reports the missing provider and
+      # needs none: the connect deadline of the design reports the missing provider and
       # exits 1. This starts a real binary, which nothing else here does.
       - name: Run the consumer alone to its connect deadline
         working-directory: ${{ runner.temp }}/gatecheck

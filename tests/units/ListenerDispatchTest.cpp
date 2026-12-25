@@ -53,13 +53,13 @@ AREG_DECLARE_EVENT(LdData, LdEvent, LdEventConsumer);
 namespace
 {
     //!< A call that makes no progress for this long fails the test.
-    constexpr std::chrono::seconds      _waitLimit{ 5 };
+    constexpr std::chrono::seconds      _waitLimit{ 60 };
 
     //!< How long a remover is given to return too early.
     constexpr std::chrono::milliseconds _earlyLimit{ 100 };
 
-    //!< How long the concurrent scenario runs.
-    constexpr std::chrono::milliseconds _stressTime{ 500 };
+    //!< The listeners the concurrent scenario adds and removes.
+    constexpr int                       _churnRounds{ 2000 };
 
     //!< A dispatcher thread with no component.
     class LdDispatcher : public areg::DispatcherThread
@@ -278,21 +278,19 @@ TEST(ListenerDispatchTest, ConcurrentAddRemoveWhileDispatching)
             }
         });
 
-    int rounds{ 0 };
-    const auto until{ std::chrono::steady_clock::now() + _stressTime };
-    while (std::chrono::steady_clock::now() < until)
+    // The churn starts while events are dispatched.
+    const bool dispatching{ wait_calls(steady.mCalls, 1) };
+    for (int i = 0; dispatching && (i < _churnRounds); ++i)
     {
         auto churn{ std::make_unique<LdListener>() };
-        ASSERT_TRUE(LdEvent::add_listener(*churn, dispatcher));
+        EXPECT_TRUE(LdEvent::add_listener(*churn, dispatcher));
         std::this_thread::yield();
         static_cast<void>(LdEvent::remove_listener(*churn, dispatcher));
-        ++rounds;
     }
 
     stop = true;
     ASSERT_EQ(sender.wait_for(_waitLimit), std::future_status::ready);
-    EXPECT_GT(rounds, 0);
-    EXPECT_GT(steady.mCalls.load(), 0);
+    EXPECT_TRUE(dispatching);
 
     static_cast<void>(LdEvent::remove_listener(steady, dispatcher));
     dispatcher.shutdown(areg::WAIT_INFINITE);

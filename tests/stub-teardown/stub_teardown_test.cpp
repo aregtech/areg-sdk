@@ -39,6 +39,7 @@
 #include "units/TestMessageTable.hpp"
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdio>
 #include <cstring>
@@ -93,13 +94,23 @@ namespace
 #if defined(AREG_TEARDOWN_SANITIZED)
     constexpr uint32_t      CONSUMER_ROUNDS     { 200 };
     constexpr uint32_t      MANY_ROUNDS         { 200 };
+    constexpr uint32_t      WORKER_ROUNDS       { 2000 };
 #else   // defined(AREG_TEARDOWN_SANITIZED)
     constexpr uint32_t      CONSUMER_ROUNDS     { 2000 };
     constexpr uint32_t      MANY_ROUNDS         { 1000 };
+    constexpr uint32_t      WORKER_ROUNDS       { 1000 };
 #endif  // defined(AREG_TEARDOWN_SANITIZED)
     constexpr uint32_t      RECREATE_ROUNDS     { 2000 };
     constexpr uint32_t      RESPONSE_BURST      { 32 };
     constexpr uint32_t      SHORT_BURST         { 64 };
+    constexpr uint32_t      SEND_BURST          { 64 };
+    constexpr uint32_t      UNLOAD_BURST        { 1024 };
+
+    //!< The sleep of a sender between two bursts; a step of the round ends it earlier.
+    constexpr std::chrono::milliseconds BURST_PAUSE { 1 };
+
+    //!< The same for a sender of a round that already reached its target.
+    constexpr std::chrono::milliseconds STEP_WAIT   { 1000 };
     constexpr uint32_t      WATCH_TIMEOUT       { 50 };
     constexpr uint32_t      WATCH_BLOCK         { 2000 };
     constexpr uint32_t      WATCH_RESTARTS      { 10 };
@@ -141,6 +152,14 @@ namespace
             mCond.wait(lock, [this, value] { return mValue >= value; });
         }
 
+        //!< Waits until the value differs from the given one, at most the given time. Returns the value.
+        uint32_t wait_change(uint32_t value, std::chrono::milliseconds timeout)
+        {
+            std::unique_lock<std::mutex> lock(mLock);
+            static_cast<void>(mCond.wait_for(lock, timeout, [this, value] { return mValue != value; }));
+            return mValue;
+        }
+
     private:
         std::mutex              mLock;      //!< Guards the value.
         std::condition_variable mCond;      //!< Signalled on every advance.
@@ -149,6 +168,8 @@ namespace
 
     std::atomic_uint32_t    gTargetKey  { 0 };
     std::atomic_bool        gStop       { false };
+    std::atomic_bool        gStepped    { false };      //!< The case advances gStep in every round.
+    std::atomic_bool        gUnloading  { false };      //!< The model is being unloaded: the senders use the long burst.
     std::atomic_uint32_t    gCreated    { 0 };
     std::atomic_uint32_t    gDeleted    { 0 };
     std::atomic_uint32_t    gHandled    { 0 };
@@ -170,6 +191,7 @@ namespace
     Gate                    gCalmStart;
     Gate                    gHandledGate;
     Gate                    gReleaseHeld;
+    Gate                    gStep;                      //!< Advances at every step of a round and wakes the senders.
 
     std::mutex              gAddressLock;
     areg::ProxyAddress      gProxyAddress;
@@ -202,6 +224,24 @@ namespace
         if ((seen != round) && gRoutedRound.compare_exchange_strong(seen, round))
         {
             gRoutedGate.advance();
+        }
+    }
+
+    //!< Calls the routine until the case stops: one burst at every step of a round, a long one when the
+    //!< model is unloaded, and more bursts only until the round reaches its target.
+    template<typename Routine>
+    void _run_in_bursts(uint32_t burst, Routine routine)
+    {
+        uint32_t step{ 0 };
+        while (gStop.load() == false)
+        {
+            for (uint32_t i = 0; ((i < burst) || (gUnloading.load() && (i < UNLOAD_BURST))) && (gStop.load() == false); ++ i)
+            {
+                routine();
+            }
+
+            const bool wait{ gStepped.load() && (gRoutedRound.load() == gRound.load()) };
+            step = gStep.wait_change(step, wait ? STEP_WAIT : BURST_PAUSE);
         }
     }
 }
@@ -724,7 +764,7 @@ END_MODEL(_workerModel)
 static void route_requests()
 {
     const areg::Channel channel{ };
-    while (gStop.load() == false)
+    _run_in_bursts(SEND_BURST, [&]
     {
         areg::MessageEnvelope wire(static_cast<uint16_t>(areg::EventType::EventRemoteRequest)
                                  , static_cast<uint8_t>(areg::EventPriority::NormalPrio));
@@ -735,14 +775,14 @@ static void route_requests()
 
         if (areg::RemoteEventFactory::route_incoming_message(wire, channel))
             _count_routed();
-    }
+    });
 }
 
 //!< Reads the names of the provider by its key, as a header carries it.
 static void read_addresses()
 {
     const areg::String roleName{ _providerRole };
-    while (gStop.load() == false)
+    _run_in_bursts(SEND_BURST, [&]
     {
         areg::EventHeader hdr{ };
         hdr.provider.number = gTargetKey.load();
@@ -756,14 +796,14 @@ static void read_addresses()
         {
             gWrongName.fetch_add(1);
         }
-    }
+    });
 }
 
 //!< Routes remote responses to the proxy.
 static void route_responses()
 {
     const areg::Channel channel{ };
-    while (gStop.load() == false)
+    _run_in_bursts(SEND_BURST, [&]
     {
         areg::MessageEnvelope wire(static_cast<uint16_t>(areg::EventType::EventRemoteResponse)
                                  , static_cast<uint8_t>(areg::EventPriority::NormalPrio));
@@ -775,7 +815,7 @@ static void route_responses()
 
         if (areg::RemoteEventFactory::route_incoming_message(wire, channel))
             _count_routed();
-    }
+    });
 }
 
 //!< Routes one burst of remote responses to the current proxy.
@@ -826,16 +866,16 @@ static void deliver_response()
 //!< Delivers local responses to the proxy until the case stops.
 static void deliver_responses()
 {
-    while (gStop.load() == false)
+    _run_in_bursts(SEND_BURST, [&]
     {
         deliver_response();
-    }
+    });
 }
 
 //!< Starts threads one after another that deliver a burst of local responses each and end.
 static void deliver_from_short_threads()
 {
-    while (gStop.load() == false)
+    _run_in_bursts(1, [&]
     {
         std::thread burst([]
         {
@@ -847,14 +887,14 @@ static void deliver_from_short_threads()
 
         burst.join();
         gShortLived.fetch_add(1);
-    }
+    });
 }
 
 //!< Creates and ends a thread again and again, so the lookups of every thread are searched again.
 static void churn_registry()
 {
     ChurnConsumer consumer;
-    while (gStop.load() == false)
+    _run_in_bursts(1, [&]
     {
         areg::Thread thread(consumer, _churnThread);
         if (thread.start(areg::WAIT_INFINITE))
@@ -863,13 +903,13 @@ static void churn_registry()
         }
 
         gChurned.fetch_add(1);
-    }
+    });
 }
 
 //!< Posts events to the worker thread by its number, as another thread of the process does.
 static void post_to_worker()
 {
-    while (gStop.load() == false)
+    _run_in_bursts(SEND_BURST, [&]
     {
         WorkEvent work(WorkData{ });
         if (work.register_for_thread(static_cast<UniqueNumber>(gWorkerNumber.load())))
@@ -877,13 +917,13 @@ static void post_to_worker()
             work.deliver_event();
             _count_routed();
         }
-    }
+    });
 }
 
 //!< Posts events by its number to the thread the watchdog restarts.
 static void post_to_watched()
 {
-    while (gStop.load() == false)
+    _run_in_bursts(SEND_BURST, [&]
     {
         WorkEvent work(WorkData{ });
         if (work.register_for_thread(static_cast<UniqueNumber>(gWatchNumber.load())))
@@ -891,7 +931,7 @@ static void post_to_watched()
             work.deliver_event();
             _count_routed();
         }
-    }
+    });
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -921,6 +961,7 @@ static uint32_t watchdog_restarts(uint32_t restarts)
 //!< Loads and unloads the model while every routine runs on a thread of its own.
 static uint32_t load_unload(const char * modelName, uint32_t rounds, std::initializer_list<void (*)()> routines)
 {
+    gStepped.store(true);
     std::vector<std::thread> threads;
     for (void (*routine)() : routines)
     {
@@ -931,15 +972,21 @@ static uint32_t load_unload(const char * modelName, uint32_t rounds, std::initia
     for ( ; round < rounds; ++ round)
     {
         gRound.store(round + 1);
+        gStep.advance();
         if (areg::Application::load_model(modelName) == false)
             break;
 
         gStarted.wait_for(round + 1);
+        gStep.advance();
         gRoutedGate.wait_for(round + 1);
+        gUnloading.store(true);
+        gStep.advance();
         areg::Application::unload_model(modelName);
+        gUnloading.store(false);
     }
 
     gStop.store(true);
+    gStep.advance();
     for (std::thread & thread : threads)
     {
         thread.join();
@@ -1069,7 +1116,7 @@ int main(int argc, char * argv[])
     }
     else if (std::strcmp(name, "worker-unload") == 0)
     {
-        expected = MANY_ROUNDS;
+        expected = WORKER_ROUNDS;
         rounds = load_unload(_workerModel, expected, { &post_to_worker, &post_to_worker, &post_to_worker, &post_to_worker, &churn_registry });
     }
     else if (watchdog)

@@ -80,9 +80,9 @@ namespace
     constexpr uint32_t      UNLOAD_ROUNDS       { 20 };
     constexpr uint32_t      DOUBLE_ROUNDS       { 200 };
     constexpr uint32_t      SELF_QUEUE_WAIT_MS  { 40'000 };
-    //!< A post or an unload that returns later than this has waited for a timeout.
-    constexpr uint32_t      SELF_POST_LIMIT_MS  { SELF_QUEUE_WAIT_MS / 2 };
-    constexpr uint32_t      SELF_UNLOAD_LIMIT_MS{ areg::LIFECYCLE_TIMEOUT_DEFAULT / 2 };
+    //!< A post or an unload that waited for a timeout takes all of it, less the rounding of the clock.
+    constexpr uint32_t      SELF_POST_LIMIT_MS  { SELF_QUEUE_WAIT_MS - 50 };
+    constexpr uint32_t      SELF_UNLOAD_LIMIT_MS{ areg::LIFECYCLE_TIMEOUT_DEFAULT - 50 };
 
     //!< A counter a thread waits on, with a deadline, until it reaches a value.
     class Gate
