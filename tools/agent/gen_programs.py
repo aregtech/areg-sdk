@@ -137,7 +137,7 @@ def components_of(project, specs, services_dir):
             reached = dict((role, (iface, member_of(role)))
                            for iface, roles in component.uses for role in roles)
             component.steps = gs.steps_of(specs, component.iface, reached, component.role)
-            component.hold = gs.peer_hold(component.steps)
+            component.hold = gs.peer_hold(component.steps, component.cls)
         else:
             component.cls = (prefix if watched[component.iface.name] > 1 else '') + \
                 component.iface.name + 'Watcher'
@@ -1399,6 +1399,7 @@ def main(argv=None):
     if not os.path.isfile(cmake):
         fail('{} is missing, so the project name is unknown: setup_project.py writes it'
              .format(cmake.replace('\\', '/')))
+    gs.read_kept_hold(args.out)
     components, ifaces = components_of(project, args.spec, args.services)
     include_root = os.path.relpath(os.path.abspath(args.services),
                                    os.getcwd()).replace('\\', '/')
@@ -1433,7 +1434,7 @@ def main(argv=None):
     for component in components:
         if component.machine is not None:
             contracts.append((component.machine, component.machine_doc))
-    first = not os.path.isfile(gs.WORKSHEET)
+    first = gs.first_worksheet()
     written = gs.write_worksheet(retained, args.out, contracts[0][0], contracts[0][1],
                                  None, None, args.scenarios,
                                  driver.steps if driver else (),

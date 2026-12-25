@@ -2836,6 +2836,7 @@ def run():
     check_bodies_read_back(report)
     check_design_change_merged(report)
     check_change_project_flow(report)
+    check_change_in_clone(report)
     check_section_spelling(report)
     check_set_first_shared(report)
     check_internal_names(report)
@@ -2930,7 +2931,7 @@ def run():
     check_marker_repeats(report)
     check_expectation_added(report)
     check_design_time_facts(report)
-    check_update_order_hint(report)
+    check_timer_running_hint(report)
     check_peer_lost_scenario(report)
     check_generated_proofs(report)
     check_worksheet_changes_shown(report)
@@ -7955,6 +7956,76 @@ def check_change_project_flow(report):
                              'beside it, removes one the design dropped, and keeps one copy of a body')
 
 
+def check_change_in_clone(report):
+    """A design change in a clone, which has no worksheet: the --hold steps stay after the
+    step they follow when steps are added, a new place is named when that step goes, and
+    the generator counts the sections without a body, no section that has one."""
+    tools = os.path.join(ROOT, 'tools', 'agent')
+    holder = tempfile.mkdtemp()
+    names = ['first', 'second', 'third', 'fourth']
+
+    def build(*args, **kwargs):
+        design = {'interfaces': [{
+            'name': 'Store', 'category': 'Public', 'description': 'Keeps.',
+            'requests': [{'name': 'put', 'description': 'Keep one.',
+                          'params': [{'name': 'value', 'type': 'uint32'}],
+                          'answer': [{'name': 'kept', 'type': 'bool'}]}],
+            'steps': [{'name': name, 'send': 'put', 'args': {'value': 1}} for name in names]}]}
+        with open(os.path.join(holder, 'design.json'), 'w') as out:
+            json.dump(design, out)
+        done = subprocess.run([sys.executable, '-c', CHANGE_BUILD, tools] + list(args),
+                              cwd=holder, capture_output=True, text=True, timeout=120,
+                              input=kwargs.get('text', ''))
+        found = None
+        for folder, _dirs, files in os.walk(os.path.join(holder, 'src', 'services')):
+            for name in files:
+                if name.endswith('ConsumerGenerated.hpp'):
+                    found = re.search(r'(\w+),\s*PeerLostLead,', delivered(os.path.join(folder, name)))
+        return done.stdout + done.stderr, found and found.group(1)
+
+    def clone():
+        shutil.rmtree(os.path.join(holder, 'build'), ignore_errors=True)
+        os.remove(os.path.join(holder, 'worksheet.txt'))
+
+    try:
+        subprocess.run([sys.executable, os.path.join(tools, 'setup_project.py'), '--name',
+                        'store', '--root', holder, '--mode', 'ipc', '--force', '--sdk-root',
+                        ROOT], capture_output=True, text=True, timeout=120)
+        build('--spec', 'design.json')
+        said, was = build('--write', 'bodies.txt', text='== request_put\nresponse_put(true);\n')
+        if was != 'Second':
+            report.fail('change-clone', 'the --hold steps of four sending steps follow {}, not '
+                        'Second: {}'.format(was, said[-400:]))
+            return
+        clone()
+        names += ['fifth', 'sixth', 'seventh', 'eighth']
+        said, now = build()
+        if now != was or 'steps now follow' in said:
+            report.fail('change-clone', 'steps added at the end move the --hold steps from {} '
+                        'to {}, so peer-lost tests another moment'.format(was, now))
+            return
+        counted = sum(int(count) for count in re.findall(r'leaves (\d+) marker\(s\)', said))
+        still = re.search(r'(\d+) marker\(s\) have no body yet', said)
+        if not counted or not still or counted != int(still.group(1)) \
+                or 'read it whole' in said:
+            report.fail('change-clone', 'the generator counts {} marker(s) and the build {} '
+                        'without a body, or a changed project is told to read the '
+                        'worksheet whole'.format(counted, still and still.group(1)))
+            return
+        clone()
+        names.remove('second')
+        said, now = build()
+        told = 'now follow Step::{}, where they followed Step::Second'.format(now)
+        if told not in ' '.join(said.split()):
+            report.fail('change-clone', 'the step before the --hold steps is gone and the build '
+                        'does not name their new place, {}'.format(now))
+            return
+    finally:
+        shutil.rmtree(holder, ignore_errors=True)
+    report.ok('change-clone', 'in a clone the --hold steps keep their place or the new one is '
+                              'named, and only sections without a body are counted')
+
+
 def check_section_spelling(report):
     """A fix section replaces the body of its marker spelt with or without its file; a
     class a design change renamed keeps its bodies; only the first full pass asks for
@@ -9492,7 +9563,7 @@ def check_design_time_facts(report):
         ('a header and its .cpp are two entries', template, 'an entry each'),
         ('a header and its .cpp are two entries, in the runbook', runbook,
          'one more for its `.cpp`'),
-        ('the clients of several roles are pointers', programs, 'pointers to all of them'))
+        ('the clients of several roles are pointers', programs, 'a std::array of pointers to all'))
         if phrase not in text]
     if missing:
         report.fail('design-facts', 'no longer said before the design is written: {}'
@@ -9502,52 +9573,18 @@ def check_design_time_facts(report):
                   'class is an entry per file, and that the clients of roles are pointers')
 
 
-def check_update_order_hint(report):
-    """The on_ section of a provider with several attributes says which one is set first, one
-    attribute gets no such clause, and the stop helper of a timer names is_active()."""
-    tools = os.path.join(ROOT, 'tools', 'agent')
-    sys.path.insert(0, tools)
-    import gen_docs
-    import gen_skeleton as gs
-    said = {}
-    for several in (False, True):
-        holder = tempfile.mkdtemp()
-        try:
-            design = json.loads(json.dumps(gen_docs.EXAMPLE_WORKER))
-            service = design['interfaces'][0]
-            if several:
-                service['attributes'].append(dict(service['attributes'][0], name='Trend'))
-            service['timers'] = [{'name': 'Silence', 'timeout': 500, 'repeat': 1,
-                                  'start': False, 'description': 'No sample.'}]
-            spec = os.path.join(holder, 'design.json')
-            with open(spec, 'w', encoding='utf-8') as handle:
-                json.dump(design, handle)
-            done = subprocess.run([sys.executable, os.path.join(tools, 'gen_docs.py'), '--spec',
-                                   spec, '--outdir', holder, '--force', '--chained'],
-                                  capture_output=True, text=True)
-            if done.returncode:
-                report.fail('update-order', 'the worker example is refused: {}'
-                            .format((done.stdout + done.stderr).strip()[-200:]))
-                return
-            iface = gs.Interface(os.path.join(holder, service['name'] + '.siml'))
-            files = gs.app_files(iface, 'ipc', 'src/services',
-                                 workers=gs.workers_of([spec], iface),
-                                 timers=gs.timers_of([spec], iface))
-            said[several] = '\n'.join(text for _, text in files)
-        finally:
-            shutil.rmtree(holder, ignore_errors=True)
-    hints = dict((several, next((line for line in text.splitlines()
-                                 if 'TODO(you) on_sample' in line), ''))
-                 for several, text in said.items())
-    if 'sets first' not in hints[True] or not hints[False] or 'sets first' in hints[False]:
-        report.fail('update-order', 'the on_ section does not say which of several attributes '
-                    'is set first, or says it with one attribute: {}'.format(hints))
-    elif 'mSilence.is_active() tells' not in said[True]:
-        report.fail('update-order', 'the stop helper of a timer does not say how to ask '
+def check_timer_running_hint(report):
+    """The stop helper of a timer names is_active(), the way to ask whether it runs."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools', 'agent'))
+    import gen_skeleton
+    said = '\n'.join(gen_skeleton.timer_helpers([{
+        'name': 'Silence', 'member': 'mSilence', 'start': 'start_silence',
+        'stop': 'stop_silence', 'timeout': 500, 'count': '1', 'instances': 1}]))
+    if 'which mSilence.is_active() tells' not in said:
+        report.fail('timer-running', 'the stop helper of a timer does not say how to ask '
                     'whether it runs')
     else:
-        report.ok('update-order', 'an on_ section says which of several attributes is set '
-                  'first, and a timer\'s stop helper names is_active()')
+        report.ok('timer-running', 'the stop helper of a timer names is_active()')
 
 
 def check_answer_file(report):

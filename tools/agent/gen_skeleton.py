@@ -477,10 +477,10 @@ def helper_docs(text):
     return found
 
 
-def _bodies_sections():
+def _bodies_sections(paths=None):
     """The section names with a body: carried from the sources, or in bodies.txt."""
     names = set()
-    for path in {CARRIED_BODIES, BODIES}:
+    for path in paths or {CARRIED_BODIES, BODIES}:
         try:
             with open(path, encoding='utf-8') as handle:
                 names |= {line[3:].strip() for line in handle if line.startswith('== ')}
@@ -489,8 +489,13 @@ def _bodies_sections():
     return names
 
 
+def first_worksheet():
+    """True when this project has neither a worksheet nor a body written for it."""
+    return not os.path.isfile(WORKSHEET) and not _bodies_sections([CARRIED_BODIES])
+
+
 def print_todos(produced, out, written, holes=0, scenarios='', first=True, added=()):
-    """How many holes each generated file leaves, and where the worksheet is.
+    """How many holes without a body each generated file leaves, and where the worksheet is.
 
     The instructions come with the first worksheet only; a rewritten one gets a line,
     which names every section it added.
@@ -501,8 +506,14 @@ def print_todos(produced, out, written, holes=0, scenarios='', first=True, added
     """
     total = 0
     files = 0
+    marked = False
+    carried = _bodies_sections([CARRIED_BODIES])
     for file_name, text in produced:
-        found = [line for line in text.splitlines() if MARKER.search(line)]
+        found = [hit.group(1) for hit in map(MARKER.search, text.splitlines()) if hit]
+        marked = marked or bool(found)
+        base = os.path.basename(file_name)
+        found = [name for name in found
+                 if name not in carried and '{}:{}'.format(base, name) not in carried]
         if not found:
             continue
         path = os.path.join(out, file_name).replace('\\', '/')
@@ -513,7 +524,7 @@ def print_todos(produced, out, written, holes=0, scenarios='', first=True, added
         print('  {} leaves {} hole(s)'.format(scenarios, holes))
     total += holes
     files += 1 if holes else 0
-    if not total:
+    if not marked and not total:
         return
     lines, kb = 0, 0
     try:
@@ -1467,12 +1478,11 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
                                           79):
                     lines.append('#|     {}'.format(line))
         lines.append('#|')
-    hold = peer_hold(steps) if steps else None
+    driver_cls = driver_class(produced) if steps else None
+    hold = peer_hold(steps, driver_cls) if steps else None
     if hold and not any('Step::' + hold['enum'] in text for _, text in produced):
         hold = None
     if steps:
-        driver_cls = next((os.path.basename(file_name)[:-4] for file_name, text in produced
-                           if file_name.endswith('.hpp') and 'enum class Step' in text), None)
         lines.append('#| The steps of the scenario, in order. go_to() takes one of these\n'
                      '#| names; a step with no step_ section below has nothing to check.')
         if driver_cls:
@@ -1737,6 +1747,25 @@ def fall_lines(text):
     return found
 
 
+def driver_class(produced):
+    """The class with the steps of the scenario, or None."""
+    return next((os.path.basename(file_name)[:-4] for file_name, text in produced
+                 if file_name.endswith('.hpp') and 'enum class Step' in text), None)
+
+
+def read_kept_hold(out):
+    """Fills KEPT_HOLD from the generated classes under out, before they are replaced."""
+    KEPT_HOLD.clear()
+    for folder, _, names in os.walk(os.path.join(out, GENERATED_DIR)):
+        for name in names:
+            if not name.endswith(GENERATED + '.hpp'):
+                continue
+            with open(os.path.join(folder, name), encoding='utf-8', errors='replace') as handle:
+                found = HOLD_ENUM.search(handle.read())
+            if found:
+                KEPT_HOLD[name[:-len(GENERATED + '.hpp')]] = found.group(1)
+
+
 def hold_follows(text):
     """The step the hold steps follow in a worksheet's step list, or None without them."""
     previous = None
@@ -1755,10 +1784,10 @@ def write_worksheet(produced, out, iface, document, machine, machine_doc,
     A bodies file holding only notes and empty sections is removed: it is the
     worksheet an earlier generator wrote in its place, and it carries no work either.
     A step_ section whose fall-through target differs from the worksheet it replaces
-    is named.
+    is named, and so is a new place of the --hold steps.
 
-    Returns the sections the worksheet it replaces lacked, in order, or None when
-    there is no worksheet to write.
+    Returns the sections the worksheet it replaces lacked, in order, every section
+    when it replaces none, or None when there is no worksheet to write.
     """
     lines = worksheet_lines(produced, out, iface, document, machine, machine_doc,
                             scenarios, steps, contracts, extra, connect, alone)
@@ -1771,19 +1800,17 @@ def write_worksheet(produced, out, iface, document, machine, machine_doc,
         before, known = fall_lines(text), set(section_names(text) + filled_names(text))
     after = fall_lines('\n'.join(lines))
     added = [name for name in section_names('\n'.join(lines))
-             if known is not None and name not in known]
+             if known is None or name not in known]
     for name in sorted(set(before) & set(after)):
         if before[name] != after[name]:
             print('  {}: {}, where it was "{}". Check its body still means that.'
                   .format(name, after[name], before[name]))
-    if known is not None:
-        was, now = hold_follows(text), hold_follows('\n'.join(lines))
-        if was != now:
-            print('  the {} steps {}{}{}.'.format(
-                HOLD_FLAG, 'now follow Step::{}'.format(now) if now else 'are gone',
-                ', where they followed Step::{}'.format(was) if was else '',
-                '; {} stops the provider while they hold'.format(PEER_LOST_SCENARIO)
-                if now else ''))
+    was, now = KEPT_HOLD.get(driver_class(produced)), hold_follows('\n'.join(lines))
+    if was and was != now:
+        print('  the {} steps {}, where they followed Step::{}{}.'.format(
+            HOLD_FLAG, 'now follow Step::{}'.format(now) if now else 'are gone', was,
+            '; {} stops the provider while they hold'.format(PEER_LOST_SCENARIO)
+            if now else ''))
     with open(WORKSHEET, 'w', encoding='utf-8', newline='\n') as handle:
         handle.write('\n'.join(lines).rstrip() + '\n')
     if known is not None:
@@ -3227,9 +3254,6 @@ STARTUP_HINT_WORKERS = ('what this provider starts before its service is announc
 STARTUP_HINT_MANUAL = ('what this provider starts before its service is announced, comThread '
                        'its thread, or one // line; {} starts a worker where a body calls it, '
                        'and the generated shutdown stops it')
-# The tail of an on_ hint of a provider with two or more attributes.
-SET_ORDER = ('; it sets first the attribute a consumer reads when the update of another '
-             'arrives')
 SHUTDOWN_HINT = 'what it stops before the service stops, or one // line'
 # Added to both hints when the provider owns a machine.
 STARTUP_HINT_MACHINE = ('; the generated lines after this body call mFsm.init_fsm(&comThread), '
@@ -3594,8 +3618,7 @@ def provider_class(iface, cls, machine=None, timers=(), workers=(), consumers=No
         lines += ['    void {}({})'.format(event['slot'], worker_args(iface, event['params'])),
                   '    {',
                   marker(event['slot'], 'what the provider does with {} from {}, on its own '
-                         'thread{}'.format(event['name'], worker['name'],
-                                           SET_ORDER if len(iface.attributes) > 1 else '')),
+                         'thread'.format(event['name'], worker['name'])),
                   '    }',
                   '']
     if watching:
@@ -5955,8 +5978,11 @@ EXIT_MAIN = ['int main()',
 # HOLD_FLAG. The generated peer-lost scenario starts it so.
 HOLD_FLAG = '--hold'
 # Where the hold steps go, under the step list of a worksheet that has them.
-HOLD_PLACE = ('The place of the --hold steps follows from this list, near its middle: '
-              'a step added or removed can move them, and the build then says where to.')
+HOLD_PLACE = ('The --hold steps stay after the step they follow as others are added. When '
+              'it goes, the build moves them near the middle and says where to.')
+# The step the --hold steps follow in the consumer classes the project has, by class name.
+KEPT_HOLD = {}
+HOLD_ENUM = re.compile(r'(\w+)\s*,\s*PeerLostLead\d*\s*,\s*PeerLostHold\d*\s*,')
 # The hint of a step whose check the hold steps can delay.
 LATE_CHECK = ('with {}, this check runs up to {} s after the arrival: a time it compares is '
               'taken in the section of the arrival')
@@ -6713,7 +6739,7 @@ def app_files(iface, mode, include_root, machine=None, steps=(), driver=None, ti
     provider_lines = provider_class(iface, provider_cls, machine, timers, workers,
                                     consumers if mode == 'ipc' else None)
     provider_base += ['#include "{}.hpp"'.format(worker['name']) for worker in workers]
-    hold = peer_hold(steps) if mode == 'ipc' else None
+    hold = peer_hold(steps, consumer_cls) if mode == 'ipc' else None
     consumer_lines = consumer_class(iface, consumer_cls, steps, driver, hold, consumer_timers,
                                     mode == 'ipc')
     produced = [(PROVIDER_DIR[mode] + name, text) for name, text in component_files(
@@ -7130,9 +7156,11 @@ def held_step(steps):
     return (later or held or [None])[0]
 
 
-def peer_hold(steps):
+def peer_hold(steps, cls=None):
     """The hold step the generated consumer carries, or None when it has no place.
 
+    It stays after the step it follows in the class cls the project has, when that step
+    is one of the places below.
     The earliest place is after the last step that sends before the first step awaiting
     a broadcast, the last step not counted, else the first step that awaits an answer,
     else the first that sends or awaits anything, and only when a step comes after that
@@ -7155,8 +7183,10 @@ def peer_hold(steps):
     if earliest is None or earliest >= len(steps) - 1:
         return None
     middle = (len(steps) - 1) / 2.0
-    after = min([index for index in acting if earliest <= index < len(steps) - 1
-                 and not steps[index].get('role')] or [earliest],
+    places = [index for index in acting if earliest <= index < len(steps) - 1
+              and not steps[index].get('role')] or [earliest]
+    kept = [index for index in places if steps[index]['enum'] == KEPT_HOLD.get(cls)]
+    after = min(kept or places,
                 key=lambda index: (not steps[index + 1]['send'], abs(index - middle), index))
     taken = set(step['name'] for step in steps) | set(step['enum'] for step in steps)
 
@@ -7262,7 +7292,7 @@ def update_scenarios(path, mode, iface, steps=(), reconnect=0, connect=0, consum
                 and not any(s.get('name') == PEER_LOST_SCENARIO or 'stop' in s
                             for s in scenarios):
             lead = procs[-1]
-            hold = peer_hold(steps)
+            hold = peer_hold(steps, consumer_name(iface))
             held = hold or held_step(list(steps))
             trigger = '^step {}$'.format(re.escape(held['name'])) if held \
                 else STOP_TODO.format(stop_slot(PEER_LOST_SCENARIO))
@@ -7284,7 +7314,7 @@ def update_scenarios(path, mode, iface, steps=(), reconnect=0, connect=0, consum
         if mode == 'ipc' and len(procs) > 1 and consumer_reconnect \
                 and not any(s.get('name') == CONSUMER_LOST_SCENARIO for s in scenarios):
             consumer = {'binary': procs[-1]['binary'], 'name': proc_label(procs[-1])}
-            hold = peer_hold(steps) if steps else None
+            hold = peer_hold(steps, consumer_name(iface)) if steps else None
             if hold:
                 consumer['args'] = [HOLD_FLAG]
             provider = {'binary': procs[0]['binary'], 'name': proc_label(procs[0])}
@@ -7555,6 +7585,7 @@ def main():
                      'component. A .fsml name becomes a C++ namespace; rename the '
                      'machine.'.format(machine.name))
         steps = steps_of(args.spec, iface)
+        read_kept_hold(args.out)
         produced = app_files(iface, args.mode, include_root, machine, steps,
                              driver_of(args.spec, iface), timers_of(args.spec, iface),
                              workers_of(args.spec, iface), consumers_of(args.spec, iface),
@@ -7594,7 +7625,7 @@ def main():
                          driver_of(args.spec, iface)['reconnect_seconds'],
                          driver_of(args.spec, iface)['connect_seconds'],
                          consumers_of(args.spec, iface)['reconnect_seconds'])
-        first = not os.path.isfile(WORKSHEET)
+        first = first_worksheet()
         written = write_worksheet(retained, args.out, iface, args.doc,
                                   machine, args.machine, args.scenarios, steps,
                                   connect=driver_of(args.spec, iface)['connect_seconds']

@@ -3399,7 +3399,7 @@ EXAMPLE_PROGRAMS = {
            "is not connected is normal. A service used",
            "under several roles, one \"uses\" entry each, is also reached by role name:",
            "StockService gives stock_service_client(role), nullptr for a role not used,",
-           "and stock_service_clients(), pointers to all of them.",
+           "and stock_service_clients(), a std::array of pointers to all.",
            "A client waits",
            "for its first connection without limit; \"connect_seconds\": N on a use runs its",
            "\"gone\" section and exits 1 after N seconds without one. The role a component",

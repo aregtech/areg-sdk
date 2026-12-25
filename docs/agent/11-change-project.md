@@ -1,8 +1,8 @@
 # Change an existing project
 
-For a project that already has code, at any stage: a program, a service, a GUI
-application or a library. Never scaffold it again and never start over. Read the sources
-the change touches first, and keep their style and the behaviour nobody asked to change.
+For a project that already has code: a program, a service, a GUI application or a library.
+Never scaffold it again or start over. Read the sources the change touches first, and keep
+their style and the behaviour nobody asked to change.
 
 ## 1. Which kind of project
 
@@ -16,19 +16,20 @@ the change touches first, and keep their style and the behaviour nobody asked to
 1. Change `design.json`: a request, attribute, broadcast or type in its interface;
    `timers`, `workers`, `steps`, a `"machines"` block; a new service or program in
    `"interfaces"` and `"programs"`; a class of your own, such as a custom event, in
-   `"sources"`. `gen_docs.py --rules steps` prints the rules of a
-   block; so for `timers`, `workers`, `sources`, `machine`.
+   `"sources"`. `gen_docs.py --rules steps` prints a block's rules;
+   so for `timers`, `workers`, `sources`, `machine`.
 2. Run `build_project.py`. It **merges** the change into `src/`: new handlers arrive with
-   a marker, code of the project stays, and it prints the sections to write.
+   a marker, code of the project stays, and it prints the sections to write. A body
+   whose handler is gone, as `response_x` once a step awaits it, moves to `build/replaced/`.
 3. Pipe those sections to `--write fix.txt --run`, with a scenario for the new behaviour.
 
 - **`src/` is the only place code is kept.** Edit a body there, or send it as a section
-  of `fix.txt`, which replaces it. Replacing code that is wrong is your decision.
+  of `fix.txt`, which replaces it.
 - `areg-generated.json` records what the generator wrote. Commit it with the change: a
   clone merges by it. Two branches that changed it: merge `design.json` and `src/`, take
   either copy and build.
-- Lines that you and the generator both changed stay as they are, and the build stops and
-  prints what the generator has there: put it in by hand, then build again.
+- A line you and the generator both changed stays; the build stops and prints the
+  generator's: put it in by hand, build again.
 - Without that record a handler the design dropped stays, and the contract check names it:
   delete it.
 - `--regenerate` drops all code outside the bodies, with a copy in `build/replaced/`.
@@ -81,10 +82,11 @@ Then `check_contract.py . --strict`, the project's own build, and its tests.
 
 ## 4. What a change must respect
 
-- **`Version` in the `.siml`, `"version"` of the interface in `design.json`, when programs are updated separately.** A consumer connects
-  to a provider of the same major version and the same or a higher minor one. Something
-  added: raise the minor, update the provider first. Something removed, or a parameter
-  changed: raise the major, update both.
+- **Programs updated separately need a new version**: `"version"` in `design.json`,
+  `Version` in the `.siml`. A consumer connects to the same major and the same or a higher
+  minor. Something added: raise the minor, update the provider first. Something removed, or
+  a parameter changed, its unit included: raise the major, update both. Messages go by name,
+  not by `ID`: a renumbered `.siml` changes nothing.
 - **A handler is not told who called.** When the answer depends on the caller, the request
   carries a parameter that identifies it. Nor does `consumer_connected` tell which of these
   left: let a client renew its entry, and drop one not renewed in time.
