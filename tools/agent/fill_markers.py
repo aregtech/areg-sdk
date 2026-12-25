@@ -721,6 +721,8 @@ def main():
     expected = {}
     replaced = []
     changed = []
+    # The expectations written where the scenario held none.
+    added = []
     dropped = 0
     for name, body in sections:
         if name in expectations:
@@ -735,10 +737,13 @@ def main():
                      'exactly one regular expression, not {}. Nothing was written'
                      .format(args.bodies, name, len(expected[expectations[name]])))
             if name not in open_expect:
-                replaced.append(name)
-                if expected[expectations[name]] != held_expectations(
-                        args.scenarios, expectations[name]):
-                    changed.append(name)
+                held = held_expectations(args.scenarios, expectations[name])
+                if not held and expected[expectations[name]]:
+                    added.append(name)
+                else:
+                    replaced.append(name)
+                    if expected[expectations[name]] != held:
+                        changed.append(name)
             continue
         path, index, line, extra = resolve(name, addressable, source(name), expectations)
         if (path, index) in claimed:
@@ -872,9 +877,11 @@ def main():
                 for body in written.get(name, []))]
     left += [(name, args.scenarios) for name in sorted(open_expect)
              if expectations[name] not in expected]
-    print('{} of {} marker(s) filled{}{}'
-          .format(len(planned) + len(expected) - len(replaced),
-                  len(planned) + len(expected) - len(replaced) + len(left),
+    filled_now = len(planned) + len(expected) - len(replaced) - len(added)
+    print('{} of {} marker(s) filled{}{}{}'
+          .format(filled_now, filled_now + len(left),
+                  ', {} section(s) added where the scenario expected nothing: {}'.format(
+                      len(added), ', '.join(added)) if added else '',
                   ', {} body(ies) rewritten, {}'.format(
                       len(replaced), '{} changed: {}'.format(
                           len(changed), ', '.join(sorted(changed)[:SHOWN]) +
@@ -899,7 +906,9 @@ def main():
     named = set(name for name, _ in sections) | set(blank)
     orphans = [entry for entry in left if entry[0] not in named]
     for name, path in orphans[:SHOWN]:
-        print('  no section for: {} in {}'.format(name, path.replace(os.sep, '/')))
+        print('  no section for: {} in {}'.format(
+            name if name in open_expect else '{}:{}'.format(os.path.basename(path), name),
+            path.replace(os.sep, '/')))
     if len(orphans) > SHOWN:
         print('  and {} more; gen_skeleton.py --todos lists them'
               .format(len(orphans) - SHOWN))

@@ -32,7 +32,8 @@ python3 <areg-sdk>/tools/agent/setup_project.py --name <project> --root . --mode
 services and data types: `machine` (an answer depends on what came before),
 `timers` (delayed or periodic work, a wait that must end), `workers` (a provider's own thread:
 slow, periodic or many tasks, or one started on request), `steps` (a program that drives a
-sequence and exits), `sources` (a class or helper of your own: `{"file": "<program>/<Name>.hpp"}`).
+sequence and exits), `sources` (your own class: an entry `{"file": "<program>/<Name>.hpp"}`,
+one more for its `.cpp`; without `programs`, `<program>` is `provider` or `consumer`).
 `design.json` gets a block for each listed feature only; `gen_docs.py --rules <name>`
 prints the rules of one left out.
 
@@ -110,7 +111,7 @@ A consumer that drives a scenario and then exits lists its sequence as `"steps"`
 branching included, and as `"driver"` when a loss ends it. The generator writes them as
 plain consumer code, no `.fsml`, and declares `stay()`, `go_to(Step::Name)` and
 `fail("why")` for each check; the template notes say what makes a step and what each one
-awaits. Writing that by hand is the largest avoidable cost.
+awaits.
 
 The spec holds `"datatypes"` (one `.dtml`, when two documents share a type),
 `"interfaces"` (one `.siml` each) and `"machines"` (one `.fsml` each). Everything refers
@@ -313,8 +314,7 @@ tools' job. Stop only for this:
   defective: not every feature is exercised. Never edit generated code and never work
   around the defect by hand. Stop and report exactly:
   which generated file, which lines, what it produced, what it should have produced,
-  and which part of your design triggered it. That report is worth more than a
-  finished application.
+  and which part of your design triggered it.
 
 ## 11. Done
 

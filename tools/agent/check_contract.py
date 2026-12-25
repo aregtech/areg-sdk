@@ -751,10 +751,11 @@ def check_open_markers(sources, findings, read):
             findings.append(Finding(
                 'P-17', 'error', path, number,
                 'marker "{}" is still open: {}. Write its body here and delete this '
-                'line, or fill it through the worksheet with fill_markers.py '
-                '--bodies. Nothing else reports an unfilled marker, so a project '
-                'carrying one passes every other check'
-                .format(found.group(1), found.group(2).rstrip('.'))))
+                'line, or send it as the section "== {}:{}" of the bodies. '
+                'Nothing else reports an unfilled marker, so a project carrying one '
+                'passes every other check'
+                .format(found.group(1), found.group(2).rstrip('.'),
+                        os.path.basename(path), found.group(1))))
 
 
 def collect_documents(base, suffix='.siml'):

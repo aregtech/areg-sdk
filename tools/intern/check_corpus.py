@@ -2928,6 +2928,9 @@ def run():
     check_tail_repeat(report)
     check_answer_file(report)
     check_marker_repeats(report)
+    check_expectation_added(report)
+    check_design_time_facts(report)
+    check_update_order_hint(report)
     check_peer_lost_scenario(report)
     check_generated_proofs(report)
     check_worksheet_changes_shown(report)
@@ -4223,6 +4226,21 @@ def check_feature_router(report):
                                     'anything is written: {}'
                         .format((wrong.stderr or wrong.stdout).strip()[:200]))
             return
+        with open('design.json', 'w', encoding='utf-8') as handle:
+            json.dump({'interfaces': [{'name': 'Plan'}]}, handle)
+        early = subprocess.run([sys.executable, os.path.join(tools, 'build_project.py'),
+                                '--spec', 'design.json'], capture_output=True, text=True,
+                               stdin=subprocess.DEVNULL)
+        if early.returncode == 0 or 'setup_project.py --name' not in early.stderr \
+                or os.listdir('.') != ['design.json']:
+            report.fail('features', 'a build before the scaffold does not name the scaffold, '
+                                    'or writes files: {}'.format(sorted(os.listdir('.'))))
+            return
+        os.remove('design.json')
+        if gen_docs.features_of('submachine,steps,machine,worker') \
+                != ['machine', 'steps', 'workers']:
+            report.fail('features', 'an example name is not read as the feature it shows')
+            return
         laid = scaffold('steps')
         if laid.returncode != 0:
             report.fail('features', 'setup_project.py --features steps fails: {}'
@@ -4433,6 +4451,8 @@ def check_app_shape(report):
             with open(os.path.join(root, 'design.json'), 'w', encoding='utf-8',
                       newline='\n') as handle:
                 json.dump(spec, handle)
+            with open(os.path.join(root, 'CMakeLists.txt'), 'w', encoding='utf-8') as handle:
+                handle.write('message(FATAL_ERROR "generation only")\nproject(shape NONE)\n')
             done = subprocess.run([sys.executable,
                                    os.path.join(tools, 'build_project.py'),
                                    '--root', root, '--spec', 'design.json',
@@ -8059,7 +8079,7 @@ def check_peer_lost_named(report):
     finally:
         shutil.rmtree(holder, ignore_errors=True)
     said = ' '.join(lines)
-    for fact in ('killing app_desk', 'replacing its "proc": "desk"', '"exit": 1 added to',
+    for fact in ('"smoke" store, desk, buyer (lead)', 'killing desk', 'replacing its "proc": "desk"', '"exit": 1 added to',
                  '`== expect_peer_lost_buyer`', '== scenario peer-lost {"stop": {"proc": "desk"'):
         if fact not in said:
             report.fail('peer-lost-named', 'the worksheet\'s scenario note lacks "{}": {}'
@@ -9404,6 +9424,9 @@ def check_marker_repeats(report):
     if kept[0] != 0 or 'run();' not in kept[2] or 'left out: only' not in kept[1]:
         report.fail('marker-repeats', 'a comment-only section beside one with code for the same '
                     'marker is not left out: {}'.format(kept[1].strip()[-300:]))
+    elif 'no section for: One.cpp:left in ' not in kept[1]:
+        report.fail('marker-repeats', 'a marker left open is not named as the section that '
+                    'fills it: {}'.format(kept[1].strip()[-300:]))
     elif both[0] == 0 or 'same marker twice' not in both[1]:
         report.fail('marker-repeats', 'two sections with code for one marker are not refused')
     elif many[0] == 0 or '"left"' not in many[1] or '"right"' not in many[1]:
@@ -9412,6 +9435,119 @@ def check_marker_repeats(report):
     else:
         report.ok('marker-repeats', 'a comment-only repeat of a section is left out, and every '
                   'ambiguous section is named in one refusal')
+
+
+def check_expectation_added(report):
+    """A section for a process its scenario expects nothing of is reported as added, by
+    name; one that replaces expected lines is reported as rewritten."""
+    tool = os.path.join(ROOT, 'tools', 'agent', 'fill_markers.py')
+    holder = tempfile.mkdtemp(prefix='areg-expect-added-')
+    os.makedirs(os.path.join(holder, 'src'))
+
+    def filled(line):
+        with open(os.path.join(holder, 'bodies.txt'), 'w', encoding='utf-8') as handle:
+            handle.write('== expect_peer_lost_desk\n{}\n'.format(line))
+        done = subprocess.run([sys.executable, tool, '--bodies', 'bodies.txt'], cwd=holder,
+                              capture_output=True, text=True)
+        with open(os.path.join(holder, 'scenarios.json'), encoding='utf-8') as handle:
+            held = json.load(handle)['scenarios'][0]['procs'][0].get('expect')
+        return done.stdout + done.stderr, held
+
+    try:
+        with open(os.path.join(holder, 'scenarios.json'), 'w', encoding='utf-8') as handle:
+            json.dump({'scenarios': [{'name': 'peer-lost', 'procs': [{'name': 'desk'}]}]}, handle)
+        first = filled('lost the stock')
+        second = filled('stock is gone')
+    finally:
+        shutil.rmtree(holder, ignore_errors=True)
+    if first[1] != ['lost the stock'] or 'rewritten' in first[0] \
+            or '1 section(s) added where the scenario expected nothing: ' \
+               'expect_peer_lost_desk' not in first[0]:
+        report.fail('expect-added', 'the first lines a process is expected to write are not '
+                    'reported as added: {}'.format(first[0].strip()[-300:]))
+    elif second[1] != ['stock is gone'] or 'added' in second[0] \
+            or '1 body(ies) rewritten, 1 changed: expect_peer_lost_desk' not in second[0]:
+        report.fail('expect-added', 'replaced expected lines are not reported as rewritten: {}'
+                    .format(second[0].strip()[-300:]))
+    else:
+        report.ok('expect-added', 'the first expected lines of a process are reported as added, '
+                  'later ones as rewritten')
+
+
+def check_design_time_facts(report):
+    """The design template says what decides a design: when a worker stops, that a class of
+    your own is an entry per file, and what the clients of several roles are."""
+    tool = os.path.join(ROOT, 'tools', 'agent', 'gen_docs.py')
+
+    def printed(*args):
+        done = subprocess.run([sys.executable, tool] + list(args), capture_output=True, text=True)
+        return ' '.join(re.sub(r'",\s*"', ' ', done.stdout).split())
+
+    template = printed('--template', '-', '--features', 'workers,sources')
+    programs = printed('--example', 'programs')
+    runbook = ' '.join(read('docs', 'agent', '01-runbook.md').split())
+    missing = [what for what, text, phrase in (
+        ('a started worker stops after the shutdown body', template,
+         'until the provider\'s shutdown body has ended'),
+        ('a header and its .cpp are two entries', template, 'an entry each'),
+        ('a header and its .cpp are two entries, in the runbook', runbook,
+         'one more for its `.cpp`'),
+        ('the clients of several roles are pointers', programs, 'pointers to all of them'))
+        if phrase not in text]
+    if missing:
+        report.fail('design-facts', 'no longer said before the design is written: {}'
+                    .format('; '.join(missing)))
+    else:
+        report.ok('design-facts', 'the template and the runbook say when a worker stops, that a '
+                  'class is an entry per file, and that the clients of roles are pointers')
+
+
+def check_update_order_hint(report):
+    """The on_ section of a provider with several attributes says which one is set first, one
+    attribute gets no such clause, and the stop helper of a timer names is_active()."""
+    tools = os.path.join(ROOT, 'tools', 'agent')
+    sys.path.insert(0, tools)
+    import gen_docs
+    import gen_skeleton as gs
+    said = {}
+    for several in (False, True):
+        holder = tempfile.mkdtemp()
+        try:
+            design = json.loads(json.dumps(gen_docs.EXAMPLE_WORKER))
+            service = design['interfaces'][0]
+            if several:
+                service['attributes'].append(dict(service['attributes'][0], name='Trend'))
+            service['timers'] = [{'name': 'Silence', 'timeout': 500, 'repeat': 1,
+                                  'start': False, 'description': 'No sample.'}]
+            spec = os.path.join(holder, 'design.json')
+            with open(spec, 'w', encoding='utf-8') as handle:
+                json.dump(design, handle)
+            done = subprocess.run([sys.executable, os.path.join(tools, 'gen_docs.py'), '--spec',
+                                   spec, '--outdir', holder, '--force', '--chained'],
+                                  capture_output=True, text=True)
+            if done.returncode:
+                report.fail('update-order', 'the worker example is refused: {}'
+                            .format((done.stdout + done.stderr).strip()[-200:]))
+                return
+            iface = gs.Interface(os.path.join(holder, service['name'] + '.siml'))
+            files = gs.app_files(iface, 'ipc', 'src/services',
+                                 workers=gs.workers_of([spec], iface),
+                                 timers=gs.timers_of([spec], iface))
+            said[several] = '\n'.join(text for _, text in files)
+        finally:
+            shutil.rmtree(holder, ignore_errors=True)
+    hints = dict((several, next((line for line in text.splitlines()
+                                 if 'TODO(you) on_sample' in line), ''))
+                 for several, text in said.items())
+    if 'sets first' not in hints[True] or not hints[False] or 'sets first' in hints[False]:
+        report.fail('update-order', 'the on_ section does not say which of several attributes '
+                    'is set first, or says it with one attribute: {}'.format(hints))
+    elif 'mSilence.is_active() tells' not in said[True]:
+        report.fail('update-order', 'the stop helper of a timer does not say how to ask '
+                    'whether it runs')
+    else:
+        report.ok('update-order', 'an on_ section says which of several attributes is set '
+                  'first, and a timer\'s stop helper names is_active()')
 
 
 def check_answer_file(report):
@@ -9559,24 +9695,25 @@ def check_timer_restart(report):
 def check_peer_hold_midrun(report):
     """The peer-lost hold comes no earlier than the last send before the first step
     awaiting a broadcast, behind a silent lead, so work the provider started shows before
-    the loss; in a long sequence it follows the step nearest the middle. A broadcast the
-    last step awaits ends the sequence and moves no hold there."""
+    the loss. It follows a step the next one sends after, nearest the middle, so no check of
+    an arrival is late by the hold; a sequence without one has it nearest the middle, and
+    the step behind it is told. A broadcast the last step awaits moves no hold there."""
     sys.path.insert(0, os.path.join(ROOT, 'tools', 'agent'))
+    import types
     import gen_skeleton
 
     def step(name, send, awaits):
         return {'name': name, 'enum': gen_skeleton.pascal(name), 'send': send,
-                'awaits': awaits, 'wait': 0}
+                'awaits': awaits, 'wait': 0, 'source': types.SimpleNamespace(response_of={})}
     steps = [step('refused', 'set', ('response', 'set')),
              step('accepted', 'set', ('response', 'set')),
              step('finished', None, ('broadcast', 'done')),
              step('totals', 'get', ('response', 'get'))]
     hold = gen_skeleton.peer_hold(steps)
     names = [entry['name'] for entry in gen_skeleton.with_hold(steps, hold)] if hold else []
-    if names[1:4] != ['accepted', gen_skeleton.HOLD_LEAD_NAME, gen_skeleton.HOLD_NAME] \
-            if hasattr(gen_skeleton, 'HOLD_LEAD_NAME') else True:
-        report.fail('peer-hold-midrun', 'the peer-lost hold does not follow the step that '
-                    'starts the work behind a silent lead: {}'.format(names))
+    if names[2:5] != ['finished', gen_skeleton.HOLD_LEAD_NAME, gen_skeleton.HOLD_NAME]:
+        report.fail('peer-hold-midrun', 'the peer-lost hold is not between the finished work '
+                    'and the next request, behind a silent lead: {}'.format(names))
         return
     long_steps = [step('list', 'list', ('response', 'list'))] + \
         [step('poll{}'.format(index), None, ('broadcast', 'readings')) for index in range(9)]
@@ -9585,6 +9722,13 @@ def check_peer_hold_midrun(report):
         report.fail('peer-hold-midrun', 'in ten steps the peer-lost hold does not follow '
                     'the step nearest the middle (index 4): {}'.format(hold and hold['after']))
         return
+    for sequence, late in ((long_steps, ['step_poll4']), (steps, [])):
+        falls = gen_skeleton.fall_through(sequence, gen_skeleton.peer_hold(sequence))
+        told = [name for name in falls if 'after the arrival' in falls[name]]
+        if told != late:
+            report.fail('peer-hold-midrun', 'the steps told that their check runs late are {}, '
+                        'not {}'.format(told, late))
+            return
     ending = [step('call', 'call', ('response', 'call')),
               step('arrived', None, ('update', 'Floor')),
               step('again', 'call', ('response', 'call')),
@@ -9592,9 +9736,9 @@ def check_peer_hold_midrun(report):
               step('retire', 'retire', ('response', 'retire')),
               step('retired', None, ('broadcast', 'retired'))]
     hold = gen_skeleton.peer_hold(ending)
-    if hold is None or hold['after'] != 2:
-        report.fail('peer-hold-midrun', 'a broadcast awaited only by the last step moves the '
-                    'peer-lost hold off the middle (index 2), after the provider was retired: '
+    if hold is None or hold['after'] != 3:
+        report.fail('peer-hold-midrun', 'the peer-lost hold is not between the last arrival '
+                    'before the provider retires and the request that retires it (index 3): '
                     '{}'.format(hold and hold['after']))
 
 
@@ -10611,6 +10755,31 @@ def check_program_deadlines(report):
         if name != 'alone' or started != [('board', 1, True, False), ('buyer', 1, False, True)]:
             report.fail('deadlines', 'the example scenario does not start the two waiting '
                         'programs at once: {}'.format(started))
+            return
+        services = os.path.join(holder, 'src', 'services')
+        os.makedirs(services)
+        with open(os.path.join(holder, 'src', 'CMakeLists.txt'), 'w') as handle:
+            handle.write('addServiceInterface(gen_shop src/services/Store.siml)\n')
+        with open(os.path.join(holder, 'scenarios.json'), 'w') as handle:
+            json.dump({'scenarios': [{'name': 'smoke', 'scaffold': True, 'procs': [
+                {'binary': 'shop_' + program['name']} for program in programs]}]}, handle)
+        for tool, options in (('gen_docs.py', ['--outdir', services, '--force']),
+                              ('gen_skeleton.py', ['--programs', '--services', 'src/services',
+                                                   '--force', '--manifest', 'build/.app-files'])):
+            done = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'agent', tool)] +
+                                  options + ['--spec', spec], cwd=holder, capture_output=True,
+                                  text=True)
+        sheet = os.path.join(holder, 'worksheet.txt')
+        text = ''
+        if os.path.isfile(sheet):
+            with open(sheet, encoding='utf-8') as handle:
+                text = handle.read()
+        shown = re.search(r'^#\| == scenario alone\n#\| (\{.*\})$', text, re.M)
+        procs = json.loads(shown.group(1))['procs'] if shown else []
+        if [proc.get('exit') for proc in procs] != [1, 1]:
+            report.fail('deadlines', 'the worksheet of the three programs does not show the '
+                        'example scenario that starts the two waiting ones: {}'.format(
+                            procs or (done.stderr or done.stdout).strip()[-300:] or 'none'))
             return
     finally:
         shutil.rmtree(holder, ignore_errors=True)

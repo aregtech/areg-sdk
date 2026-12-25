@@ -1343,9 +1343,9 @@ def wiring(programs, components, deployments=()):
         lines += ['A service used under several roles is also reached by role name:',
                   '{}(role) of {} returns that role\'s client,'
                   .format(lookup_name(iface), component.cls),
-                  'nullptr for a role it does not use; {}s() returns all'
+                  'nullptr for a role it does not use; {}s() returns pointers'
                   .format(lookup_name(iface)),
-                  'of them as a std::array, so a role added to "uses" needs no code.']
+                  'to all of them as a std::array, so a role added to "uses" needs no code.']
         renamed = [(role, phrase) for role in roles
                    for phrase in sorted(set(gen_docs.RENAMED_ROLES.get(role, [])))]
         if renamed:

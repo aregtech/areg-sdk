@@ -3399,7 +3399,7 @@ EXAMPLE_PROGRAMS = {
            "is not connected is normal. A service used",
            "under several roles, one \"uses\" entry each, is also reached by role name:",
            "StockService gives stock_service_client(role), nullptr for a role not used,",
-           "and stock_service_clients(), all of them.",
+           "and stock_service_clients(), pointers to all of them.",
            "A client waits",
            "for its first connection without limit; \"connect_seconds\": N on a use runs its",
            "\"gone\" section and exits 1 after N seconds without one. The role a component",
@@ -3678,8 +3678,8 @@ TEMPLATE = {
         "workers": [{
             NOTE: ["A dispatcher thread of the provider's own, told things by events, for work a",
                    "handler must not do: a device read every N ms, a slow computation. start:",
-                   "true, it runs as long as the provider; false, a body calls start_<name>()",
-                   "and stop_<name>(), which ends a handler's hold(ms) wait, stops it and waits;",
+                   "true, it runs until the provider's shutdown body has ended;",
+                   "false, a body calls start_<name>() and stop_<name>(), which ends a handler's hold(ms) wait, stops it and waits;",
                    "what it sent still arrives after, in order, a send from its <name>_exit",
                    "section last. stop then start replaces a stuck one. period_ms:",
                    "<name>_tick runs every period on the worker. An event is snake_case and is",
@@ -3822,10 +3822,9 @@ TEMPLATE = {
                "read of its own. A part on a thread of its own that another part reaches by",
                "messages is a component of \"programs\" with a service of its own",
                "(gen_docs.py --example programs), not a source. file is <dir>/<Name>.hpp or",
-               ".cpp, <dir> the folder under src/ of the program that compiles it (provider",
+               ".cpp, an entry each, <dir> the folder under src/ of the program that compiles it (provider",
                "or consumer without programs, none in local mode). Each gets one worksheet",
-               "section that holds its code, filled by the bodies call like any other; a",
-               ".cpp is compiled into that program."],
+               "section that holds its code; a .cpp is compiled into that program."],
         "file": "", "description": ""
     }]
 }
@@ -3856,11 +3855,15 @@ FEATURES = {
 FEATURE_FILE = 'areg-project.json'
 # The names --example prints.
 EXAMPLE_NAMES = ('service', 'programs', 'submachine', 'machine', 'worker')
+# The feature an example name stands for.
+EXAMPLE_FEATURES = {'submachine': 'machine', 'worker': 'workers'}
 
 
 def features_of(text):
-    """The feature names of a comma-separated list; an unknown name is refused."""
+    """The feature names of a comma-separated list, an example name read as the feature it
+    shows; an unknown name is refused."""
     names = [name.strip() for name in text.split(',') if name.strip()]
+    names = [EXAMPLE_FEATURES.get(name, name) for name in names]
     unknown = [name for name in names if name not in FEATURES]
     if unknown:
         examples = [name for name in unknown if name in EXAMPLE_NAMES]

@@ -804,9 +804,10 @@ def own_scenario(procs, connect):
 
 
 def scenario_runs(path, connect=0, alone=None):
-    """What each scenario of a scenario file starts, as one note: its binaries, the lead
-    marked. connect is the lead's connect deadline in seconds, 0 for none; alone, when
-    given, is the example scenario of the note as (name, scenario)."""
+    """What each scenario of a scenario file starts, as one note: its processes by
+    "name", else by "binary", the lead marked. connect is the lead's connect deadline in
+    seconds, 0 for none; alone, when given, is the example scenario of the note as (name,
+    scenario)."""
     try:
         with open(path, encoding='utf-8') as handle:
             text = handle.read()
@@ -818,8 +819,8 @@ def scenario_runs(path, connect=0, alone=None):
         procs = [spec for spec in (scenario.get('procs', []) if isinstance(scenario, dict)
                                    else []) if isinstance(spec, dict)]
         lead = next((spec for spec in procs if spec.get('lead')), procs[-1] if procs else None)
-        binaries = ['{}{}'.format(spec.get('binary', '?'), ' (lead)' if spec is lead else '')
-                    for spec in procs]
+        binaries = ['{}{}'.format(spec.get('name') or spec.get('binary', '?'),
+                                  ' (lead)' if spec is lead else '') for spec in procs]
         if not binaries:
             continue
         first = first or procs
@@ -830,7 +831,7 @@ def scenario_runs(path, connect=0, alone=None):
                     'write goes in `== {}`'.format(
                         expect_slot(str(scenario.get('name', '?')), lead))
         if isinstance(stop, dict) and isinstance(stop.get('proc'), str):
-            killed = next((spec.get('binary') for spec in procs
+            killed = next((spec.get('name') or spec.get('binary') for spec in procs
                            if stop['proc'] in (spec.get('name'), spec.get('binary'))), None)
             after = stop.get('after') if isinstance(stop.get('after'), str) \
                 and 'TODO' not in stop['after'] else None
@@ -1685,6 +1686,9 @@ def fall_through(steps, hold=None):
         if hold and index == hold['after'] and after:
             falls['step_' + step['name']] += '; with {}, Step::{} and Step::{} run first' \
                 .format(HOLD_FLAG, hold['lead']['enum'], hold['enum'])
+        if hold and index == hold['after'] + 1 and step['awaits'] and not step['send']:
+            falls['step_' + step['name']] += '\n' + LATE_CHECK.format(
+                HOLD_FLAG, (HOLD_LEAD_MS + HOLD_MS) / 1000.0)
         unchecked = unchecked_answer(step, steps[index + 1:], steps)
         if unchecked:
             falls['step_' + step['name']] += '\n' + unchecked
@@ -1757,7 +1761,7 @@ def write_worksheet(produced, out, iface, document, machine, machine_doc,
     there is no worksheet to write.
     """
     lines = worksheet_lines(produced, out, iface, document, machine, machine_doc,
-                            scenarios, steps, contracts, extra, connect)
+                            scenarios, steps, contracts, extra, connect, alone)
     if not lines:
         return None
     before, known = {}, None
@@ -3223,6 +3227,9 @@ STARTUP_HINT_WORKERS = ('what this provider starts before its service is announc
 STARTUP_HINT_MANUAL = ('what this provider starts before its service is announced, comThread '
                        'its thread, or one // line; {} starts a worker where a body calls it, '
                        'and the generated shutdown stops it')
+# The tail of an on_ hint of a provider with two or more attributes.
+SET_ORDER = ('; it sets first the attribute a consumer reads when the update of another '
+             'arrives')
 SHUTDOWN_HINT = 'what it stops before the service stops, or one // line'
 # Added to both hints when the provider owns a machine.
 STARTUP_HINT_MACHINE = ('; the generated lines after this body call mFsm.init_fsm(&comThread), '
@@ -3352,7 +3359,8 @@ def timer_helpers(timers, thread=OWNER_THREAD):
                       timer['member'], thread, timer['count']),
                   '    }',
                   '',
-                  '    //! Stops {}; safe whether or not it runs.'.format(timer['name']),
+                  '    //! Stops {}; safe whether or not it runs, which {}.is_active() tells.'
+                  .format(timer['name'], timer['member']),
                   '    inline void {}()'.format(timer['stop']),
                   '    {',
                   '        {}.stop_timer();'.format(timer['member']),
@@ -3586,7 +3594,8 @@ def provider_class(iface, cls, machine=None, timers=(), workers=(), consumers=No
         lines += ['    void {}({})'.format(event['slot'], worker_args(iface, event['params'])),
                   '    {',
                   marker(event['slot'], 'what the provider does with {} from {}, on its own '
-                         'thread'.format(event['name'], worker['name'])),
+                         'thread{}'.format(event['name'], worker['name'],
+                                           SET_ORDER if len(iface.attributes) > 1 else '')),
                   '    }',
                   '']
     if watching:
@@ -5946,8 +5955,11 @@ EXIT_MAIN = ['int main()',
 # HOLD_FLAG. The generated peer-lost scenario starts it so.
 HOLD_FLAG = '--hold'
 # Where the hold steps go, under the step list of a worksheet that has them.
-HOLD_PLACE = ('The place of the --hold steps follows from this list, nearest its middle: '
+HOLD_PLACE = ('The place of the --hold steps follows from this list, near its middle: '
               'a step added or removed can move them, and the build then says where to.')
+# The hint of a step whose check the hold steps can delay.
+LATE_CHECK = ('with {}, this check runs up to {} s after the arrival: a time it compares is '
+              'taken in the section of the arrival')
 HOLD_NAME = 'peer_lost_hold'
 HOLD_MS = 1000
 # The silent hold before it, so work the provider started shows before the loss.
@@ -7124,9 +7136,10 @@ def peer_hold(steps):
     The earliest place is after the last step that sends before the first step awaiting
     a broadcast, the last step not counted, else the first step that awaits an answer,
     else the first that sends or awaits anything, and only when a step comes after that
-    one. From there it follows the step that sends or awaits nearest the middle of the
-    steps, the earlier of two. A silent lead step of HOLD_LEAD_MS comes before it. Their
-    names are ones no declared step has.
+    one. From there it follows a step that sends or awaits: one the next step sends after,
+    so no check is late by the hold, else any; the nearest the middle of the steps, the
+    earlier of two. A silent lead step of HOLD_LEAD_MS comes before it. Their names are
+    ones no declared step has.
     """
     steps = list(steps)
     finished = [index for index, step in enumerate(steps[:-1])
@@ -7144,7 +7157,7 @@ def peer_hold(steps):
     middle = (len(steps) - 1) / 2.0
     after = min([index for index in acting if earliest <= index < len(steps) - 1
                  and not steps[index].get('role')] or [earliest],
-                key=lambda index: (abs(index - middle), index))
+                key=lambda index: (not steps[index + 1]['send'], abs(index - middle), index))
     taken = set(step['name'] for step in steps) | set(step['enum'] for step in steps)
 
     def free(base):

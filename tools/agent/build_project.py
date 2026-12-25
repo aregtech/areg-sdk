@@ -1374,6 +1374,21 @@ def documents_of(specs, outdir):
     return interfaces, machines, shared_types, list(dict.fromkeys(hosted))
 
 
+def unscaffolded(root, specs):
+    """True when a spec declares a service and the root has no CMakeLists.txt to build it."""
+    if os.path.isfile(os.path.join(root, 'CMakeLists.txt')):
+        return False
+    for spec in specs:
+        try:
+            with open(spec, encoding='utf-8') as handle:
+                design = json.load(handle)
+        except (OSError, ValueError):
+            return False
+        if isinstance(design, dict) and design.get('interfaces'):
+            return True
+    return False
+
+
 # The shape of a "programs" block, printed where a design of several services meets it.
 PROGRAMS_SHAPE = '''  "programs": [
     {"name": "server", "components": [{"provides": "StockService"},
@@ -2090,6 +2105,14 @@ def main():
     if missing:
         fail('no such spec: {}. A relative --spec is resolved against --root {}'
              .format(', '.join(missing), root))
+    if unscaffolded(root, specs):
+        fail('{} has no CMakeLists.txt, so there is no project to build yet: nothing is '
+             'generated. Create it first, then send this command again; {} stays as it is:\n'
+             '  python3 {} --name <project> --root {} --mode <local|ipc> --sdk-root <areg-sdk> '
+             '--features <list>'
+             .format(root, ', '.join(os.path.basename(spec) for spec in specs),
+                     os.path.join(HERE, 'setup_project.py').replace(os.sep, '/'),
+                     args.root))
     if specs:
         write_manifest(root, specs)
     else:
