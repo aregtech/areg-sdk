@@ -37,7 +37,7 @@ jobs:
     # Sets 'run' when the change touches a file that can change a sanitizer's answer, and
     # 'matrix' to the legs of .github/ci/sanitizers-matrix.json this event runs.
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     outputs:
       run: ${{ steps.plan.outputs.run }}
       matrix: ${{ steps.plan.outputs.matrix }}

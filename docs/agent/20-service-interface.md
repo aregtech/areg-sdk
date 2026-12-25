@@ -3,8 +3,8 @@
 A service interface is a `.siml` XML document: a contract that provides nothing. A service (a component, by role name) implements it; several services
 may. The generator turns it into two base classes that you inherit.
 
-**You do not write this XML.** Describe the interface and generate it, together with
-every other document of the project:
+**In a project with a `design.json` you do not write this XML**; without one,
+`11-change-project.md` section 3 shows it. The interface as the design describes it:
 
 ```json
 {"interfaces": [{
@@ -142,9 +142,8 @@ answer.
 
 ## 4. Changing an existing interface
 
-Regenerating is safe: nothing you wrote is touched, because your code is in separate
-files. After a change, rebuild. The compiler reports every place that no longer
-matches, because provider requests are pure virtual.
+`11-change-project.md` is the procedure. In sources written by hand the compiler reports
+every place that no longer matches, because provider requests are pure virtual.
 
 | Change | Effect on your code |
 |---|---|
@@ -152,7 +151,7 @@ matches, because provider requests are pure virtual.
 | Remove a request | Provider stops compiling; delete your override |
 | Change a parameter | Both sides stop compiling; fix the signatures |
 | Add an attribute or broadcast | Nothing breaks; subscribe when you want it |
-| Change `Version` | Consumers built against the old version stop connecting |
+| Change `Version` | Consumers of another major, or of a higher minor than the provider's, do not connect |
 
 ---
 

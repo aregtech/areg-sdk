@@ -29,7 +29,7 @@ jobs:
     name: plan
     # Sets 'run' when the change touches a file this workflow checks.
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     outputs:
       run: ${{ steps.plan.outputs.run }}
     steps:

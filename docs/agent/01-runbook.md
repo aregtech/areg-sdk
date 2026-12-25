@@ -12,10 +12,11 @@ Follow this page in order. Its four names:
 
 ## 1. Where you work
 
-The project root is the directory this session started in. Run every command there,
-and resolve every relative path against it. Never create a directory for the project
-and never `cd`. The scaffold command (section 2) refuses a root inside areg-sdk or one
-that already holds a project: then **stop and report it**, and write nothing.
+The project root is the directory this session started in. Run every command there
+and never `cd`; create no directory for the project. The scaffold command (section 2)
+refuses a root inside areg-sdk or one that already holds a project: a change to that
+project is `11-change-project.md`, not this page; asked for a new one there, **stop,
+report it** and write nothing.
 
 ## 2. Scaffold first
 
@@ -28,12 +29,13 @@ python3 <areg-sdk>/tools/agent/setup_project.py --name <project> --root . --mode
 ```
 
 `<list>` is comma-separated, or `""` for none. A feature is a part of the design beyond
-services and data types: `machine` (an answer depends on what came before), `timers` (a
-provider's delayed or periodic work), `workers` (a provider's own thread: slow, periodic
-or many tasks, or one started on request), `steps` (a program that drives a sequence and
-exits), `sources` (files of your own: a class no feature writes). `design.json` gets a
-block for each listed feature only; `gen_docs.py --rules <name>` prints the rules of one
-left out.
+services and data types: `machine` (an answer depends on what came before),
+`timers` (delayed or periodic work, a wait that must end), `workers` (a provider's own thread:
+slow, periodic or many tasks, or one started on request), `steps` (a program that drives a
+sequence and exits), `sources` (your own class: an entry `{"file": "<program>/<Name>.hpp"}`,
+one more for its `.cpp`; without `programs`, `<program>` is `provider` or `consumer`).
+`design.json` gets a block for each listed feature only; `gen_docs.py --rules <name>`
+prints the rules of one left out.
 
 In `ipc` mode the scaffold writes:
 
@@ -41,13 +43,13 @@ In `ipc` mode the scaffold writes:
 |---|---|
 | `CMakeLists.txt` | finds or fetches areg; never rewrite |
 | `src/CMakeLists.txt` | declares the service and the programs |
-| `src/services/*.siml` | an example contract; the documents written from `design.json` replace it |
-| `src/provider.cpp`, `src/consumer.cpp` | placeholders that section 5 replaces; `local` mode writes one `src/main.cpp` instead |
+| `src/services/*.siml` | an example; the documents written from `design.json` replace it |
+| `src/provider.cpp`, `src/consumer.cpp` | placeholders section 5 replaces; `local` writes one `src/main.cpp` instead |
 | `areg-project.json` | the spec files and features a later build reuses |
 | `config/project.init` | router and log settings; `main()` reads it |
 | `scenarios.json` | what a run starts, and the lines that prove it |
 | `run.sh`, `run.bat` | for a person: start the router and the programs; not in `local` |
-| `AGENTS.md` | the guide of a later session in this project; it repeats this page, so skip it |
+| `AGENTS.md` | for a later session; it repeats this page, skip it |
 
 ## 3. Design
 
@@ -61,13 +63,14 @@ chained output.
 
 1. `gen_docs.py --template - --features <list>`: the empty `design.json`, printed.
 2. `gen_docs.py --example service`, adding `programs` when the task has more than two
-   programs, more than one service or parts on threads of their own, `worker` for a
-   worker thread, and `submachine` when a machine hosts another (`service` holds a
-   machine). One call prints them.
+   programs, more than one service, several instances of one or parts on threads of
+   their own, `worker` for a worker thread, and `submachine` when a machine hosts
+   another (`service` holds a machine). One call prints them.
 3. `22-state-machine.md`, when an answer depends on what came before.
 4. `05-design.md`, only for a doubt that the rules in `design.json` leave.
 
-Open nothing else before `design.json` is written.
+Open nothing else before `design.json` is written but a page `AGENTS.md` names for a
+part no feature covers.
 
 **A provider reads its own attributes back.** An attribute gives the provider a getter
 as well as a setter, so state the service already carries needs no shadow member. Decide
@@ -87,27 +90,28 @@ awaits, so a step awaits the message sent last.
 
 **What is sent just before `quit_with()` may never leave the process.** A provider whose
 last message must reach its consumers quits in `consumer_left` once `mConsumers` is
-empty, each consumer ending on that message; an interface's `"consumers"` block with a
-value not 0 generates `consumer_left` and `mConsumers`; the quit is your body.
+empty, each consumer ending on that message; an interface's `"consumers"` block, its
+values 0 or not, generates `consumer_left` and `mConsumers`; the quit is your body.
 
 ## 4. The documents
 
 The build writes every document from `design.json`: you write no XML, no `ID` and no
-`To`. The template section 3 printed has every key present and empty, and a `#|` note
-in each section on the values it takes. Fill the values and keep the keys. A sample left
+`To`. The template section 3 printed has every key present and empty, except
+`programs` and `deployments` (`--example programs`), and a `#|` note in each section on
+the values it takes. Fill the values and keep the keys. A sample left
 as written is skipped and an empty value counts as absent, so delete only a section the
 task does not need. The generator refuses, by name, a key it does not read.
 
-`gen_docs.py --example` prints a finished design of another application, 196 lines read
+`gen_docs.py --example` prints a finished design of another application, 195 lines read
 in one call: never page it. It shows the shape, and the `#|` notes are the rules. With
 both read, write `design.json` whole and build it in one call: section 5's command with
 `--write design.json`. `gen_docs.py` ignores the notes.
 
 A consumer that drives a scenario and then exits lists its sequence as `"steps"`,
-branching included, and when it gives up as `"driver"`. The generator writes them as
+branching included, and as `"driver"` when a loss ends it. The generator writes them as
 plain consumer code, no `.fsml`, and declares `stay()`, `go_to(Step::Name)` and
 `fail("why")` for each check; the template notes say what makes a step and what each one
-awaits. Writing that by hand is the largest avoidable cost.
+awaits.
 
 The spec holds `"datatypes"` (one `.dtml`, when two documents share a type),
 `"interfaces"` (one `.siml` each) and `"machines"` (one `.fsml` each). Everything refers
@@ -156,11 +160,10 @@ the old lines, `=======`, the new lines, `>>>>>>> REPLACE`.
 
 The command runs these steps and stops at the first failure, which it names:
 `documents` (from the spec), `application` (from the documents), `worksheet`
-(`bodies.txt` applied), `contract` (mistakes that compile and fail later), `configure`,
-`build`, and with `--run` the `scenarios`. Every later build is this command, in
-seconds.
-`src/` is written again only after a `design.json` change; `--regenerate` writes it
-again anyway, **discarding what `bodies.txt` does not carry**.
+(the bodies you send, into `src/`), `contract` (mistakes that compile and fail later),
+`configure`, `build`, and with `--run` the `scenarios`. Every later build is this
+command, in seconds.
+A `design.json` change is merged into `src/`, and code of yours there stays.
 
 **A state machine is folded into the provider** when the spec declares one: the action
 handler is a base, every action is declared, and there is no separate host component to
@@ -177,13 +180,13 @@ every `notify_on_*` subscription are already correct and need no page; `scenario
 names the generated programs.
 
 Each place your logic goes is one marker line, `// TODO(you) <name>: <what>`. The
-command prints every marker; `gen_skeleton.py --todos` reprints those left, each as its
-`bodies.txt` section.
+command prints every marker; `gen_skeleton.py --todos` reprints those left, each as the
+section that fills it.
 
 **Two kinds of code.** Generated code, in `build/generate/` and `src/services/`, is
-written again: never edit it. The rest of `src/` is yours: change it only through
-`bodies.txt` and `fix.txt`, which fill its markers. Code the tool writes no shape for --
-a consumer's worker thread -- is a file of your own, registered in `main.cpp` (`37-threads.md`,
+written again: never edit it. The rest of `src/` is yours, and the only place a body
+is kept: `bodies.txt` and `fix.txt` are input that fills its markers, then removed.
+Code the tool writes no shape for -- a consumer's worker thread -- is a file of your own, registered in `main.cpp` (`37-threads.md`,
 `32-model.md`, `10-new-project.md`): a `"sources"` entry of `design.json`, compiled, its
 code one worksheet section.
 
@@ -207,10 +210,9 @@ stands until the marker above it is filled, which removes it. An untagged line u
 marker is real code and stays.
 
 **After a build or a run, a changed body goes in `fix.txt`**: send every section you
-change with `--write fix.txt` on section 7's command. It is folded into `bodies.txt`,
-which keeps every body, so each is rewritten where it stands and `--regenerate` gets it
-back. A failing check names its own section, and that is the section to change: the fix
-is one call, and no generated file is opened.
+change with `--write fix.txt` on section 7's command. Each body is rewritten
+where it stands. A failing check names the section to change: the fix is one call, and
+no generated file is opened.
 
 `30-provider.md`, `31-consumer.md` and `32-model.md` describe code the tool already
 wrote: open them only to add what it does not write, or for a numbered section
@@ -312,8 +314,7 @@ tools' job. Stop only for this:
   defective: not every feature is exercised. Never edit generated code and never work
   around the defect by hand. Stop and report exactly:
   which generated file, which lines, what it produced, what it should have produced,
-  and which part of your design triggered it. That report is worth more than a
-  finished application.
+  and which part of your design triggered it.
 
 ## 11. Done
 

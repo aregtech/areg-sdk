@@ -26,6 +26,7 @@ import platform
 import re
 import socket
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -56,10 +57,12 @@ Process: {"binary": "myapp", "args": [], "expect": ["regex"], "exit": 0}
   stdin    Lines written to the process's standard input once it has started;
            the stream is closed after the last one. Without this key the process
            still gets its own standard input, which nothing writes to or closes.
-  exit     Required exit code. Omit or null to accept any. A process other than
+  exit     Required exit code; null accepts any. Omitted, the lead has to exit 0
+           and any other process may exit with any code. A process other than
            the lead that has one is given until the timeout to end on its own
            after the lead has ended. A process the runner had to stop fails its
-           "exit", whatever code the stop gave it.
+           "exit", whatever code the stop gave it. A process that crashes fails
+           the scenario.
   lead     true to make this the process whose end ends the scenario. Default:
            the last one in the list.
   delay    Seconds to wait before starting the next process. Default 0.5.
@@ -69,7 +72,9 @@ Stop: {"proc": "provider", "after": "consumer: ready", "signal": "term"}
   after    A regular expression: the process is stopped once this matches a
            line of any process. A number instead waits that many seconds. Omitted, the
            process is stopped as soon as it is running.
-  signal   "term" (default) or "kill". "kill" is an abrupt loss of the peer.
+  signal   "term" (default), "kill" or "freeze". "kill" is an abrupt loss of the
+           peer. "freeze" suspends it: it stays connected and answers nothing, so a
+           deadline on a silent peer is seen; it is killed when the scenario ends.
   A list of these runs them in order.
 
 The lines of a failing process are printed with the verdict, and a passing
@@ -129,19 +134,31 @@ def is_listening(port, host='127.0.0.1'):
 
 # The router port line of a config/*.init file.
 PORT_RE = re.compile(r'^[ \t]*router::\*::port::tcpip[ \t]*=[ \t]*(\d+)', re.MULTILINE)
+# A key for mtrouter alone: only the file it reads itself has one.
+ROUTER_KEY_RE = re.compile(r'^[ \t]*\w+::mtrouter::', re.MULTILINE)
+
+
+def port_files(directory):
+    """(is it the file of mtrouter, text, port match) of each config/*.init in the
+    directory that names a router port, the files of the project first."""
+    files = []
+    for path in sorted(glob.glob(os.path.join(directory, 'config', '*.init'))):
+        try:
+            with open(path, encoding='utf-8', errors='replace') as handle:
+                text = handle.read()
+        except OSError:
+            continue
+        found = PORT_RE.search(text)
+        if found:
+            files.append((ROUTER_KEY_RE.search(text) is not None, text, found))
+    return sorted(files, key=lambda item: item[0])
 
 
 def router_port(directories):
     """The router port a config/*.init beside the binaries names, else ROUTER_PORT."""
     for directory in directories:
-        for path in sorted(glob.glob(os.path.join(directory, 'config', '*.init'))):
-            try:
-                with open(path, encoding='utf-8', errors='replace') as handle:
-                    found = PORT_RE.search(handle.read())
-            except OSError:
-                continue
-            if found:
-                return int(found.group(1))
+        for _, _, found in port_files(directory):
+            return int(found.group(1))
     return ROUTER_PORT
 
 
@@ -161,6 +178,18 @@ def find_service(name, directories):
             if os.path.isfile(path) and os.access(path, os.X_OK):
                 return path
     return None
+
+
+def router_config(binary, port):
+    """A copy of the file mtrouter reads, with this port, or None when it has the port."""
+    own = [entry for entry in port_files(os.path.dirname(os.path.abspath(binary))) if entry[0]]
+    if not own or int(own[0][2].group(1)) == port:
+        return None
+    _, text, found = own[0]
+    number, path = tempfile.mkstemp(prefix='mtrouter-', suffix='.init')
+    with os.fdopen(number, 'w', encoding='utf-8') as handle:
+        handle.write(text[:found.start(1)] + str(port) + text[found.end(1):])
+    return path
 
 
 def port_owner(port):
@@ -314,6 +343,21 @@ def foreign_router(port, searched):
 
 def start_service(binary, port, args=(), cwd=None, timeout=ROUTER_READY_SECONDS):
     """Starts a long-lived service and waits for the process it started to listen.
+
+    mtrouter gets the port of the project when its own configuration has another.
+    """
+    is_router = os.path.splitext(os.path.basename(binary))[0] == 'mtrouter'
+    config = router_config(binary, port) if is_router and not args else None
+    try:
+        return launch_service(binary, port, ['--load=' + config] if config else args,
+                              cwd, timeout)
+    finally:
+        if config:
+            os.remove(config)
+
+
+def launch_service(binary, port, args, cwd, timeout):
+    """Starts the service with these arguments and waits until it listens.
 
     Returns (handle, '') or (None, why). On POSIX --service is the unattended mode:
     no console loop, so a standard input at /dev/null cannot end it. On Windows it
@@ -545,11 +589,29 @@ def send_stdin(handle, lines):
         pass
 
 
+STOP_SIGNALS = ('term', 'kill', 'freeze')
+
+
+def freeze(handle):
+    """Suspend one running process: it keeps its connections and runs nothing."""
+    if SUFFIX:
+        import ctypes
+        suspend = ctypes.WinDLL('ntdll').NtSuspendProcess
+        suspend.argtypes = [ctypes.c_void_p]
+        if suspend(int(handle._handle)) < 0:
+            raise OSError('the process could not be suspended')
+    else:
+        handle.send_signal(signal.SIGSTOP)
+
+
 def stop_handle(handle, signal_name):
-    """Stop one running process, abruptly for "kill"."""
+    """Stop one running process, abruptly for "kill"; "freeze" suspends it."""
     if handle.poll() is not None:
         return
-    if signal_name == 'kill':
+    if signal_name == 'freeze':
+        handle.frozen = True
+        freeze(handle)
+    elif signal_name == 'kill' or getattr(handle, 'frozen', False):
         handle.kill()
     else:
         handle.terminate()
@@ -807,6 +869,14 @@ def resolve_stops(scenario, handles, index_of):
         target = entry.get('proc')
         if target not in index_of:
             return 'stop names {!r}, which is not a process in this scenario'.format(target)
+        if entry.get('signal', 'term') not in STOP_SIGNALS:
+            return 'stop gives signal {!r}: it is one of {}'.format(
+                entry['signal'], ', '.join(STOP_SIGNALS))
+        if entry.get('signal') == 'freeze' and index_of[target] == next(
+                (i for i, spec in enumerate(scenario['procs']) if spec.get('lead')),
+                len(scenario['procs']) - 1):
+            return ('stop freezes {!r}, the lead, whose end ends the scenario: freeze a peer '
+                    'and let the program that has the deadline lead'.format(target))
         pending.append({'handle': handles[index_of[target]][1],
                         'proc': target,
                         'after': entry.get('after'),
@@ -1127,7 +1197,7 @@ def run_scenario(scenario, build_dirs, verbose, quiet, observed=None, reader_cla
         for index, (_, handle) in enumerate(handles):
             if handle.poll() is None:
                 handle.stopped_by_runner = True
-                handle.terminate()
+                stop_handle(handle, 'term')
             try:
                 handle.wait(timeout=5)
             except subprocess.TimeoutExpired:
@@ -1189,9 +1259,16 @@ def run_scenario(scenario, build_dirs, verbose, quiet, observed=None, reader_cla
     # line of that process.
     for index, (spec, handle) in enumerate(handles):
         wanted = spec.get('exit')
+        label = proc_name(spec)
+        crash = crash_name(handle.returncode) if handle.returncode != wanted else None
+        if crash:
+            return failed('{} crashed: {}'.format(label, crash))
+        # A lead that names no code has to succeed, unless the scenario stopped it.
+        if 'exit' not in spec and index == lead_index \
+                and not getattr(handle, 'stopped_by_scenario', False):
+            wanted = 0
         if wanted is None:
             continue
-        label = proc_name(spec)
         # The code of a process the runner stopped is the runner's, never its own.
         if index in own_exit and getattr(handle, 'stopped_by_runner', False):
             return failed('{} was still running when the scenario ended {:.0f}s in, so the '
@@ -1251,6 +1328,8 @@ def run_scenario(scenario, build_dirs, verbose, quiet, observed=None, reader_cla
                       tail=PASS_TAIL_LINES, scenario=name, trail=False)
         if actions:
             report_survivors(handles, at_lead_end, ended, lead_index)
+        else:
+            report_undeclared(handles, ended, lead_index)
     if not keep:
         shutil.rmtree(spool, ignore_errors=True)
     return True, name, 'ok'
@@ -1455,6 +1534,15 @@ def report_survivors(handles, outputs, ended, lead_index):
             proc_name(spec), state, lines[-1].strip()[:100] if lines else 'none'))
 
 
+def report_undeclared(handles, ended, lead_index):
+    """One line per process that ended on its own with a failure code no "exit" names."""
+    for index, (spec, handle) in enumerate(handles):
+        if index != lead_index and index in ended and handle.returncode \
+                and spec.get('exit') is None:
+            sys.stdout.write('      {:<20} exited {} on its own, and the scenario has no '
+                             '"exit" for it\n'.format(proc_name(spec), handle.returncode))
+
+
 def report_status(handles, outputs, ended, lead_index, quiet):
     """One line per process on a failure, the silent ones included.
 
@@ -1466,7 +1554,9 @@ def report_status(handles, outputs, ended, lead_index, quiet):
     for index, (spec, handle) in enumerate(handles):
         text = (outputs.get(index) or '').strip()
         said = '{} line(s) of output'.format(len(text.splitlines())) if text else 'no output'
-        if index not in ended:
+        if getattr(handle, 'frozen', False):
+            state = 'frozen by "stop", killed when the scenario ended'
+        elif index not in ended:
             state = 'still running when the scenario ended, stopped by the runner'
         elif getattr(handle, 'stopped_by_scenario', False):
             state = 'stopped by "stop" after {:.1f}s'.format(ended[index])
@@ -1512,6 +1602,26 @@ def unnamed_programs(scenarios):
                 found.append('{} names no "binary" (its keys: {}): every process is '
                              '{{"binary": "<program>", ...}}'.format(where, keys))
     return found
+
+
+# The signals that end a crashed process on Linux and macOS.
+CRASH_SIGNALS = ('SIGSEGV', 'SIGABRT', 'SIGBUS', 'SIGFPE', 'SIGILL', 'SIGTRAP', 'SIGSYS')
+
+# Windows: exit codes from here up are exceptions, but for the one of Ctrl+C.
+WINDOWS_EXCEPTION = 0xC0000000
+WINDOWS_CTRL_C = 0xC000013A
+
+
+def crash_name(code, windows=None):
+    """What crashed a process that ended with this code, or None when nothing did."""
+    if code is None:
+        return None
+    if platform.system() == 'Windows' if windows is None else windows:
+        code &= 0xFFFFFFFF
+        return 'exception 0x{:08X}'.format(code) \
+            if code >= WINDOWS_EXCEPTION and code != WINDOWS_CTRL_C else None
+    return next((name for name in CRASH_SIGNALS
+                 if hasattr(signal, name) and code == -getattr(signal, name)), None)
 
 
 def lint_scenario(scenario):
@@ -1625,6 +1735,27 @@ echo "0 >>> ] printer: printed twice" >> "$log"
 sleep 1
 """
 
+# A process that ends the way a crash ends one.
+SELF_TEST_CRASH = """#!/usr/bin/env bash
+echo "peer: up"
+kill -SEGV $$
+"""
+
+# A peer that answers a second after it came up, unless it is suspended meanwhile.
+SELF_TEST_ANSWERS = """#!/usr/bin/env bash
+echo "peer: up"
+sleep 1
+echo "peer: answered"
+sleep 5
+"""
+
+SELF_TEST_ANSWERS_BATCH = """@echo off
+echo peer: up
+ping -n 2 127.0.0.1 >nul
+echo peer: answered
+ping -n 6 127.0.0.1 >nul
+"""
+
 # What a self-test fixture is named and what it holds. The name carries the
 # extension the platform can start, and find_binary falls back to the bare name,
 # so the fixture is named in full and no suffix is appended to it a second time.
@@ -1699,6 +1830,32 @@ def self_test():
             print('self-test FAILED: a stop whose trigger matched did not pass: {}'
                   .format(detail))
             return 1
+
+        # A frozen peer stays up and silent, and is gone once the scenario ended.
+        answers = 'selftestanswers' + SELF_TEST_SUFFIX
+        path = os.path.join(root, answers)
+        with open(path, 'w', encoding='utf-8', newline=SELF_TEST_NEWLINE) as handle:
+            handle.write(SELF_TEST_ANSWERS_BATCH if SUFFIX else SELF_TEST_ANSWERS)
+        os.chmod(path, 0o755)
+        frozen = {'name': 'freeze', 'timeout': 15,
+                  'stop': {'proc': 'peer', 'after': 'peer: up', 'signal': 'freeze'},
+                  'procs': [{'binary': answers, 'name': 'peer', 'expect': ['peer: up'],
+                             'reject': ['peer: answered']},
+                            {'binary': consumer, 'name': 'consumer', 'exit': 0}]}
+        thawed = dict(frozen, name='no-freeze')
+        del thawed['stop']
+        passed, _, detail = run_scenario(frozen, [root], False, True)
+        control, _, _ = run_scenario(thawed, [root], False, True)
+        if not passed or control:
+            print('self-test FAILED: "freeze" does not silence a peer: {}'.format(
+                detail if not passed else 'the peer is silent without it too'))
+            return 1
+        for stop, said in (({'proc': 'consumer', 'signal': 'freeze'}, 'the lead'),
+                           ({'proc': 'peer', 'signal': 'pause'}, 'it is one of')):
+            passed, _, detail = run_scenario(dict(frozen, stop=stop), [root], False, True)
+            if passed or said not in detail:
+                print('self-test FAILED: the stop {} is not refused: {}'.format(stop, detail))
+                return 1
 
         # After a stop, a peer the stop left running is named with its last line.
         watched = dict(fired, name='stop-and-a-watcher')
@@ -1837,7 +1994,7 @@ def self_test():
             'name': 'misplaced', 'timeout': 15,
             'procs': [{'binary': provider, 'name': 'provider',
                        'expect': ['consumer: one', 'consumer: two']},
-                      {'binary': quitter, 'name': 'consumer'}]}
+                      {'binary': quitter, 'name': 'consumer', 'exit': 1}]}
         passed, _, detail = run_scenario(misplaced, [root], False, True)
         if passed or 'consumer printed it, line 1' not in detail \
                 or 'consumer printed it, line 2' not in detail:
@@ -1851,7 +2008,7 @@ def self_test():
             'name': 'nearly', 'timeout': 15,
             'procs': [{'binary': provider, 'name': 'provider',
                        'expect': [r'provider serving\b']},
-                      {'binary': quitter, 'name': 'consumer'}]}
+                      {'binary': quitter, 'name': 'consumer', 'exit': 1}]}
         said = io.StringIO()
         with contextlib.redirect_stdout(said):
             passed, _, detail = run_scenario(nearly, [root], False, False)
@@ -1862,6 +2019,27 @@ def self_test():
                   'and the log files: {}'.format(detail))
             return 1
 
+        # The port of the project counts, and mtrouter gets it with its own settings.
+        ported = os.path.join(root, 'ported')
+        os.makedirs(os.path.join(ported, 'config'))
+        settings = 'router::*::port::tcpip = {} # kept\nnet::mtrouter::tcpip::sndbuf = 1\n'
+        for name, text in (('default.init', settings.format(8181)),
+                           ('project.init', 'router::*::port::tcpip = 8300\n')):
+            with open(os.path.join(ported, 'config', name), 'w', encoding='utf-8') as handle:
+                handle.write(text)
+        router = os.path.join(ported, 'mtrouter')
+        copy = router_config(router, 8300)
+        given = ''
+        if copy:
+            with open(copy, encoding='utf-8') as handle:
+                given = handle.read()
+            os.remove(copy)
+        if router_port([ported]) != 8300 or router_config(router, 8181) is not None \
+                or given != settings.format(8300):
+            print('self-test FAILED: a router port set in the file of the project does '
+                  'not reach mtrouter: {}'.format(given))
+            return 1
+
         # A router port another process serves is used, no router is started, and a
         # failure names it, whether it stopped, and that another build is not detected.
         global ROUTER_PORT
@@ -1870,7 +2048,7 @@ def self_test():
             'name': 'foreign-router', 'timeout': 15, 'router': True,
             'procs': [{'binary': provider, 'name': 'provider',
                        'expect': ['provider: never printed']},
-                      {'binary': quitter, 'name': 'consumer'}]}
+                      {'binary': quitter, 'name': 'consumer', 'exit': 1}]}
         try:
             for stops in (False, True):
                 listener = socket.socket()
@@ -1941,6 +2119,53 @@ def self_test():
             print('self-test FAILED: without a stop, a process with "exit" that ended '
                   'after the lead was stopped instead of waited for: {}'.format(detail))
             return 1
+
+        # A lead with no "exit" has to exit 0; null accepts any code.
+        quitter = 'selftestfails' + SELF_TEST_SUFFIX
+        path = os.path.join(root, quitter)
+        with open(path, 'w', encoding='utf-8', newline=SELF_TEST_NEWLINE) as handle:
+            handle.write(SELF_TEST_QUITTER_BODY)
+        os.chmod(path, 0o755)
+        failing = {'name': 'lead-without-exit', 'timeout': 15,
+                   'procs': [{'binary': quitter, 'name': 'lead', 'expect': ['consumer: two']}]}
+        passed, _, detail = run_scenario(failing, [root], False, True)
+        failing['procs'][0]['exit'] = None
+        any_code, _, _ = run_scenario(failing, [root], False, True)
+        if passed or 'exited 1, expected 0' not in detail or not any_code:
+            print('self-test FAILED: a lead with no "exit" that exited 1 passed, or one with '
+                  '"exit": null did not: {}'.format(detail))
+            return 1
+
+        # A process other than the lead that exits 1 with no "exit" is named on a pass.
+        caught = io.StringIO()
+        with contextlib.redirect_stdout(caught):
+            passed, _, detail = run_scenario(
+                {'name': 'peer-exits-1', 'timeout': 15,
+                 'procs': [{'binary': quitter, 'name': 'peer'}, fired['procs'][1]]},
+                [root], False, False)
+        if not passed or 'peer                 exited 1 on its own' not in caught.getvalue():
+            print('self-test FAILED: a peer that exited 1 is not named: {} {}'
+                  .format(detail, caught.getvalue()))
+            return 1
+
+        # A process that crashed fails the scenario, whichever it is.
+        if crash_name(0xC0000005, True) is None or crash_name(-1073741819, True) is None \
+                or crash_name(1, True) or crash_name(WINDOWS_CTRL_C, True):
+            print('self-test FAILED: a Windows exception code is not told from an exit code')
+            return 1
+        if platform.system() != 'Windows':
+            crasher = os.path.join(root, 'selftestcrash')
+            with open(crasher, 'w', encoding='utf-8', newline='\n') as handle:
+                handle.write(SELF_TEST_CRASH)
+            os.chmod(crasher, 0o755)
+            passed, _, detail = run_scenario(
+                {'name': 'peer-crashes', 'timeout': 15,
+                 'procs': [{'binary': 'selftestcrash', 'name': 'peer'}, fired['procs'][1]]},
+                [root], False, True)
+            if passed or 'peer crashed: SIGSEGV' not in detail:
+                print('self-test FAILED: a scenario passed over a peer that crashed: {}'
+                      .format(detail))
+                return 1
 
         # Without a stop, one that never ends on its own is named, not judged by the
         # code the runner's stop gave it.
@@ -2028,7 +2253,7 @@ def self_test():
                   .format(quiet, busy))
             return 1
 
-        print('self-test ok: 25 case(s): end of input, an unfired stop, a fired stop, '
+        print('self-test ok: 29 case(s): end of input, an unfired stop, a fired stop, a frozen peer, '
               'a peer left running by a stop, a stop on a peer\'s line, '
               'an exit failure naming an open expectation, a stop on the last line of an '
               'exited lead, a stop too late for the lead, '
@@ -2039,7 +2264,8 @@ def self_test():
               'stop and without one, an exit never reached after a stop and without one, a stop no process '
               'triggered, a line both printed and logged, where a FAIL line came from, '
               'output repeated in another order, '
-              'a failing run held to its budget, a busy scenario')
+              'a failing run held to its budget, a busy scenario, a failed lead with no "exit", '
+              'a peer that exited 1, a peer that crashed')
         return 0
     finally:
         shutil.rmtree(root, ignore_errors=True)

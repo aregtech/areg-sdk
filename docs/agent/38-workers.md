@@ -91,7 +91,7 @@ removed where sections 1-2 say; `gen_docs.py --example worker` prints a whole de
                          "params": [{"name": "paused", "type": "bool"}]}]}]
 ```
 
-| Section in `bodies.txt` | Runs on | Writes |
+| Section | Runs on | Writes |
 |---|---|---|
 | `sampler_state` | -- | the worker's members |
 | `sampler_tick` | the worker, every `period_ms` | read, then `send_sample(level);` |

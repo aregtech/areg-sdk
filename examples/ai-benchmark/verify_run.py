@@ -5,8 +5,8 @@
 # Runs the project an agent built, after the agent has finished, against the
 # requirements every task prompt states. Each probe is generated from the
 # project's own scenarios.json and assumes no framework. The note "checked" reads
-# the step bodies of bodies.txt and is not scored. The snapshot the agent reads does
-# not contain this file.
+# the step bodies of the sources and is not scored. The snapshot the agent reads
+# does not contain this file.
 #
 #   python3 examples/ai-benchmark/verify_run.py <run directory>
 #   python3 examples/ai-benchmark/verify_run.py <run directory> --sanitize
@@ -24,6 +24,7 @@ import signal
 import statistics
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -182,9 +183,12 @@ def judge_lines(wanted, outputs):
     return result('lines', not missing, evidence)
 
 
-# A section of bodies.txt, its C++ strings and comments, and a number in text or code.
+# A section of the bodies text, its C++ strings and comments, and a number in text or code.
 SECTION_RE = re.compile(r'^== (\S+)[ \t]*$', re.MULTILINE)
 STRING_RE = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
+# A body of the project as its source file holds it.
+SOURCE_BODY_RE = re.compile(r'^[ \t]*//[ \t]*body\(you\)[ \t]+(?:[\w.]+:)?(\w+)[ \t]*\n(.*?)'
+                            r'^[ \t]*//[ \t]*end\(you\)', re.MULTILINE | re.DOTALL)
 COMMENT_RE = re.compile(r'//[^\n]*|/\*.*?\*/', re.DOTALL)
 CODE_NUMBER_RE = re.compile(r'(?<![\w.])(\d+(?:\.\d+)?)[uUlLfF]*(?![\w.])')
 # A number written as an operand of a comparison, on either side of it.
@@ -206,7 +210,7 @@ BOOL_HELPER_RE = re.compile(r'\bbool\s+(\w+)\s*\(')
 
 
 def body_sections(text):
-    """{section name: body} of a bodies.txt, file prefix kept; a later one wins."""
+    """{section name: body} of a bodies text, file prefix kept; a later one wins."""
     sections = {}
     marks = list(SECTION_RE.finditer(text))
     for index, mark in enumerate(marks):
@@ -301,6 +305,20 @@ def read_text(path):
         return None
 
 
+def source_bodies(root='src'):
+    """The bodies the sources under root hold, as one bodies text, or None without any. A
+    name that several files use carries its file as a prefix."""
+    found = []
+    for folder, _, names in sorted(os.walk(root)):
+        for name in sorted(names):
+            if name.endswith(('.cpp', '.hpp')):
+                found += [(name, slot, body) for slot, body in
+                          SOURCE_BODY_RE.findall(read_text(os.path.join(folder, name)) or '')]
+    slots = [slot for _, slot, _ in found]
+    return ''.join('== {}{}\n{}'.format(name + ':' if slots.count(slot) > 1 else '', slot, body)
+                   for name, slot, body in found) or None
+
+
 def read_json(path):
     """A JSON file's object, or {} when it cannot be read."""
     try:
@@ -329,7 +347,7 @@ def judge_checked(wanted, bodies_text, design, files=()):
     if not wanted:
         return result('checked', None, 'the task names no printed lines')
     if bodies_text is None:
-        return result('checked', None, 'no bodies.txt: the step bodies cannot be read')
+        return result('checked', None, 'no step bodies in the sources')
     sections = body_sections(bodies_text)
     helpers = sorted(set(BOOL_HELPER_RE.findall(COMMENT_RE.sub('', bodies_text))))
     order = step_order(design)
@@ -1072,7 +1090,7 @@ SELF_TEST_CHECKED = (
      '== step_first\nif (sequence != count + 1 || first != 1) { fail("x"); return; }\n'
      'if (++count < 20) { stay(); return; }\nGLOBAL_INFO("step 2: 20 frames intact, 1 to 20");\n',
      [{'name': 'first'}], True),
-    ('no bodies.txt', CHECK_LINE, None, [], None),
+    ('no bodies', CHECK_LINE, None, [], None),
 )
 
 SELF_TEST_TIMING = (
@@ -1214,6 +1232,15 @@ def self_test():
                             files[0] if files else ())['passed']
         if got is not expected:
             failures.append('checked, {}: {} expected, got {}'.format(name, expected, got))
+    with tempfile.TemporaryDirectory() as holder:
+        for name, slot in (('One.cpp', 'step_start'), ('One.hpp', 'state'), ('Two.hpp', 'state')):
+            with open(os.path.join(holder, name), 'w', encoding='utf-8') as handle:
+                handle.write('int a;\n    // body(you) {0}\n    x({1});\n    // end(you) {0}\n'
+                             'int b;\n'.format(slot, len(name)))
+        got = {name: body.strip() for name, body in
+               body_sections(source_bodies(holder) or '').items()}
+        if got != {'step_start': 'x(7);', 'One.hpp:state': 'x(7);', 'Two.hpp:state': 'x(7);'}:
+            failures.append('checked, the bodies of the sources: {} read'.format(got))
     for name, least, lead_time, expected in SELF_TEST_TIMING:
         got = judge_timing(least, lead_time)['passed']
         if got is not expected:
@@ -1328,7 +1355,7 @@ def main():
     report(probe_programs(scenario, run_dir))
     report(judge_lines(task_lines(task_text(run_dir)), outputs))
     design = read_json('design.json')
-    report(judge_checked(task_lines(task_text(run_dir)), read_text('bodies.txt'), design,
+    report(judge_checked(task_lines(task_text(run_dir)), source_bodies(), design,
                          driver_files(design)))
     report(judge_timing(min_seconds(run_dir),
                         statistics.median(leads) if leads else None))

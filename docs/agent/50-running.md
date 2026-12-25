@@ -1,8 +1,7 @@
 # Running the pieces
 
 Nothing here needs installing: `mtrouter`, `logcollector` and `logobserver` are built
-into the same `build/bin/` as the application. This page is how to start them, stop
-them and change what they do while they run. Why an application does not work is
+into the same `build/bin/` as the application. Why an application does not work is
 `51-debug.md`.
 
 ---
@@ -24,9 +23,8 @@ What a project needs follows from the `--mode` it was set up with, and nothing e
 Add `logcollector` to either only to gather the logs of several processes in one
 place; no application needs it to run.
 
-**With no option at all, both run as `--console`.** That is the documented default and
-it is not broken: a console `mtrouter` binds 8181 and routes, a console `logcollector`
-binds 8282 and collects. Started by hand from a terminal, either is a working service.
+**With no option at all, both run as `--console`**: `mtrouter` binds 8181 and routes,
+`logcollector` binds 8282 and collects. From a terminal, either is a working service.
 
 **Console mode also reads commands from stdin, and end of input is `--quit`.** The
 shell an agent runs in redirects stdin from `/dev/null`, so the service reads end of
@@ -78,6 +76,9 @@ the path given next, else `<working dir>/logs/`. Queries: `35-sqlog.md`.
 On Windows the same four are `build\bin\<name>.exe`, backgrounded with
 `start "" build\bin\mtrouter.exe` -- no option -- rather than a trailing `&`. They
 install as Windows services with `-i` and are removed with `-u`.
+
+**Stop only what you started, by its process id.** `pkill mtrouter` ends the routers of
+other projects too.
 
 **A second router binds nothing and routes nothing**: only one process holds 8181.
 
@@ -146,9 +147,7 @@ logger::*::address::tcpip = localhost       # the machine running logcollector
 logger::*::port::tcpip    = 8282            # logcollector's port
 ```
 
-**8282 is logcollector. 8181 is `mtrouter`.** A router that is running says nothing
-about whether logs are being collected. A project with this wired:
-`recipes/08-observability/`.
+A project with this wired: `recipes/08-observability/`.
 
 `logobserver` displays and does not store. An application whose collector is not
 running still runs, and retries quietly: **a silent `logobserver` is not evidence that

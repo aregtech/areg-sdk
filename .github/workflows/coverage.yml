@@ -44,7 +44,7 @@ jobs:
     name: plan
     # Sets 'run' when the change touches a file that can change the measured coverage.
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     outputs:
       run: ${{ steps.plan.outputs.run }}
     steps:

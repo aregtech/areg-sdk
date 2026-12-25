@@ -751,10 +751,11 @@ def check_open_markers(sources, findings, read):
             findings.append(Finding(
                 'P-17', 'error', path, number,
                 'marker "{}" is still open: {}. Write its body here and delete this '
-                'line, or fill it through the worksheet with fill_markers.py '
-                '--bodies. Nothing else reports an unfilled marker, so a project '
-                'carrying one passes every other check'
-                .format(found.group(1), found.group(2).rstrip('.'))))
+                'line, or send it as the section "== {}:{}" of the bodies. '
+                'Nothing else reports an unfilled marker, so a project carrying one '
+                'passes every other check'
+                .format(found.group(1), found.group(2).rstrip('.'),
+                        os.path.basename(path), found.group(1))))
 
 
 def collect_documents(base, suffix='.siml'):
@@ -1610,13 +1611,16 @@ def other_branch(text):
 
 def user_lines(text, code):
     """A test of a position in code: whether its line lies inside a written body, or
-    None when the text holds no written body, so all of it is the user's."""
+    None when the text holds no written body, so all of it is the user's. A body still
+    as the generator filled it is not a written one."""
     regions, opened = [], None
-    for number, line in enumerate(text.splitlines(), 1):
+    lines = text.splitlines()
+    for number, line in enumerate(lines, 1):
         if fill_markers.BODY_OPEN.search(line):
             opened = number
         elif opened is not None and fill_markers.BODY_END.search(line):
-            regions.append((opened, number))
+            if any(inner.strip() != fill_markers.UNTOUCHED for inner in lines[opened:number - 1]):
+                regions.append((opened, number))
             opened = None
     if not regions:
         return None

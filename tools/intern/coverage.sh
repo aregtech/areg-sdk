@@ -143,7 +143,7 @@ GCOV=${AREG_COV_GCOV:-}
 GENERATOR=${AREG_COV_GENERATOR:-}
 COV_FLAGS=${AREG_COV_FLAGS:---coverage -fprofile-update=atomic -fno-exceptions}
 COV_LDFLAGS=${AREG_COV_LDFLAGS:---coverage}
-LOG_TESTS=${AREG_COV_LOG_TESTS-^(ComponentLifecycleFailureTest|DispatcherLifecycleTest|ProxyBaseContractTest|StubBaseContractTest|IpcSocketCoverageTest|IpcClientCoverageTest|RouterApplicationTest|ServiceCommServerTest|ServiceCommConnectionTest|NameNumber[A-Za-z]*Test|ServiceApplicationBaseTest|SystemServiceBaseTest|RouterServiceRegistryTest|areg-system-lifecycle-test|areg-request-failure-test|areg-request-error-test|areg-stub-teardown-test)[.]}
+LOG_TESTS=${AREG_COV_LOG_TESTS-^(ComponentLifecycleFailureTest|DispatcherLifecycleTest|ProxyBaseContractTest|StubBaseContractTest|IpcSocketCoverageTest|IpcClientCoverageTest|RouterApplicationTest|ServiceCommServerTest|ServiceCommConnectionTest|NameNumber[A-Za-z]*Test|ServiceApplicationBaseTest|SystemServiceBaseTest|RouterServiceRegistryTest|areg-system-lifecycle-test)[.]}
 
 # A Lock or ScopedLock that could not take its object ends the test process.
 export AREG_LOCK_FAILURE_FATAL=${AREG_LOCK_FAILURE_FATAL:-1}

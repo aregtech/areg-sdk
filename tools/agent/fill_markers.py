@@ -21,8 +21,10 @@ fills what it knows, a later pass the rest.
 
 A section named again with code under it replaces the earlier one; the report
 names each one. A repair is written to fix.txt beside the bodies file, in one
-call: each of its sections with code replaces the section of that name in the
-bodies file, or is added to it, and fix.txt is removed once every section applies.
+call: each of its sections with code replaces the section of that name.
+
+The sources are the only place a body is kept. Both files are input: they are
+removed once every section applies, and stay when one is refused.
 
 A name that matches no marker, an ambiguous name and a "#" line that is no
 directive are all refused before anything is written: either every section
@@ -42,6 +44,9 @@ MARKER = re.compile(r'//\s*TODO\(you\)\s+([A-Za-z_][\w]*)\s*:\s*(.*?)\s*$')
 # same section of the worksheet addresses the body again after it is written.
 BODY_OPEN = re.compile(r'//\s*body\(you\)\s+(?:[\w.]+:)?([A-Za-z_][\w]*)\s*$')
 BODY_END = re.compile(r'//\s*end\(you\)\s+(?:[\w.]+:)?([A-Za-z_][\w]*)\s*$')
+
+# The line of a body the generator wrote filled, until a section replaces it.
+UNTOUCHED = '// nothing to do here'
 
 
 def anchored(body, pad, slot):
@@ -64,6 +69,9 @@ REPEATED = []
 
 # The repair file, beside the bodies file unless --fix names another.
 FIX_FILE = 'fix.txt'
+
+# The generator's own list of the sections. It may be filled in place, and is never removed.
+WORKSHEET = 'worksheet.txt'
 
 # A call on the owner a client forwards an arrival to.
 OWNER_CALL = re.compile(r'\bmOwner\s*\.\s*([A-Za-z_]\w*)\s*\(')
@@ -471,6 +479,34 @@ def resolve(name, markers, where, expectations=()):
     return places[0]
 
 
+def refuse_ambiguous(names, markers, where):
+    """Refuses the section names that markers of several files carry, all in one message,
+    when there is more than one of them; resolve() words a single one."""
+    found = []
+    for name in names:
+        shown = [os.path.basename(place[0]) for place in markers.get(name) or []]
+        if len(shown) > 1 and len(set(shown)) == len(shown):
+            found.append('"{}" ({})'.format(name, ', '.join(shown)))
+    if len(found) > 1:
+        fail('{} names {} sections that several files carry: {}. Name each as '
+             '"<file>:<section>"'.format(where, len(found), '; '.join(found)))
+
+
+def without_empty_repeats(sections, places):
+    """(sections, the names left out): of two sections that fill one place, the one that
+    holds only comments is left out when the other holds code."""
+    held = {}
+    for (name, body), place in zip(sections, places):
+        if place is not None:
+            held.setdefault(place, []).append(
+                (name, any(text.split('//')[0].strip() for text in body)))
+    left = set()
+    for entries in held.values():
+        if len(entries) > 1 and sum(1 for _, code in entries if code) == 1:
+            left.update(name for name, code in entries if not code)
+    return [entry for entry in sections if entry[0] not in left], sorted(left)
+
+
 def unbuilt_note(places):
     """Which directories of same-named sources src/CMakeLists.txt does not build."""
     try:
@@ -611,8 +647,8 @@ def main():
                         help='the scenario file whose named "expect" holes this also '
                              'fills (default: scenarios.json)')
     parser.add_argument('--fix', default=None,
-                        help='the repair file folded into --bodies once every section '
-                             'applies, then removed (default: {} beside --bodies)'
+                        help='the repair file, whose sections replace those of --bodies'
+                             ' (default: {} beside --bodies)'
                              .format(FIX_FILE))
     parser.add_argument('--dry-run', action='store_true',
                         help='report what would change and write nothing')
@@ -659,6 +695,20 @@ def main():
 
     # Resolve every section before writing any file, so a refusal leaves the tree
     # exactly as it was rather than half filled.
+    def source(name):
+        return fix if name in fixed else args.bodies
+
+    for where in (args.bodies, fix):
+        refuse_ambiguous([name for name, _ in sections
+                          if name not in expectations and source(name) == where],
+                         addressable, where)
+    sections, left_out = without_empty_repeats(
+        sections, [None if name in expectations else
+                   resolve(name, addressable, source(name), expectations)[:2]
+                   for name, _ in sections])
+    if left_out:
+        print('  {} section(s) hold only comments and fill a marker another section fills '
+              'with code; they are left out: {}'.format(len(left_out), ', '.join(left_out)))
     planned = []
     claimed = {}
     sources = {}
@@ -668,17 +718,17 @@ def main():
     trailed = []
     forwarded = []
     quoted = []
-    trimmed = {}
     expected = {}
     replaced = []
     changed = []
+    # The expectations written where the scenario held none.
+    added = []
     dropped = 0
     for name, body in sections:
         if name in expectations:
             lines = [text.strip() for text in body if text.strip()]
             expected[expectations[name]] = [unquoted(text) for text in lines]
             if expected[expectations[name]] != lines:
-                trimmed[name] = expected[expectations[name]]
                 quoted.append(name)
             if expected[expectations[name]] == ['[]'] and expectations[name][1] is not None:
                 expected[expectations[name]] = []
@@ -687,14 +737,15 @@ def main():
                      'exactly one regular expression, not {}. Nothing was written'
                      .format(args.bodies, name, len(expected[expectations[name]])))
             if name not in open_expect:
-                replaced.append(name)
-                if expected[expectations[name]] != held_expectations(
-                        args.scenarios, expectations[name]):
-                    changed.append(name)
+                held = held_expectations(args.scenarios, expectations[name])
+                if not held and expected[expectations[name]]:
+                    added.append(name)
+                else:
+                    replaced.append(name)
+                    if expected[expectations[name]] != held:
+                        changed.append(name)
             continue
-        path, index, line, extra = resolve(name, addressable,
-                                           fix if name in fixed else args.bodies,
-                                           expectations)
+        path, index, line, extra = resolve(name, addressable, source(name), expectations)
         if (path, index) in claimed:
             fail('{} fills the same marker twice, as "{}" and as "{}"'
                  .format(args.bodies, claimed[(path, index)], name))
@@ -708,7 +759,6 @@ def main():
         if shorter is not None:
             forwarded.append('"{}" ends with mOwner.{}()'.format(name, shorter[0]))
             body = shorter[1]
-            trimmed[name] = body
         twice = sorted(set(OWNER_CALL.findall('\n'.join(text.split('//')[0]
                                                         for text in body))) & set(after))
         if twice:
@@ -724,7 +774,6 @@ def main():
         elif count:
             trailed.append('"{}" ends with {} line(s) from "{}"'.format(name, count, tail[0]))
             body = kept
-            trimmed[name] = body
         again = any(where[:2] == (path, index)
                     for where in written.get(name.rpartition(':')[2], ()))
         if again:
@@ -752,18 +801,17 @@ def main():
              'Nothing was written'.format(args.bodies, stacked[0][0], stacked[0][1]))
     if trailed:
         print('  {} body(ies) end with the lines the generated code runs right after the '
-              'body; they are left out of each, in the source and in the bodies file, so '
+              'body; they are left out of each, so '
               'they run once: {}'
               .format(len(trailed), '; '.join(trailed)))
     if forwarded:
         print('  {} body(ies) end with the mOwner call the generated code makes right '
-              'after the body; that last line is left out of each, in the source and in '
-              'the bodies file, so every arrival '
+              'after the body; that last line is left out of each, so every arrival '
               'reaches the owner once: {}'.format(len(forwarded), '; '.join(forwarded)))
 
     if quoted:
         print('  {} held JSON strings; a line of an expect_ section is the pattern itself, '
-              'so each is unquoted, in scenarios.json and in the bodies file'
+              'so each is unquoted in scenarios.json'
               .format(', '.join(quoted)))
 
     if expected and not args.dry_run:
@@ -811,29 +859,11 @@ def main():
         for number, name, count in landed:
             print('  {:<28} line {:<5} {} line(s)'.format(name, number, count))
 
-    # A body shortened above is kept shortened in the bodies file too, so the file and
-    # the source hold the same body.
-    if trimmed:
-        patch = [line for name, body in trimmed.items() for line in ['== ' + name] + body + ['']]
-        if folded is not None:
-            folded = (fold(folded[0], patch)[0], folded[1], folded[2])
-        elif not args.dry_run:
-            lines = fold(read_lines(args.bodies), patch)[0]
-            with open(args.bodies, 'w', encoding='utf-8') as handle:
-                handle.write('\n'.join(lines).rstrip('\n') + '\n')
-
+    if not args.dry_run:
+        for path in (args.bodies, fix):
+            if os.path.basename(path) != WORKSHEET and os.path.exists(path):
+                os.remove(path)
     if folded is not None:
-        if not args.dry_run:
-            with open(args.bodies, 'w', encoding='utf-8') as handle:
-                handle.write('\n'.join(folded[0]).rstrip('\n') + '\n')
-            os.remove(fix)
-        print('{} {} into {}: {}'.format(
-            'would fold' if args.dry_run else 'folded', fix.replace(os.sep, '/'),
-            args.bodies.replace(os.sep, '/'),
-            '; '.join(part for part in (
-                'replaced {}'.format(', '.join(folded[1])) if folded[1] else '',
-                'added {}'.format(', '.join(folded[2])) if folded[2] else '') if part)
-            or 'no section with code'))
         unread = [name for name, text in blocks_of(fixes)[1:] if name.startswith('expect_')
                   and not any(line.strip() and not note(line) for line in text[1:])]
         if unread:
@@ -847,9 +877,11 @@ def main():
                 for body in written.get(name, []))]
     left += [(name, args.scenarios) for name in sorted(open_expect)
              if expectations[name] not in expected]
-    print('{} of {} marker(s) filled{}{}'
-          .format(len(planned) + len(expected) - len(replaced),
-                  len(planned) + len(expected) - len(replaced) + len(left),
+    filled_now = len(planned) + len(expected) - len(replaced) - len(added)
+    print('{} of {} marker(s) filled{}{}{}'
+          .format(filled_now, filled_now + len(left),
+                  ', {} section(s) added where the scenario expected nothing: {}'.format(
+                      len(added), ', '.join(added)) if added else '',
                   ', {} body(ies) rewritten, {}'.format(
                       len(replaced), '{} changed: {}'.format(
                           len(changed), ', '.join(sorted(changed)[:SHOWN]) +
@@ -868,14 +900,15 @@ def main():
             print('  and {} more'.format(len(left) - SHOWN))
         return 0
     if not left:
-        print('  every marker of this project is filled. {} keeps every body: a section '
-              'written to {} rewrites it on the next run'
-              .format(args.bodies.replace(os.sep, '/'), FIX_FILE))
+        print('  every marker of this project is filled. The sources keep every body: a '
+              'section written to {} rewrites it on the next run'.format(FIX_FILE))
         return 0
     named = set(name for name, _ in sections) | set(blank)
     orphans = [entry for entry in left if entry[0] not in named]
     for name, path in orphans[:SHOWN]:
-        print('  no section for: {} in {}'.format(name, path.replace(os.sep, '/')))
+        print('  no section for: {} in {}'.format(
+            name if name in open_expect else '{}:{}'.format(os.path.basename(path), name),
+            path.replace(os.sep, '/')))
     if len(orphans) > SHOWN:
         print('  and {} more; gen_skeleton.py --todos lists them'
               .format(len(orphans) - SHOWN))

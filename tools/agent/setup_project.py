@@ -306,7 +306,7 @@ it routes each task to the one page that answers it. Never search the SDK.{moved
 |---|---|
 | Add areg to this project's CMake build | `{sdk}/docs/wiki/02b-cmake-integrate.md` |
 | Decide the services and their interfaces | `{sdk}/docs/agent/05-design.md` |
-| Add a service, a provider or a consumer | `{sdk}/docs/agent/00-cheatsheet.md` |
+| Add or change a service, provider, consumer, event, timer, worker or state machine | `{sdk}/docs/agent/11-change-project.md` |
 | The signature of one framework name | `python3 {tools}/agent/api_help.py <name>` |
 | Check the code against the areg contract | `python3 {tools}/agent/check_contract.py <dir> --strict` |
 | Work out why it does not work | `{sdk}/docs/agent/51-debug.md` |
@@ -495,6 +495,8 @@ src/provider/main.cpp the model and main() of a process; each process gets a fol
                       (provider/, consumer/, or the names of "programs"); local is flat
 areg-project.json     names the design files; build_project.py reads it when no
                       --spec is given, so an edited design still reaches the build
+areg-generated.json   what the generator wrote last; the build merges a design change by
+                      it. Commit it, never edit it
 CMakeLists.txt        finds or fetches the AREG SDK
 src/CMakeLists.txt    names the documents and each executable's sources
 ```
@@ -508,13 +510,14 @@ src/CMakeLists.txt    names the documents and each executable's sources
 | **Build this application, start to finish** | `docs/agent/01-runbook.md` - every command in order, if you are not already following it |
 | **Anything ordinary** | `docs/agent/00-cheatsheet.md` - what the tools do not write |
 | Decide the services and their interfaces | the rules in `design.json`; `docs/agent/05-design.md` for a doubt they leave |
-| Change the service contract | `docs/agent/20-service-interface.md` |
+| **Change it**: a service, provider, consumer, event, timer, worker, state machine | `docs/agent/11-change-project.md` |
+| What a document generates: what to override, what to call | `docs/agent/20-service-interface.md` section 3 |
 | Declare a structure, enum or container | `docs/agent/21-data-types.md` |
 | Behaviour that depends on what happened before | `docs/agent/22-state-machine.md` (a `.fsml`) |
 | `areg::String` and the containers | the worksheet's list, else `docs/agent/40-base-api.md` before the first line |
 | The signature of one framework name | `python3 {tools}/agent/api_help.py <name>` -- never a page, never a header |
 | Implement a provider, a consumer, or the model | nothing: `gen_skeleton.py --app` wrote all three. Open `docs/agent/30-provider.md`, `docs/agent/31-consumer.md` or `docs/agent/32-model.md` only at a numbered section `51-debug.md` or `05-design.md` names; several services in one component: `docs/agent/24-component.md` |
-| Periodic or delayed work | a provider's: `timers` of its service in `design.json`; any other timer: `docs/agent/33-timers.md` |
+| Periodic or delayed work | `timers` in `design.json`, for a provider, a consumer or a worker; in a class of your own: `docs/agent/33-timers.md` |
 | A custom event between threads | `docs/agent/23-events.md` |
 | Worker threads; watchdogs, a run-time model | a provider's worker: `workers` of its service in `design.json`; otherwise `docs/agent/38-workers.md`; `docs/agent/37-threads.md` |
 | The application, components, time, files | `docs/agent/42-runtime-api.md` |
@@ -612,10 +615,20 @@ def write_run_bat(root, name, binaries):
              'set BIN=build\\bin',
              'rem The router runs in console mode, in a window of its own: --service is',
              'rem the Service Control Manager and returns at once from a command line.',
-             start.format('mtrouter', 'ROUTER'),
-             'rem Waits for the router to listen on 8181.',
+             'rem It gets its own settings with the router port of config\\project.init.',
+             'set PORT=8181',
+             'for /f "tokens=2 delims==" %%p in (\'findstr /l /b /c:"router::*::port::tcpip" '
+             'config\\project.init 2^>nul\') do set /a PORT=%%p',
+             'powershell -NoProfile -Command "(Get-Content \'%BIN%\\config\\areg.init\') -replace '
+             '\'^(router::\\*::port::tcpip\\s*=\\s*)\\d+\', (\'${1}\' + \'%PORT%\') | '
+             'Set-Content -Encoding ascii \'%BIN%\\mtrouter.init\'"',
+             'for /f %%p in (\'powershell -NoProfile -Command '
+             '"(Start-Process -FilePath \'%BIN%\\mtrouter.exe\' -ArgumentList '
+             '\'--load=.\\mtrouter.init\' -WorkingDirectory \'%BIN%\' -PassThru).Id"\') '
+             'do set ROUTER=%%p',
+             'rem Waits for the router to listen.',
              'for /l %%i in (1,1,20) do (',
-             '    netstat -an | findstr /r /c:":8181 .*LISTENING" >nul && goto ready',
+             '    netstat -an | findstr /r /c:":%PORT% .*LISTENING" >nul && goto ready',
              '    timeout /t 1 /nobreak >nul',
              ')',
              ':ready',
@@ -647,12 +660,17 @@ def write_run_script(root, name, binaries):
              'trap stop EXIT INT TERM',
              '# --service is the unattended mode; the console default draws a live',
              '# status display that only makes sense on a terminal.',
-             '"$BIN/mtrouter" --service &',
+             '# It gets its own settings with the router port of config/project.init.',
+             'KEY="router::\\*::port::tcpip[[:space:]]*=[[:space:]]*"',
+             'PORT=$(sed -nE "s/^$KEY([0-9]+).*/\\1/p" config/project.init 2>/dev/null || true)',
+             'PORT=${PORT:-8181}',
+             'sed -E "s/^($KEY)[0-9]+/\\1$PORT/" "$BIN/config/areg.init" > build/mtrouter.init',
+             '"$BIN/mtrouter" --service --load="$PWD/build/mtrouter.init" &',
              'STARTED="$!"',
              '# Wait for the router to accept a connection. Only one process can hold',
-             '# 8181, so this also catches one that was already running.',
+             '# the port, so this also catches one that was already running.',
              'for _ in $(seq 1 100); do',
-             '    (exec 3<>/dev/tcp/127.0.0.1/8181) 2>/dev/null && break',
+             '    (exec 3<>/dev/tcp/127.0.0.1/$PORT) 2>/dev/null && break',
              '    sleep 0.1',
              'done']
     lines += ['"$BIN/{}" &'.format(binaries[0]),
@@ -684,11 +702,12 @@ def existing_project(root):
     """True for a directory holding files, none of them a scaffold of this tool.
 
     Hidden entries do not count: an agent or an editor started in an empty directory
-    leaves its own state there, and that directory is still new.
+    leaves its own state there, and that directory is still new. Nor does design.json,
+    the input of the generator, written before the scaffold.
     """
     if not os.path.isdir(root):
         return False
-    names = [n for n in os.listdir(root) if not n.startswith('.')]
+    names = [n for n in os.listdir(root) if not n.startswith('.') and n != 'design.json']
     return bool(names) and not os.path.isfile(os.path.join(root, 'areg-project.json'))
 
 
@@ -917,7 +936,7 @@ def print_scenarios(root, mode):
         print('    build_project.py adds "peer-lost" (the provider killed mid-run) for a '
               'consumer with steps and a reconnect_seconds deadline, for a consumer with '
               'steps "start-order" (it starts first), and for an '
-              'interface whose "consumers" block waits "consumer-lost" (its consumers '
+              'interface whose "consumers" block has a reconnect_seconds "consumer-lost" (its consumers '
               'killed): do not write them, and open no page for them; a '
               '"== scenario <name>" worksheet section replaces one.')
     else:

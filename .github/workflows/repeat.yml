@@ -43,7 +43,7 @@ jobs:
     name: plan
     # Sets 'run' when the pull request is not a draft and touches a file the tests build or run.
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     outputs:
       run: ${{ steps.plan.outputs.run }}
     steps:

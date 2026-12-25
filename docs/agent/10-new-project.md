@@ -11,7 +11,7 @@ python3 <areg-sdk>/tools/agent/build_project.py
 
 The project root is the directory the session started in: scaffold into `.`, never
 create a directory for the project and never `cd`. If that directory is inside the SDK
-or already holds a project, stop and report it.
+stop and report it; if it holds a project, `11-change-project.md`.
 
 On Windows the same three commands are `python` instead of `python3` and
 `build\bin\myapp.exe` instead of the last line. Needed before any of it: CMake 3.25+,
@@ -29,8 +29,7 @@ new project's own AGENTS.md and .gitignore.
 | `--tag <tag>` | The SDK tag to fetch |
 | `--force` | Scaffold into a directory that is not empty: files of the same name are overwritten, nothing is deleted |
 
-The rest of this page describes what it writes, for when a project has to be built
-by hand or an existing one has to be changed.
+The rest of this page describes what it writes, for a project built by hand.
 
 **What the tools write, and what you compose.** `gen_docs.py` writes every document a
 design describes. Without `"programs"`, `build_project.py` builds **one** application:
@@ -162,18 +161,7 @@ Binaries are written to `<project-root>/build/bin/`, with the suffix `.exe`
 on Windows and none on Linux and macOS. The framework libraries and `mtrouter`
 are placed there too, so a multi process project needs nothing installed.
 
-**Single process:** run the executable.
-
-**Several processes:** start `mtrouter` first, then the provider, then the consumer.
-Consumers may start before providers; they wait and connect.
-
-```bash
-./build/bin/mtrouter --service &      # POSIX: background it
-```
-
-```bat
-start "" build\bin\mtrouter.exe
-```
+Start `mtrouter` before the programs of a project with several: `50-running.md`.
 
 ---
 

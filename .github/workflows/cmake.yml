@@ -25,7 +25,7 @@ jobs:
     name: plan
     # Selects the event's legs and separates test runs from build-only configurations.
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     outputs:
       run: ${{ steps.plan.outputs.run }}
       priority_matrix: ${{ steps.plan.outputs.priority_matrix }}
