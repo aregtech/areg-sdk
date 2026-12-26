@@ -26,7 +26,8 @@ Everything follows `Overview/@Name`, not the file name.
 
 ## The name contract
 
-Names are kept exactly as written in the document; nothing is re-cased.
+Names are kept as written; only an attribute's accessors are re-cased:
+`StageIndex` gives `stage_index()`, `set_stage_index()`.
 
 | In the spec | Generates |
 |---|---|
@@ -41,7 +42,7 @@ Names are kept exactly as written in the document; nothing is re-cased.
 `gen_skeleton.py --doc <the .fsml> --contract` prints this list for a document.
 
 The `EVENT_` prefix is added to event enumerators and to nothing else: a timer of the
-same name keeps it. Assuming otherwise is the usual reason a machine does not compile.
+same name keeps it.
 
 A trigger returns `bool`: `true` when a transition was taken, `false` when the current
 state has no transition for it. A trigger the current state ignores is not an error.
@@ -84,7 +85,7 @@ declaration it means, and refuses a name that is not declared. The same spec wri
 once. Only `Overview` and `StateList` are required, no `Layout`;
 `fsml_layout.py <document>` adds one for the editor.
 
-Everything this page describes has a field: `"submachines"` and a state's
+Everything this page describes has a field: a state's
 `"submachine"`, `"kind": "history"` with `"depth"`, `"kind": "final"` with
 `"final_event"`, `"conditions"` a guard calls, `"constants"`, and `{"send": "..."}` in
 `"do"`. A guard is `[left, "lt", right]`, or `{"all": [...]}`, `{"any": [...]}`,
@@ -212,11 +213,10 @@ substate a transition on it to `B2`.
 A state may host another machine or own nested states, never both. A hosting
 state may sit inside a composite, and a hosted machine may host machines of its own. The
 hosted machine is another entry of `"machines"` in the same design, or a `.fsml`
-the project holds, named by `"path"` from the project root and not repeated in
-`"machines"`:
+the project holds, not repeated in `"machines"` but listed:
+`"submachines": [{"name": "Inner", "version": "1.0.0", "path": "<from the root>"}]`.
 
 ```json
-"submachines": [{"name": "Inner", "version": "1.0.0"}],
 "states": [{"name": "RUNNING", "submachine": "Inner", "final_event": "RunDone"},
            {"name": "RETRYING", "submachine": "Inner", "final_event": "RetryDone"}]
 ```

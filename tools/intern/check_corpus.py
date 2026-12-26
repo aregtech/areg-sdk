@@ -4187,9 +4187,9 @@ def check_feature_router(report):
         report.fail('features', 'runbook section 2 does not show --features <list> with '
                                 'every feature: {}'.format(', '.join(unnamed) or 'the flag'))
         return
-    optional = {('machines',), ('interfaces', 'timers'), ('interfaces', 'workers'),
-                ('interfaces', 'driver'), ('interfaces', 'consumers'), ('interfaces', 'steps'),
-                ('sources',)}
+    optional = {('machines',), ('interfaces', 'machine'), ('interfaces', 'timers'),
+                ('interfaces', 'workers'), ('interfaces', 'driver'), ('interfaces', 'consumers'),
+                ('interfaces', 'steps'), ('sources',)}
     routed = set(block for blocks in gen_docs.FEATURES.values() for block in blocks)
     if routed != optional:
         report.fail('features', 'the feature blocks are not the optional ones; core cut: '
@@ -4975,7 +4975,7 @@ STEP_RULES_AT_USE = (
     ('the template steps note', 'two providers\' in no order'),
     ('the template steps note', 'role: one of this program\'s "uses" roles'),
     ('the template steps note', 'Every step sends, awaits or waits'),
-    ('the worksheet scenarios.json header', 'One line per acceptance item'),
+    ('the worksheet scenarios.json header', 'One line per requirement of the task'),
 )
 
 # The runbook sentences those replace, which it no longer states.
@@ -8189,7 +8189,7 @@ POINT_FACTS = (
     ('head', 'in a watcher the same three with watch_ in front'),
     ('head', 'an "expect_" section takes patterns only'),
     ('head', 'only the final check names them'),
-    ('head', 'A design change and its sections are one call: --write fix.txt'),
+    ('head', 'A design change and its sections are one call, the first one too: --write'),
     ('enum', "the value's own name as declared"),
     ('state', 'A history substate goes in the states of the composite it resumes'),
     ('history', 'outside the composite names it'),

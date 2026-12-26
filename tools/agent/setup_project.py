@@ -479,7 +479,7 @@ the lines the scenario expects and stops every process it started. These two com
 are the whole route, on both systems, and nothing else here starts a process.
 
 **`--run` exiting 0 is what done means**, and the lines it prints are the evidence to
-report. Every acceptance item a run can show belongs in `scenarios.json`, the peer
+report. Every requirement a run can show belongs in `scenarios.json`, the peer
 going away as a scenario-level `"stop"`. Never start the processes by hand with `&`,
 `sleep`, `pkill` or `ps`.
 {manual}
@@ -933,7 +933,7 @@ def print_scenarios(root, mode):
         print('    "{}": {} -- the last one leads and ends it'
               .format(scenario.get('name', '?'), ', '.join(labels) or 'no process'))
     if mode == 'ipc':
-        print('    build_project.py adds "peer-lost" (the provider killed mid-run) for a '
+        print('    build_project.py adds "peer-lost" (its provider killed at a hold step) for a '
               'consumer with steps and a reconnect_seconds deadline, for a consumer with '
               'steps "start-order" (it starts first), and for an '
               'interface whose "consumers" block has a reconnect_seconds "consumer-lost" (its consumers '

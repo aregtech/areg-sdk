@@ -600,9 +600,10 @@ WORKSHEET_HEAD = """\
 #| in every program that uses the service. A name two files share is written
 #| <File>:<name>, as below. A run with new sections still open builds and runs
 #| the scenarios on their placeholders; only the final check names them.
-#| A design change and its sections are one call: --write fix.txt with the
-#| sections and a "== design.json" block, "<<<<<<< SEARCH", the lines as they
-#| are, "=======", the new lines, ">>>>>>> REPLACE", in one here-document.
+#| A design change and its sections are one call, the first one too: --write
+#| {bodies}, later fix.txt, with the sections and a "== design.json" block,
+#| "<<<<<<< SEARCH", the lines as they are, "=======", the new lines,
+#| ">>>>>>> REPLACE", in one here-document.
 #|
 #| Writing {bodies} and running it is one request. Filling it one section at a
 #| time is {total} requests instead, and a request is billed for the whole
@@ -1590,6 +1591,14 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
             folded = folded and not line.startswith('document:')
             lines.append(('#| ' + line).rstrip())
     lines.append('#|')
+    prefilled = filled_sections(produced, out)
+    signatures = [HOOK_SIGNATURES.get((file_name, name), signature)
+                  for name, _, _, file_name, signature in sections] + \
+                 [entry[3] for entry in prefilled]
+    hidden = hidden_getters(serviced, [text[text.index('(') + 1:text.rindex(')')]
+                                       for text in signatures if text and '(' in text])
+    if hidden:
+        lines += ['#| ' + line for line in hidden] + ['#|']
     if extra:
         lines += [('#| ' + line).rstrip() for line in extra] + ['#|']
     heading = header_notes(sections, set(step['awaits'][0] for step in steps
@@ -1609,7 +1618,6 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
     notes = section_notes(sections, driven, connecting(produced), stepless, fresh, steps,
                           bases)
     falls = fall_through(steps, hold)
-    prefilled = filled_sections(produced, out)
     # A name more than one file carries is addressed through its file.
     counts = {}
     for name in [entry[0] for entry in sections] + [entry[0] for entry in prefilled]:
@@ -1672,11 +1680,12 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
         lines.append('#| of the one line [] expects nothing of that process. A pattern')
         lines.append('#| matches a line the process prints, or the message of a line it logs')
         lines.append('#| without its time, thread and priority: the run shows both unmarked.')
-        lines.append('#| One line per acceptance item of the task, written by the body')
-        lines.append('#| that proves it. A run that passes with such a line matched for')
-        lines.append('#| every item a run can show is final: nothing is added to prove it')
-        lines.append('#| again. An item no run can show is implemented and reported as')
-        lines.append('#| not shown.')
+        lines.append('#| One line per requirement of the task a run can show, each refusal')
+        lines.append('#| and limit included, written by the body that proves it; a step it')
+        lines.append('#| still needs goes into design.json in the same call. What areg')
+        lines.append('#| guarantees (runbook section 8) needs none. A run that passes with')
+        lines.append('#| all of them matched is final. A requirement no run can show is')
+        lines.append('#| implemented and reported as not shown.')
         lines.append('#| The dialect is Python re, searched and not anchored, with')
         lines.append('#| MULTILINE on: ^ and $ meet every line, and a plain substring')
         lines.append('#| is a valid pattern. Escape . ( ) [ ] * + ? that mean themselves.')
@@ -2969,6 +2978,18 @@ def param_names(params):
     return names
 
 
+def hidden_getters(getters, signatures):
+    """The lines naming each getter a parameter of these signatures hides, or none."""
+    taken = set(name for params in signatures for name in param_names(params))
+    hidden = sorted(set(getters) & taken)
+    if not hidden:
+        return []
+    return textwrap.wrap('A parameter hides the getter, and any name of yours, spelt like it. '
+                         'Where a function below has a parameter {0}, call the getter as '
+                         'this->{1}() in a provider, this->{1}(ds) in a consumer.'
+                         .format(' or '.join(hidden), hidden[0]), 76)
+
+
 def contract_lines(iface, document, serviced=()):
     """The names a document generates, and nothing about how it was written.
 
@@ -3075,21 +3096,6 @@ def contract_lines(iface, document, serviced=()):
         out.append('  provider reads {t} & {n}(); consumer reads {r} {n}('
                    'areg::DataState & state)'
                    .format(t=cpp, r=read, n=spelled))
-        if spelled == 'state':
-            out.append('  in an update_ section its parameter state hides this getter: '
-                       'call this->state(ds)')
-        sent = [iface.spell('request', other) for other, _ in iface.requests
-                if spelled in param_names(iface.generated_params('request', other))]
-        if sent:
-            out.append('  in {} the parameter {n} hides this getter: call this->{n}()'
-                       .format(', '.join(sent), n=spelled))
-        heard = [iface.spell(kind, other) for kind, entries in (('broadcast', iface.broadcasts),
-                                                                ('response', iface.responses))
-                 for other, _ in entries
-                 if spelled in param_names(iface.generated_params(kind, other))]
-        if heard:
-            out.append('  in {} the parameter {n} hides this getter: call this->{n}(ds)'
-                       .format(', '.join(heard), n=spelled))
     # The hooks the consumer base declares for invalid data, read from what it generated.
     hooks = dict((kind, '{}({})'.format(entry['names']['call'],
                                         entry['params']['call'].strip().rsplit(' ', 1)[0]))
@@ -7139,6 +7145,9 @@ SCENARIO_TODO = ('TODO(you) {}: one regular expression per line, each a line thi
 # while it serves the consumer, and the consumer exits 1. Its one hole is the line
 # that marks "while it serves", which only the author of the bodies knows.
 PEER_LOST_SCENARIO = 'peer-lost'
+# When the generated run is replaced.
+PEER_LOST_OTHER = ('Send its section changed\n  only if the task names another program '
+                   'or moment to lose.')
 # The scenario that kills the consumers of a provider whose deadline ends it, and what it says.
 CONSUMER_LOST_SCENARIO = 'consumer-lost'
 CONSUMER_LOST_NOTE = ('  A "{}" scenario was added: it kills {} while {} serves it,\n'
@@ -7422,11 +7431,11 @@ def update_scenarios(path, mode, iface, steps=(), reconnect=0, connect=0, consum
                   .format(lost_written))
             print('  hold the consumer makes only when started with {}, as this scenario'
                   .format(HOLD_FLAG))
-            print('  starts it; it needs nothing from you, and no step of the design.')
+            print('  starts it; no step of the design is needed. {}'.format(PEER_LOST_OTHER))
         else:
             print('  exit 1 within reconnect_seconds. The loss starts with step "{}",'
                   .format(lost_written))
-            print('  whose wait holds the consumer still, and it needs nothing from you.')
+            print('  whose wait holds the consumer still. {}'.format(PEER_LOST_OTHER))
     if watched:
         print(CONSUMER_LOST_NOTE.format(CONSUMER_LOST_SCENARIO, proc_label(procs[-1]),
                                         proc_label(procs[0]), proc_label(procs[0])))

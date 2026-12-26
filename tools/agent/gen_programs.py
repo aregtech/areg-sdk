@@ -1272,7 +1272,7 @@ def write_scenarios(path, programs, components, project_name, specs, deployments
     print('  {} program(s), router on: "smoke" runs them all and {} leads it; each'
           .format(len(order), lead['name']))
     print('  "expect" hole is a section of the worksheet. {}'
-          .format('A peer-lost scenario was added, and needs nothing from you.' if killed
+          .format('A peer-lost scenario was added.' if killed
                   else 'No peer-lost scenario was added: one is a scenario with "stop", '
                   'its keys in docs/agent/53-scenarios.md "The peer going away".'
                   if not (driver and driver.steps and not reconnect) else ''))
