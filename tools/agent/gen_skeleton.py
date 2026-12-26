@@ -667,6 +667,10 @@ FILLED_RUNS = {'unregister_event_consumers': 'runs on the worker thread as it st
                              'its window, status or output'}
 
 
+# The same for the first update_ slot written filled.
+UPDATE_RUNS = 'runs, as every update_ section, only when the value is valid'
+
+
 def filled_sections(produced, out):
     """Every slot written filled, as (name, path, file, signature), in file order."""
     found = []
@@ -1084,8 +1088,9 @@ WATCH_LOST_NOTE = ['the body only reports the loss: the framework reconnects on 
                    'run with exit 1; with 0 the program goes on waiting. While the provider',
                    'is connected no deadline runs: its leaving, in order or lost, runs this section']
 
-# Added once per worksheet, to the first section where a client learns its provider left.
+# Added to each section where a client learns its provider left: whole to the first.
 LOST_SECTIONS = ('lost', 'peer_lost', 'watch_lost')
+LOST_STATUS_AGAIN = ['areg::is_connection_lost(status): it died, and did not end in order']
 LOST_STATUS_NOTE = ['areg::is_connection_lost(status) is true when the provider\'s process died',
                     'or its connection broke, false (Disconnected) when it ended in order, as a',
                     'program ending through quit_with() does']
@@ -1231,11 +1236,12 @@ def section_notes(sections, driven=(), connected=None, stepless=(), fresh=(), st
         notes['peer_lost'] = PEER_LOST_NOTE
     if 'watch_lost' in names:
         notes['watch_lost'] = WATCH_LOST_NOTE
+    told = False
     for name, _, _, file_name, _ in sections:
         if name.split(':')[-1] in LOST_SECTIONS:
-            notes[(file_name, name)] = notes.get((file_name, name),
-                                                 notes.get(name, [])) + LOST_STATUS_NOTE
-            break
+            notes[(file_name, name)] = notes.get((file_name, name), notes.get(name, [])) + (
+                LOST_STATUS_AGAIN if told else LOST_STATUS_NOTE)
+            told = True
     if 'service_refused' in names:
         notes['service_refused'] = REFUSED_NOTE
     if any(name == 'next_step' for name, _, _, _, _ in sections):
@@ -1507,7 +1513,7 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
                     ', while {} stops the provider'.format(PEER_LOST_SCENARIO))
             lines.append('#|   {:{}} {}'.format('Step::' + step['enum'], width, said))
         if hold:
-            lines += ['#| ' + line for line in textwrap.wrap(HOLD_PLACE, 74)]
+            lines += ['#| ' + line for line in textwrap.wrap(hold_place(steps, hold), 74)]
         lines.append('#|')
     driven = driven_body(produced)
     if driven:
@@ -1614,10 +1620,13 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
 
     written = {}
     runs = {}
+    valued = False
     for name, path, file_name, signature in prefilled:
         written.setdefault(path, []).append(address(name, file_name))
         if signature:
             run = filled_run(signature)
+            if name.startswith('update_') and not valued:
+                run, valued = UPDATE_RUNS, True
             runs.setdefault(path, []).append('#| {} runs in {}{}.'.format(
                 address(name, file_name), signature, ': it ' + run if run else ''))
     paths = [os.path.join(out, file_name).replace('\\', '/') for file_name, _ in produced]
@@ -1764,6 +1773,15 @@ def read_kept_hold(out):
                 found = HOLD_ENUM.search(handle.read())
             if found:
                 KEPT_HOLD[name[:-len(GENERATED + '.hpp')]] = found.group(1)
+
+
+def hold_place(steps, hold):
+    """What the worksheet says about the place of the hold steps in the declared steps."""
+    watched = [index for index, step in enumerate(steps)
+               if step['awaits'] and step['awaits'][0] in ('update', 'broadcast')]
+    late = watched and watched[-1] <= hold['after']
+    return HOLD_PLACE.format(steps[hold['after']]['enum']) + (
+        HOLD_LATE.format(PEER_LOST_SCENARIO) if late else '')
 
 
 def hold_follows(text):
@@ -1914,21 +1932,32 @@ REMOVED_LINES_SHOWN = 30
 
 
 def drop_removed_sections(known, kept, lost=()):
-    """Remove from the carried bodies each section of a marker the replaced worksheet had and
-    this one lacks, or spelt with a file name in lost, and name every one removed."""
+    """Remove from the carried bodies, and from the bodies sent with this call, each section
+    of a marker the replaced worksheet had and this one lacks. A carried one spelt with a
+    file name in lost goes too."""
     def bare(name):
         return name.rpartition(':')[2]
     gone = set(bare(name) for name in known) - set(bare(name) for name in kept)
-    lost = set(lost)
-    if not (gone or lost) or not os.path.exists(CARRIED_BODIES):
+    drop_sections(CARRIED_BODIES, gone, set(lost))
+    for path in (BODIES, 'fix.txt'):
+        if path != CARRIED_BODIES:
+            drop_sections(path, gone)
+
+
+def drop_sections(path, gone, lost=()):
+    """Remove from path each section whose marker is in gone or whose file name is in lost,
+    and name every one removed. A file left without a section is removed."""
+    if not (gone or lost) or not os.path.exists(path):
         return
-    with open(CARRIED_BODIES, encoding='utf-8', errors='replace') as handle:
+    with open(path, encoding='utf-8', errors='replace') as handle:
         lines = handle.read().splitlines()
+    if any(line.startswith('<<<<<<< ') for line in lines):
+        return
     out, dropped, skipping = [], [], False
     for line in lines:
         if line.startswith('== '):
             name = line[3:].strip()
-            skipping = bare(name) in gone or name.rpartition(':')[0] in lost
+            skipping = name.rpartition(':')[2] in gone or name.rpartition(':')[0] in lost
             if skipping:
                 dropped.append((line[3:].strip(), []))
                 continue
@@ -1938,8 +1967,11 @@ def drop_removed_sections(known, kept, lost=()):
             out.append(line)
     if not dropped:
         return
-    with open(CARRIED_BODIES, 'w', encoding='utf-8', newline='\n') as handle:
-        handle.write('\n'.join(out).rstrip('\n') + '\n')
+    if path != CARRIED_BODIES and not any(line.startswith('== ') for line in out):
+        os.remove(path)
+    else:
+        with open(path, 'w', encoding='utf-8', newline='\n') as handle:
+            handle.write('\n'.join(out).rstrip('\n') + '\n')
     print('  removed {}, the body of a marker this design no longer has.'
           .format(', '.join(name for name, _ in dropped)))
     for name, body in dropped:
@@ -3678,8 +3710,10 @@ def provider_class(iface, cls, machine=None, timers=(), workers=(), consumers=No
                     iface.spell('response', iface.response_of[name]),
                     ', '.join(pname for pname, _ in answered.get(iface.response_of[name], ())))
             if unnamed:
-                rule += ('; no trigger has its name: raise the one that stands for it, whose '
-                         'action answers, or answer here when the machine has no part in it')
+                rule += '; no trigger has its name: raise the one that stands for it, ' + (
+                    'whose action answers, or answer here when the machine has no part in it'
+                    if name in iface.response_of else
+                    'or do the work here when the machine has no part in it')
         lines.append(marker(spelled, rule))
         if name in answered:
             args = ', '.join(default_expr(iface, t) for _, t in answered[name])
@@ -5978,8 +6012,12 @@ EXIT_MAIN = ['int main()',
 # HOLD_FLAG. The generated peer-lost scenario starts it so.
 HOLD_FLAG = '--hold'
 # Where the hold steps go, under the step list of a worksheet that has them.
-HOLD_PLACE = ('The --hold steps stay after the step they follow as others are added. When '
-              'it goes, the build moves them near the middle and says where to.')
+HOLD_PLACE = ('The --hold steps follow Step::{} and stay there as others are added. When '
+              'it goes, the build moves them and says where to.')
+# Added when every step that awaits an update or a broadcast comes before them.
+HOLD_LATE = (' No step after them awaits an update or a broadcast, so {} may stop the provider '
+             'when its work is over: a loss during the work is that scenario with its "stop" '
+             'after a line an earlier step prints or logs.')
 # The step the --hold steps follow in the consumer classes the project has, by class name.
 KEPT_HOLD = {}
 HOLD_ENUM = re.compile(r'(\w+)\s*,\s*PeerLostLead\d*\s*,\s*PeerLostHold\d*\s*,')

@@ -209,10 +209,10 @@ substate a transition on it to `B2`.
 
 ### Reusing a whole machine: `Submachine`
 
-A state may host another machine instead of owning nested states, never both. A hosting
+A state may host another machine or own nested states, never both. A hosting
 state may sit inside a composite, and a hosted machine may host machines of its own. The
-hosted machine is either another entry of `"machines"` in the same design, or a `.fsml`
-the project already holds, named by `"path"` from the project root and not repeated in
+hosted machine is another entry of `"machines"` in the same design, or a `.fsml`
+the project holds, named by `"path"` from the project root and not repeated in
 `"machines"`:
 
 ```json
@@ -236,7 +236,7 @@ the project already holds, named by `"path"` from the project root and not repea
   when the host must know how it ended, a hosted action records it and a host
   condition reads it.
 - **The provider implements the hosted actions and conditions once**: one body serves
-  every instance, and a name two machines declare with the same parameters is one body. What differs between places belongs to the host's transitions.
+  every instance, and a name two machines declare with the same parameters is one body. Their timer names may repeat. What differs between places belongs to the host's transitions.
 
 A hosted major version past the pinned `"version"` does not compile.
 

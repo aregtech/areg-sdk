@@ -5625,8 +5625,9 @@ def check_tail_repeat(report):
 
 
 def check_removed_marker_body(report):
-    """A body of a marker the regenerated design no longer has leaves bodies.txt, named;
-    a section that never was a marker stays for fill_markers.py to refuse."""
+    """A body of a marker the regenerated design no longer has leaves bodies.txt, named,
+    also when the bodies of src/ are carried in a file of their own; a section that never
+    was a marker stays for fill_markers.py to refuse."""
     tools = os.path.join(ROOT, 'tools', 'agent')
     here = os.getcwd()
     holder = tempfile.mkdtemp(prefix='areg-removed-marker-')
@@ -5647,7 +5648,8 @@ def check_removed_marker_body(report):
             json.dump(design, handle)
         done = subprocess.run([sys.executable, os.path.join(tools, 'gen_skeleton.py'),
                                '--doc', sorted(glob.glob('src/services/*.siml'))[0],
-                               '--app', '--mode', 'ipc', '--force', '--spec', 'design.json'],
+                               '--app', '--mode', 'ipc', '--force', '--spec', 'design.json',
+                               '--carried', 'carried.txt'],
                               capture_output=True, text=True)
         with open('bodies.txt', encoding='utf-8') as handle:
             sections = [line[3:].strip() for line in handle if line.startswith('== ')]
@@ -9777,6 +9779,18 @@ def check_peer_hold_midrun(report):
         report.fail('peer-hold-midrun', 'the peer-lost hold is not between the last arrival '
                     'before the provider retires and the request that retires it (index 3): '
                     '{}'.format(hold and hold['after']))
+        return
+    done = [step('watch', None, ('broadcast', 'alarm')),
+            step('total', 'total', ('response', 'total')),
+            step('last', 'last', ('response', 'last'))]
+    for sequence, late in ((ending, False), (done, True)):
+        hold = gen_skeleton.peer_hold(sequence)
+        said = gen_skeleton.hold_place(sequence, hold)
+        if 'follow Step::{} '.format(sequence[hold['after']]['enum']) not in said or \
+                ('its work is over' in said) != late:
+            report.fail('peer-hold-midrun', 'the worksheet does not name the step the hold '
+                        'follows, or is wrong about work left after it: {}'.format(said))
+            return
 
 
 def check_peer_lost_scenario(report):
@@ -11564,6 +11578,10 @@ def check_used_clients(report):
         if entry.get('steps'):
             entry['steps'] = [{'name': 'known', 'role': 'stock', 'await': 'Bolts',
                                'until': {'Bolts': 100}}] + entry['steps']
+    for program in design['programs']:
+        for component in program['components']:
+            for entry in component.get('uses') or []:
+                entry['connect_seconds'] = 10
     holder = tempfile.mkdtemp(prefix='areg-used-client-')
     try:
         if subprocess.run([sys.executable, os.path.join(tools, 'setup_project.py'),
@@ -11605,6 +11623,11 @@ def check_used_clients(report):
                           r'\n\s*\{\n\s*quit_with\(1\);\n', client):
         report.fail('used-client', 'the exit after "gone" is a placeholder, so a body that '
                                    'only reports the loss keeps the program running')
+        return
+    if not re.search(r'is_service_connected\(status\)\)\n\s*\{\n\s*mWasConnected = true;',
+                     client) or 'mWasConnected ? "come back" : "connect"' not in client:
+        report.fail('used-client', 'the "gone" section does not tell a provider that never '
+                                   'connected from one that was lost')
         return
     sections = re.split(r'^== ', sheet, flags=re.M)[1:]
     twice = [part.split('\n', 1)[0] for part in sections

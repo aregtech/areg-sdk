@@ -628,10 +628,18 @@ TAIL_LIMIT = 4 * 1024 * 1024
 LOG_PREFIX = re.compile(r'^[^\n]*? >>> \] ')
 # Seconds a log file is read on after its process ended, for lines still being written.
 LOG_SETTLE_SECONDS = 0.5
+# The line the generated consumer logs as a step begins.
+STEP_LINE = re.compile(r'^step \w+$')
 # Lines of one stream still waiting for their copy in the other stream.
 PAIR_WINDOW = 1000
+# Characters of a line of output shown beside the process it came from.
+SHOWN_WIDTH = 200
 # The two streams of one process.
 STREAM_OUT, STREAM_LOG = 0, 1
+
+
+class StepLine(str):
+    """A logged line that says which step began."""
 
 
 class LinePairs(object):
@@ -815,15 +823,19 @@ class OutputReader(object):
                 return
             if not self._spool.closed:
                 self._spool.write(line)
+            if stream == STREAM_LOG and STEP_LINE.match(line.rstrip('\r\n')):
+                line = StepLine(line)
             self._lines.append(line)
             self._size += len(line)
             while self._size > TAIL_LIMIT and len(self._lines) > 1:
                 self._size -= len(self._lines.pop(0))
                 self._dropped += 1
 
-    def text(self):
+    def text(self, steps=True):
+        """The lines kept; without the logged step lines when steps is false."""
         with self._lock:
-            return ''.join(self._lines)
+            return ''.join(line for line in self._lines
+                           if steps or not isinstance(line, StepLine))
 
     def provenance(self):
         """Provenance.counts() of this process."""
@@ -1013,6 +1025,12 @@ def printed_by(pattern, index, handles, outputs):
     return nearest_line(pattern, outputs.get(index) or '')
 
 
+def shortened(line):
+    """One line of output, cut with a mark when it is long."""
+    line = line.strip()
+    return line if len(line) <= SHOWN_WIDTH else line[:SHOWN_WIDTH - 3] + '...'
+
+
 def nearest_line(pattern, output):
     """The line of the output most like an expectation it did not match, and where."""
     lines = output.splitlines()
@@ -1095,6 +1113,8 @@ def run_scenario(scenario, build_dirs, verbose, quiet, observed=None, reader_cla
     index_of = dict((proc_name(spec), i) for i, spec in enumerate(procs))
     handles = []
     outputs = {}
+    # The same without the logged step lines, which land between a process's own lines.
+    stepless = {}
     launched = {}
     ended = {}
     verdict = None
@@ -1207,6 +1227,7 @@ def run_scenario(scenario, build_dirs, verbose, quiet, observed=None, reader_cla
             if reader is not None:
                 reader.join(5)
                 outputs[index] = reader.text()
+                stepless[index] = reader.text(steps=False)
                 for slot, count in enumerate(reader.provenance()):
                     _PROVENANCE[slot] += count
                 if reader.dropped():
@@ -1302,7 +1323,8 @@ def run_scenario(scenario, build_dirs, verbose, quiet, observed=None, reader_cla
         label = proc_name(spec)
         output = outputs.get(index) or ''
         for pattern in spec.get('expect', []):
-            found = re.search(pattern, output, re.MULTILINE)
+            found = (re.search(pattern, output, re.MULTILINE)
+                     or re.search(pattern, stepless.get(index) or '', re.MULTILINE))
             if found is None:
                 misses.append('no match for {!r} in the output of {}{}'.format(
                     pattern, label, printed_by(pattern, index, handles, outputs)))
@@ -1322,7 +1344,7 @@ def run_scenario(scenario, build_dirs, verbose, quiet, observed=None, reader_cla
         report_output(handles, outputs, quiet, full=True)
     elif not quiet:
         for label, line in evidence:
-            sys.stdout.write('      {:<20} {}\n'.format(label, line.strip()[:100]))
+            sys.stdout.write('      {:<20} {}\n'.format(label, shortened(line)))
         # The lead's own lines are the steps it took and what each check saw.
         report_output([handles[lead_index]], {0: outputs.get(lead_index)}, quiet,
                       tail=PASS_TAIL_LINES, scenario=name, trail=False)
@@ -1531,7 +1553,7 @@ def report_survivors(handles, outputs, ended, lead_index):
         state = 'exited {} by {:.1f}s'.format(handle.returncode, ended[index]) \
             if index in ended else 'running when {} ended'.format(lead)
         sys.stdout.write('      {:<20} {}; last line: {}\n'.format(
-            proc_name(spec), state, lines[-1].strip()[:100] if lines else 'none'))
+            proc_name(spec), state, shortened(lines[-1]) if lines else 'none'))
 
 
 def report_undeclared(handles, ended, lead_index):
@@ -2197,6 +2219,20 @@ def self_test():
         if kept != ['a\n', 'b\n', 'a\n', 'a\r\n']:
             print('self-test FAILED: a line both printed and logged is not kept once: {}'
                   .format(kept))
+            return 1
+        # A logged step line between two printed ones; the same text printed stays.
+        reader = OutputReader.__new__(OutputReader)
+        reader._lock, reader._pairs = threading.Lock(), LinePairs()
+        reader._provenance, reader._spool = Provenance(), io.StringIO()
+        reader._lines, reader._size, reader._dropped = [], 0, 0
+        for line, stream in (('floor 1\n', STREAM_OUT), ('step go_up\n', STREAM_LOG),
+                             ('floor 2\n', STREAM_OUT), ('step 7: done\n', STREAM_LOG),
+                             ('step shown\n', STREAM_OUT)):
+            reader._take(line, stream)
+        if reader.text(steps=False) != 'floor 1\nfloor 2\nstep 7: done\nstep shown\n' or \
+                'floor 1\nstep go_up\nfloor 2\n' not in reader.text():
+            print('self-test FAILED: the logged step lines are not told from the lines of '
+                  'the program: {!r}'.format(reader.text(steps=False)))
             return 1
         # FAIL lines: one logged only, one logged then printed, one printed then logged.
         pairs, origin = LinePairs(), Provenance()
