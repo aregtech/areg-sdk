@@ -32,7 +32,7 @@ python3 <areg-sdk>/tools/agent/setup_project.py --name <project> --root . --mode
 services and data types: `machine` (an answer depends on what came before),
 `timers` (delayed or periodic work, a wait that must end), `workers` (a provider's own thread:
 slow, periodic or many tasks, or one started on request), `steps` (a program that drives a
-sequence and exits), `sources` (your own class: an entry `{"file": "<program>/<Name>.hpp"}`,
+sequence and exits), `sources` (your own class: a top-level `sources` entry `{"file": "<program>/<Name>.hpp"}`,
 one more for its `.cpp`; without `programs`, `<program>` is `provider` or `consumer`).
 `design.json` gets a block for each listed feature only; `gen_docs.py --rules <name>`
 prints the rules of one left out.
@@ -158,6 +158,10 @@ command without `--write` in one message.
 The same input, or `--edit`, changes lines of a file: `== <file>`, `<<<<<<< SEARCH`,
 the old lines, `=======`, the new lines, `>>>>>>> REPLACE`.
 
+**With the first build, open `worksheet.txt` in the same message**, after this call and
+with your read tool: a shell cuts it. If calls run side by side, it is not there yet:
+open it next.
+
 The command runs these steps and stops at the first failure, which it names:
 `documents` (from the spec), `application` (from the documents), `worksheet`
 (the bodies you send, into `src/`), `contract` (mistakes that compile and fail later),
@@ -172,11 +176,10 @@ write, merge or delete.
 The application is the whole of `src/`: each component a `.hpp` and `.cpp` named
 after its class, which derives from `services/<folder>/<Class>Generated`, and a
 `main.cpp` holding the model and `main()`. In `ipc` each program has a folder,
-`src/<program>/`; in `local` the files are flat. The mode is read from `scenarios.json`, so no later
-command repeats it.
+`src/<program>/`; in `local` the files are flat. The mode is read from `scenarios.json`.
 
 **It compiles and runs as written.** The model, `main()`, the connection test and
-every `notify_on_*` subscription are already correct and need no page; `scenarios.json`
+every `notify_on_*` subscription are correct and need no page; `scenarios.json`
 names the generated programs.
 
 Each place your logic goes is one marker line, `// TODO(you) <name>: <what>`. The
@@ -192,18 +195,15 @@ code one worksheet section.
 
 `gen_skeleton.py --doc <document> --contract` prints every signature and every
 generated data type in a few hundred tokens and writes no file: read that instead of a
-generated header. Never invent a method name on a generated base class: the names
-follow a fixed rule, and the tool has applied it.
+generated header. Never invent a method name on a generated base class.
 
 ## 6. Implement
 
-**The worksheet is already written.** The section 5 command wrote `worksheet.txt`: one
-section per open marker, in file order, each naming its function, the names its class
+**The section 5 command wrote `worksheet.txt`**: one section per open marker, in file order, each naming its function, the names its class
 carries, and the contract the body is written against. **No generated file has to be
 opened to write a body.** Read the worksheet whole, then write `bodies.txt` -- each
 `== <marker>` line with its code under it -- and send it in one call: section 7's
-command applies it before it compiles. An edit per body, or a rewritten file, costs
-the most.
+command applies it before it compiles.
 
 A line tagged `// placeholder(you)` -- a default `response_`, a `return false;` --
 stands until the marker above it is filled, which removes it. An untagged line under a
@@ -268,7 +268,7 @@ what each carries. Pipe a command of your own that can print hundreds of lines -
 You are finished when it builds **and** every scenario passes, each requirement a run
 can show printed by the check that compared it. One no run can show, a long deadline,
 is implemented and reported as not shown; one the code lacks is a fix. `fail()` exits
-1, shown by a passing `"exit": 1` scenario (peer-lost): no test-only option. What areg does is relied on, never tested: subscribed while connected, an
+1, shown by a passing `"exit": 1` scenario (peer-lost): no test-only option for that. What areg does is relied on, never tested: subscribed while connected, an
 attribute's handler gets its value at once (`DataIsInvalid` until the provider's
 arrives), then every change, and a broadcast or response only those sent after the
 subscription; a thread takes one provider's messages in the order sent; a consumer is

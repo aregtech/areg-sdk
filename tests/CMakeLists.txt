@@ -112,6 +112,9 @@ if (AREG_TESTS)
     # Message ID cases and the measurement over a large interface; own generated interfaces.
     include(${AREG_TESTS_DIR}/message-id/CMakeLists.txt)
 
+    # The generated service type in every document format; own generated interfaces.
+    include(${AREG_TESTS_DIR}/service-category/CMakeLists.txt)
+
     # Reuses the generated service interface of example 01, so it needs the examples.
     if (AREG_EXAMPLES AND TARGET 01_generated)
         include(${AREG_TESTS_DIR}/proxy-churn/CMakeLists.txt)

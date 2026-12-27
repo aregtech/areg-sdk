@@ -416,7 +416,7 @@ def repair_line(name, where):
                 'removed by a "== {}" search/replace block, sent with --edit --run.'
                 .format(FIX_FILE, name, FIX_FILE))
     return (' Its "== {}" line is renamed or removed by a "== {}" search/replace block, sent '
-            'with the sections of {}.'.format(name, os.path.basename(where), FIX_FILE))
+            'with --write {} --run.'.format(name, os.path.basename(where), FIX_FILE))
 
 
 def inside(mark, body):

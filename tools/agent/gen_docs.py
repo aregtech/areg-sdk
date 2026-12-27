@@ -3499,7 +3499,6 @@ EXAMPLE_MACHINE = {
         {"name": "Press", "description": "Feeds, then presses, until every pass is done.",
          "attributes": [{"name": "Done", "type": "uint32", "value": "0"},
                         {"name": "Wanted", "type": "uint32", "value": "0"}],
-         "submachines": [{"name": "Feed", "version": "1.0.0"}],
          "triggers": [{"name": "press", "params": [{"name": "passes", "type": "uint32"}]}],
          "timers": [{"name": "PassTimer", "timeout": 200}],
          "events": [{"name": "FirstFed"}, {"name": "Refed"}],
@@ -3650,7 +3649,7 @@ TEMPLATE = {
                "A parameter name used in several answers and broadcasts has one type in all.",
                "values: the legal values of a parameter, only when they are a set its type",
                "does not state. A step that sends one outside it is refused here."],
-        "name": "", "category": "Public", "description": "",
+        "name": "", "category": "Public", "description": "", "machine": "",
         "types": [],
         "attributes": [{"name": "", "type": "", "notify": "OnChange", "description": ""}],
         "requests": [{"name": "", "description": "",
@@ -3727,8 +3726,7 @@ TEMPLATE = {
                    "one no step checked that arrived since the last request a step sent that",
                    "service; a broadcast several such steps await is kept for each: the latest as",
                    "many as there are such steps.",
-                   "Every step sends, awaits or waits, and one that only awaits is a step too;",
-                   "a check alone is not a step.",
+                   "Every step sends, awaits or waits; a check alone is not a step.",
                    "Steps run in order; the run exits 0 after the last or at go_to(Step::Done). A",
                    "check calls fail(), stay() for the next arrival it awaits, or go_to(Step::Name).",
                    "Steps begin once its provider and every role it uses connect; services that",
@@ -3757,14 +3755,14 @@ TEMPLATE = {
         NOTE: ["A .fsml, only when the test of the runbook's section 4 holds; in doubt, none:",
                "delete this section otherwise. The machine lives inside the provider of the",
                "interface that names it with \"machine\": \"<its name>\" and is not part of the",
-               "contract: consumers see requests and broadcasts, never states. What it declares",
-               "the bodies do not carry, so giving it up means writing the same logic by hand.",
+               "contract: consumers see requests and broadcasts, never states.",
                "The provider owns it: a request handler fires a trigger, an action performs an",
                "effect, and every decision is a guard here. Name a trigger after the request",
                "that fires it.",
                "Every name a state uses is declared in a list of this machine. A trigger, a",
                "timer and an event never share a name; a state name is unique across levels.",
-               "Attribute X has accessors x() and set_x(), so no trigger is named X, x or set_x.",
+               "Attribute X has accessors x() and set_x(), StageIndex stage_index(), so no",
+               "trigger is named X, x or set_x.",
                "attributes: what guards compare and set assigns, each with its initial value;",
                "a contract attribute of the same name is another value, set by provider code.",
                "conditions: a question a guard asks the code. actions: an effect the code runs."],
@@ -3833,8 +3831,10 @@ SAMPLES = samples_of(TEMPLATE, set())
 
 
 def earlier_template():
-    """The template as it was before its machine timer carried "repeat"."""
+    """The template as it was before its machine timer carried "repeat" and its interface
+    "machine"."""
     earlier = copy.deepcopy(TEMPLATE)
+    earlier['interfaces'][0].pop('machine', None)
     for timer in earlier['machines'][0]['timers']:
         timer.pop('repeat', None)
     return earlier
@@ -3846,7 +3846,7 @@ SAMPLES |= samples_of(earlier_template(), set())
 # The optional blocks of the template, by the feature that receives them: a top-level key,
 # or a key inside every entry of a top-level list.
 FEATURES = {
-    'machine': [('machines',)],
+    'machine': [('machines',), ('interfaces', 'machine')],
     'timers': [('interfaces', 'timers')],
     'workers': [('interfaces', 'workers')],
     'steps': [('interfaces', 'driver'), ('interfaces', 'consumers'), ('interfaces', 'steps')],
