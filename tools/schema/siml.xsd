@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
     siml.xsd - schema of the Lusan Service Interface document format (.siml),
-    FormatVersion 1.1.0. Checked against the Lusan readers and writers on 2026-08-11
+    FormatVersion 1.1.0, extended to 1.2.0 for LogValue (2026-12-27). Checked against the Lusan readers and writers on 2026-08-11
     (data/si/*, data/common/*, common/XmlSI.hpp): every element and attribute below is one
     the editor writes or the reader accepts, and nothing else is.
 
@@ -266,6 +266,8 @@
         <xs:attribute name="DataType" type="tTypeName" use="required"/>
         <xs:attribute name="Notify" type="tNotify"/>
         <xs:attribute name="IsDeprecated" type="xs:boolean"/>
+        <xs:attribute name="LogValue" type="xs:boolean" default="true"/>
+        <!-- LogValue "false" keeps the values out of the logs. Absent reads as true.  -->
     </xs:complexType>
 
     <xs:complexType name="cMethod">
@@ -283,6 +285,8 @@
         <xs:attribute name="MethodType" type="tMethodType" use="required"/>
         <xs:attribute name="Response" type="tIdentifier"/>
         <xs:attribute name="IsDeprecated" type="xs:boolean"/>
+        <xs:attribute name="LogValue" type="xs:boolean" default="true"/>
+        <!-- LogValue "false" keeps the values out of the logs. Absent reads as true.  -->
     </xs:complexType>
 
     <xs:complexType name="cConstant">
