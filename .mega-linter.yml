@@ -1,0 +1,64 @@
+# MegaLinter configuration for AREG SDK
+# Documentation: https://megalinter.io/latest/configuration/
+
+# Lint only added/modified files on PRs; full scans can be triggered via workflow_dispatch
+VALIDATE_ALL_CODEBASE: false
+APPLY_FIXES: none
+SHOW_ELAPSED_TIME: true
+CLEAR_REPORT_FOLDER: true
+FLAVOR_SUGGESTIONS: false
+
+# Curated file-scoped linters (compatible with oxsecurity/megalinter/flavors/c_cpp)
+ENABLE_LINTERS:
+  # Tier 1: Blocking checks (high signal, file-scoped)
+  - ACTION_ACTIONLINT
+  - YAML_YAMLLINT
+  - JSON_JSONLINT
+  - BASH_SHELLCHECK
+  - EDITORCONFIG_EDITORCONFIG_CHECKER
+  # Tier 2: Advisory checks (non-blocking until baseline is calibrated)
+  - CPP_CPPCHECK
+  - MARKDOWN_MARKDOWNLINT
+  - SPELL_CODESPELL
+
+# Advisory linters report findings in summaries and artifacts without failing CI
+DISABLE_ERRORS_LINTERS:
+  - CPP_CPPCHECK
+  - MARKDOWN_MARKDOWNLINT
+  - SPELL_CODESPELL
+
+# Exclude vendored third-party sources, build outputs, and MSVC project/resource files
+ADDITIONAL_EXCLUDED_DIRECTORIES:
+  - thirdparty
+  - product
+  - build
+  - out
+  - generate
+  - generated
+
+FILTER_REGEX_EXCLUDE: '(^|/)(thirdparty|product|build|build-[^/]+|out|generate|generated)/|\.(vcxproj|vcxproj\.filters|props|sln|rc|rc2|def)$'
+
+# Cppcheck configuration for C++17 framework headers
+CPP_CPPCHECK_TIMEOUT_SECONDS: 600
+CPP_CPPCHECK_ARGUMENTS: >-
+  --enable=warning,performance,portability
+  --std=c++17
+  --language=c++
+  --platform=unix64
+  -D__linux__
+  -D__LP64__
+  -j4
+  --max-configs=1
+  -I framework
+  --suppress=missingIncludeSystem
+  --inline-suppr
+
+# Read-only / fork-PR-safe reporting
+CONSOLE_REPORTER: true
+TEXT_REPORTER: true
+MARKDOWN_SUMMARY_REPORTER: true
+GITHUB_COMMENT_REPORTER: false
+GITHUB_STATUS_REPORTER: false
+FILEIO_REPORTER: false
+EMAIL_REPORTER: false
+UPDATED_SOURCES_REPORTER: false
