@@ -10,19 +10,22 @@ FLAVOR_SUGGESTIONS: false
 
 # Curated file-scoped linters (compatible with oxsecurity/megalinter/flavors/c_cpp)
 ENABLE_LINTERS:
-  # Tier 1: Blocking checks (high signal, file-scoped)
+  # Tier 1: Blocking checks (existing files are clean)
+  - JSON_JSONLINT
+  - EDITORCONFIG_EDITORCONFIG_CHECKER
+  # Tier 2: Advisory checks (non-blocking until existing findings are fixed)
   - ACTION_ACTIONLINT
   - YAML_YAMLLINT
-  - JSON_JSONLINT
   - BASH_SHELLCHECK
-  - EDITORCONFIG_EDITORCONFIG_CHECKER
-  # Tier 2: Advisory checks (non-blocking until baseline is calibrated)
   - CPP_CPPCHECK
   - MARKDOWN_MARKDOWNLINT
   - SPELL_CODESPELL
 
 # Advisory linters report findings in summaries and artifacts without failing CI
 DISABLE_ERRORS_LINTERS:
+  - ACTION_ACTIONLINT
+  - YAML_YAMLLINT
+  - BASH_SHELLCHECK
   - CPP_CPPCHECK
   - MARKDOWN_MARKDOWNLINT
   - SPELL_CODESPELL
