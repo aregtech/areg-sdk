@@ -10,6 +10,7 @@ path = [
   ".editorconfig",
   ".gitattributes",
   ".gitignore",
+  ".mega-linter.yml",
   "AGENTS.md",
   "CMakeLists.txt",
   "CODEBASE.md",
