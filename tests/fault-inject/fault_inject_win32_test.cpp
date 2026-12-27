@@ -164,7 +164,8 @@ namespace
 {
     void socket_library_start_fails_and_the_last_release_stops_it( )
     {
-        // Releases every reference of the process, also those taken while areg loads.
+        // Releases every reference of the process, also those the logger takes while areg loads.
+        AREG_CHILD_CHECK( areg::socket_initialize( ) );
         uint32_t held{ 0u };
         for ( ; held < 64u; ++ held )
         {
@@ -536,6 +537,10 @@ namespace
         const areg::IoBuffer buffers[2]{ { first, sizeof( first ) }, { second, sizeof( second ) } };
 
         // The staging buffer is the last allocation before the first send of a new thread.
+        // The first send of the process is not counted, it can make allocations that are made only once.
+        uint8_t received[5]{ };
+        std::thread( [&pair, &buffers]( ) { static_cast<void>( areg::send_data_v( pair.client, buffers, 2u, 5u ) ); } ).join( );
+        AREG_CHILD_CHECK( read_exact( pair.server, received, sizeof( received ) ) );
         int32_t sent{ 0 };
         bool staged{ false };
         const auto send = [&pair, &buffers, &sent, &staged]( )
@@ -547,7 +552,6 @@ namespace
         AREG_CHILD_CHECK( (allocations != 0u) && NOT_REPLACED );
         AREG_CHILD_CHECK( sent == 5 );
         AREG_CHILD_CHECK( staged && "the small blocks were not staged" );
-        uint8_t received[5]{ };
         AREG_CHILD_CHECK( read_exact( pair.server, received, sizeof( received ) ) );
 
         uint32_t failed{ 0u };
@@ -594,6 +598,10 @@ namespace
             };
 
         // The cache is the last allocation before the first receive of a new thread.
+        // The first receive of the process is not counted, it can make allocations that are made only once.
+        AREG_CHILD_CHECK( areg::send_data( pair.server, data, sizeof( data ) ) == 4 );
+        std::thread( receive ).join( );
+        AREG_CHILD_CHECK( got == 4 );
         AREG_CHILD_CHECK( areg::send_data( pair.server, data, sizeof( data ) ) == 4 );
         const uint32_t allocations{ run_on_new_thread( receive, 0xFFFF'FFFFu, areg_fault::FaultPoint::SocketRecv ) };
         AREG_CHILD_CHECK( (allocations != 0u) && NOT_REPLACED );
@@ -692,6 +700,7 @@ namespace
 {
     void accept_fails_on_a_socket_whose_listen_state_cannot_be_read_and_when_the_system_refuses( )
     {
+        AREG_CHILD_CHECK( areg::socket_initialize( ) );
         const SOCKETHANDLE idle{ areg::socket_create( ) };
         AREG_CHILD_CHECK( areg::is_valid_socket( idle ) );
         areg_fault::FaultScope faults;

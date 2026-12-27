@@ -310,7 +310,8 @@ def client_class(owner, iface, roles, cls, reconnect, driving=False, steps=(), c
              '        {',
              '            result = true;',
              '            if (areg::is_service_connected(status))',
-             '            {']
+             '            {'] + (
+             ['                mWasConnected = true;'] if connect else [])
     for attr_name in gs.subscribe_order(iface.attributes, steps, roles):
         lines.append('                {}(true);'.format(
             iface.spell('attribute', attr_name, 'notify')))
@@ -359,13 +360,16 @@ def client_class(owner, iface, roles, cls, reconnect, driving=False, steps=(), c
               '            mKeepRunning = false;',
               *([gs.marker('gone', 'what {} reports when this provider did not {}'
                         'within cReconnectSeconds; quit_with(1) follows{} unless this body '
-                        'calls keep_running(){}'.format(
+                        'calls keep_running(){}{}'.format(
                             owner, 'connect within cConnectSeconds or come back '
                             if connect else 'come back ',
                             ', without run_failed,' if driving else '',
+                            '; mWasConnected is false when it never connected, so nothing '
+                            'was lost' if connect else '',
                             gs.FIRST_ENDS if shared else ''), 12),
-              gs.placeholder('            GLOBAL_ERR("FAIL: %s did not {}", mRole.as_string());'
-                             .format('connect or come back' if connect else 'come back'))]
+              gs.placeholder('            GLOBAL_ERR("FAIL: %s did not {}", mRole.as_string(){});'
+                             .format(*(('%s', ', mWasConnected ? "come back" : "connect"')
+                                       if connect else ('come back', ''))))]
                 if connect or reconnect else gs.filled('gone', 12)),
               '            if (!mKeepRunning)',
               '            {',
@@ -433,7 +437,9 @@ def client_class(owner, iface, roles, cls, reconnect, driving=False, steps=(), c
               '    const areg::String mRole;    //!< The provider role this client uses.',
               '    areg::ComponentThread & mThread;    //!< The thread its timer fires on.',
               '    areg::Timer mDeadline;    //!< How long a lost provider is waited for.',
-              '    bool mKeepRunning{ false };    //!< Set by keep_running() in the gone body.',
+              '    bool mKeepRunning{ false };    //!< Set by keep_running() in the gone body.'] + (
+             ['    bool mWasConnected{ false };    //!< True once this provider has connected.']
+             if connect else []) + [
               '    //! Seconds a lost provider is waited for. 0 waits for ever.',
               '    static constexpr uint32_t cReconnectSeconds{{ {} }};'.format(reconnect),
               '']
@@ -1266,7 +1272,7 @@ def write_scenarios(path, programs, components, project_name, specs, deployments
     print('  {} program(s), router on: "smoke" runs them all and {} leads it; each'
           .format(len(order), lead['name']))
     print('  "expect" hole is a section of the worksheet. {}'
-          .format('A peer-lost scenario was added, and needs nothing from you.' if killed
+          .format('A peer-lost scenario was added.' if killed
                   else 'No peer-lost scenario was added: one is a scenario with "stop", '
                   'its keys in docs/agent/53-scenarios.md "The peer going away".'
                   if not (driver and driver.steps and not reconnect) else ''))

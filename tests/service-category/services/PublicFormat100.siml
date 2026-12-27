@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<ServiceInterface FormatVersion="1.0.0">
+    <Overview ID="1" Name="PublicFormat100" Version="1.0.0" isRemote="true">
+        <Description>A public service in the format 1.0.0.</Description>
+    </Overview>
+    <MethodList>
+        <Method ID="2" Name="ping" MethodType="Request"/>
+    </MethodList>
+</ServiceInterface>

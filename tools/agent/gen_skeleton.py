@@ -600,9 +600,10 @@ WORKSHEET_HEAD = """\
 #| in every program that uses the service. A name two files share is written
 #| <File>:<name>, as below. A run with new sections still open builds and runs
 #| the scenarios on their placeholders; only the final check names them.
-#| A design change and its sections are one call: --write fix.txt with the
-#| sections and a "== design.json" block, "<<<<<<< SEARCH", the lines as they
-#| are, "=======", the new lines, ">>>>>>> REPLACE", in one here-document.
+#| A design change and its sections are one call, the first one too: --write
+#| {bodies}, later fix.txt, with the sections and a "== design.json" block,
+#| "<<<<<<< SEARCH", the lines as they are, "=======", the new lines,
+#| ">>>>>>> REPLACE", in one here-document.
 #|
 #| Writing {bodies} and running it is one request. Filling it one section at a
 #| time is {total} requests instead, and a request is billed for the whole
@@ -665,6 +666,10 @@ FILLED_RUNS = {'unregister_event_consumers': 'runs on the worker thread as it st
                              'another section does not run it. The log has why '
                              'already; whoever uses the program learns it from this body, in '
                              'its window, status or output'}
+
+
+# The same for the first update_ slot written filled.
+UPDATE_RUNS = 'runs, as every update_ section, only when the value is valid'
 
 
 def filled_sections(produced, out):
@@ -1084,8 +1089,9 @@ WATCH_LOST_NOTE = ['the body only reports the loss: the framework reconnects on 
                    'run with exit 1; with 0 the program goes on waiting. While the provider',
                    'is connected no deadline runs: its leaving, in order or lost, runs this section']
 
-# Added once per worksheet, to the first section where a client learns its provider left.
+# Added to each section where a client learns its provider left: whole to the first.
 LOST_SECTIONS = ('lost', 'peer_lost', 'watch_lost')
+LOST_STATUS_AGAIN = ['areg::is_connection_lost(status): it died, and did not end in order']
 LOST_STATUS_NOTE = ['areg::is_connection_lost(status) is true when the provider\'s process died',
                     'or its connection broke, false (Disconnected) when it ended in order, as a',
                     'program ending through quit_with() does']
@@ -1231,11 +1237,12 @@ def section_notes(sections, driven=(), connected=None, stepless=(), fresh=(), st
         notes['peer_lost'] = PEER_LOST_NOTE
     if 'watch_lost' in names:
         notes['watch_lost'] = WATCH_LOST_NOTE
+    told = False
     for name, _, _, file_name, _ in sections:
         if name.split(':')[-1] in LOST_SECTIONS:
-            notes[(file_name, name)] = notes.get((file_name, name),
-                                                 notes.get(name, [])) + LOST_STATUS_NOTE
-            break
+            notes[(file_name, name)] = notes.get((file_name, name), notes.get(name, [])) + (
+                LOST_STATUS_AGAIN if told else LOST_STATUS_NOTE)
+            told = True
     if 'service_refused' in names:
         notes['service_refused'] = REFUSED_NOTE
     if any(name == 'next_step' for name, _, _, _, _ in sections):
@@ -1507,7 +1514,7 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
                     ', while {} stops the provider'.format(PEER_LOST_SCENARIO))
             lines.append('#|   {:{}} {}'.format('Step::' + step['enum'], width, said))
         if hold:
-            lines += ['#| ' + line for line in textwrap.wrap(HOLD_PLACE, 74)]
+            lines += ['#| ' + line for line in textwrap.wrap(hold_place(steps, hold), 74)]
         lines.append('#|')
     driven = driven_body(produced)
     if driven:
@@ -1584,6 +1591,14 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
             folded = folded and not line.startswith('document:')
             lines.append(('#| ' + line).rstrip())
     lines.append('#|')
+    prefilled = filled_sections(produced, out)
+    signatures = [HOOK_SIGNATURES.get((file_name, name), signature)
+                  for name, _, _, file_name, signature in sections] + \
+                 [entry[3] for entry in prefilled]
+    hidden = hidden_getters(serviced, [text[text.index('(') + 1:text.rindex(')')]
+                                       for text in signatures if text and '(' in text])
+    if hidden:
+        lines += ['#| ' + line for line in hidden] + ['#|']
     if extra:
         lines += [('#| ' + line).rstrip() for line in extra] + ['#|']
     heading = header_notes(sections, set(step['awaits'][0] for step in steps
@@ -1603,7 +1618,6 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
     notes = section_notes(sections, driven, connecting(produced), stepless, fresh, steps,
                           bases)
     falls = fall_through(steps, hold)
-    prefilled = filled_sections(produced, out)
     # A name more than one file carries is addressed through its file.
     counts = {}
     for name in [entry[0] for entry in sections] + [entry[0] for entry in prefilled]:
@@ -1614,10 +1628,13 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
 
     written = {}
     runs = {}
+    valued = False
     for name, path, file_name, signature in prefilled:
         written.setdefault(path, []).append(address(name, file_name))
         if signature:
             run = filled_run(signature)
+            if name.startswith('update_') and not valued:
+                run, valued = UPDATE_RUNS, True
             runs.setdefault(path, []).append('#| {} runs in {}{}.'.format(
                 address(name, file_name), signature, ': it ' + run if run else ''))
     paths = [os.path.join(out, file_name).replace('\\', '/') for file_name, _ in produced]
@@ -1663,11 +1680,12 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
         lines.append('#| of the one line [] expects nothing of that process. A pattern')
         lines.append('#| matches a line the process prints, or the message of a line it logs')
         lines.append('#| without its time, thread and priority: the run shows both unmarked.')
-        lines.append('#| One line per acceptance item of the task, written by the body')
-        lines.append('#| that proves it. A run that passes with such a line matched for')
-        lines.append('#| every item a run can show is final: nothing is added to prove it')
-        lines.append('#| again. An item no run can show is implemented and reported as')
-        lines.append('#| not shown.')
+        lines.append('#| One line per requirement of the task a run can show, each refusal')
+        lines.append('#| and limit included, written by the body that proves it; a step it')
+        lines.append('#| still needs goes into design.json in the same call. What areg')
+        lines.append('#| guarantees (runbook section 8) needs none. A run that passes with')
+        lines.append('#| all of them matched is final. A requirement no run can show is')
+        lines.append('#| implemented and reported as not shown.')
         lines.append('#| The dialect is Python re, searched and not anchored, with')
         lines.append('#| MULTILINE on: ^ and $ meet every line, and a plain substring')
         lines.append('#| is a valid pattern. Escape . ( ) [ ] * + ? that mean themselves.')
@@ -1764,6 +1782,15 @@ def read_kept_hold(out):
                 found = HOLD_ENUM.search(handle.read())
             if found:
                 KEPT_HOLD[name[:-len(GENERATED + '.hpp')]] = found.group(1)
+
+
+def hold_place(steps, hold):
+    """What the worksheet says about the place of the hold steps in the declared steps."""
+    watched = [index for index, step in enumerate(steps)
+               if step['awaits'] and step['awaits'][0] in ('update', 'broadcast')]
+    late = watched and watched[-1] <= hold['after']
+    return HOLD_PLACE.format(steps[hold['after']]['enum']) + (
+        HOLD_LATE.format(PEER_LOST_SCENARIO) if late else '')
 
 
 def hold_follows(text):
@@ -1914,21 +1941,32 @@ REMOVED_LINES_SHOWN = 30
 
 
 def drop_removed_sections(known, kept, lost=()):
-    """Remove from the carried bodies each section of a marker the replaced worksheet had and
-    this one lacks, or spelt with a file name in lost, and name every one removed."""
+    """Remove from the carried bodies, and from the bodies sent with this call, each section
+    of a marker the replaced worksheet had and this one lacks. A carried one spelt with a
+    file name in lost goes too."""
     def bare(name):
         return name.rpartition(':')[2]
     gone = set(bare(name) for name in known) - set(bare(name) for name in kept)
-    lost = set(lost)
-    if not (gone or lost) or not os.path.exists(CARRIED_BODIES):
+    drop_sections(CARRIED_BODIES, gone, set(lost))
+    for path in (BODIES, 'fix.txt'):
+        if path != CARRIED_BODIES:
+            drop_sections(path, gone)
+
+
+def drop_sections(path, gone, lost=()):
+    """Remove from path each section whose marker is in gone or whose file name is in lost,
+    and name every one removed. A file left without a section is removed."""
+    if not (gone or lost) or not os.path.exists(path):
         return
-    with open(CARRIED_BODIES, encoding='utf-8', errors='replace') as handle:
+    with open(path, encoding='utf-8', errors='replace') as handle:
         lines = handle.read().splitlines()
+    if any(line.startswith('<<<<<<< ') for line in lines):
+        return
     out, dropped, skipping = [], [], False
     for line in lines:
         if line.startswith('== '):
             name = line[3:].strip()
-            skipping = bare(name) in gone or name.rpartition(':')[0] in lost
+            skipping = name.rpartition(':')[2] in gone or name.rpartition(':')[0] in lost
             if skipping:
                 dropped.append((line[3:].strip(), []))
                 continue
@@ -1938,8 +1976,11 @@ def drop_removed_sections(known, kept, lost=()):
             out.append(line)
     if not dropped:
         return
-    with open(CARRIED_BODIES, 'w', encoding='utf-8', newline='\n') as handle:
-        handle.write('\n'.join(out).rstrip('\n') + '\n')
+    if path != CARRIED_BODIES and not any(line.startswith('== ') for line in out):
+        os.remove(path)
+    else:
+        with open(path, 'w', encoding='utf-8', newline='\n') as handle:
+            handle.write('\n'.join(out).rstrip('\n') + '\n')
     print('  removed {}, the body of a marker this design no longer has.'
           .format(', '.join(name for name, _ in dropped)))
     for name, body in dropped:
@@ -2937,6 +2978,18 @@ def param_names(params):
     return names
 
 
+def hidden_getters(getters, signatures):
+    """The lines naming each getter a parameter of these signatures hides, or none."""
+    taken = set(name for params in signatures for name in param_names(params))
+    hidden = sorted(set(getters) & taken)
+    if not hidden:
+        return []
+    return textwrap.wrap('A parameter hides the getter, and any name of yours, spelt like it. '
+                         'Where a function below has a parameter {0}, call the getter as '
+                         'this->{1}() in a provider, this->{1}(ds) in a consumer.'
+                         .format(' or '.join(hidden), hidden[0]), 76)
+
+
 def contract_lines(iface, document, serviced=()):
     """The names a document generates, and nothing about how it was written.
 
@@ -3043,21 +3096,6 @@ def contract_lines(iface, document, serviced=()):
         out.append('  provider reads {t} & {n}(); consumer reads {r} {n}('
                    'areg::DataState & state)'
                    .format(t=cpp, r=read, n=spelled))
-        if spelled == 'state':
-            out.append('  in an update_ section its parameter state hides this getter: '
-                       'call this->state(ds)')
-        sent = [iface.spell('request', other) for other, _ in iface.requests
-                if spelled in param_names(iface.generated_params('request', other))]
-        if sent:
-            out.append('  in {} the parameter {n} hides this getter: call this->{n}()'
-                       .format(', '.join(sent), n=spelled))
-        heard = [iface.spell(kind, other) for kind, entries in (('broadcast', iface.broadcasts),
-                                                                ('response', iface.responses))
-                 for other, _ in entries
-                 if spelled in param_names(iface.generated_params(kind, other))]
-        if heard:
-            out.append('  in {} the parameter {n} hides this getter: call this->{n}(ds)'
-                       .format(', '.join(heard), n=spelled))
     # The hooks the consumer base declares for invalid data, read from what it generated.
     hooks = dict((kind, '{}({})'.format(entry['names']['call'],
                                         entry['params']['call'].strip().rsplit(' ', 1)[0]))
@@ -3678,8 +3716,10 @@ def provider_class(iface, cls, machine=None, timers=(), workers=(), consumers=No
                     iface.spell('response', iface.response_of[name]),
                     ', '.join(pname for pname, _ in answered.get(iface.response_of[name], ())))
             if unnamed:
-                rule += ('; no trigger has its name: raise the one that stands for it, whose '
-                         'action answers, or answer here when the machine has no part in it')
+                rule += '; no trigger has its name: raise the one that stands for it, ' + (
+                    'whose action answers, or answer here when the machine has no part in it'
+                    if name in iface.response_of else
+                    'or do the work here when the machine has no part in it')
         lines.append(marker(spelled, rule))
         if name in answered:
             args = ', '.join(default_expr(iface, t) for _, t in answered[name])
@@ -5978,8 +6018,12 @@ EXIT_MAIN = ['int main()',
 # HOLD_FLAG. The generated peer-lost scenario starts it so.
 HOLD_FLAG = '--hold'
 # Where the hold steps go, under the step list of a worksheet that has them.
-HOLD_PLACE = ('The --hold steps stay after the step they follow as others are added. When '
-              'it goes, the build moves them near the middle and says where to.')
+HOLD_PLACE = ('The --hold steps follow Step::{} and stay there as others are added. When '
+              'it goes, the build moves them and says where to.')
+# Added when every step that awaits an update or a broadcast comes before them.
+HOLD_LATE = (' No step after them awaits an update or a broadcast, so {} may stop the provider '
+             'when its work is over: a loss during the work is that scenario with its "stop" '
+             'after a line an earlier step prints or logs.')
 # The step the --hold steps follow in the consumer classes the project has, by class name.
 KEPT_HOLD = {}
 HOLD_ENUM = re.compile(r'(\w+)\s*,\s*PeerLostLead\d*\s*,\s*PeerLostHold\d*\s*,')
@@ -7101,6 +7145,9 @@ SCENARIO_TODO = ('TODO(you) {}: one regular expression per line, each a line thi
 # while it serves the consumer, and the consumer exits 1. Its one hole is the line
 # that marks "while it serves", which only the author of the bodies knows.
 PEER_LOST_SCENARIO = 'peer-lost'
+# When the generated run is replaced.
+PEER_LOST_OTHER = ('Send its section changed\n  only if the task names another program '
+                   'or moment to lose.')
 # The scenario that kills the consumers of a provider whose deadline ends it, and what it says.
 CONSUMER_LOST_SCENARIO = 'consumer-lost'
 CONSUMER_LOST_NOTE = ('  A "{}" scenario was added: it kills {} while {} serves it,\n'
@@ -7384,11 +7431,11 @@ def update_scenarios(path, mode, iface, steps=(), reconnect=0, connect=0, consum
                   .format(lost_written))
             print('  hold the consumer makes only when started with {}, as this scenario'
                   .format(HOLD_FLAG))
-            print('  starts it; it needs nothing from you, and no step of the design.')
+            print('  starts it; no step of the design is needed. {}'.format(PEER_LOST_OTHER))
         else:
             print('  exit 1 within reconnect_seconds. The loss starts with step "{}",'
                   .format(lost_written))
-            print('  whose wait holds the consumer still, and it needs nothing from you.')
+            print('  whose wait holds the consumer still. {}'.format(PEER_LOST_OTHER))
     if watched:
         print(CONSUMER_LOST_NOTE.format(CONSUMER_LOST_SCENARIO, proc_label(procs[-1]),
                                         proc_label(procs[0]), proc_label(procs[0])))
