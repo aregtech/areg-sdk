@@ -50,6 +50,9 @@ namespace areg {
     class NotificationEvent;
     class DispatcherThread;
     class ProxyListener;
+#if AREG_LOGGING
+    class CallText;
+#endif  // AREG_LOGGING
     class SharedBuffer;
     class ProxyEvent;
     class ProxyBase;
@@ -631,6 +634,39 @@ protected:
     [[nodiscard]]
     virtual ServiceResponseEvent create_request_failed( const ProxyAddress & addrProxy, uint32_t msgId, areg::CallType kind, areg::ResultType reason, const SequenceNumber & seqNr ) const = 0;
 
+#if AREG_LOGGING
+    /**
+     * \brief   Returns the text that identifies this consumer in the logs, as the connected provider sees it.
+     **/
+    [[nodiscard]]
+    CallText log_consumer() const noexcept;
+
+    /**
+     * \brief   Returns the text that identifies a call of this consumer in the logs of both sides.
+     *
+     * \param   seqNr   The sequence number of the call.
+     **/
+    [[nodiscard]]
+    CallText log_call( const SequenceNumber & seqNr ) const noexcept;
+
+    /**
+     * \brief   Called before a request is sent, to log it. The base does nothing.
+     *
+     * \param   msgId   The ID of the request.
+     * \param   seqNr   The sequence number of the call; areg::SEQUENCE_NUMBER_ANY if the request
+     *                  has no response.
+     **/
+    virtual void on_request_sending( uint32_t msgId, const SequenceNumber & seqNr ) noexcept;
+
+    /**
+     * \brief   Called when the proxy is connected or disconnected, before its clients are notified,
+     *          to log it. The base does nothing.
+     *
+     * \param   status  The new connection status.
+     **/
+    virtual void on_connection_changed( areg::ServiceConnectionState status ) noexcept;
+#endif  // AREG_LOGGING
+
 /************************************************************************/
 // ProxyEventConsumer interface overrides.
 /************************************************************************/
@@ -944,6 +980,13 @@ protected:
      *          Proxy object.
      **/
     std::atomic_uint32_t    mProxyInstCount;
+
+#if AREG_LOGGING
+    /**
+     * \brief   The cookie the last connected provider sees this consumer with. Used in the logs.
+     **/
+    std::atomic<ITEM_ID>    mLogCookie;
+#endif  // AREG_LOGGING
 
 #if defined(_MSC_VER)
     #pragma warning(pop)

@@ -76,6 +76,7 @@ sudo cmake --install ./build
 |--------|--------|---------|-------------|
 | [AREG_LIB_TYPE](#areg_lib_type) | `shared`, `static` | `shared`; `static` when `BUILD_SHARED_LIBS` is `OFF` | `areg` and `areglogger` library type |
 | [AREG_LOGGING](#areg_logging) | `ON`, `OFF` | `ON` | Compile with logs |
+| [AREG_LOG_VALUES](#areg_log_values) | `ON`, `OFF`, empty | empty: `ON` in Debug, `OFF` otherwise | Log the values of parameters and attributes |
 | [AREG_EXAMPLES](#areg_examples) | `ON`, `OFF` | `ON` top level, `OFF` in another project | Build the examples |
 | [AREG_TESTS](#areg_tests) | `ON`, `OFF` | `ON` top level, `OFF` in another project | Build the unit tests |
 | [AREG_BENCHMARKS](#areg_benchmarks) | `ON`, `OFF` | `OFF` | Build the performance benchmarks |
@@ -139,6 +140,21 @@ cmake -B ./build -DAREG_LIB_TYPE=static
 
 Compiles the logging in. With `OFF` the `LOG_*` macros compile to nothing.
 **Default:** `ON`
+
+### AREG_LOG_VALUES
+
+The generated code of service interfaces and state machines logs the values of parameters and
+attributes. It has no effect with `AREG_LOGGING=OFF`.
+**Default:** empty. A `Debug` build logs the values, every other build type does not.
+
+```bash
+# Log the values in a Release build as well
+cmake -B ./build -DCMAKE_BUILD_TYPE=Release -DAREG_LOG_VALUES=ON
+```
+
+The option belongs to the project that generates the code. With an installed Areg SDK, set it in
+your own project; the Areg package does not carry it. A method, event or attribute with
+`LogValue="false"` in its document never logs its values, whatever the option says.
 
 ### AREG_EXAMPLES
 

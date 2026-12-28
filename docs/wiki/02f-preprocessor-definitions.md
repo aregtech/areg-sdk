@@ -35,6 +35,7 @@ This guide provides a comprehensive reference for preprocessor definitions used 
 | [IMP_LOGGER_DLL](#imp_logger_dll) | Import     | Import from areglogger shared library | ❌ Manual         |
 | [IMP_LOGGER_LIB](#imp_logger_lib) | Import     | Import from areglogger static library | ❌ Manual         |
 | [AREG_LOGGING](#areg_logging)     | Feature    | Enable logging infrastructure         | ⚙️ Configurable   |
+| [AREG_LOG_VALUES](#areg_log_values) | Feature  | Log values in the generated code      | ⚙️ Configurable   |
 | [BIT32](#bit32)                   | Bitness    | Enable 32-bit compilation             | ✅ Yes            |
 | [BIT64](#bit64)                   | Bitness    | Enable 64-bit compilation             | ✅ Yes            |
 
@@ -430,8 +431,45 @@ Edit `msvc_setup.props`:
 - **ON:** Logging infrastructure included (larger binary)
 - **OFF:** No logging (smaller, faster binary)
 
+> [!IMPORTANT]
+> Build Areg and every project that uses it with the same value: the classes of service consumers
+> and providers have additional members with logging. The CMake targets of Areg and
+> `msvc_setup.props` take care of it; set it by hand only in a manual build.
+
 > [!TIP]
 > Disable logging in production for minimal overhead.
+
+<div align="right"><kbd><a href="#feature-defines">↑ Back to features ↑</a></kbd></div>
+
+---
+
+### AREG_LOG_VALUES
+
+**Purpose:** The generated code of service interfaces and state machines logs the values of parameters and attributes.  
+**Auto-set:** No. When it is not defined, a build without `NDEBUG` (Debug) logs the values and a build with `NDEBUG` (Release) does not.  
+**When to use:**
+- `1`: see the values in the logs of a Release build
+- `0`: keep the values out of the logs of a Debug build
+
+**CMake example:**
+```bash
+cmake -B ./build -DCMAKE_BUILD_TYPE=Release -DAREG_LOG_VALUES=ON
+```
+
+**Visual Studio:**
+Edit `msvc_setup.props`, or pass `/property:AregLogValues=1` to MSBuild:
+```xml
+<AregLogValues></AregLogValues>   <!-- Default: Debug logs the values, Release does not -->
+<AregLogValues>1</AregLogValues>  <!-- Log the values -->
+<AregLogValues>0</AregLogValues>  <!-- Do not log the values -->
+```
+
+> [!IMPORTANT]
+> A logged value is readable by everybody who has the log. Mark a method, an event or an attribute
+> with sensitive data `LogValue="false"` in its document: its values are then never logged, and the
+> record contains `< value hidden >` instead.
+
+It has no effect with `AREG_LOGGING=0`.
 
 <div align="right"><kbd><a href="#feature-defines">↑ Back to features ↑</a></kbd></div>
 

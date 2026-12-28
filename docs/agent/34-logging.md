@@ -1,8 +1,7 @@
 # Logging from an application
 
 areg logs through scopes, to a file, a debugger or a log collector, as its configuration
-file says. It works the same in a service, a GUI application, a library and a test, and
-it is how an application reports what it did.
+file says. It works the same in a service, a GUI application, a library and a test.
 
 ```cpp
 #include "areg/component/Timer.hpp"
@@ -88,27 +87,27 @@ log::<module>::scope::<scope-pattern> = <priority>
 `<module>` is the executable name without extension, or `*`; `<scope-pattern>` a scope
 name, or a group ending in `_*` (the nodes below a path), `.*` (the methods of a path) or `*` alone; `<priority>` `FATAL`, `ERROR`, `WARN`, `INFO`, `DEBUG`,
 `SCOPE` or `NOTSET`, combined with `|`. `DEBUG` includes the more severe priorities. `SCOPE` adds the enter and exit lines of
-`LOG_SCOPE`. `NOTSET` silences, which is how a noisy group is quietened under a
-wildcard. `DEF_LOG_SCOPE(group, method)` and `GLOBAL_LOG_SCOPE(group, method)` name the
+`LOG_SCOPE`. `NOTSET` silences, also a group under a wildcard. `DEF_LOG_SCOPE(group, method)` and `GLOBAL_LOG_SCOPE(group, method)` name the
 scope **`group.method`**, joined with a dot:
 
 ```ini
 log::myapp::scope::myapp_Worker.process_timer = DEBUG | SCOPE ;   # this one
 log::myapp::scope::myapp_Worker.*             = DEBUG | SCOPE ;   # the whole class
+log::*::scope::areg_calls_*                   = DEBUG ;
 ```
 
 `areg_*` are the framework's scopes, `src_services_*` the generated code's: only its errors are logged.
+`areg_calls_*` logs who called what, with the same call number in consumer and provider.
 
 The layout writes `%d` time, `%t` thread, `%p` priority, `%m` the message and `%n` the
-line end. Every other token and key: `../wiki/04a-logging-config.md`.
+line end. The rest: `../wiki/04a-logging-config.md`.
 
 ---
 
 ## 3. Reading it
 
-A log file is plain text: `grep`, `tail` and a scenario's `expect` read it as it is
-written. A log the collector stored in a SQLite `.sqlog` is queried as `35-sqlog.md`
-says. Collecting the logs of several processes in one place is `logcollector`:
+`grep`, `tail` and a scenario's `expect` read a log file. A log the collector stored in a SQLite `.sqlog` is queried as `35-sqlog.md`
+says. Collecting the logs of several processes is `logcollector`:
 `50-running.md`.
 
 A process that ends through `Application::release()` writes every line it logged; one

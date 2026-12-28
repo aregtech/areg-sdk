@@ -61,6 +61,14 @@ public:
 //////////////////////////////////////////////////////////////////////////////
 public:
     /**
+     * \brief   Creates an object that logs messages of the scope, but no scope enter and exit messages.
+     *
+     * \param   logScope    The scope object to use to log messages.
+     **/
+    [[nodiscard]]
+    static inline ScopeMessage without_boundaries( const LogScope & logScope );
+
+    /**
      * \brief   Logs a message without a specific scope.
      *
      * \param   logPrio     The priority level of the message.
@@ -303,6 +311,11 @@ inline ScopeMessage::~ScopeMessage()
 inline ScopeMessage::ScopeMessage( const LogScope & logScope )
     : ScopeMessage( logScope, logScope.priority() )
 {
+}
+
+inline ScopeMessage ScopeMessage::without_boundaries( const LogScope & logScope )
+{
+    return ScopeMessage( logScope, logScope.priority() & ~static_cast<uint32_t>(areg::LogPriority::PrioScope) );
 }
 
 #else   // AREG_LOGGING

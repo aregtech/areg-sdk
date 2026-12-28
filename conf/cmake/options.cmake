@@ -13,6 +13,8 @@
 #   AREG_LIB_TYPE       'shared' or 'static' library 'areg'. Default 'shared', or 'static'
 #                       when BUILD_SHARED_LIBS is defined and false.
 #   AREG_LOGGING        Compile the logging in. Default ON.
+#   AREG_LOG_VALUES     The generated code logs the values of parameters and attributes. Default
+#                       empty: ON in Debug, OFF in the other build types.
 #   AREG_EXAMPLES       Build the examples. Default ON when Areg is the top level project.
 #   AREG_TESTS          Build the unit tests. Default ON when Areg is the top level project.
 #   AREG_BENCHMARKS     Build the benchmarks. Default OFF.
@@ -39,6 +41,8 @@ endif()
 set(AREG_LOGGER_LIB_TYPE "${AREG_LIB_TYPE}")
 
 option(AREG_LOGGING         "Compile with logs"                                     ON)
+set(AREG_LOG_VALUES "" CACHE STRING "Log the values in the generated code: ON, OFF or empty to log them in Debug only")
+set_property(CACHE AREG_LOG_VALUES PROPERTY STRINGS "" ON OFF)
 option(AREG_EXAMPLES        "Build the examples"                                    ${PROJECT_IS_TOP_LEVEL})
 option(AREG_TESTS           "Build the unit tests"                                  ${PROJECT_IS_TOP_LEVEL})
 option(AREG_BENCHMARKS      "Build the benchmarks"                                  OFF)

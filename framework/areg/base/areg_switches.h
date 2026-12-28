@@ -100,4 +100,16 @@
     #define AREG_LOGGING       1
 #endif  // AREG_LOGGING
 
+/**
+ * \brief   Tells the generated code whether to log the values of parameters and attributes.
+ *          By default, a debug build logs them and a release build does not.
+ **/
+#ifndef AREG_LOG_VALUES
+    #ifdef NDEBUG
+        #define AREG_LOG_VALUES 0
+    #else   // !NDEBUG
+        #define AREG_LOG_VALUES 1
+    #endif  // NDEBUG
+#endif  // AREG_LOG_VALUES
+
 #endif   // AREG_BASE_AREG_SWITCHES_H

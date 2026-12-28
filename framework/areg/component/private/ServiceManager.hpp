@@ -245,6 +245,16 @@ public:
      **/
     static const Channel& connection_channel() noexcept;
 
+#if AREG_LOGGING
+    /**
+     * \brief   Returns the cookie of the router connection. The providers of other processes see the
+     *          consumers of this process with this cookie. Returns areg::COOKIE_LOCAL or an invalid
+     *          cookie if not connected.
+     **/
+    [[nodiscard]]
+    static ITEM_ID connection_cookie() noexcept;
+#endif  // AREG_LOGGING
+
 private:
 //////////////////////////////////////////////////////////////////////////
 // Constructor / Destructor

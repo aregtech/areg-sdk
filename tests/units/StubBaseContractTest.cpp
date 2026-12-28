@@ -12,6 +12,7 @@
 #include "areg/component/RequestEvents.hpp"
 #include "areg/component/ResponseEvents.hpp"
 #include "areg/component/StubBase.hpp"
+#include "areg/logging/CallLog.hpp"
 
 #include <limits>
 #include <string>
@@ -129,10 +130,10 @@ namespace
             return StubBase::add_notification_listener(found.kind, found.index, source);
         }
 
-        void remove_notification_listener(uint32_t msgId, const ProxyAddress& source) noexcept
+        bool remove_notification_listener(uint32_t msgId, const ProxyAddress& source) noexcept
         {
             const Entry found{ entry(msgId) };
-            StubBase::remove_notification_listener(found.kind, found.index, source);
+            return StubBase::remove_notification_listener(found.kind, found.index, source);
         }
 
         bool is_busy(uint32_t msgId) const noexcept
@@ -218,6 +219,26 @@ namespace
             mErrors.emplace_back(mInterface.message_id(kind, index), cancel);
         }
 
+#if AREG_LOGGING
+        //!< A reported step of a call, with the sequence numbers of the calls; zero if there is none.
+        struct Step
+        {
+            CallStep        step;
+            uint32_t        response;
+            SequenceNumber  call;
+            SequenceNumber  blocker;
+            SessionID       session;
+
+            bool operator == (const Step& other) const
+            {
+                return (step == other.step) && (response == other.response) && (call == other.call) && (blocker == other.blocker) && (session == other.session);
+            }
+        };
+
+        using StubBase::CallStep;
+
+        std::vector<Step> mSteps;
+#endif  // AREG_LOGGING
         std::vector<std::pair<uint32_t, bool>> mErrors;
         uint32_t mProcessedRequests{ 0u };
         mutable std::vector<std::pair<uint32_t, ResultType>> mResponseAttempts;
@@ -235,6 +256,14 @@ namespace
         {
             return LocalResponseEvent(proxy, result, message, kind, SEQUENCE_NUMBER_NOTIFY, reserve);
         }
+
+#if AREG_LOGGING
+        //!< Records the step.
+        void on_call_step(CallStep step, uint32_t respIndex, const Listener* call, const Listener* blocker, SessionID sessionId) noexcept override
+        {
+            mSteps.push_back(Step{ step, respIndex, call != nullptr ? call->mSequenceNr : 0u, blocker != nullptr ? blocker->mSequenceNr : 0u, sessionId });
+        }
+#endif  // AREG_LOGGING
 
         void process_request_event(ServiceRequestEvent&) override
         {
@@ -1096,6 +1125,115 @@ TEST_F(StubBaseContractTest, disconnected_session_response_reaches_only_the_subs
     ASSERT_EQ(1u, targets.size());
     EXPECT_TRUE(targets[0].proxy_matches(mSecond));
     EXPECT_FALSE(mStub.is_busy(RESPONSES[0]));
+}
+
+#if AREG_LOGGING
+
+// The steps are reported only when Areg is compiled with logs.
+namespace
+{
+    using Step      = ContractStub::Step;
+    using CallStep  = ContractStub::CallStep;
+
+    constexpr uint32_t  NO_RESPONSE{ RESPONSE_INDEX_NONE };
+    constexpr SessionID NO_SESSION { StubBase::INVALID_SESSION_ID };
+}
+
+TEST_F(StubBaseContractTest, refused_request_reports_the_call_that_blocks_it)
+{
+    ASSERT_TRUE(mStub.begin_request(mFirst, 41));
+    EXPECT_TRUE(mStub.mSteps.empty());
+    ASSERT_FALSE(mStub.begin_request(mSecond, 42));
+    EXPECT_EQ((std::vector<Step>{ { CallStep::Refused, NO_RESPONSE, 42, 41, NO_SESSION } }), mStub.mSteps);
+}
+
+TEST_F(StubBaseContractTest, unblock_and_resume_report_the_call_and_the_session)
+{
+    ASSERT_TRUE(mStub.begin_request(mFirst, 41));
+    const SessionID session{ mStub.unblock_current_request() };
+    EXPECT_EQ(NO_SESSION, mStub.unblock_current_request());
+    ASSERT_TRUE(mStub.prepare_response(session));
+    EXPECT_FALSE(mStub.prepare_response(session));
+    EXPECT_EQ((std::vector<Step>{ { CallStep::Unblocked, NO_RESPONSE, 41, 0, session }, { CallStep::Resumed, NO_RESPONSE, 41, 0, session } }), mStub.mSteps);
+}
+
+TEST_F(StubBaseContractTest, response_event_reports_the_answered_call)
+{
+    ASSERT_TRUE(mStub.add_notification_listener(RESPONSES[1], mSecond));
+    ASSERT_TRUE(mStub.begin_request(mFirst, 41, RESPONSES[1]));
+    mStub.send_response_event(RESPONSES[1], SharedBuffer{});
+    EXPECT_EQ((std::vector<Step>{ { CallStep::Answered, 1, 41, 0, NO_SESSION } }), mStub.mSteps);
+}
+
+TEST_F(StubBaseContractTest, response_without_a_request_is_reported_dropped)
+{
+    static_cast<void>(mStub.respond(RESPONSES[1]));
+    EXPECT_EQ((std::vector<Step>{ { CallStep::Dropped, 1, 0, 0, NO_SESSION } }), mStub.mSteps);
+}
+
+TEST_F(StubBaseContractTest, rejected_and_cancelled_calls_are_reported_once)
+{
+    ASSERT_TRUE(mStub.begin_request(mFirst, 41));
+    mStub.fail_request(ResultType::RequestError);
+    ASSERT_TRUE(mStub.begin_request(mFirst, 42));
+    static_cast<void>(mStub.unblock_current_request());
+    ASSERT_TRUE(mStub.begin_request(mSecond, 43));
+    mStub.mSteps.clear();
+    mStub.fail_request(ResultType::RequestCanceled);
+    EXPECT_EQ((std::vector<Step>{ { CallStep::Cancelled, NO_RESPONSE, 43, 0, NO_SESSION }, { CallStep::Cancelled, NO_RESPONSE, 42, 0, NO_SESSION } }), mStub.mSteps);
+
+    mStub.mSteps.clear();
+    ASSERT_TRUE(mStub.begin_request(mFirst, 44));
+    mStub.fail_request(ResultType::RequestError);
+    EXPECT_EQ((std::vector<Step>{ { CallStep::Rejected, NO_RESPONSE, 44, 0, NO_SESSION } }), mStub.mSteps);
+}
+
+TEST_F(StubBaseContractTest, calls_of_a_gone_consumer_are_abandoned_once_and_their_response_is_dropped)
+{
+    ASSERT_TRUE(mStub.add_notification_listener(RESPONSES[0], mFirst));
+    ASSERT_TRUE(mStub.begin_request(mFirst, 41));
+    const SessionID session{ mStub.unblock_current_request() };
+    ASSERT_TRUE(mStub.begin_request(mFirst, 42));
+    mStub.mSteps.clear();
+    mStub.clear_all_listeners(mFirst);
+    mStub.clear_all_listeners(mFirst);
+    EXPECT_EQ((std::vector<Step>{ { CallStep::Abandoned, NO_RESPONSE, 42, 0, NO_SESSION }, { CallStep::Abandoned, NO_RESPONSE, 41, 0, NO_SESSION } }), mStub.mSteps);
+
+    mStub.mSteps.clear();
+    EXPECT_TRUE(mStub.respond().is_empty());
+    ASSERT_TRUE(mStub.prepare_response(session));
+    EXPECT_TRUE(mStub.respond().is_empty());
+    EXPECT_EQ((std::vector<Step>{ { CallStep::Dropped, 0, 42, 0, NO_SESSION }, { CallStep::Resumed, NO_RESPONSE, 41, 0, session }, { CallStep::Dropped, 0, 41, 0, NO_SESSION } }), mStub.mSteps);
+}
+
+TEST_F(StubBaseContractTest, the_log_text_of_a_call_is_the_same_for_the_consumer_and_the_provider)
+{
+    const ContractStub::Listener listener(REQUESTS[0], 17, mFirst);
+    const std::string consumer{ std::to_string(COOKIE_LOCAL) + "." + std::to_string(static_cast<uint32_t>(mFirst)) };
+    EXPECT_STREQ(consumer.c_str(), consumer_text(mFirst).as_string());
+    EXPECT_STREQ(consumer.c_str(), consumer_text(listener.mConsumer).as_string());
+    EXPECT_STREQ((consumer + ":17").c_str(), CallText(COOKIE_LOCAL, static_cast<uint32_t>(mFirst), 17).as_string());
+    EXPECT_STREQ((consumer + ":17").c_str(), call_text(listener.mConsumer, listener.mSequenceNr).as_string());
+    EXPECT_STREQ("4294967295.4294967295:18446744073709551614", CallText(0xFFFFFFFFu, 0xFFFFFFFFu, SEQUENCE_NUMBER_ANY - 1u).as_string());
+    EXPECT_STREQ("no call", call_text(listener.mConsumer, SEQUENCE_NUMBER_NOTIFY).as_string());
+    EXPECT_STREQ("no call", call_text(listener.mConsumer, SEQUENCE_NUMBER_ANY).as_string());
+}
+
+TEST_F(StubBaseContractTest, the_log_name_has_no_scope)
+{
+    EXPECT_STREQ("RequestBusy", unscoped_name(areg::as_string(ResultType::RequestBusy)));
+    EXPECT_STREQ("plain", unscoped_name("plain"));
+    EXPECT_STREQ("", unscoped_name(""));
+}
+
+#endif  // AREG_LOGGING
+
+TEST_F(StubBaseContractTest, a_removed_subscription_is_told_only_if_it_existed)
+{
+    ASSERT_TRUE(mStub.add_notification_listener(ATTRIBUTES[0], mFirst));
+    EXPECT_FALSE(mStub.remove_notification_listener(ATTRIBUTES[0], mSecond));
+    EXPECT_TRUE(mStub.remove_notification_listener(ATTRIBUTES[0], mFirst));
+    EXPECT_FALSE(mStub.remove_notification_listener(ATTRIBUTES[0], mFirst));
 }
 
 TEST_F(StubBaseContractTest, session_ids_skip_the_invalid_id_and_open_sessions_after_a_wrap)

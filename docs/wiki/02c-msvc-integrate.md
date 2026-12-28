@@ -287,6 +287,7 @@ Build Areg SDK with specific options from command line.
 | **Configuration** | `Debug`, `Release` | `Debug` | Build configuration |
 | **Platform** | `Win32`, `x64` | `Win32` | Target architecture |
 | **AregLogs** | `0`, `1` | `1` | Enable logging |
+| **AregLogValues** | `0`, `1`, empty | empty: `1` in Debug, `0` in Release | Log the values of parameters and attributes in the generated code |
 
 **Example - Release build without logging:**
 

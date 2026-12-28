@@ -211,6 +211,43 @@ MSBuild /m /property:AregLogs=0 .\areg-sdk.sln
 
 ---
 
+### Log Records of the Generated Code
+
+The generated code logs without any line of yours:
+
+| Generated code | Scope | Contents |
+|---|---|---|
+| Service interface, provider and consumer | `areg_calls_<path>_<Class>.service_calls` | service start and stop, connection, requests, responses, broadcasts, attribute updates, subscriptions |
+| State machine | the scopes of the generated machine class | triggers, events, transitions, actions, guards |
+
+The records of service calls are **off by default**, because a service can send millions of messages
+in a second. Their scopes begin with `areg_calls_`, so the entry `log::*::scope::areg_* = NOTSET` of
+the delivered `areg.init` switches them off. Switch them on in the configuration of the project, or
+while the application runs:
+
+```ini
+log::*::scope::areg_calls_*                       = DEBUG ;   # the calls of all services
+log::*::scope::areg_calls_myproject_services_*    = DEBUG ;   # the calls of the services in one folder
+```
+
+Every record of a service call names the interface, the role and the call, for example:
+
+```
+SI < HelloService > consumer < 258.1179859134 > of < ServiceComponent >: request < HelloService > call < 258.1179859134:17 > sent
+SI < HelloService > provider < ServiceComponent >: request < HelloService > call < 258.1179859134:17 > accepted, response < HelloService >
+```
+
+The text after `call` is the same in the logs of the consumer and of the provider, so it finds the
+two halves of one call. Calls, responses and connections have the priority `INFO`, failures
+`WARN`, broadcasts, attributes, subscriptions and values `DEBUG`.
+
+The records with **values** of parameters and attributes are compiled in a Debug build only. To
+have them in a Release build, configure with `-DAREG_LOG_VALUES=ON`, or set `AregLogValues` to `1`
+for MSBuild. A method, event or attribute marked `LogValue="false"` in its document never logs its
+values. See [AREG_LOG_VALUES](./02f-preprocessor-definitions.md#areg_log_values).
+
+---
+
 ### Impact of Disabling Logs
 
 **When compiled with `AREG_LOGGING=OFF`:**

@@ -151,6 +151,17 @@
     #define LOG_SCOPE(path, method)                         areg::ScopeMessage  _messager( _##path##_##method )
 
     /**
+     * \brief   Same as LOG_SCOPE, but logs no scope enter and exit messages. Use it in a block that
+     *          logs a single message.
+     **/
+    #define LOG_SCOPE_MESSAGE(path, method)                 areg::ScopeMessage  _messager( areg::ScopeMessage::without_boundaries( _##path##_##method ) )
+
+    /**
+     * \brief   True if the scope logs messages of the given priority. Checks it before anything else is done.
+     **/
+    #define LOG_SCOPE_ENABLED(path, method, prio)           (_##path##_##method.priority() >= static_cast<uint32_t>(prio))
+
+    /**
      * \brief   Use this macro to log Debug priority messages in logging target (file or remote host)
      **/
     #define LOG_DBG(...)                                do { if (_messager.is_dbg_enabled())   _messager.log_message( areg::LogPriority::PrioDebug    , __VA_ARGS__ ); } while(0)
@@ -339,6 +350,16 @@
      * \brief   If !AREG_LOGGING is zero, does nothing, no logging message is created.
      **/
     #define LOG_SCOPE(path, method)
+
+    /**
+     * \brief   If !AREG_LOGGING is zero, does nothing, no logging message is created.
+     **/
+    #define LOG_SCOPE_MESSAGE(path, method)
+
+    /**
+     * \brief   If !AREG_LOGGING is zero, no scope logs messages.
+     **/
+    #define LOG_SCOPE_ENABLED(path, method, prio)           (false)
 
     /**
      * \brief   If !AREG_LOGGING, does nothing, all parameters are ignored.

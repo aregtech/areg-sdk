@@ -125,6 +125,7 @@ MSBuild supports various configuration options to customize your build.
 | **Configuration** | `Debug`, `Release` | `Debug` | Build type (optimizations, debugging) |
 | **Platform** | `Win32`, `x64` | `Win32` | Target architecture (32-bit or 64-bit) |
 | **AregLogs** | `0`, `1` | `1` | Enable logging infrastructure |
+| **AregLogValues** | `0`, `1`, empty | empty: `1` in Debug, `0` in Release | Log the values of parameters and attributes in the generated code |
 
 > [!TIP]
 > Edit `msvc_setup.props` in the Areg SDK root to set default values for all projects.

@@ -76,6 +76,12 @@
         <!-- Set 0 to compile sources codes without logs. Set 1 or ignore setting to compile with logs.                                         -->
         <!-- ********************************************************************************************************************************** -->
         <AregLogs>1</AregLogs>
+
+        <!-- ********************************************************************************************************************************** -->
+        <!-- Property to log the values of parameters and attributes in the generated codes. Set 1 to log them, 0 to not log them.              -->
+        <!-- By default, it is empty: the Debug build logs the values, the Release build does not.                                              -->
+        <!-- ********************************************************************************************************************************** -->
+        <AregLogValues></AregLogValues>
         <!-- ********************************************************************************************************************************** -->
         <!-- Add Build type specific preprocessor defines here for Debug and Release to set for all projects.                                   -->
         <!-- If use in other projects, set following preprocessor definitions:                                                                  -->
@@ -125,6 +131,9 @@
         </BuildMacro>
         <BuildMacro Include="AregLogs">
             <Value>$(AregLogs)</Value>
+        </BuildMacro>
+        <BuildMacro Include="AregLogValues">
+            <Value>$(AregLogValues)</Value>
         </BuildMacro>
         <BuildMacro Include="AregCommonDefines">
             <Value>$(AregCommonDefines)</Value>

@@ -502,6 +502,11 @@ function(aregAddGeneratedDocument lib_name model_doc source_root codegen_root ou
         endif()
     endif()
 
+    # Not set, the build type decides whether the generated code logs values.
+    if (NOT "${AREG_LOG_VALUES}" STREQUAL "")
+        target_compile_definitions(${lib_name} PRIVATE AREG_LOG_VALUES=$<BOOL:${AREG_LOG_VALUES}>)
+    endif()
+
     # The generated headers include Areg and the headers of the declaring directory. The code that uses
     # them includes them from the generate root.
     target_link_libraries(${lib_name} PUBLIC areg::areg)

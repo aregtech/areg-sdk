@@ -1,4 +1,5 @@
 aregAddSource(areg_SRC "${AREG_FRAMEWORK}"
+	areg/logging/private/CallLog.cpp
 	areg/logging/private/DatabaseLogger.cpp
 	areg/logging/private/DebugOutputLogger.cpp
 	areg/logging/private/FileLogger.cpp

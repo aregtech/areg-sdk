@@ -27,6 +27,8 @@
 #include "areg/logging/areg_log.h"
 #include "areg/base/private/NeverDestroyed.hpp"
 
+#include <optional>
+
 namespace areg {
 
 //////////////////////////////////////////////////////////////////////////
@@ -179,6 +181,9 @@ bool StubBase::is_busy( uint32_t respIndex ) const noexcept
 SessionID StubBase::unblock_current_request()
 {
     SessionID result = StubBase::INVALID_SESSION_ID;
+#if AREG_LOGGING
+    Listener call;
+#endif  // AREG_LOGGING
     if (mCurrSlot != INVALID_SLOT)
     {
         Lock lock(mListenerLock);
@@ -194,11 +199,21 @@ SessionID StubBase::unblock_current_request()
                 {
                     result = ++mSessionId;
                 } while ((result == StubBase::INVALID_SESSION_ID) || (mMapSessions.add_if_unique(result, listener).second == false));
+#if AREG_LOGGING
+                call = listener;
+#endif  // AREG_LOGGING
             }
         }
 
         mCurrSlot = INVALID_SLOT;
     }
+
+#if AREG_LOGGING
+    if (result != StubBase::INVALID_SESSION_ID)
+    {
+        on_call_step(CallStep::Unblocked, areg::RESPONSE_INDEX_NONE, &call, nullptr, result);
+    }
+#endif  // AREG_LOGGING
 
     return result;
 }
@@ -224,6 +239,10 @@ bool StubBase::prepare_response( SessionID sessionId )
     listener.mFlags = static_cast<uint16_t>(listener.mFlags | Listener::FLAG_PREPARED);
     subVec->add(listener);
     static_cast<void>(mMapSessions.remove_at(pos));
+#if AREG_LOGGING
+    lock.unlock();
+    on_call_step(CallStep::Resumed, areg::RESPONSE_INDEX_NONE, &listener, nullptr, sessionId);
+#endif  // AREG_LOGGING
     return true;
 }
 
@@ -307,6 +326,9 @@ void StubBase::remove_notification_listeners( const ProxyAddress & notifySource 
 
 void StubBase::clear_all_listeners( const ProxyAddress & whichProxy ) noexcept
 {
+#if AREG_LOGGING
+    StubListenerList abandoned;
+#endif  // AREG_LOGGING
     Lock lock(mListenerLock);
     for (uint32_t slot = 0u; slot < mListeners.size(); ++slot)
     {
@@ -321,6 +343,10 @@ void StubBase::clear_all_listeners( const ProxyAddress & whichProxy ) noexcept
             }
             else if (listener.is_request())
             {
+#if AREG_LOGGING
+                if ((listener.mFlags & Listener::FLAG_ORPHANED) == 0u)
+                    static_cast<void>(abandoned.add(listener));
+#endif  // AREG_LOGGING
                 listener.mFlags = static_cast<uint16_t>(listener.mFlags | Listener::FLAG_ORPHANED);
                 ++i;
             }
@@ -334,8 +360,22 @@ void StubBase::clear_all_listeners( const ProxyAddress & whichProxy ) noexcept
     for (MapProviderSession::MAPPOS pos = mMapSessions.first_position(); mMapSessions.is_valid_position(pos); pos = mMapSessions.next_position(pos))
     {
         if (pos->second.proxy_matches(whichProxy))
+        {
+#if AREG_LOGGING
+            if ((pos->second.mFlags & Listener::FLAG_ORPHANED) == 0u)
+                static_cast<void>(abandoned.add(pos->second));
+#endif  // AREG_LOGGING
             pos->second.mFlags = static_cast<uint16_t>(pos->second.mFlags | Listener::FLAG_ORPHANED);
+        }
     }
+
+#if AREG_LOGGING
+    lock.unlock();
+    for (uint32_t i = 0; i < abandoned.size(); ++i)
+    {
+        on_call_step(CallStep::Abandoned, areg::RESPONSE_INDEX_NONE, &abandoned.value_at(i), nullptr, StubBase::INVALID_SESSION_ID);
+    }
+#endif  // AREG_LOGGING
 }
 
 void StubBase::_remove_at( ListenerSlotList & subVec, uint32_t index ) noexcept
@@ -403,6 +443,9 @@ void StubBase::_cancel_sessions( uint32_t reqId, uint32_t respSlot )
     for (uint32_t i = 0; i < cancelled.size(); ++i)
     {
         const Listener & listener{ cancelled.value_at(i) };
+#if AREG_LOGGING
+        on_call_step(CallStep::Cancelled, areg::RESPONSE_INDEX_NONE, &listener, nullptr, StubBase::INVALID_SESSION_ID);
+#endif  // AREG_LOGGING
         if ((listener.mFlags & Listener::FLAG_ORPHANED) != 0u)
             continue;
 
@@ -418,6 +461,9 @@ void StubBase::_cancel_sessions( uint32_t reqId, uint32_t respSlot )
 void StubBase::collect_and_strip_response_listeners( areg::CallType kind, uint32_t index, StubListenerList & listeners )
 {
     bool dropped{ false };
+#if AREG_LOGGING
+    std::optional<Listener> unreachable;
+#endif  // AREG_LOGGING
     do
     {
         Lock lock(mListenerLock);
@@ -433,6 +479,11 @@ void StubBase::collect_and_strip_response_listeners( areg::CallType kind, uint32
             const bool reachable{ (target.mFlags & Listener::FLAG_ORPHANED) == 0u };
             if (reachable && !listeners.add(target))
                 break;
+
+#if AREG_LOGGING
+            if (!reachable)
+                unreachable = target;
+#endif  // AREG_LOGGING
 
             _remove_at(subVec, pos);
             static_cast<void>(listeners.reserve(listeners.size() + subVec.size()));
@@ -459,6 +510,13 @@ void StubBase::collect_and_strip_response_listeners( areg::CallType kind, uint32
         LOG_SCOPE(areg_component_StubBase, collect_and_strip_response_listeners);
         LOG_WARN("Response [ %u ] of service [ %s ] has no waiting request, it is dropped", index, mAddress.service_name().as_string());
     }
+
+#if AREG_LOGGING
+    if (dropped || unreachable.has_value())
+    {
+        on_call_step(CallStep::Dropped, index, unreachable.has_value() ? &unreachable.value() : nullptr, nullptr, StubBase::INVALID_SESSION_ID);
+    }
+#endif  // AREG_LOGGING
 }
 
 void StubBase::send_response_notification( const StubListenerList & whichListeners, ServiceResponseEvent & masterEvent )
@@ -537,6 +595,12 @@ void StubBase::send_error_notification( const StubListenerList & whichListeners,
     for (uint32_t i = 0; i < targets.size(); ++i)
     {
         const StubBase::Listener & listener = targets.value_at(i);
+#if AREG_LOGGING
+        if (listener.is_request())
+        {
+            on_call_step(cancelAll ? CallStep::Cancelled : CallStep::Rejected, areg::RESPONSE_INDEX_NONE, &listener, nullptr, StubBase::INVALID_SESSION_ID);
+        }
+#endif  // AREG_LOGGING
         if ((listener.mFlags & Listener::FLAG_ORPHANED) != 0u)
             continue;
 
@@ -690,6 +754,13 @@ void StubBase::send_response_event( uint32_t respIndex, const SharedBuffer & dat
     collect_and_strip_response_listeners(areg::CallType::Response, respIndex, listeners);
     if (listeners.size() > 0)
     {
+#if AREG_LOGGING
+        if (listeners.first_entry().is_request())
+        {
+            on_call_step(CallStep::Answered, respIndex, &listeners.first_entry(), nullptr, StubBase::INVALID_SESSION_ID);
+        }
+#endif  // AREG_LOGGING
+
         ServiceResponseEvent eventElem = create_response(listeners.first_entry().proxy(), mInterface.message_id(areg::CallType::Response, respIndex), areg::CallType::Response, areg::ResultType::RequestOK, data);
         if (eventElem.is_valid())
         {
@@ -730,6 +801,18 @@ bool StubBase::can_execute_request( Listener & whichListener, uint32_t respIndex
         return true;
 
     whichListener.mSequenceNr = seqNr;
+#if AREG_LOGGING
+    StubListenerList waiting;
+    static_cast<void>(find_listeners(areg::CallType::Response, respIndex, waiting));
+    const Listener * blocker{ nullptr };
+    for (uint32_t i = 0; (blocker == nullptr) && (i < waiting.size()); ++i)
+    {
+        if (waiting.value_at(i).is_request())
+            blocker = &waiting.value_at(i);
+    }
+
+    on_call_step(CallStep::Refused, areg::RESPONSE_INDEX_NONE, &whichListener, blocker, StubBase::INVALID_SESSION_ID);
+#endif  // AREG_LOGGING
     send_busy_response(whichListener);
     return false;
 }
@@ -803,12 +886,12 @@ bool StubBase::add_notification_listener( areg::CallType kind, uint32_t index, c
     return result;
 }
 
-void StubBase::remove_notification_listener( areg::CallType kind, uint32_t index, const ProxyAddress & notifySource ) noexcept
+bool StubBase::remove_notification_listener( areg::CallType kind, uint32_t index, const ProxyAddress & notifySource ) noexcept
 {
     Lock lock(mListenerLock);
     ListenerSlotList * found{ mListeners.at(_slot(kind, index)) };
     if (found == nullptr)
-        return;
+        return false;
 
     ListenerSlotList & subVec = *found;
     for (uint32_t i = 0; i < subVec.size(); ++i)
@@ -821,9 +904,11 @@ void StubBase::remove_notification_listener( areg::CallType kind, uint32_t index
                 subVec.set_value_at(i, subVec.value_at(last));
 
             subVec.remove_at(last);
-            break;
+            return true;
         }
     }
+
+    return false;
 }
 
 bool StubBase::consumer_connected(const ProxyAddress & client, areg::ServiceConnectionState status )
@@ -918,6 +1003,16 @@ ServiceResponseEvent StubBase::create_response_event( const ProxyAddress &  /* p
 {
     return ServiceResponseEvent(MessageEnvelope{});  // invalid; derived stubs override to produce real events
 }
+
+#if AREG_LOGGING
+void StubBase::on_call_step( StubBase::CallStep         /* step      */
+                           , uint32_t                   /* respIndex */
+                           , const StubBase::Listener * /* call      */
+                           , const StubBase::Listener * /* blocker   */
+                           , SessionID                  /* sessionId */ ) noexcept
+{
+}
+#endif  // AREG_LOGGING
 
 ServiceResponseEvent StubBase::create_undelivered_response( const ProxyAddress & proxy, uint32_t msgId, const SequenceNumber & seqNr ) const
 {
