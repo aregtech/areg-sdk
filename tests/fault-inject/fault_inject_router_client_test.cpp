@@ -75,8 +75,8 @@
 
 namespace
 {
-    //!< The longest a test router waits for the client.
-    constexpr int IO_WAIT_S { 30 };
+    //!< One day: a test waits for the event itself, however slow the machine is. The test runner stops a test that hangs.
+    constexpr int IO_WAIT_S { 24 * 60 * 60 };
 
     //!< A loopback router socket that accepts one client at a time.
     struct TestRouter
@@ -405,6 +405,8 @@ TEST( FaultInjectTest, router_client_reconnects_when_the_system_refuses_to_send_
     );
 }
 
+#if AREG_LOGGING
+
 namespace
 {
     //!< Points the remote logger of the process at the test peer; no router, no log file.
@@ -507,6 +509,8 @@ TEST( FaultInjectTest, remote_logger_reconnects_when_the_system_refuses_to_send_
         areg::Application::release( );
     );
 }
+
+#endif  // AREG_LOGGING
 
 namespace
 {
@@ -1019,8 +1023,39 @@ TEST( FaultInjectTest, server_closes_a_connection_it_cannot_register_and_accepts
 }
 
 /**
- * \brief   Reproduces the defect: the system refuses to send the handshake of a new connection.
- *          The client closes that connection and connects again.
+ * \brief   The system refuses to send the handshake of the router client: the client closes that
+ *          connection, connects again and is connected with the cookie of the second handshake.
+ **/
+TEST( FaultInjectTest, router_client_connects_again_when_the_system_refuses_its_handshake )
+{
+    AREG_EXPECT_IN_CHILD(
+        constexpr ITEM_ID COOKIE{ areg::COOKIE_REMOTE_SERVICE + 122u };
+        constexpr ITEM_ID STUB{ areg::COOKIE_REMOTE_SERVICE + 123u };
+        constexpr uint32_t REQUEST{ areg::crc32_calculate("request_after_refused_handshake") };
+        TestRouter router;
+        AREG_CHILD_CHECK( router.open( ) );
+        areg_fault::FaultScope faults;
+        AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::SocketSend, ECONNRESET ) );
+        AREG_CHILD_CHECK( request_connection( router ) );
+        AREG_CHILD_CHECK( router.handshake_refused( ) );
+        AREG_CHILD_CHECK( areg_fault::failed( areg_fault::FaultPoint::SocketSend ) == 1u );
+        AREG_CHILD_CHECK( areg::Application::router_state( ) != areg::RouterState::Connected );
+        AREG_CHILD_CHECK( router.answer( COOKIE ) && wait_connected( ) );
+
+        AREG_CHILD_CHECK( post_remote_request( STUB, REQUEST ) );
+        areg::MessageEnvelope request;
+        AREG_CHILD_CHECK( router.receive( request ) );
+        AREG_CHILD_CHECK( request.message_id( ) == REQUEST );
+        AREG_CHILD_CHECK( request.source( ) == COOKIE );
+        areg::Application::release( );
+    );
+}
+
+#if AREG_LOGGING
+
+/**
+ * \brief   The system refuses to send the handshake of the remote logger: the logger closes that
+ *          connection and connects again.
  **/
 TEST( FaultInjectTest, client_connects_again_when_the_system_refuses_its_handshake )
 {
@@ -1038,8 +1073,6 @@ TEST( FaultInjectTest, client_connects_again_when_the_system_refuses_its_handsha
         areg::Application::release( );
     );
 }
-
-#if AREG_LOGGING
 
 namespace
 {

@@ -56,9 +56,9 @@ Take these in order. Each one costs less than the one after it.
    a request called in a constructor, a blocking handler, an invented member name.
 4. **Turn on a scope.** Logging is off until a configuration file says otherwise, and
    that file is the one `main()` names, under `build/bin/config/` -- inside a `config/`
-   subdirectory, not beside the executable. See `34-logging.md`. Switch on the scope of the handler that
-   should have run. If it never entered, the message never arrived; if it entered, the
-   logic is wrong.
+   subdirectory, not beside the executable. See `34-logging.md`. `log::*::scope::areg_calls_* = DEBUG ;`
+   logs every service call with one number in both processes: the last line with it shows
+   where the call was lost. If the handler ran, its logic is wrong: switch on its scope.
 5. **Check the wiring, not the code.** Most silent failures are a role name that does
    not match, a `Category` that does not reach, or a missing `mtrouter` -- none of
    which the compiler can see.
@@ -245,6 +245,5 @@ to the generator has the same effect.
 
 ## Getting more out of the application
 
-Turning scopes on is step 4 above: key syntax in `34-logging.md` section 2, the full
-description in `../wiki/04a-logging-config.md`. Collected logs are plain SQLite; any
+Scopes: `34-logging.md` section 2, in full `../wiki/04a-logging-config.md`. Collected logs are plain SQLite; any
 client can query them: `35-sqlog.md`, or `../wiki/04e-log-database-format.md`.

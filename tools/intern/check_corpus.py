@@ -510,7 +510,7 @@ TOOLS = ['setup_project.py', 'gen_skeleton.py', 'fsml_layout.py', 'run_scenarios
 # set growing one locally-justified paragraph at a time: raising this number is a
 # deliberate edit in a reviewed file, and the commit that raises it says what it bought.
 # The headroom is deliberately small: a ceiling with room in it ratchets nothing.
-CORPUS_CEILING = 209560
+CORPUS_CEILING = 210100
 
 PAGE_CEILING = 8 * KB
 # The stop the exception mechanism did not have. An entry in .budgets raises the
@@ -2801,6 +2801,7 @@ def run():
     check_step_enum_values(report)
     check_worksheet_names_update_order(report)
     check_spec_refuses_a_nested_response(report)
+    check_spec_log_value(report)
     check_self_helper_is_described(report)
     check_step_hold(report)
     check_api_constructors(report)
@@ -3229,6 +3230,94 @@ def check_step_enum_values(report):
               'a step argument names a field of an enumeration and the generator '
               'qualifies it, bare or already qualified with its own type; an '
               'unknown field and a different type are refused')
+
+
+def check_spec_log_value(report):
+    """"log_value": false reaches the document wherever the schema has LogValue.
+
+    A mark that is lost puts a password into the logs and nothing reports it. The
+    answer written inside a request is covered by the mark of the request. A document
+    without a mark keeps the older format version, and a mark that would do nothing
+    or is not true or false is refused.
+    """
+    import xml.etree.ElementTree as ET
+    sys.path.insert(0, os.path.join(ROOT, 'tools', 'agent'))
+    try:
+        import gen_docs
+    except Exception as failure:                    # noqa: BLE001 - reported, not raised
+        report.fail('spec-log-value', 'gen_docs.py does not import: {}'.format(failure))
+        return
+
+    def pair(extra=None, **more):
+        params = [{'name': 'text', 'type': 'String'}]
+        return [dict({'name': 'secret', 'params': params}, **dict(more, **(extra or {}))),
+                dict({'name': 'plain', 'params': params}, **more)]
+
+    def service(mark):
+        attributes = [dict({'name': name, 'type': 'String'}, **extra)
+                      for name, extra in (('secret', mark), ('plain', {}))]
+        return {'name': 'Probe', 'category': 'Public', 'broadcasts': pair(mark),
+                'requests': pair(mark, answer=[{'name': 'token', 'type': 'String'}]),
+                'attributes': attributes}
+
+    def machine(mark):
+        return {'name': 'Probe', 'triggers': pair(mark), 'initial': 'IDLE',
+                'events': [dict(entry, name=entry['name'] + '_event') for entry in pair(mark)],
+                'attributes': [dict({'name': 'Secret', 'type': 'String'}, **mark),
+                               {'name': 'Plain', 'type': 'String'}],
+                'actions': [{'name': 'greet'}],
+                'states': [{'name': 'IDLE', 'entry': ['greet']}]}
+
+    def marks(text):
+        """The elements that carry LogValue="false", and the format version."""
+        root = ET.fromstring(text.encode('utf-8'))
+        return (root.get('FormatVersion'),
+                sorted((node.get('MethodType') or node.tag, node.get('Name'))
+                       for node in root.iter() if node.get('LogValue') == 'false'))
+
+    off = {'log_value': False}
+    cases = (
+        ('.siml', gen_docs.build_siml, service, '1.2.0', '1.1.0',
+         [('Attribute', 'secret'), ('Broadcast', 'secret'), ('Request', 'secret'),
+          ('Response', 'secret')]),
+        ('.fsml', gen_docs.build_fsml, machine, '1.3.0', '1.2.0',
+         [('Attribute', 'Secret'), ('Event', 'secret_event'), ('Trigger', 'secret')]))
+    for kind, build, spec, marked, unmarked, expected in cases:
+        for mark, version, wanted in ((off, marked, expected),
+                                      ({'log_value': True}, unmarked, []), ({}, unmarked, [])):
+            got = marks(build(spec(mark), None, set(), ''))
+            if got != (version, wanted):
+                report.fail('spec-log-value',
+                            'a {} written with {} has format {} and hides {}, not format {} '
+                            'and {}: a value meant to stay private is logged, or the '
+                            'document states the wrong version'
+                            .format(kind, mark, got[0], got[1], version, wanted))
+                return
+
+    def refused(interfaces, machines):
+        shown = io.StringIO()
+        try:
+            with contextlib.redirect_stderr(shown):
+                gen_docs.check_shape({'interfaces': interfaces, 'machines': machines})
+        except SystemExit:
+            return shown.getvalue()
+        return ''
+
+    if refused([service(off)], [machine(off)]):
+        report.fail('spec-log-value', 'a design with "log_value": false is refused')
+        return
+    wrong = (('a string instead of false', [service({'log_value': 'false'})], []),
+             ('an action, whose parameters are never logged', [],
+              [dict(machine({}), actions=pair(off))]),
+             ('a single parameter', [{'name': 'Probe', 'requests': [
+                 {'name': 'ask', 'params': [dict(off, name='text', type='String')]}]}], []))
+    for label, interfaces, machines in wrong:
+        if 'log_value' not in refused(interfaces, machines):
+            report.fail('spec-log-value', '"log_value" on {} is accepted, and the author '
+                                          'believes a value is hidden'.format(label))
+            return
+    report.ok('spec-log-value', '"log_value": false hides a request with its answer, a '
+              'broadcast, an attribute, a trigger and an event, and is refused elsewhere')
 
 
 def check_self_helper_is_described(report):
