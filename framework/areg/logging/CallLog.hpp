@@ -62,7 +62,7 @@ public:
 
 private:
     //!< The size of the longest text, two 32-bit and one 64-bit number with separators.
-    static constexpr uint32_t   TEXT_SIZE   { 48u };
+    AREG_API_CONST static constexpr uint32_t    TEXT_SIZE   { 48u };
 
     char    mText[TEXT_SIZE];
 };
