@@ -67,13 +67,16 @@ def rule_number(name, band):
 import codegen_names  # noqa: E402
 from docmodel import (TYPE_KINDS,
                       Refused, Vocabulary, Writer, described, esc, esc_text, fail,
-                      gathering, named_list, refuse, reserve_params, spell, unique,
+                      gathering, log_mark, named_list, refuse, reserve_params, spell, unique,
                       write_constants, write_datatypes, write_includes, write_method,
                       write_overview, write_params)
 
 DTML_VERSION = '1.0.0'
 SIML_VERSION = '1.1.0'
 FSML_VERSION = '1.2.0'
+# The first versions that carry LogValue; a document without it keeps the older number.
+SIML_LOG_VERSION = '1.2.0'
+FSML_LOG_VERSION = '1.3.0'
 
 CATEGORIES = ('Private', 'Public', 'Internet')
 STATE_KINDS = {'normal': 'Normal', 'final': 'Final', 'history': 'History'}
@@ -104,10 +107,12 @@ KEYS = {
                 'submachines', 'includes', 'initial', 'states'),
     'enumerator': ('name', 'value', 'description'),
     'field': ('name', 'type', 'default', 'description'),
-    'service attribute': ('name', 'type', 'notify', 'description'),
-    'machine attribute': ('name', 'type', 'value', 'description'),
-    'request': ('name', 'description', 'params', 'answer', 'answer_description', 'response'),
-    'method': ('name', 'description', 'params'),
+    'service attribute': ('name', 'type', 'notify', 'description', 'log_value'),
+    'machine attribute': ('name', 'type', 'value', 'description', 'log_value'),
+    'request': ('name', 'description', 'params', 'answer', 'answer_description', 'response',
+                'log_value'),
+    'method': ('name', 'description', 'params', 'log_value'),
+    'action': ('name', 'description', 'params'),
     'parameter': ('name', 'type', 'default', 'description', 'values'),
     'constant': ('name', 'type', 'value', 'description'),
     'include': ('name', 'description', 'alias', 'version'),
@@ -150,7 +155,8 @@ SHAPES = dict(
         'return', 'send', 'stop', 'threading', 'to', 'type', 'provides', 'drives',
         'watches', 'role', 'service', 'thread', 'file')] +
     [(key, (dict, 'an object, {...}')) for key in ('datatypes', 'driver', 'consumers', 'set',
-                                                     'until', 'place')])
+                                                     'until', 'place')] +
+    [('log_value', (bool, 'true or false'))])
 SINGULAR = {'attributes': 'attribute', 'requests': 'request', 'responses': 'response',
             'broadcasts': 'broadcast', 'constants': 'constant', 'includes': 'include',
             'params': 'parameter', 'answer': 'answer parameter', 'declare': 'type',
@@ -283,7 +289,8 @@ def build_siml(spec, shared_space, shared_names, prefix=''):
                  'that name; write one or the other'.format(request['name'], where))
         responses.append({'name': request['name'], 'params': request['answer'],
                           'description': request.get('answer_description',
-                                                     'The answer to {}.'.format(request['name']))})
+                                                     'The answer to {}.'.format(request['name'])),
+                          'log_value': request.get('log_value')})
         request['response'] = request['name']
 
     for response in responses:
@@ -293,7 +300,10 @@ def build_siml(spec, shared_space, shared_names, prefix=''):
 
     writer = Writer()
     writer.add(0, '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>')
-    writer.add(0, '<ServiceInterface FormatVersion="{}">'.format(SIML_VERSION))
+    writer.add(0, '<ServiceInterface FormatVersion="{}">'.format(
+        SIML_LOG_VERSION if any(log_mark(entry) for entry in
+                                attributes + requests + responses + broadcasts)
+        else SIML_VERSION))
     write_overview(writer, 1, spec, ' Category="{}"'.format(category))
     write_datatypes(writer, 1, types, vocab)
 
@@ -308,7 +318,7 @@ def build_siml(spec, shared_space, shared_names, prefix=''):
                      .format(entry['name'], where, notify))
             head = '<Attribute ID="{}" Name="{}" DataType="{}" Notify="{}"'.format(
                 writer.reserve(('attr', entry['name'])), esc(entry['name']),
-                esc(atype), notify)
+                esc(atype), notify) + log_mark(entry)
             if entry.get('description'):
                 writer.add(2, head + '>')
                 described(writer, 3, entry)
@@ -956,7 +966,10 @@ def build_fsml(spec, shared_space, shared_names, prefix='', hosted=False):
         reserve_params(writer, kind, entries)
 
     writer.add(0, '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>')
-    writer.add(0, '<StateMachine FormatVersion="{}">'.format(FSML_VERSION))
+    writer.add(0, '<StateMachine FormatVersion="{}">'.format(
+        FSML_LOG_VERSION if any(log_mark(entry) for entry in
+                                machine.attributes + machine.triggers + machine.events)
+        else FSML_VERSION))
     threading = spec.get('threading', 'Local')
     if threading not in ('Local', 'Shared'):
         fail('{} runs "{}"; threading is Local or Shared'.format(machine.where, threading))
@@ -970,7 +983,7 @@ def build_fsml(spec, shared_space, shared_names, prefix='', hosted=False):
                                 'attribute "{}" of {}'.format(entry['name'], machine.where))
             head = '<Attribute ID="{}" Name="{}" DataType="{}" Value="{}"'.format(
                 writer.of(('attr', entry['name'])), esc(entry['name']), esc(atype),
-                esc(entry.get('value', '')))
+                esc(entry.get('value', ''))) + log_mark(entry)
             if entry.get('description'):
                 writer.add(2, head + '>')
                 described(writer, 3, entry)
@@ -983,7 +996,8 @@ def build_fsml(spec, shared_space, shared_names, prefix='', hosted=False):
         writer.add(1, '<EventList>')
         for entry in machine.events:
             params = named_list(entry, 'params', entry['name'])
-            head = '<Event ID="{}" Name="{}"'.format(writer.ident(), esc(entry['name']))
+            head = '<Event ID="{}" Name="{}"{}'.format(writer.ident(), esc(entry['name']),
+                                                        log_mark(entry))
             if not params and not entry.get('description'):
                 writer.add(2, head + '/>')
                 continue
@@ -1200,7 +1214,7 @@ def check_shape(project):
         check_types(spec, 'types', where)
         for key, kind in (('attributes', 'machine attribute'), ('constants', 'constant'),
                           ('triggers', 'method'), ('timers', 'timer'), ('events', 'method'),
-                          ('actions', 'method'), ('conditions', 'condition'),
+                          ('actions', 'action'), ('conditions', 'condition'),
                           ('submachines', 'submachine'), ('includes', 'include')):
             check_list(spec, key, kind, where)
         check_states(spec.get('states'), where)
@@ -3648,7 +3662,8 @@ TEMPLATE = {
                "the generator adds: open_valve is request_open_valve. Attributes are converted.",
                "A parameter name used in several answers and broadcasts has one type in all.",
                "values: the legal values of a parameter, only when they are a set its type",
-               "does not state. A step that sends one outside it is refused here."],
+               "does not state. A step that sends one outside it is refused here.",
+               "log_value: false hides a password in the logs (34-logging.md)."],
         "name": "", "category": "Public", "description": "", "machine": "",
         "types": [],
         "attributes": [{"name": "", "type": "", "notify": "OnChange", "description": ""}],

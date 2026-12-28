@@ -24,6 +24,7 @@
 
 #if defined(__linux__)
 
+#include "areg/appbase/Application.hpp"
 #include "areg/base/FatalError.hpp"
 #include "areg/base/File.hpp"
 #include "areg/base/SocketDefs.hpp"
@@ -686,69 +687,85 @@ TEST( FaultInjectOsTest, socket_alive_is_false_when_the_poll_fails )
 
 namespace
 {
-    void scatter_send_without_a_staging_buffer_sends_the_list_directly( )
+    //!< The sender has no memory at all: the list of blocks still arrives complete and in order.
+    void scatter_send_without_memory_delivers_every_byte_in_order( )
     {
+        areg::Application::setup( false, false, false, false, false );
         LoopPair pair;
         AREG_CHILD_CHECK( pair.open( ) );
         const uint8_t first[3]{ 1u, 2u, 3u };
         const uint8_t second[2]{ 4u, 5u };
+        const uint8_t expected[5]{ 1u, 2u, 3u, 4u, 5u };
         const areg::IoBuffer buffers[2]{ { first, sizeof( first ) }, { second, sizeof( second ) } };
-
-        areg_fault::FaultScope faults;
-        AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::Allocation, 0 ) );
-        AREG_CHILD_CHECK( areg::send_data_v( pair.client, buffers, 2u, 5u ) == 5 );
-        AREG_CHILD_CHECK( areg_fault::failed( areg_fault::FaultPoint::Allocation ) == 1u && NOT_REPLACED );
-        AREG_CHILD_CHECK( (areg::thread_tx_cache( ).buffer == nullptr) && "the failed allocation was not the staging buffer" );
-
         uint8_t received[5]{ };
-        AREG_CHILD_CHECK( read_exact( pair.server, received, sizeof( received ) ) );
-        AREG_CHILD_CHECK( ( received[0] == 1u ) && ( received[4] == 5u ) );
 
-        AREG_CHILD_CHECK( areg::send_data_v( pair.client, buffers, 2u, 5u ) == 5 );
-        AREG_CHILD_CHECK( (areg::thread_tx_cache( ).buffer != nullptr) && "the small blocks were not staged" );
-        std::memset( received, 0, sizeof( received ) );
+        {
+            areg_fault::FaultScope faults;
+            AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::Allocation, 0, 0u, 0u ) );
+            AREG_CHILD_CHECK( areg::send_data_v( pair.client, buffers, 2u ) == 5 );
+            AREG_CHILD_CHECK( (areg_fault::failed( areg_fault::FaultPoint::Allocation ) != 0u) && "the send asked for no memory" );
+        }
+
         AREG_CHILD_CHECK( read_exact( pair.server, received, sizeof( received ) ) );
-        AREG_CHILD_CHECK( ( received[0] == 1u ) && ( received[4] == 5u ) );
+        AREG_CHILD_CHECK( std::memcmp( expected, received, sizeof( expected ) ) == 0 );
+
+        std::memset( received, 0, sizeof( received ) );
+        AREG_CHILD_CHECK( areg::send_data_v( pair.client, buffers, 2u ) == 5 );
+        AREG_CHILD_CHECK( read_exact( pair.server, received, sizeof( received ) ) );
+        AREG_CHILD_CHECK( std::memcmp( expected, received, sizeof( expected ) ) == 0 );
+        areg::Application::release( );
     }
 }
 
-TEST( FaultInjectOsTest, scatter_send_without_a_staging_buffer_sends_the_list_directly )
+/**
+ * \brief   A list of blocks is sent while the system refuses every allocation: the call reports all
+ *          bytes and the peer receives them in order. The next send works as usual.
+ **/
+TEST( FaultInjectOsTest, scatter_send_without_memory_delivers_every_byte_in_order )
 {
-    AREG_EXPECT_IN_CHILD( scatter_send_without_a_staging_buffer_sends_the_list_directly( ) );
+    AREG_EXPECT_IN_CHILD( scatter_send_without_memory_delivers_every_byte_in_order( ) );
 }
 
 namespace
 {
-    void cached_receive_without_a_cache_reads_exactly_and_fill_reports_an_error( )
+    //!< The receiver has no memory at all: a receive returns the exact bytes, a refused read-ahead loses none.
+    void receive_without_memory_returns_the_exact_bytes_and_loses_none( )
     {
+        areg::Application::setup( false, false, false, false, false );
         LoopPair pair;
         AREG_CHILD_CHECK( pair.open( ) );
         ModeScope scope( areg::ReceiveMode::MultiCache );
-        const uint8_t data[4]{ 4u, 3u, 2u, 1u };
+        const uint8_t first[4]{ 4u, 3u, 2u, 1u };
+        const uint8_t second[4]{ 8u, 7u, 6u, 5u };
         uint8_t received[4]{ };
-        AREG_CHILD_CHECK( areg::send_data( pair.server, data, sizeof( data ) ) == 4 );
+        AREG_CHILD_CHECK( areg::send_data( pair.server, first, sizeof( first ) ) == 4 );
+        AREG_CHILD_CHECK( areg::send_data( pair.server, second, sizeof( second ) ) == 4 );
 
-        areg_fault::FaultScope faults;
-        AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::Allocation, 0 ) );
+        {
+            areg_fault::FaultScope faults;
+            AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::Allocation, 0, 0u, 0u ) );
+            AREG_CHILD_CHECK( areg::receive_data( pair.client, received, sizeof( received ) ) == 4 );
+            const uint32_t refused{ areg_fault::failed( areg_fault::FaultPoint::Allocation ) };
+            AREG_CHILD_CHECK( (refused != 0u) && "the receive asked for no memory" );
+            AREG_CHILD_CHECK( areg::recv_data_available( pair.client ) == 0u );
+            AREG_CHILD_CHECK( areg::recv_fill_nowait( pair.client ) < 0 );
+            AREG_CHILD_CHECK( (areg_fault::failed( areg_fault::FaultPoint::Allocation ) > refused) && "the read-ahead asked for no memory" );
+        }
+
+        AREG_CHILD_CHECK( std::memcmp( first, received, sizeof( first ) ) == 0 );
         AREG_CHILD_CHECK( areg::receive_data( pair.client, received, sizeof( received ) ) == 4 );
-        AREG_CHILD_CHECK( areg_fault::failed( areg_fault::FaultPoint::Allocation ) == 1u && NOT_REPLACED );
-        AREG_CHILD_CHECK( (areg::thread_rx_cache( pair.client ).buffer == nullptr) && "the failed allocation was not the read-ahead cache" );
-        AREG_CHILD_CHECK( std::memcmp( data, received, sizeof( data ) ) == 0 );
-        AREG_CHILD_CHECK( areg::recv_data_available( pair.client ) == 0u );
-
-        AREG_CHILD_CHECK( areg_fault::arm( areg_fault::FaultPoint::Allocation, 0 ) );
-        AREG_CHILD_CHECK( areg::recv_fill_nowait( pair.client ) < 0 );
-        AREG_CHILD_CHECK( areg_fault::failed( areg_fault::FaultPoint::Allocation ) == 1u && NOT_REPLACED );
-
-        AREG_CHILD_CHECK( areg::send_data( pair.server, data, sizeof( data ) ) == 4 );
-        AREG_CHILD_CHECK( areg::receive_data( pair.client, received, sizeof( received ) ) == 4 );
-        AREG_CHILD_CHECK( (areg::thread_rx_cache( pair.client ).buffer != nullptr) && "the receive made no read-ahead cache" );
+        AREG_CHILD_CHECK( std::memcmp( second, received, sizeof( second ) ) == 0 );
+        areg::Application::release( );
     }
 }
 
-TEST( FaultInjectOsTest, cached_receive_without_a_cache_reads_exactly_and_fill_reports_an_error )
+/**
+ * \brief   Two blocks wait in the socket while the system refuses every allocation: a receive returns
+ *          the first one, the read-ahead reports an error, and the second one is still received.
+ **/
+TEST( FaultInjectOsTest, receive_without_memory_returns_the_exact_bytes_and_loses_none )
 {
-    AREG_EXPECT_IN_CHILD( cached_receive_without_a_cache_reads_exactly_and_fill_reports_an_error( ) );
+    AREG_EXPECT_IN_CHILD( receive_without_memory_returns_the_exact_bytes_and_loses_none( ) );
 }
 
 #endif  // defined(AREG_FAULT_OS_ALLOC_TESTS)

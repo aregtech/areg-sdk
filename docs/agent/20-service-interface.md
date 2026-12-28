@@ -18,11 +18,10 @@ may. The generator turns it into two base classes that you inherit.
 }]}
 ```
 
-
 `build_project.py --spec design.json` writes it, and everything after it. A request's
 `"answer"` declares its response and links the two. `"broadcasts"`, `"attributes"`, `"constants"` and `"types"` are lists
-beside `"requests"`. What each of them means is the rest of this page; the shape of
-the XML is the tool's business, and `--example` prints a whole spec to copy.
+beside `"requests"`. `"log_value": false` on a request, broadcast or attribute hides its values in
+the logs (`34-logging.md`). `--example` prints a whole spec to copy.
 
 Place it under your project, for example `src/services/HelloService.siml`, and add
 one line to the project's `CMakeLists.txt`:

@@ -660,7 +660,8 @@ AREG_API int32_t send_data(SOCKETHANDLE hSocket, const uint8_t* dataBuffer, uint
 
 /**
  * \brief   Scatter/gather send: sends \a count buffers through \a hSocket
- *          in a single syscall.
+ *          in a single syscall. The bytes arrive complete and in order also when the
+ *          process has no memory for the staging cache.
  *
  * \param   hSocket     Valid connected socket descriptor.
  * \param   buffers     Array of IoBuffer descriptors; must contain \a count entries.
@@ -690,7 +691,8 @@ AREG_API int32_t try_send_data_v(SOCKETHANDLE hSocket, const IoBuffer* buffers, 
 /**
  * \brief   Receives up to \a dataLength bytes from \a hSocket into \a dataBuffer.
  *          Loops internally on partial receives; returns when the buffer is full,
- *          the peer closes the connection, or an error occurs.
+ *          the peer closes the connection, or an error occurs. Works also when the
+ *          process has no memory for the read-ahead cache.
  *
  * \param   hSocket         Valid connected socket descriptor.
  * \param   dataBuffer      Buffer to fill with received bytes.
@@ -741,7 +743,8 @@ inline uint32_t recv_data_available(const ThreadCache& rxCache) noexcept;
  *
  * \param   hSocket     Socket whose cache is filled.
  * \return  The bytes added: 0 if the socket has nothing now or the cache is full; negative if
- *          the connection ended or failed.
+ *          the connection ended or failed, or if there is no memory for the cache. The bytes
+ *          that were not read stay in the socket.
  **/
 AREG_API int32_t recv_fill_nowait(SOCKETHANDLE hSocket) noexcept;
 

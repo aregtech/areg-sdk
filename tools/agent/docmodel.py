@@ -416,13 +416,18 @@ def write_overview(writer, depth, spec, extra=''):
     writer.add(depth, '</Overview>')
 
 
+def log_mark(entry):
+    """The XML attribute that keeps the values of an entry out of the logs."""
+    return ' LogValue="false"' if entry.get('log_value') is False else ''
+
+
 def write_method(writer, depth, entry, method_type, vocab, extra='', body=None,
                  ident=None):
     """One Method. A .siml spells Request/Response/Broadcast here and a .fsml
     Trigger/Action/Condition, and everything below the attribute line is the same."""
     head = '<Method ID="{}" Name="{}" MethodType="{}"{}'.format(
         ident if ident is not None else writer.ident(),
-        esc(entry['name']), method_type, extra)
+        esc(entry['name']), method_type, extra + log_mark(entry))
     params = named_list(entry, 'params', entry['name'])
     if not params and not entry.get('description') and not body:
         writer.add(depth, head + '/>')

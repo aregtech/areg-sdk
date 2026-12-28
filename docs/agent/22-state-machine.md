@@ -119,7 +119,8 @@ of them are optional:
 | `"states"` | every `"to"` |
 
 A name used but not declared is `error[46/RULE_UNRESOLVED_ELEMENT]`, naming the
-list it is missing from.
+list it is missing from. `"log_value": false` on a trigger, event or attribute hides its values
+in the logs (`34-logging.md`).
 
 `gen_docs.py --example` prints a whole machine in this shape -- timers, triggers,
 actions, conditions, guards, a composite level and a final state.
