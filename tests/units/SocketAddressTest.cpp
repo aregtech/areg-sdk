@@ -18,6 +18,7 @@
  * Include files.
  ************************************************************************/
 #include "units/GUnitTest.hpp"
+#include "units/SocketTestSupport.hpp"
 #include "areg/base/SocketAccepted.hpp"
 #include "areg/base/SocketClient.hpp"
 #include "areg/base/SocketDefs.hpp"
@@ -45,6 +46,8 @@
 
 namespace
 {
+    using SocketAddressTest = socket_test::SocketTest;
+
     //!< The loopback address of every test.
     constexpr std::string_view  LOOPBACK    { "127.0.0.1" };
 
@@ -90,7 +93,7 @@ namespace
 /**
  * \brief   An accepted connection has the IP of the peer as its host name.
  **/
-TEST(SocketAddressTest, AcceptedAddressNamesTheIp)
+TEST_F(SocketAddressTest, AcceptedAddressNamesTheIp)
 {
     areg::SocketAddress accepted{ };
     ASSERT_TRUE(accept_one(accepted));
@@ -101,7 +104,7 @@ TEST(SocketAddressTest, AcceptedAddressNamesTheIp)
 /**
  * \brief   An address resolved from an IP has that IP as its host name.
  **/
-TEST(SocketAddressTest, ResolvedIpNamesTheIp)
+TEST_F(SocketAddressTest, ResolvedIpNamesTheIp)
 {
     areg::SocketAddress address{ };
     ASSERT_TRUE(address.resolve_address(areg::String(LOOPBACK), ANY_PORT, false));
@@ -112,7 +115,7 @@ TEST(SocketAddressTest, ResolvedIpNamesTheIp)
 /**
  * \brief   An address constructed from an IP has that IP as its host name.
  **/
-TEST(SocketAddressTest, ConstructedIpNamesTheIp)
+TEST_F(SocketAddressTest, ConstructedIpNamesTheIp)
 {
     const areg::SocketAddress address{ areg::String(LOOPBACK), ANY_PORT };
     EXPECT_EQ(address.host_address(), areg::String(LOOPBACK));
@@ -122,7 +125,7 @@ TEST(SocketAddressTest, ConstructedIpNamesTheIp)
 /**
  * \brief   An address resolved from a host name keeps that name and gets its IP.
  **/
-TEST(SocketAddressTest, ResolvedNameStaysTheName)
+TEST_F(SocketAddressTest, ResolvedNameStaysTheName)
 {
     areg::SocketAddress address{ };
     ASSERT_TRUE(address.resolve_address(areg::String("localhost"), ANY_PORT, false));
@@ -149,19 +152,7 @@ namespace
             && (::setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeout), sizeof(timeout)) == 0);
     }
 
-    class SocketLoopbackTest : public testing::Test
-    {
-    protected:
-        void SetUp() override
-        {
-            ASSERT_TRUE(areg::socket_initialize());
-        }
-
-        void TearDown() override
-        {
-            areg::socket_release();
-        }
-    };
+    using SocketLoopbackTest = socket_test::SocketTest;
 
     class ReceiveModeGuard
     {

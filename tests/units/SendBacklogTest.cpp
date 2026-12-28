@@ -20,6 +20,7 @@
  * Include files.
  ************************************************************************/
 #include "units/GUnitTest.hpp"
+#include "units/SocketTestSupport.hpp"
 #include "areg/base/SocketDefs.hpp"
 #include "areg/base/String.hpp"
 #include "areg/component/private/EventQueue.hpp"
@@ -45,6 +46,8 @@
 
 namespace
 {
+    using SendBacklogTest = socket_test::SocketTest;
+
     using Clock = std::chrono::steady_clock;
     using areg::ext::SendBacklog;
 
@@ -484,7 +487,7 @@ namespace
 
 // A send thread that stops while its peer does not read releases the backlog and reports the
 // connection, whose first message was cut.
-TEST(SendBacklogTest, release_of_an_unread_backlog_reports_the_cut_connection)
+TEST_F(SendBacklogTest, release_of_an_unread_backlog_reports_the_cut_connection)
 {
     Fixture test;
     ASSERT_TRUE(test.start());
@@ -496,7 +499,7 @@ TEST(SendBacklogTest, release_of_an_unread_backlog_reports_the_cut_connection)
 }
 
 // A paused peer: the waiting send thread does not pump, and it moves on once the peer reads.
-TEST(SendBacklogTest, wait_sleeps_while_paused_and_resumes_when_read)
+TEST_F(SendBacklogTest, wait_sleeps_while_paused_and_resumes_when_read)
 {
     Fixture test;
     ASSERT_TRUE(test.start());
@@ -541,7 +544,7 @@ TEST(SendBacklogTest, wait_sleeps_while_paused_and_resumes_when_read)
 }
 
 // A message queued while the thread waits for a paused peer ends the wait.
-TEST(SendBacklogTest, queued_message_ends_the_wait)
+TEST_F(SendBacklogTest, queued_message_ends_the_wait)
 {
     Fixture test;
     ASSERT_TRUE(test.start());
@@ -574,7 +577,7 @@ TEST(SendBacklogTest, queued_message_ends_the_wait)
 }
 
 // An exit requested while the thread waits for a paused peer ends the wait.
-TEST(SendBacklogTest, exit_ends_the_wait)
+TEST_F(SendBacklogTest, exit_ends_the_wait)
 {
     Fixture test;
     ASSERT_TRUE(test.start());
@@ -604,7 +607,7 @@ TEST(SendBacklogTest, exit_ends_the_wait)
 
 // A connection above its cap is held, stays held while it keeps more than half of the cap, and is
 // released at or below half. The waiter registered while it is held is called once, at the release.
-TEST(SendBacklogTest, connection_is_held_above_cap_until_half_drained)
+TEST_F(SendBacklogTest, connection_is_held_above_cap_until_half_drained)
 {
     constexpr uint64_t CAP{ 4u * MESSAGE_BYTES };
     Pair pair{ };
@@ -671,7 +674,7 @@ TEST(SendBacklogTest, connection_is_held_above_cap_until_half_drained)
 }
 
 // A held connection that goes away releases its waiter, and a cancelled waiter is not called.
-TEST(SendBacklogTest, held_connection_releases_its_waiter_when_it_goes_away)
+TEST_F(SendBacklogTest, held_connection_releases_its_waiter_when_it_goes_away)
 {
     constexpr uint64_t CAP{ 2u * MESSAGE_BYTES };
     Fixture test;
@@ -700,7 +703,7 @@ TEST(SendBacklogTest, held_connection_releases_its_waiter_when_it_goes_away)
 }
 
 // A held connection does not stop its send thread: a queued message ends the backlog service.
-TEST(SendBacklogTest, held_connection_does_not_stop_the_send_thread)
+TEST_F(SendBacklogTest, held_connection_does_not_stop_the_send_thread)
 {
     Fixture test;
     ASSERT_TRUE(test.pair.open());
@@ -737,7 +740,7 @@ TEST(SendBacklogTest, held_connection_does_not_stop_the_send_thread)
 
 // A peer above its cap that takes nothing is closed after the stall limit when stalled peers are
 // closed, and kept, still held, when they are not.
-TEST(SendBacklogTest, stalled_peer_above_cap_is_closed_only_if_stalled_peers_are_closed)
+TEST_F(SendBacklogTest, stalled_peer_above_cap_is_closed_only_if_stalled_peers_are_closed)
 {
     constexpr uint64_t CAP{ 2u * MESSAGE_BYTES };
     for (const bool closeStalled : { true, false })
@@ -788,7 +791,7 @@ TEST(SendBacklogTest, stalled_peer_above_cap_is_closed_only_if_stalled_peers_are
     }
 }
 
-TEST(SendBacklogTest, every_close_reason_has_a_name)
+TEST_F(SendBacklogTest, every_close_reason_has_a_name)
 {
     EXPECT_STREQ(SendBacklog::reason_name(SendBacklog::Reason::SocketError), "SocketError");
     EXPECT_STREQ(SendBacklog::reason_name(SendBacklog::Reason::Refused), "Refused");
@@ -800,7 +803,7 @@ TEST(SendBacklogTest, every_close_reason_has_a_name)
 #if AREG_LOGGING
 // Reproduces the defect: the close of a stalled connection left no trace, so a run could not
 // tell the reason of a close, the bytes left or how long the peer took nothing.
-TEST(SendBacklogTest, close_of_a_stalled_peer_is_logged_with_its_reason_bytes_and_stall)
+TEST_F(SendBacklogTest, close_of_a_stalled_peer_is_logged_with_its_reason_bytes_and_stall)
 {
     log_capture::LogCapture capture{ };
     ASSERT_TRUE(capture.start("areg_aregextend_service_SendBacklog.report_close", static_cast<uint32_t>(areg::LogPriority::PrioWarning)));
@@ -857,7 +860,7 @@ TEST(SendBacklogTest, close_of_a_stalled_peer_is_logged_with_its_reason_bytes_an
 
 // A reading peer is seen to take data by pump() alone and is not closed, however far one batch
 // is past the cap.
-TEST(SendBacklogTest, reading_peer_is_kept_past_twice_its_cap)
+TEST_F(SendBacklogTest, reading_peer_is_kept_past_twice_its_cap)
 {
     constexpr uint64_t CAP{ MESSAGE_BYTES };
     Pair pair{ };
@@ -980,7 +983,7 @@ namespace
 
 // Reproduces the defect: a call larger than the send buffer lost a part of the stream on Cygwin,
 // which skips a refused part of the call and still reports the other parts as sent.
-TEST(SendBacklogTest, send_data_larger_than_the_send_buffer_keeps_the_stream_whole)
+TEST_F(SendBacklogTest, send_data_larger_than_the_send_buffer_keeps_the_stream_whole)
 {
     expect_whole_stream([](SOCKETHANDLE server, const std::vector<uint8_t> & stream)
         {
@@ -988,7 +991,7 @@ TEST(SendBacklogTest, send_data_larger_than_the_send_buffer_keeps_the_stream_who
         });
 }
 
-TEST(SendBacklogTest, send_data_v_larger_than_the_send_buffer_keeps_the_stream_whole)
+TEST_F(SendBacklogTest, send_data_v_larger_than_the_send_buffer_keeps_the_stream_whole)
 {
     expect_whole_stream([](SOCKETHANDLE server, const std::vector<uint8_t> & stream)
         {
@@ -998,7 +1001,7 @@ TEST(SendBacklogTest, send_data_v_larger_than_the_send_buffer_keeps_the_stream_w
         });
 }
 
-TEST(SendBacklogTest, try_send_data_v_larger_than_the_send_buffer_keeps_the_stream_whole)
+TEST_F(SendBacklogTest, try_send_data_v_larger_than_the_send_buffer_keeps_the_stream_whole)
 {
     expect_whole_stream([](SOCKETHANDLE server, const std::vector<uint8_t> & stream)
         {
@@ -1015,7 +1018,7 @@ TEST(SendBacklogTest, try_send_data_v_larger_than_the_send_buffer_keeps_the_stre
         });
 }
 
-TEST(SendBacklogTest, write_larger_than_the_send_buffer_keeps_the_stream_whole)
+TEST_F(SendBacklogTest, write_larger_than_the_send_buffer_keeps_the_stream_whole)
 {
     constexpr uint32_t BYTES{ 32u * 1024u };
     Pair pair{ };
@@ -1089,7 +1092,7 @@ namespace
 
 // A POSIX write completes when the call returns: it keeps no write state, nothing is in flight,
 // and a cancel with nothing in progress leaves it done.
-TEST(SendBacklogTest, posix_write_keeps_no_write_state_and_a_cancel_leaves_it_done)
+TEST_F(SendBacklogTest, posix_write_keeps_no_write_state_and_a_cancel_leaves_it_done)
 {
     Pair pair{ };
     ASSERT_TRUE(pair.open());
@@ -1120,7 +1123,7 @@ TEST(SendBacklogTest, posix_write_keeps_no_write_state_and_a_cancel_leaves_it_do
 
 // A small message to a free socket leaves whole at once, nothing is kept, and the peer reads it
 // byte for byte.
-TEST(SendBacklogTest, write_inline_writes_a_small_message_whole)
+TEST_F(SendBacklogTest, write_inline_writes_a_small_message_whole)
 {
     Pair pair{ };
     ASSERT_TRUE(pair.open());
@@ -1149,7 +1152,7 @@ TEST(SendBacklogTest, write_inline_writes_a_small_message_whole)
 // A message the socket takes in part is kept behind the part written: nothing more is written
 // for its connection until the backlog is empty, the send queue gate is entered, and the peer
 // receives everything in order once it reads.
-TEST(SendBacklogTest, write_inline_keeps_the_rest_of_a_large_message)
+TEST_F(SendBacklogTest, write_inline_keeps_the_rest_of_a_large_message)
 {
     Pair pair{ };
     ASSERT_TRUE(pair.open());
@@ -1196,7 +1199,7 @@ TEST(SendBacklogTest, write_inline_keeps_the_rest_of_a_large_message)
 }
 
 // A peer that closed its end makes the inline write report a failed socket and keep nothing.
-TEST(SendBacklogTest, write_inline_reports_the_socket_of_a_closed_peer_as_failed)
+TEST_F(SendBacklogTest, write_inline_reports_the_socket_of_a_closed_peer_as_failed)
 {
     Pair pair{ };
     ASSERT_TRUE(pair.open());
@@ -1219,7 +1222,7 @@ TEST(SendBacklogTest, write_inline_reports_the_socket_of_a_closed_peer_as_failed
 }
 
 // A peer that closed its end fails the write of a connection that has a backlog.
-TEST(SendBacklogTest, write_to_a_backlog_of_a_closed_peer_fails)
+TEST_F(SendBacklogTest, write_to_a_backlog_of_a_closed_peer_fails)
 {
     Fixture test;
     ASSERT_TRUE(test.start());
@@ -1237,7 +1240,7 @@ TEST(SendBacklogTest, write_to_a_backlog_of_a_closed_peer_fails)
 
 // The owner is told to close a connection whose peer closed its end, with the socket error as the
 // reason, and the backlog of the connection is released.
-TEST(SendBacklogTest, pump_closes_the_connection_of_a_closed_peer_with_a_socket_error)
+TEST_F(SendBacklogTest, pump_closes_the_connection_of_a_closed_peer_with_a_socket_error)
 {
     Fixture test;
     ASSERT_TRUE(test.start());
@@ -1258,7 +1261,7 @@ TEST(SendBacklogTest, pump_closes_the_connection_of_a_closed_peer_with_a_socket_
 
 // A peer that takes nothing for the refusal limit is closed with the refused reason, though its
 // backlog stays below the cap.
-TEST(SendBacklogTest, pump_closes_a_peer_that_refuses_data_for_the_refusal_limit)
+TEST_F(SendBacklogTest, pump_closes_a_peer_that_refuses_data_for_the_refusal_limit)
 {
     Fixture test;
     ASSERT_TRUE(test.start());
@@ -1279,7 +1282,7 @@ TEST(SendBacklogTest, pump_closes_a_peer_that_refuses_data_for_the_refusal_limit
 
 // Without backlogs the wait is bounded by a fifth of the keepalive time and by the tick; a zero
 // limit selects the default.
-TEST(SendBacklogTest, prepare_wait_of_an_empty_backlog_follows_the_keepalive_time)
+TEST_F(SendBacklogTest, prepare_wait_of_an_empty_backlog_follows_the_keepalive_time)
 {
     areg::SendQueueGate gate{ };
     SendBacklog backlog{ gate };
@@ -1301,7 +1304,7 @@ TEST(SendBacklogTest, prepare_wait_of_an_empty_backlog_follows_the_keepalive_tim
 
 // With a backlog the wait ends at the nearest limit: the refusal limit, or the stall limit of a
 // backlog above its cap.
-TEST(SendBacklogTest, prepare_wait_of_a_backlog_ends_at_the_nearest_limit)
+TEST_F(SendBacklogTest, prepare_wait_of_a_backlog_ends_at_the_nearest_limit)
 {
     Fixture test;
     ASSERT_TRUE(test.start());
@@ -1322,7 +1325,7 @@ TEST(SendBacklogTest, prepare_wait_of_a_backlog_ends_at_the_nearest_limit)
 
 // A connection whose message was cut is named by release_all(): the peer must be disconnected,
 // because it saw the start of a message that never completes.
-TEST(SendBacklogTest, release_all_names_the_connection_cut_in_a_message)
+TEST_F(SendBacklogTest, release_all_names_the_connection_cut_in_a_message)
 {
     Fixture test;
     ASSERT_TRUE(test.start());
@@ -1338,7 +1341,7 @@ TEST(SendBacklogTest, release_all_names_the_connection_cut_in_a_message)
 
 // A waiter is not registered for a connection that is not held, and cancelling a waiter that
 // was never registered changes nothing.
-TEST(SendBacklogTest, hold_wait_refuses_a_connection_that_is_not_held)
+TEST_F(SendBacklogTest, hold_wait_refuses_a_connection_that_is_not_held)
 {
     Fixture test;
     ASSERT_TRUE(test.start());
@@ -1355,7 +1358,7 @@ TEST(SendBacklogTest, hold_wait_refuses_a_connection_that_is_not_held)
 
 // A source pauses only on a held connection, a dropped source is forgotten, and the others resume
 // once their connection is no longer held.
-TEST(SendBacklogTest, paused_sources_resume_when_their_connection_is_released)
+TEST_F(SendBacklogTest, paused_sources_resume_when_their_connection_is_released)
 {
     using areg::ext::PausedSources;
     using areg::ext::ReceivePause;
@@ -1407,7 +1410,7 @@ TEST(SendBacklogTest, paused_sources_resume_when_their_connection_is_released)
 
 // A backlog without connections has nothing to write: the pump reports no progress and does not
 // ask the owner for a socket.
-TEST(SendBacklogTest, pump_of_an_empty_backlog_reports_no_progress_and_leaves_the_owner_alone)
+TEST_F(SendBacklogTest, pump_of_an_empty_backlog_reports_no_progress_and_leaves_the_owner_alone)
 {
     areg::SendQueueGate gate{ };
     SendBacklog backlog{ gate };
@@ -1420,7 +1423,7 @@ TEST(SendBacklogTest, pump_of_an_empty_backlog_reports_no_progress_and_leaves_th
 }
 
 // Once the refusal limit of a connection has passed, the wait lasts the shortest time that is not zero.
-TEST(SendBacklogTest, prepare_wait_after_the_refusal_limit_lasts_one_millisecond)
+TEST_F(SendBacklogTest, prepare_wait_after_the_refusal_limit_lasts_one_millisecond)
 {
     Fixture test;
     ASSERT_TRUE(test.start());
@@ -1439,7 +1442,7 @@ TEST(SendBacklogTest, prepare_wait_after_the_refusal_limit_lasts_one_millisecond
 
 // A connection whose socket took nothing of its first message was not cut: release_all names the
 // connections whose first message was partly written, and not that one.
-TEST(SendBacklogTest, release_all_does_not_name_a_connection_that_wrote_nothing)
+TEST_F(SendBacklogTest, release_all_does_not_name_a_connection_that_wrote_nothing)
 {
     Fixture test;
     ASSERT_TRUE(test.start());
