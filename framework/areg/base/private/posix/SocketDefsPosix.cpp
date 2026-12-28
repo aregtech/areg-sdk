@@ -271,11 +271,6 @@ void _os_release_socket()
 {
 }
 
-bool _os_host_name(char* name, uint32_t length) noexcept
-{
-    return (::gethostname(name, length) == areg::RETURNED_OK);
-}
-
 int32_t _os_socket_last_error() noexcept
 {
     return static_cast<int32_t>(errno);

@@ -65,12 +65,6 @@ namespace areg::os {
     void _os_release_socket();
 
     /**
-     * \brief   OS specific host name of the machine. Does not require initialized sockets.
-     * \return  Returns true if the name is written in the buffer.
-     **/
-    bool _os_host_name(char* name, uint32_t length) noexcept;
-
-    /**
      * \brief   OS specific socket close.
      **/
     void _os_close_socket(SOCKETHANDLE hSocket);
@@ -1169,9 +1163,14 @@ AREG_API_IMPL const areg::String & areg::hostname() noexcept
         // if not initialized
         constexpr size_t length{ 256 };
         char name[ length ]{};
-        if ( areg::os::_os_host_name( name, static_cast<uint32_t>(length) ) )
+        if ( areg::socket_initialize( ) )
         {
-            result = name;
+            if ( ::gethostname( name, length ) == areg::RETURNED_OK )
+            {
+                result = name;
+            }
+
+            areg::socket_release( );
         }
     }
 
