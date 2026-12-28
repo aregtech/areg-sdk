@@ -1163,9 +1163,14 @@ AREG_API_IMPL const areg::String & areg::hostname() noexcept
         // if not initialized
         constexpr size_t length{ 256 };
         char name[ length ]{};
-        if ( ::gethostname( name, length ) == areg::RETURNED_OK )
+        if ( areg::socket_initialize( ) )
         {
-            result = name;
+            if ( ::gethostname( name, length ) == areg::RETURNED_OK )
+            {
+                result = name;
+            }
+
+            areg::socket_release( );
         }
     }
 

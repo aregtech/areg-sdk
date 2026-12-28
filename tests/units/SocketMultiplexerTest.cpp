@@ -20,6 +20,7 @@
  * Include files.
  ************************************************************************/
 #include "units/GUnitTest.hpp"
+#include "units/SocketTestSupport.hpp"
 #include "areg/base/SocketMultiplexer.hpp"
 
 #include "areg/base/SocketDefs.hpp"
@@ -46,6 +47,8 @@
 
 namespace
 {
+    using SocketMultiplexerCoverageTest = socket_test::SocketTest;
+
     using areg::SocketMultiplexer;
 
     //!< How many sockets are made readable at the same moment.
@@ -452,7 +455,7 @@ namespace
 }
 
 // The multiplexer rejects invalid handles, duplicate registrations, and unknown removals.
-TEST(SocketMultiplexerCoverageTest, rejects_invalid_duplicate_and_unknown_registrations)
+TEST_F(SocketMultiplexerCoverageTest, rejects_invalid_duplicate_and_unknown_registrations)
 {
     SocketMultiplexer mux;
     ScopedMuxPair pair;
@@ -474,7 +477,7 @@ TEST(SocketMultiplexerCoverageTest, rejects_invalid_duplicate_and_unknown_regist
 }
 
 // The multiplexer enforces its connection cap and reuses a removed slot.
-TEST(SocketMultiplexerCoverageTest, connection_cap_is_enforced_and_a_removed_slot_can_be_reused)
+TEST_F(SocketMultiplexerCoverageTest, connection_cap_is_enforced_and_a_removed_slot_can_be_reused)
 {
     SocketMultiplexer mux(0u);
     std::vector<ScopedMuxPair> pairs(areg::MIN_CONNECTIONS + 1u);
@@ -496,7 +499,7 @@ TEST(SocketMultiplexerCoverageTest, connection_cap_is_enforced_and_a_removed_slo
 }
 
 // A soft wake ends an infinite wait without unregistering sockets.
-TEST(SocketMultiplexerCoverageTest, soft_wakeup_ends_an_infinite_wait_without_removing_sockets)
+TEST_F(SocketMultiplexerCoverageTest, soft_wakeup_ends_an_infinite_wait_without_removing_sockets)
 {
     SocketMultiplexer mux;
     ScopedMuxPair pair;
@@ -524,7 +527,7 @@ TEST(SocketMultiplexerCoverageTest, soft_wakeup_ends_an_infinite_wait_without_re
 }
 
 // Reset wakes a blocked waiter and permits a fresh registration cycle.
-TEST(SocketMultiplexerCoverageTest, reset_ends_an_infinite_wait_and_starts_a_clean_registration_cycle)
+TEST_F(SocketMultiplexerCoverageTest, reset_ends_an_infinite_wait_and_starts_a_clean_registration_cycle)
 {
     SocketMultiplexer mux;
     ScopedMuxPair pair;
@@ -556,7 +559,7 @@ TEST(SocketMultiplexerCoverageTest, reset_ends_an_infinite_wait_and_starts_a_cle
 }
 
 // Closing a peer wakes the waiter with the matching registered socket.
-TEST(SocketMultiplexerCoverageTest, peer_close_wakes_the_waiter_with_the_registered_socket)
+TEST_F(SocketMultiplexerCoverageTest, peer_close_wakes_the_waiter_with_the_registered_socket)
 {
     SocketMultiplexer mux;
     ScopedMuxPair pair;
@@ -586,7 +589,7 @@ TEST(SocketMultiplexerCoverageTest, peer_close_wakes_the_waiter_with_the_registe
 }
 
 // Stateless waits distinguish timeout, socket readiness, and an invalid listener.
-TEST(SocketMultiplexerCoverageTest, stateless_wait_reports_timeout_readiness_and_invalid_server)
+TEST_F(SocketMultiplexerCoverageTest, stateless_wait_reports_timeout_readiness_and_invalid_server)
 {
     SocketMultiplexer mux;
     ScopedMuxPair server;
