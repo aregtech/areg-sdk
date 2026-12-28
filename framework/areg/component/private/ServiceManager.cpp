@@ -111,6 +111,13 @@ const Channel& ServiceManager::connection_channel() noexcept
     return ServiceManager::instance().mServiceClient.connection_channel();
 }
 
+#if AREG_LOGGING
+ITEM_ID ServiceManager::connection_cookie() noexcept
+{
+    return ServiceManager::instance().mServiceClient.connection_cookie();
+}
+#endif  // AREG_LOGGING
+
 bool ServiceManager::request_register_provider( const StubAddress & whichServer )
 {
     if ( SystemController::is_caller_abandoned( ) )

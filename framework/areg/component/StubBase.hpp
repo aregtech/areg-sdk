@@ -88,6 +88,23 @@ private:
     AREG_API_CONST static constexpr uint32_t   INVALID_SLOT        { areg::INVALID_MESSAGE_INDEX };
 
 protected:
+#if AREG_LOGGING
+    /**
+     * \brief   The steps of a call that are reported by on_call_step().
+     **/
+    enum class CallStep : uint8_t
+    {
+          Refused       //!< The request is refused, because another request of the same response waits
+        , Unblocked     //!< The request is released by unblock_current_request()
+        , Resumed       //!< The session of the request is restored by prepare_response()
+        , Answered      //!< The response is sent to the caller by send_response_event()
+        , Rejected      //!< The caller receives an error instead of the response
+        , Cancelled     //!< The request is cancelled
+        , Abandoned     //!< The caller is disconnected before it is answered
+        , Dropped       //!< The response has no caller to reach
+    };
+#endif  // AREG_LOGGING
+
     //////////////////////////////////////////////////////////////////////////
     // StubBase::Listener class declaration
     //////////////////////////////////////////////////////////////////////////
@@ -558,6 +575,21 @@ protected:
     [[nodiscard]]
     virtual ServiceResponseEvent create_response_event( const areg::ProxyAddress & proxy, uint32_t msgId, areg::CallType kind, areg::ResultType result, uint32_t reserve ) const;
 
+#if AREG_LOGGING
+    /**
+     * \brief   Called at the steps of a call that the generated code cannot see, to log them.
+     *          The base does nothing.
+     *
+     * \param   step        The step of the call.
+     * \param   respIndex   The index of the response in the steps Answered and Dropped,
+     *                      otherwise areg::RESPONSE_INDEX_NONE.
+     * \param   call        The call; nullptr if no request waits for the dropped response.
+     * \param   blocker     The call that blocks the refused one, otherwise nullptr.
+     * \param   sessionId   The session of the steps Unblocked and Resumed, otherwise INVALID_SESSION_ID.
+     **/
+    virtual void on_call_step( StubBase::CallStep step, uint32_t respIndex, const StubBase::Listener * call, const StubBase::Listener * blocker, SessionID sessionId ) noexcept;
+#endif  // AREG_LOGGING
+
 /************************************************************************/
 // StubEventConsumer interface overrides.
 /************************************************************************/
@@ -729,8 +761,9 @@ protected:
      * \param   kind            Response, Broadcast or Attribute.
      * \param   index           The index of the entry in its kind.
      * \param   notifySource    The address of the proxy to unsubscribe.
+     * \return  Returns true if the subscription existed.
      **/
-    void remove_notification_listener( areg::CallType kind, uint32_t index, const ProxyAddress & notifySource ) noexcept;
+    bool remove_notification_listener( areg::CallType kind, uint32_t index, const ProxyAddress & notifySource ) noexcept;
 
     /**
      * \brief   Removes every subscription of the specified proxy, as remove_notification_listener()

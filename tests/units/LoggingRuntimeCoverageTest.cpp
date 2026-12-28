@@ -392,6 +392,33 @@ TEST_F(LoggingRuntimeCoverageTest, file_routes_text_and_scope_boundaries_in_orde
     EXPECT_NE(text.find("row:first\nenter:scope\nrow:envelope\nexit:scope\n"), std::string::npos);
 }
 
+//!< The scope of the test below.
+static areg::LogScope gQuietScope("areg_unit_tests_quiet_scope", areg::LogPriority::PrioNotset);
+
+TEST_F(LoggingRuntimeCoverageTest, message_of_a_quiet_scope_has_no_scope_boundaries)
+{
+    mConfig.set_log_enabled(areg::LogTarget::File, true);
+    setup();
+    ASSERT_TRUE(areg::start_logging());
+    areg::LogScope& scope{ gQuietScope };
+    scope.set_priority(static_cast<uint32_t>(areg::LogPriority::PrioScope) | static_cast<uint32_t>(areg::LogPriority::PrioInfo));
+    {
+        const areg::ScopeMessage normal(scope);
+        EXPECT_TRUE(normal.is_info_enabled());
+    }
+    {
+        areg::ScopeMessage quiet(areg::ScopeMessage::without_boundaries(scope));
+        EXPECT_TRUE(quiet.is_info_enabled());
+        EXPECT_FALSE(quiet.is_dbg_enabled());
+        quiet.log_message(areg::LogPriority::PrioInfo, "%s", "quiet");
+    }
+
+    areg::stop_logging(true);
+    const std::string text{ contents(mDirectory / "runtime.log") };
+    EXPECT_NE(text.find("enter:areg_unit_tests_quiet_scope\nexit:areg_unit_tests_quiet_scope\nrow:quiet\n"), std::string::npos) << text;
+    EXPECT_EQ(text.rfind("enter:areg_unit_tests_quiet_scope"), text.find("enter:areg_unit_tests_quiet_scope")) << text;
+}
+
 TEST_F(LoggingRuntimeCoverageTest, messages_outside_logging_lifetime_are_not_replayed)
 {
     use_database();

@@ -480,6 +480,46 @@ TEST(ConfigManagerTest, scope_priority_comes_from_first_matching_layer)
     }
 }
 
+/**
+ * \brief   The scopes of the service calls are off with the other scopes of the framework, and one
+ *          entry switches only them on.
+ **/
+TEST(ConfigManagerTest, service_calls_are_off_with_the_framework_and_switched_on_by_one_entry)
+{
+    constexpr uint32_t prioDebug { static_cast<uint32_t>(areg::LogPriority::PrioDebug) };
+    constexpr uint32_t prioNotset{ static_cast<uint32_t>(areg::LogPriority::PrioNotset) };
+
+    areg::ConfigManager& config{ areg::Application::config_manager() };
+    const bool wasConfigured{ config.is_configured() };
+    const areg::ListProperties oldShared{ config.readonly_properties() };
+    const areg::ListProperties oldProcess{ config.module_properties() };
+
+    areg::LogScope calls("areg_calls_cfgtest_HelloProviderBase.service_calls");
+    areg::LogScope internal("areg_cfgtest_Internal.run");
+    areg::LogScope usual("cfgtest_usual.run");
+
+    std::vector<std::string> shared{ "log::*::scope::* = DEBUG", "log::*::scope::areg_* = NOTSET" };
+    config.set_configuration(make_properties(shared), areg::ListProperties());
+    areg::restore_logging();
+    EXPECT_EQ(areg::scope_priority("areg_calls_cfgtest_HelloProviderBase.service_calls"), prioNotset);
+    EXPECT_EQ(areg::scope_priority("cfgtest_usual.run"), prioDebug);
+
+    shared.push_back("log::*::scope::areg_calls_* = DEBUG");
+    config.set_configuration(make_properties(shared), areg::ListProperties());
+    areg::restore_logging();
+    EXPECT_EQ(areg::scope_priority("areg_calls_cfgtest_HelloProviderBase.service_calls"), prioDebug);
+    EXPECT_EQ(areg::scope_priority("areg_cfgtest_Internal.run"), prioNotset);
+
+    config.set_configuration(oldShared, oldProcess);
+    areg::restore_logging();
+
+    // A process that was not configured before reads its configuration file again at the next start.
+    if (wasConfigured == false)
+    {
+        config.release_properties();
+    }
+}
+
 #endif  // AREG_LOGGING
 
 //////////////////////////////////////////////////////////////////////////

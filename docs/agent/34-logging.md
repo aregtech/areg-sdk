@@ -99,6 +99,16 @@ log::myapp::scope::myapp_Worker.*             = DEBUG | SCOPE ;   # the whole cl
 
 `areg_*` are the framework's scopes, `src_services_*` the generated code's: only its errors are logged.
 
+To see who called what, add this line. It logs every request, response, broadcast, attribute
+update and connection of all services, with the same call number in the consumer and in the
+provider. Without the line `areg_*` keeps them off:
+
+```ini
+log::*::scope::areg_calls_* = DEBUG ;
+```
+
+A Debug build also logs the values. A Release build does it with `-DAREG_LOG_VALUES=ON`.
+
 The layout writes `%d` time, `%t` thread, `%p` priority, `%m` the message and `%n` the
 line end. Every other token and key: `../wiki/04a-logging-config.md`.
 

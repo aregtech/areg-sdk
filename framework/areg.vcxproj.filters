@@ -441,6 +441,9 @@
     <ClCompile Include="areg\persist\private\DatabaseEngine.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="areg\logging\private\CallLog.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="areg\logging\private\DatabaseLogger.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -960,6 +963,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="areg\base\WideString.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="areg\logging\CallLog.hpp">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="areg\logging\LogConfiguration.hpp">

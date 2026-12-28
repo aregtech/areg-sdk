@@ -181,6 +181,7 @@
     <ClCompile Include="areg\persist\private\PropertyKey.cpp" />
     <ClCompile Include="areg\persist\private\PropertyValue.cpp" />
     <ClCompile Include="areg\persist\private\PersistenceDefs.cpp" />
+    <ClCompile Include="areg\logging\private\CallLog.cpp" />
     <ClCompile Include="areg\logging\private\DatabaseLogger.cpp" />
     <ClCompile Include="areg\logging\private\DebugOutputLogger.cpp" />
     <ClCompile Include="areg\logging\private\LayoutManager.cpp" />
@@ -368,6 +369,7 @@
     <ClInclude Include="areg\resources\resource.h" />
     <ClInclude Include="areg\logging\LogDatabaseEngine.hpp" />
     <ClInclude Include="areg\logging\private\DatabaseLogger.hpp" />
+    <ClInclude Include="areg\logging\CallLog.hpp" />
     <ClInclude Include="areg\logging\LogConfiguration.hpp" />
     <ClInclude Include="areg\logging\private\NetTcpLogger.hpp" />
     <ClInclude Include="areg\logging\private\ScopeController.hpp" />

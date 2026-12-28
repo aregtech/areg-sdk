@@ -33,6 +33,7 @@
 #include "areg/component/private/ServiceManager.hpp"
 
 #include "areg/logging/areg_log.h"
+#include "areg/logging/CallLog.hpp"
 #include "areg/base/private/NeverDestroyed.hpp"
 
 #include <cstring>
@@ -591,6 +592,9 @@ ProxyBase::ProxyBase(const String & roleName, const areg::InterfaceData & servic
     , mListenerLock     ( )
     , mListConnect      (   )
     , mProxyInstCount   ( 0 )
+#if AREG_LOGGING
+    , mLogCookie        ( areg::COOKIE_LOCAL )
+#endif  // AREG_LOGGING
 
     , mIsStopped        ( false )
 
@@ -795,12 +799,22 @@ void ProxyBase::service_connection_updated( const StubAddress & server, const Ch
     if (nowConnected)
     {
         mStubAddress = server;
+#if AREG_LOGGING
+        mLogCookie.store(server.is_local_address() ? areg::COOKIE_LOCAL : ServiceManager::connection_cookie(), std::memory_order_relaxed);
+#endif  // AREG_LOGGING
     }
     else
     {
         mStubAddress = StubAddress::invalid_stub_address();
         mProxyData.reset();
     }
+
+#if AREG_LOGGING
+    if (nowConnected != wasConnected)
+    {
+        on_connection_changed(status);
+    }
+#endif  // AREG_LOGGING
 
     SnapshotBuffer connectBuffer;
     Snapshot connectListeners{ this, CONNECTION_KEY };
@@ -1155,6 +1169,10 @@ SequenceNumber ProxyBase::send_request_event(ServiceRequestEvent& reqEvent, Noti
         seqNr = mSequenceCount;
     }
 
+#if AREG_LOGGING
+    on_request_sending(msgId, seqNr);
+#endif  // AREG_LOGGING
+
     const bool connected{ mIsConnected };
     if ((connected == false) || (mProxyAddress.deliver_service_event(reqEvent) == false))
     {
@@ -1176,6 +1194,26 @@ SequenceNumber ProxyBase::send_request_event(ServiceRequestEvent& reqEvent, Noti
 
     return seqNr;
 }
+
+#if AREG_LOGGING
+CallText ProxyBase::log_consumer() const noexcept
+{
+    return CallText(mLogCookie.load(std::memory_order_relaxed), static_cast<uint32_t>(mProxyAddress));
+}
+
+CallText ProxyBase::log_call( const SequenceNumber & seqNr ) const noexcept
+{
+    return CallText(mLogCookie.load(std::memory_order_relaxed), static_cast<uint32_t>(mProxyAddress), seqNr);
+}
+
+void ProxyBase::on_request_sending( uint32_t /* msgId */, const SequenceNumber & /* seqNr */ ) noexcept
+{
+}
+
+void ProxyBase::on_connection_changed( areg::ServiceConnectionState /* status */ ) noexcept
+{
+}
+#endif  // AREG_LOGGING
 
 void ProxyBase::send_notify_request( uint32_t msgId, areg::RequestType reqType, areg::CallType kind )
 {
@@ -1258,6 +1296,10 @@ void ProxyBase::stop_proxy()
     Snapshot connected{ this, CONNECTION_KEY };
     if ( mIsConnected )
     {
+#if AREG_LOGGING
+        on_connection_changed(areg::ServiceConnectionState::Disconnected);
+#endif  // AREG_LOGGING
+
         connected.entries = buffer.reserve(mListConnect.size());
         connected.count   = mListConnect.size();
         if (connected.entries == nullptr)

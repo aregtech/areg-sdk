@@ -60,6 +60,8 @@
         <!-- ****************************************************************************************************************************** -->
         <!-- AREG_LOGGING 	    : enable compilation with logging; remove if no logging required.                                           -->
         <AregCommonDefines>AREG_LOGGING=$(AregLogs);$(AregCommonDefines)</AregCommonDefines>
+        <!-- AREG_LOG_VALUES   : the generated code logs values; if not set, only the Debug build logs them.                                -->
+        <AregCommonDefines Condition="'$(AregLogValues)'!=''">AREG_LOG_VALUES=$(AregLogValues);$(AregCommonDefines)</AregCommonDefines>
 
         <!-- ****************************************************************************************************************************** -->
         <!-- Advanced settings do not change or modify.                                                                                     -->
