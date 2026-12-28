@@ -19,6 +19,7 @@
  * Include files.
  ************************************************************************/
 #include "units/GUnitTest.hpp"
+#include "units/SocketTestSupport.hpp"
 #include "areg/base/SocketAccepted.hpp"
 #include "areg/base/SocketDefs.hpp"
 #include "areg/base/SocketMultiplexer.hpp"
@@ -39,6 +40,8 @@
 
 namespace
 {
+    using ServiceCommConnectionTest = socket_test::SocketTest;
+
     //!< Returns a port of the loopback address that nobody listens on, or 0.
     //!< The range is outside the ephemeral ports of all platforms.
     uint16_t free_port()
@@ -147,7 +150,7 @@ namespace
 
 // A connection keeps the channel and the address it is created with, and is not valid before its
 // socket is created.
-TEST(ServiceCommConnectionTest, connection_keeps_its_channel_and_address)
+TEST_F(ServiceCommConnectionTest, connection_keeps_its_channel_and_address)
 {
     areg::ext::ServerConnection byName(areg::COOKIE_ROUTER, "127.0.0.1", 4242u);
     EXPECT_EQ(byName.channel_id(), areg::COOKIE_ROUTER);
@@ -167,7 +170,7 @@ TEST(ServiceCommConnectionTest, connection_keeps_its_channel_and_address)
 
 // An accepted client gets its own cookie, is found by it, is listed by the batch lookup, and is
 // handed back to its owner with the cookie when its connection is closed.
-TEST(ServiceCommConnectionTest, accepted_client_is_found_by_cookie_and_handed_back_when_closed)
+TEST_F(ServiceCommConnectionTest, accepted_client_is_found_by_cookie_and_handed_back_when_closed)
 {
     Listening listening;
     ASSERT_TRUE(listening.open());
@@ -210,7 +213,7 @@ TEST(ServiceCommConnectionTest, accepted_client_is_found_by_cookie_and_handed_ba
 }
 
 // Reproduces the defect: closing a connection from a thread that does not own the multiplexer unregistered the socket there.
-TEST(ServiceCommConnectionTest, connection_closed_by_another_thread_stays_registered_until_its_owner_releases_it)
+TEST_F(ServiceCommConnectionTest, connection_closed_by_another_thread_stays_registered_until_its_owner_releases_it)
 {
     Listening listening;
     ASSERT_TRUE(listening.open());
@@ -246,7 +249,7 @@ TEST(ServiceCommConnectionTest, connection_closed_by_another_thread_stays_regist
 }
 
 // An accepted client can be moved to another owner, which gets the socket when it is closed.
-TEST(ServiceCommConnectionTest, moved_client_is_handed_back_to_its_new_owner)
+TEST_F(ServiceCommConnectionTest, moved_client_is_handed_back_to_its_new_owner)
 {
     Listening listening;
     Released other;
@@ -269,7 +272,7 @@ TEST(ServiceCommConnectionTest, moved_client_is_handed_back_to_its_new_owner)
 }
 
 // A client that is not accepted is told that it is rejected, and nothing is handed back.
-TEST(ServiceCommConnectionTest, rejected_client_is_told_so_and_not_handed_back)
+TEST_F(ServiceCommConnectionTest, rejected_client_is_told_so_and_not_handed_back)
 {
     Listening listening;
     ASSERT_TRUE(listening.open());
@@ -292,7 +295,7 @@ TEST(ServiceCommConnectionTest, rejected_client_is_told_so_and_not_handed_back)
 
 // The close of all connections tells every client that it is disconnected, hands every socket
 // back with its cookie, and leaves no client in the maps.
-TEST(ServiceCommConnectionTest, closing_all_connections_tells_every_client)
+TEST_F(ServiceCommConnectionTest, closing_all_connections_tells_every_client)
 {
     Listening listening;
     ASSERT_TRUE(listening.open());
@@ -331,7 +334,7 @@ TEST(ServiceCommConnectionTest, closing_all_connections_tells_every_client)
 }
 
 // A message reaches the client it is sent to; a message without a header sends nothing.
-TEST(ServiceCommConnectionTest, message_reaches_its_client_and_a_message_without_header_sends_nothing)
+TEST_F(ServiceCommConnectionTest, message_reaches_its_client_and_a_message_without_header_sends_nothing)
 {
     Listening listening;
     ASSERT_TRUE(listening.open());
@@ -371,7 +374,7 @@ namespace
 /**
  * \brief   A handler that does not take over the accepted clients refuses every one of them.
  **/
-TEST(ServiceCommConnectionTest, base_handler_takes_over_no_accepted_client)
+TEST_F(ServiceCommConnectionTest, base_handler_takes_over_no_accepted_client)
 {
     DefaultHandler handler;
     areg::SocketAccepted client;

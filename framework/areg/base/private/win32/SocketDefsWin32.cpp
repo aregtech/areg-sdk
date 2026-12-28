@@ -133,6 +133,17 @@ void _os_release_socket()
     }
 }
 
+bool _os_host_name(char* name, uint32_t length) noexcept
+{
+    WSADATA wsaData{};
+    if (::WSAStartup(MAKEWORD(2, 2), &wsaData) != 0)
+        return false;
+
+    const bool result{ ::gethostname(name, static_cast<int32_t>(length)) == areg::RETURNED_OK };
+    ::WSACleanup();
+    return result;
+}
+
 int32_t _os_socket_last_error() noexcept
 {
     return static_cast<int32_t>(::WSAGetLastError());
