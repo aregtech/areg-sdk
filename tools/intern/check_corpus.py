@@ -3245,8 +3245,9 @@ def check_spec_log_value(report):
     sys.path.insert(0, os.path.join(ROOT, 'tools', 'agent'))
     try:
         import gen_docs
+        import gen_skeleton
     except Exception as failure:                    # noqa: BLE001 - reported, not raised
-        report.fail('spec-log-value', 'gen_docs.py does not import: {}'.format(failure))
+        report.fail('spec-log-value', 'a generator does not import: {}'.format(failure))
         return
 
     def pair(extra=None, **more):
@@ -3317,8 +3318,46 @@ def check_spec_log_value(report):
             report.fail('spec-log-value', '"log_value" on {} is accepted, and the author '
                                           'believes a value is hidden'.format(label))
             return
+
+    # The generated consumer names what a failed step sent and awaited, in the log.
+    def step_texts(mark):
+        design = service(mark)
+        design['steps'] = [
+            {'name': 'ask', 'send': 'secret', 'args': {'text': 'open-sesame'}},
+            {'name': 'told', 'await': 'token_out', 'until': {'text': 'open-sesame'}},
+            {'name': 'open', 'send': 'plain', 'args': {'text': 'in-clear'}}]
+        design['broadcasts'] = [dict({'name': 'token_out', 'params': [
+            {'name': 'text', 'type': 'String'}]}, **mark)]
+        holder = tempfile.mkdtemp()
+        try:
+            document = os.path.join(holder, 'Probe.siml')
+            with open(document, 'w', encoding='utf-8') as handle:
+                handle.write(gen_docs.build_siml(design, None, set(), ''))
+            path = os.path.join(holder, 'design.json')
+            with open(path, 'w', encoding='utf-8') as handle:
+                json.dump({'interfaces': [design]}, handle)
+            steps = gen_skeleton.steps_of([path], gen_skeleton.Interface(document))
+            return ([gen_skeleton.step_detail(step) for step in steps],
+                    [gen_skeleton.step_said(step) for step in steps],
+                    [step['args'] for step in steps])
+        finally:
+            shutil.rmtree(holder, ignore_errors=True)
+
+    logged, listed, sent = step_texts(off)
+    shown = step_texts({})[0]
+    if 'sesame' in ''.join(logged) or logged[0].count('value hidden') != 1 \
+            or logged[1].count('value hidden') != 1 or 'in-clear' not in logged[2]:
+        report.fail('spec-log-value', 'a failed step logs a value the design hides, or hides '
+                                      'one it does not: {}'.format(logged))
+        return
+    if 'sesame' not in shown[0] or 'sesame' not in shown[1] or 'sesame' not in listed[0] \
+            or 'sesame' not in ''.join(sent[0]):
+        report.fail('spec-log-value', 'a value nobody hides, or one the worksheet lists or the '
+                                      'step sends, is hidden: {}'.format((shown, listed, sent)))
+        return
     report.ok('spec-log-value', '"log_value": false hides a request with its answer, a '
-              'broadcast, an attribute, a trigger and an event, and is refused elsewhere')
+              'broadcast, an attribute, a trigger and an event, in what a failed step '
+              'logs too, and is refused elsewhere')
 
 
 def check_printed_interpreter(report):
@@ -8390,6 +8429,43 @@ def check_hint_facts(report):
         said = ' '.join(gs.section_notes([answer], steps=given).get(('One.cpp', answer[0]), []))
         if says not in said or denies in said:
             wrong.append('the note of an answer reads "{}"'.format(said[:160]))
+    # A request the host refuses outside the states hosting the machine that takes it.
+    # The composite OUTER takes "pin" for LATER; nothing takes it in ASK.
+    document = ('<StateMachine><Overview Name="{}"/><MethodList>{}</MethodList><StateList>{}'
+                '</StateList><IncludeList>{}</IncludeList></StateMachine>')
+    trigger = '<Method Name="{}" MethodType="Trigger"/>'.format
+    takes = '<TransitionList><Transition StimulusKind="Trigger" Stimulus="pin"/></TransitionList>'
+    host = '<State Name="{}" Kind="Normal" Submachine="Check"/>'.format
+    holder = tempfile.mkdtemp()
+    try:
+        inner, outer = (os.path.join(holder, name) for name in ('Check.fsml', 'Host.fsml'))
+        with open(inner, 'w', encoding='utf-8') as handle:
+            handle.write(document.format('Check', trigger('enter'), '', ''))
+        with open(outer, 'w', encoding='utf-8') as handle:
+            handle.write(document.format(
+                'Host', trigger('pin') + trigger('other'),
+                '<State Name="IDLE">{0}</State>{1}<State Name="OUTER">{0}<StateList>{2}'
+                '</StateList></State>'.format(takes, host('ASK'), host('LATER')),
+                '<Location Alias="Check" Name="{}"/>'.format(inner)))
+        machine = gs.Interface(outer)
+        machine.load_imports()
+        raised = {'enter': ['mFsm.enter()'], 'pin': ['mFsm.pin()']}
+        said = gs.hosted_first(machine, 'pin', raised, ['pin'])
+        if 'mFsm.enter()' not in said or 'ASK' not in said or 'LATER' in said \
+                or 'IDLE' in said:
+            wrong.append('the hint of a request a hosted machine may take reads "{}"'
+                         .format(said))
+        if gs.hosted_first(machine, 'pin', raised, ['pin', 'enter']):
+            wrong.append('a hosted trigger with a request of its own is offered to another')
+    finally:
+        shutil.rmtree(holder, ignore_errors=True)
+    hook = 'void A::body_consumer_left(const areg::ProxyAddress & client, ' \
+           'areg::ServiceConnectionState status, bool lost)'
+    if 'this->status()' not in ' '.join(gs.hook_getters(['status', 'floor'], hook)) \
+            or gs.hook_getters(['floor'], hook) \
+            or gs.hook_getters(['status'], 'void A::update_status(Status status)'):
+        wrong.append('a section whose status parameter hides a getter does not say so, or '
+                     'one that has none does')
     holder = tempfile.mkdtemp()
     try:
         path = os.path.join(holder, 'scenarios.json')

@@ -2270,8 +2270,8 @@ def main():
         found = os.path.exists(worksheet) and not args.write
         former = dict((entry[:2], entry) for entry in bodies_in(root)) if found else {}
         if not run('worksheet',
-                   [PYTHON, os.path.join(HERE, 'fill_markers.py'),
-                    '--bodies', args.bodies],
+                   [PYTHON, os.path.join(HERE, 'fill_markers.py'), '--bodies', args.bodies]
+                   + (['--fix', os.path.relpath(fix, root)] if os.path.exists(fix) else []),
                    root, kept=3):
             return 1
         now = dict((entry[:2], entry[3]) for entry in bodies_in(root)) if former else {}

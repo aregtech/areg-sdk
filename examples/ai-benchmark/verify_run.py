@@ -20,7 +20,6 @@ import json
 import os
 import re
 import shutil
-import signal
 import statistics
 import subprocess
 import sys
@@ -54,6 +53,8 @@ LOSS_TAIL_LINES = 8
 FROZEN_SETTLE = 3.0
 # Seconds from the start of the rest to the kill of the frozen peer.
 FROZEN_KILL = 1.5
+# Seconds the silent-peer probe allows for the programs to start and reach the freeze.
+SILENT_START = 7.0
 # Seconds run_scenarios waits between two processes it starts.
 RUN_DELAY = 0.5
 CPU_LIMIT = run_scenarios.CPU_LIMIT
@@ -71,6 +72,12 @@ MIN_SECONDS = {
     'prompt-chargepoint.md':   1.95,   # 3.9 s: bay 2's 30 kWh session, then bay 3's 2 kWh
     'prompt-camera.md':        0.75,   # 1.5 s: 20 frames of 50 ms, 300 ms away, 20 more
 }
+# The tasks whose server waits for its client in the middle of the scenario: the client's
+# lines between which it does. Elsewhere a server with a silent client waits for nothing.
+SERVER_WAITS = {
+    'prompt-atm.md':     ('step 1:', 'step 7:'),    # a card is in, until the session ends
+    'prompt-atm-fsm.md': ('step 1:', 'step 7:'),
+}
 SANITIZE_FLAGS = '-fsanitize=address,undefined -fno-omit-frame-pointer'
 SANITIZER_MARKS = ('ERROR: AddressSanitizer', 'runtime error:')
 
@@ -83,6 +90,8 @@ REQUIREMENTS = {
     'no-peer':     'neither program waits more than 20 seconds for something that '
                    'never arrives',
     'peer-loss':   'if one side goes away mid-scenario, the other exits non-zero',
+    'silent-peer': 'neither program waits more than 20 seconds for a peer that stays '
+                   'connected and goes silent',
     'cpu':         'no busy-waiting',
     'programs':    'as many separate programs as the task asks for, all in the normal run',
     'lines':       'every line the task says its programs print, in the normal run',
@@ -115,18 +124,18 @@ def task_file(run_dir):
     return ''
 
 
-def min_seconds(run_dir):
-    """The least normal-run time of the run's task: by the prompt's file name, else by
-    the benchmark prompt with the same text, as a staged task.md is a copy of one."""
+def of_task(table, run_dir):
+    """The entry of the run's task in table: by the prompt's file name, else by the
+    benchmark prompt with the same text, as a staged task.md is a copy of one."""
     path = task_file(run_dir)
-    if os.path.basename(path) in MIN_SECONDS:
-        return MIN_SECONDS[os.path.basename(path)]
+    if os.path.basename(path) in table:
+        return table[os.path.basename(path)]
     text = task_text(run_dir)
-    for name, seconds in MIN_SECONDS.items():
+    for name, entry in table.items():
         try:
             with open(os.path.join(HERE, name), encoding='utf-8') as prompt:
                 if text and prompt.read() == text:
-                    return seconds
+                    return entry
         except OSError:
             pass
     return None
@@ -622,7 +631,8 @@ def probe_repeat(scenario, build_dirs, count):
         if (observed.get('ended_at') or {}).get(name) is not None:
             ends.append(observed['ended_at'][name])
         if cpu is not None and wall > 0:
-            loads.append(cpu / wall)
+            steady = observed.get('steady_load')
+            loads.append(cpu / wall if steady is None else min(cpu / wall, steady))
     evidence = '{} of {} passed'.format(passes, count)
     if first:
         evidence += '; first failure: ' + first + kept_note('repeat')
@@ -772,18 +782,16 @@ def judge_frozen_loss(observed, kill_at, offsets):
     return reached, bad, '{}: {}'.format(label, ', '.join(said))
 
 
-def probe_frozen_loss(scenario, build_dirs):
-    """The peer started alone, frozen once it has registered, the rest started against
-    it, and the peer killed while they wait on it: a loss in the middle of the scenario
-    however fast a normal run is. Returns (reached, failed, evidence)."""
-    if not hasattr(signal, 'SIGSTOP'):
-        return False, False, 'frozen peer: no SIGSTOP on this system'
+def run_against_frozen(scenario, build_dirs, name, timeout, kill_at=None):
+    """The peer started alone, frozen once it has registered, and the rest started against
+    it; with kill_at the peer is killed that many seconds later and every other process is
+    given until the timeout. Returns (observed, None), or (None, why it did not run)."""
     procs, lead = processes(scenario, keep_checks=False)
     peer = loss_peer(procs, lead)
     rest = [p for p in procs if p is not peer]
     binary = run_scenarios.find_binary(peer['binary'], build_dirs)
     if binary is None:
-        return True, True, 'frozen peer: binary not found: {}'.format(peer['binary'])
+        return None, 'binary not found: {}'.format(peer['binary'])
     router, handle, killer = None, None, None
     try:
         port = run_scenarios.router_port(build_dirs)
@@ -791,26 +799,25 @@ def probe_frozen_loss(scenario, build_dirs):
             found = run_scenarios.find_service(
                 'mtrouter', list(build_dirs) + [run_scenarios.INSTALLED_SERVICES])
             if found is None:
-                return True, True, 'frozen peer: mtrouter not found'
+                return None, 'mtrouter not found'
             router, why = run_scenarios.start_service(found, port)
             if router is None:
-                return True, True, 'frozen peer: ' + why
+                return None, why
         handle = subprocess.Popen([binary] + list(peer.get('args', [])),
                                   stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                                   stderr=subprocess.STDOUT)
         time.sleep(FROZEN_SETTLE)
         if handle.poll() is not None:
-            return True, True, 'frozen peer: {} exited {} on its own before the loss'.format(
+            return None, '{} exited {} on its own while it was alone'.format(
                 peer['name'], handle.returncode)
-        os.kill(handle.pid, signal.SIGSTOP)
-        kill_at = FROZEN_KILL + RUN_DELAY * (len(rest) - 1)
-        killer = threading.Timer(kill_at, handle.kill)
-        killer.start()
-        timeout = kill_at + (WAIT_LIMIT + LOSS_TEARDOWN) * len(rest) + LOSS_TEARDOWN
+        run_scenarios.freeze(handle)
+        if kill_at is not None:
+            killer = threading.Timer(kill_at, handle.kill)
+            killer.start()
         observed = {}
-        run_scenarios.run_scenario(variant(scenario, 'peer-loss-frozen', rest, timeout),
-                                   build_dirs, False, True, observed, wait_all=True)
-        offsets = dict((spec['name'], RUN_DELAY * index) for index, spec in enumerate(rest))
+        run_scenarios.run_scenario(variant(scenario, name, rest, timeout), build_dirs,
+                                   False, True, observed, wait_all=kill_at is not None)
+        return observed, None
     finally:
         if killer is not None:
             killer.cancel()
@@ -819,7 +826,118 @@ def probe_frozen_loss(scenario, build_dirs):
                 owned.kill()
             if owned is not None:
                 owned.wait()
-    return judge_frozen_loss(observed, kill_at, offsets)
+
+
+def probe_frozen_loss(scenario, build_dirs):
+    """The peer frozen once it has registered and killed while the rest wait on it: a loss
+    in the middle of the scenario however fast a normal run is. Returns (reached, failed,
+    evidence)."""
+    procs, lead = processes(scenario, keep_checks=False)
+    peer = loss_peer(procs, lead)
+    names = [p['name'] for p in procs if p is not peer]
+    kill_at = FROZEN_KILL + RUN_DELAY * (len(names) - 1)
+    timeout = kill_at + (WAIT_LIMIT + LOSS_TEARDOWN) * len(names) + LOSS_TEARDOWN
+    observed, why = run_against_frozen(scenario, build_dirs, 'peer-loss-frozen', timeout,
+                                       kill_at)
+    if observed is None:
+        return True, True, 'frozen peer: ' + why
+    return judge_frozen_loss(observed, kill_at, dict(
+        (name, RUN_DELAY * index) for index, name in enumerate(names)))
+
+
+def judge_silent_server(name, limit, observed):
+    """The lead against a frozen server. Returns (it was tested, it failed, the evidence)."""
+    if timed_out(observed):
+        return True, True, 'silent server: {} still waiting after {:.0f}s'.format(name, limit)
+    code, elapsed = observed.get('exits', {}).get(name), observed.get('elapsed')
+    if code is None or elapsed is None:
+        return True, True, 'silent server: {}'.format(
+            observed.get('verdict') or '{} has no exit code'.format(name))
+    said = 'silent server: {} exit {} after {:.1f}s'.format(name, code, elapsed)
+    if code == 0:
+        return False, False, said + ', so it needed nothing from the server'
+    return True, False, said
+
+
+def judge_silent_client(server, client, waits, limit, observed):
+    """The server whose client was frozen. Returns (it was tested, it failed, the evidence)."""
+    said = 'silent client: '
+    fired = [action.get('fired_at') for action in observed.get('actions') or []]
+    if not fired or fired[0] is None:
+        return False, False, said + '{} was never frozen'.format(client)
+    lines = (observed.get('outputs') or {}).get(client) or ''
+    if waits[0] not in lines or waits[1] in lines:
+        return False, False, said + '{} was frozen while {} waited for nothing'.format(
+            client, server)
+    if timed_out(observed):
+        return True, True, said + '{} still waiting {:.0f}s after its client froze'.format(
+            server, limit)
+    code = observed.get('exits', {}).get(server)
+    when = (observed.get('ended_at') or {}).get(server)
+    if code is None or when is None:
+        return True, True, said + '{} has no exit code'.format(server)
+    said += '{} exit {} {:.1f}s after its client froze'.format(server, code, when - fired[0])
+    return True, code == 0 or when - fired[0] > limit, said
+
+
+def client_stop(document, client):
+    """The run's own scenario that takes its client away, and the line it does so after:
+    (scenario, line), or None. A generated client holds there, so the freeze lands."""
+    for scenario in document.get('scenarios') or []:
+        procs = scenario.get('procs') or []
+        stop = scenario.get('stop')
+        if not isinstance(stop, dict) or not isinstance(stop.get('after'), str)                 or len(procs) < 2:
+            continue
+        lead = next((p for p in procs if p.get('lead')), procs[-1])
+        target = next((p for p in procs
+                       if run_scenarios.proc_name(p) == stop.get('proc')), None)
+        if target is not None and target is not lead and target.get('binary') == client:
+            return scenario, stop['after']
+    return None
+
+
+def probe_silent_client(scenario, build_dirs, document, waits):
+    """The client frozen while the server waits for it. Returns (tested, failed, evidence)."""
+    lead = next((p for p in scenario['procs'] if p.get('lead')), scenario['procs'][-1])
+    chosen, after = client_stop(document, lead['binary']) or (scenario, re.escape(waits[0]))
+    procs, _ = processes(chosen, keep_checks=False)
+    client = next(p for p in procs if p['binary'] == lead['binary'])
+    server = loss_peer(procs, client)
+    client.pop('lead', None)
+    server['lead'] = True
+    limit = WAIT_LIMIT + LOSS_TEARDOWN
+    stop = {'proc': client['name'], 'after': after, 'signal': 'freeze'}
+    observed = {}
+    run_scenarios.run_scenario(variant(chosen, 'silent-client', procs,
+                                       limit + SILENT_START, stop),
+                               build_dirs, False, True, observed)
+    return judge_silent_client(server['name'], client['name'], waits, limit, observed)
+
+
+def silent_result(points):
+    """One verdict of the silent-peer points: a failure fails it, and a point that tested
+    nothing leaves it not evaluated."""
+    evidence = '; '.join(text for _, _, text in points)
+    if any(bad for _, bad, _ in points):
+        return result('silent-peer', False, evidence)
+    if not all(tested for tested, _, _ in points):
+        return result('silent-peer', None, 'not evaluated: ' + evidence)
+    return result('silent-peer', True, evidence)
+
+
+def probe_silent_peer(scenario, build_dirs, document, waits):
+    """The server frozen under the lead and, where the task has the server wait for its
+    client, the client frozen under the server. A frozen process stays connected."""
+    progress('silent-peer: the server is frozen once registered')
+    _, lead = processes(scenario, keep_checks=False)
+    limit = (WAIT_LIMIT + LOSS_TEARDOWN) * (len(scenario['procs']) - 1) + SILENT_START
+    observed, why = run_against_frozen(scenario, build_dirs, 'silent-server', limit)
+    points = [(True, True, 'silent server: ' + why) if observed is None
+              else judge_silent_server(lead['name'], limit, observed)]
+    if waits:
+        progress('silent-peer: the client is frozen while the server waits for it')
+        points.append(probe_silent_client(scenario, build_dirs, document, waits))
+    return silent_result(points)
 
 
 def probe_peer_loss(scenario, build_dirs, lead_time):
@@ -1115,6 +1233,48 @@ SELF_TEST_FROZEN = (
      (False, False)),
 )
 
+# (case, observed, expected (tested, failed)) of a lead against a frozen server
+SELF_TEST_SILENT_SERVER = (
+    ('the lead gives up', {'exits': {'c': 1}, 'elapsed': 21.2}, (True, False)),
+    ('the lead waits for ever', {'verdict': 'timed out after 30s', 'exits': {'c': 1}},
+     (True, True)),
+    ('the lead needs no server', {'exits': {'c': 0}, 'elapsed': 0.1}, (False, False)),
+    ('nothing ran', {'verdict': 'binary not found: c'}, (True, True)),
+)
+
+# (case, the client's lines, when it froze, verdict, exit, end, expected (tested, failed))
+SELF_TEST_SILENT_CLIENT = (
+    ('the server gives up', 'step 1: in\nstep 5: x\n', 1.0, None, 1, 21.1, (True, False)),
+    ('audit: the server waits for ever: 20261230c-atmfsm', 'step 1: in\n', 1.0,
+     'timed out after 30s', 1, None, (True, True)),
+    ('the server claims success', 'step 1: in\n', 1.0, None, 0, 3.0, (True, True)),
+    ('the server gives up late', 'step 1: in\n', 1.0, None, 1, 29.0, (True, True)),
+    ('frozen after the session', 'step 1: in\nstep 7: out\n', 1.0, 'timed out after 30s',
+     1, None, (False, False)),
+    ('never frozen', 'step 1: in\n', None, 'timed out after 30s', 1, None, (False, False)),
+)
+
+# (case, points, expected verdict)
+SELF_TEST_SILENT = (
+    ('both give up', ((True, False, 'a'), (True, False, 'b')), True),
+    ('one waits for ever', ((True, False, 'a'), (True, True, 'b')), False),
+    ('one tested nothing', ((True, False, 'a'), (False, False, 'b')), None),
+    ('one waits for ever, one tested nothing', ((True, True, 'a'), (False, False, 'b')), False),
+)
+
+# (case, scenarios, expected line the client is frozen after)
+SELF_TEST_CLIENT_STOP = (
+    ('the client is stopped by its process name', [
+        {'stop': {'proc': 'server', 'after': 'a'}, 'procs': [
+            {'binary': 'x_provider', 'name': 'server'}, {'binary': 'x_consumer', 'lead': True}]},
+        {'stop': {'proc': 'client', 'after': 'b'}, 'procs': [
+            {'binary': 'x_consumer', 'name': 'client'}, {'binary': 'x_provider', 'lead': True}]}],
+     'b'),
+    ('no scenario stops the client', [
+        {'stop': {'proc': 'x_provider', 'after': 'a'}, 'procs': [
+            {'binary': 'x_provider'}, {'binary': 'x_consumer', 'lead': True}]}], None),
+)
+
 # (case, report cell, expected claim_counts)
 SELF_TEST_CLAIMS = (
     ('the old row', ' 14 of 18. Not observed: x |', ('14 of 18', None)),
@@ -1250,6 +1410,24 @@ def self_test():
         if got != expected:
             failures.append('peer-loss frozen, {}: {} expected, got {}'
                             .format(name, expected, got))
+    for name, observed, expected in SELF_TEST_SILENT_SERVER:
+        got = judge_silent_server('c', 30.0, observed)[:2]
+        if got != expected:
+            failures.append('silent server, {}: {} expected, got {}'.format(name, expected, got))
+    for name, lines, froze, verdict, code, ended, expected in SELF_TEST_SILENT_CLIENT:
+        got = judge_silent_client('p', 'c', ('step 1:', 'step 7:'), 23.0, {
+            'outputs': {'c': lines}, 'verdict': verdict, 'exits': {'p': code},
+            'ended_at': {'p': ended}, 'actions': [{'fired_at': froze}]})[:2]
+        if got != expected:
+            failures.append('silent client, {}: {} expected, got {}'.format(name, expected, got))
+    for name, points, expected in SELF_TEST_SILENT:
+        got = silent_result(points)['passed']
+        if got is not expected:
+            failures.append('silent-peer, {}: {} expected, got {}'.format(name, expected, got))
+    for name, scenarios, expected in SELF_TEST_CLIENT_STOP:
+        got = (client_stop({'scenarios': scenarios}, 'x_consumer') or (None, None))[1]
+        if got != expected:
+            failures.append('client stop, {}: {} expected, got {}'.format(name, expected, got))
     for name, cell, expected in SELF_TEST_CLAIMS:
         if claim_counts(cell) != expected:
             failures.append('claimed, {}: {} expected, got {}'.format(
@@ -1281,7 +1459,9 @@ def self_test():
             failures.append('start-order, {}: {} expected, got {}'.format(name, expected, got))
     cases = (len(SELF_TEST_START_ORDER) + len(SELF_TEST_LOST) + len(SELF_TEST_NO_PEER) + len(SELF_TEST_LOSS) + len(SELF_TEST_LINES) + 1
              + len(SELF_TEST_CHECKED) + len(SELF_TEST_TIMING) + len(SELF_TEST_RAN)
-             + len(SELF_TEST_CLAIMS) + len(SELF_TEST_FROZEN) + len(SELF_TEST_NORMAL))
+             + len(SELF_TEST_CLAIMS) + len(SELF_TEST_FROZEN) + len(SELF_TEST_NORMAL)
+             + len(SELF_TEST_SILENT_SERVER) + len(SELF_TEST_SILENT_CLIENT)
+             + len(SELF_TEST_SILENT) + len(SELF_TEST_CLIENT_STOP))
     for line in failures:
         print('   FAIL  ' + line)
     print('verify_run --self-test: {} case(s), {} failure(s)'.format(cases, len(failures)))
@@ -1351,13 +1531,14 @@ def main():
     report(probe_no_peer(scenario, build_dirs))
     report(probe_peer_loss(scenario, build_dirs,
                            statistics.median(ends) if ends else None))
+    report(probe_silent_peer(scenario, build_dirs, document, of_task(SERVER_WAITS, run_dir)))
     report(probe_cpu(loads))
     report(probe_programs(scenario, run_dir))
     report(judge_lines(task_lines(task_text(run_dir)), outputs))
     design = read_json('design.json')
     report(judge_checked(task_lines(task_text(run_dir)), source_bodies(), design,
                          driver_files(design)))
-    report(judge_timing(min_seconds(run_dir),
+    report(judge_timing(of_task(MIN_SECONDS, run_dir),
                         statistics.median(leads) if leads else None))
     if args.sanitize:
         report(probe_sanitize(run_dir, work, scenario, document))

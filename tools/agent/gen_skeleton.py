@@ -93,7 +93,7 @@ def give_up_lines(driver, reached=True, shared=False):
 
 # What a generated consumer runs before it ends its program with exit 1.
 GIVE_UP = ['    //! Runs once, before this program ends with exit 1: why it gives up.',
-           '    void run_failed([[maybe_unused]] const char * why)',
+           '    void run_failed(const char * why)',
            '    {'] + filled('run_failed') + [
            '    }',
            '',
@@ -1663,6 +1663,7 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
         signature = HOOK_SIGNATURES.get((file_name, name), signature)
         if signature:
             lines.append('#| in: {}'.format(signature))
+            lines += ['#| ' + line for line in hook_getters(serviced, signature)]
         if name in falls:
             lines.extend('#| {}'.format(line) for line in falls[name].split('\n'))
         for line in notes.get((file_name, name), notes.get(name, [])):
@@ -2101,6 +2102,13 @@ class Interface:
 
         self._read_included(root, path)
 
+        # The (kind, name) of each message and attribute whose values stay out of the logs.
+        self.hidden = set(
+            ((entry.get('MethodType') or 'update').lower(), entry.get('Name'))
+            for path in ('./MethodList/Method', './AttributeList/Attribute')
+            for entry in root.findall(path)
+            if (entry.get('LogValue') or '').lower() == 'false')
+
         self.requests = []
         # The response each request is answered with, by request name.
         self.response_of = {}
@@ -2168,6 +2176,12 @@ class Interface:
                 for call in move.iter('ActionCall'):
                     self.before_entry.setdefault(call.get('Action'), []).append(
                         (where, states.get(target, target), entries[target]))
+        # Trigger -> the states that take it, those inside a composite that does included.
+        self.taken_in = {}
+        for state, move, _ in moves:
+            if move.get('StimulusKind') == 'Trigger':
+                self.taken_in.setdefault(move.get('Stimulus'), set()).update(
+                    inside.get('Name') for inside in state.iter('State'))
         # Trigger -> ["STATE -> TARGET"]: its transitions that call no action.
         self.bare_moves = {}
         for state, move, where in moves:
@@ -2759,6 +2773,22 @@ def raise_rule(calls, params):
                 else 's {} are'.format(', '.join(own))))
 
 
+def hosted_first(machine, trigger, raised, asked):
+    """The addition to the rule of a request whose trigger returns false in states hosting
+    a machine with triggers no request is named after, or ''."""
+    said = []
+    own = set(name for name, _ in machine.triggers)
+    for inner, _, states in machine.imports:
+        left = [state for state in states if state not in machine.taken_in.get(trigger, ())]
+        calls = [call for name, _ in inner.triggers if name not in own and name not in asked
+                 for call in raised.get(name, [])]
+        if left and calls:
+            said.append('; in {} it returns false: a request the {} hosted there takes goes '
+                        'to {} first, and here on false'.format(
+                            ', '.join(left), inner.name, ' or '.join(calls)))
+    return ''.join(said)
+
+
 def bare_answer(machine, trigger, chained):
     """How a request raising trigger is answered, when some of its transitions run no action."""
     bare = list(machine.bare_moves.get(trigger, []))
@@ -2990,6 +3020,16 @@ def hidden_getters(getters, signatures):
                          'Where a function below has a parameter {0}, call the getter as '
                          'this->{1}() in a provider, this->{1}(ds) in a consumer.'
                          .format(' or '.join(hidden), hidden[0]), 76)
+
+
+def hook_getters(getters, signature):
+    """The note of a section whose framework parameters hide a getter, or none."""
+    if 'ServiceConnectionState status' not in signature:
+        return []
+    params = signature[signature.index('(') + 1:signature.rindex(')')]
+    return ['the parameter {0} hides the getter here: this->{0}() in a provider, '
+            'this->{0}(ds) in a consumer'.format(name)
+            for name in param_names(params) if name in getters]
 
 
 def contract_lines(iface, document, serviced=()):
@@ -3711,6 +3751,8 @@ def provider_class(iface, cls, machine=None, timers=(), workers=(), consumers=No
             rule = raise_rule(calls, [pname for pname, _ in params])
             if name in answered:
                 rule += bare_answer(machine, name, len(calls) > 1)
+                if len(calls) == 1:
+                    rule += hosted_first(machine, name, raised, asked)
         else:
             rule = 'the rule this request carries out'
             if name in iface.response_of:
@@ -4387,6 +4429,8 @@ def steps_of(specs, iface, used=None, driven_role=None):
                       'until_shown': ['({} == {})'.format(param, value)
                                       for param, _, value in until],
                       'until_pairs': [(param, value) for param, value, _ in until],
+                      'send_hidden': ('request', send) in source.hidden,
+                      'await_hidden': (kinds.get(target), target) in source.hidden,
                       'role': role, 'source': source, 'call_member': prefix})
     mark_collectors(steps)
     return steps
@@ -4646,6 +4690,10 @@ def subscribe_order(attributes, steps, roles):
     return names
 
 
+# What the log shows in place of a value the document hides.
+HIDDEN_VALUE = '< value hidden >'
+
+
 def step_said(step):
     """What one step sent and what it waits for, in plain words."""
     said = []
@@ -4681,9 +4729,15 @@ def step_detail(step):
 
     A stall names the step it stopped on. The step alone does not say what the run
     was waiting for, and reading that out of the design costs a request at the moment
-    the answer is needed most.
+    the answer is needed most. It is logged, so a value the document hides is not in it.
     """
-    return step_said(step).replace('\\', '\\\\').replace('"', '\\"')
+    logged = dict(step)
+    if step.get('send_hidden'):
+        logged['shown'] = [HIDDEN_VALUE for _ in step['args']]
+    if step.get('await_hidden'):
+        logged['until_shown'] = ['({} == {})'.format(param, HIDDEN_VALUE)
+                                 for param, _ in step['until_pairs']]
+    return step_said(logged).replace('\\', '\\\\').replace('"', '\\"')
 
 
 def generated_values(signature):

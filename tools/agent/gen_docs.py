@@ -3721,12 +3721,12 @@ TEMPLATE = {
             "connect_seconds": 0, "reconnect_seconds": 0
         },
         "consumers": {
-            NOTE: ["For a provider that reacts when a consumer leaves, in its consumer_left",
-                   "section, or ends without consumers; else delete it. With both 0 it goes on",
-                   "serving. Set a number only where the task says that it ends, with exit 1:",
-                   "no consumer within connect_seconds of its start, or none back within",
-                   "reconnect_seconds of the last one lost: its process died or its connection",
-                   "broke. A released client starts no deadline, even the last."],
+            NOTE: ["For a provider that ends without consumers, or reacts in consumer_left",
+                   "to one leaving; else delete it. With both 0 it goes on serving. Give",
+                   "a number only where the task says it ends, with exit 1: no consumer within",
+                   "connect_seconds of its start, or none back within reconnect_seconds of the",
+                   "last one lost: it died or its connection broke. One released, even the",
+                   "last, or hung but connected starts none: \"timers\" limit that."],
             "connect_seconds": 0, "reconnect_seconds": 0
         },
         "steps": [{

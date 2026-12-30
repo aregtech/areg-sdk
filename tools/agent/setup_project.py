@@ -935,7 +935,7 @@ def print_scenarios(root, mode):
         print('    "{}": {} -- the last one leads and ends it'
               .format(scenario.get('name', '?'), ', '.join(labels) or 'no process'))
     if mode == 'ipc':
-        print('    build_project.py adds "peer-lost" (its provider killed at a hold step) for a '
+        print('    build_project.py adds "peer-lost" (its provider killed at a hold step it adds itself) for a '
               'consumer with steps and a reconnect_seconds deadline, for a consumer with '
               'steps "start-order" (it starts first), and for an '
               'interface whose "consumers" block has a reconnect_seconds "consumer-lost" (its consumers '

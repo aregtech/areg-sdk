@@ -225,8 +225,9 @@ the project's own `scenarios.json`, assume no framework, and the agent never see
 | `repeat` | the normal scenario passes 10 times out of 10 |
 | `start-order` | it passes with the lead started 3 s before the rest, judged by the lead's lines and every exit code |
 | `no-peer` | the lead alone exits non-zero within 30 s |
-| `peer-loss` | with another process killed at 25%, 50% and 75% of a run, the lead exits non-zero and never hangs; a run too fast for those points has the peer frozen once registered, then killed while the rest wait on it (Linux and macOS) |
-| `cpu` | a normal run averages under 0.5 cores |
+| `peer-loss` | with another process killed at 25%, 50% and 75% of a run, the lead exits non-zero and never hangs; a run too fast for those points has the peer frozen once registered, then killed while the rest wait on it |
+| `silent-peer` | against a server that is frozen, so connected and silent, the lead exits non-zero once its 20 seconds are over; in the ATM tasks also the ATM when the customer is frozen in an open session |
+| `cpu` | a normal run averages under 0.5 cores; on Windows, more is accepted when it is spent in moments of work and most of the run stays below |
 | `programs`, `lines`, `timing` | as many programs as the task asks; every line of the task's scenario printed; the timed work not skipped |
 | `sanitize` | an ASan and UBSan rebuild finds nothing (`--verify sanitize`) |
 
