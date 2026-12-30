@@ -963,7 +963,6 @@ bool LogObserver::_process_update_scopes(const areg::ext::OptionParser::InputOpt
 {
     bool result{ false };
     ASSERT(optScope.inCommand == static_cast<int32_t>(LoggerOption::CMD_LogUpdateScope));
-    ASSERT(optScope.inString.empty() == false);
 
     const areg::ext::OptionParser::StrList& optValues{ optScope.inString };
     areg::String scope;

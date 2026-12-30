@@ -179,6 +179,9 @@ TEST(LogCollectorApplicationTest, loaded_configuration_is_private_and_missing_lo
         auto& app = application();
         AREG_CHILD_CHECK(parse(COLLECTOR, {"--console", "--load=" + config.path}));
         AREG_CHILD_CHECK(!parse(COLLECTOR, {"--load=" + config.path + ".missing"}));
+        AREG_CHILD_CHECK(!parse(COLLECTOR, {"--load="}));
+        AREG_CHILD_CHECK(!parse(COLLECTOR, {"--load"}));
+        AREG_CHILD_CHECK(parse(COLLECTOR, {"--console", "--load= " + config.path}));
         AREG_CHILD_CHECK(app.service_initialize(ServiceOption::CMD_Console, nullptr, nullptr));
         const auto& configuration = areg::Application::config_manager();
         AREG_CHILD_CHECK(configuration.remote_service_port(areg::RemoteServiceKind::Logger, areg::ConnectionType::Tcpip) == config.port);
@@ -225,6 +228,19 @@ TEST(LogCollectorApplicationTest, malformed_commands_report_errors_and_help_rema
         console.command("--instances", "There are no connected instances");
         console.quit();
         config.check_unchanged();
+    );
+}
+
+// Reproduces the defect: the scope command without a scope stopped a debug build of the log collector.
+TEST(LogCollectorApplicationTest, scope_command_without_a_scope_is_an_error)
+{
+    AREG_EXPECT_IN_CHILD(
+        PrivateConfig config(COLLECTOR);
+        ConsoleSession console(config);
+        console.command("--scope", "unexpected command");
+        console.command("--instances", "There are no connected instances");
+        console.command("--scope=", "unexpected command");
+        console.quit();
     );
 }
 

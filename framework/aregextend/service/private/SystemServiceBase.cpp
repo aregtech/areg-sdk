@@ -130,11 +130,10 @@ bool SystemServiceBase::dispatch_option(const OptionParser::InputOption& opt)
 
     case areg::ext::ServiceOption::CMD_Load:
     {
-        String filePath(opt.inString[0]);
-        result = File::has_file(filePath);
+        result = (opt.inString.empty() == false) && File::has_file(opt.inString[0]);
         if (result)
         {
-            mFileConfig = filePath;
+            mFileConfig = opt.inString[0];
         }
     }
     break;

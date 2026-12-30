@@ -856,6 +856,19 @@ TEST( OptionParserTest, command_line_narrow_argument_lists )
     EXPECT_EQ( parserConst.options( )[ 1u ].inValue.valInt, -4 );
 }
 
+// Reproduces the defect: a space after the equal sign of an argument stopped a debug build.
+TEST( OptionParserTest, command_line_space_after_the_equal_sign_is_ignored )
+{
+    const char * argv[ ] { "app", "--str= some value", "--job= 9" };
+    Parser parser( typed_setup( ) );
+
+    ASSERT_TRUE( parser.parse_command_line( argv, 3u ) );
+    ASSERT_EQ( parser.options( ).size( ), 2u );
+    ASSERT_EQ( parser.options( )[ 0u ].inString.size( ), 1u );
+    EXPECT_STREQ( parser.options( )[ 0u ].inString[ 0u ].as_string( ), "some value" );
+    EXPECT_EQ( parser.options( )[ 1u ].inValue.valInt, 9 );
+}
+
 //!< Command line of wide strings: non-const argument list.
 TEST( OptionParserTest, command_line_wide_non_const_argument_list )
 {

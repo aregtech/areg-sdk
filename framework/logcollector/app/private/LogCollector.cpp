@@ -379,7 +379,14 @@ bool LogCollector::_check_command(const String& cmd)
                 break;
 
             case LoggerOption::CMD_LogUpdateScope:
-                LogCollector::_process_update_scopes(opt);
+                if (opt.inString.empty())
+                {
+                    hasError = true;
+                }
+                else
+                {
+                    LogCollector::_process_update_scopes(opt);
+                }
                 break;
 
             case LoggerOption::CMD_LogQueryScopes:

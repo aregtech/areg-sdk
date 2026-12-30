@@ -288,7 +288,7 @@ namespace
         const fs::path dir{ fs::temp_directory_path() / ("areg-observer-app-" + std::to_string(areg::Process::instance().id())) };
         const std::string config{ write_config(dir, collector.port()) };
         const std::string text{ run_observer({ "--load=" + config, "--instances", "--query=402", "--scope=401::app_one=ERROR"
-                                             , "--scope=app_two=WARN;", "--pause", "--restart", "--restart", "--query", "--instances"
+                                             , "--scope=app_two=WARN;", "--scope", "--pause", "--restart", "--restart", "--query", "--instances"
                                              , "--config=401", "--instances", "--config=*", "--instances", "--stop", "--quit" }) };
         server.join();
         std::error_code error;
@@ -296,6 +296,7 @@ namespace
         AREG_CHILD_CHECK(served);
         AREG_CHILD_CHECK(text.find("No answer within") == std::string::npos);
         AREG_CHILD_CHECK(text.find("reported no data") == std::string::npos);
+        AREG_CHILD_CHECK(text.find("Log observer failed to request update scopes.") != std::string::npos);
         AREG_CHILD_CHECK(log_observer_is_initialized() == false);
 
         // Both instances are asked for their scopes when they connect, and then the options follow.

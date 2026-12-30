@@ -163,6 +163,9 @@ TEST(RouterApplicationTest, loaded_configuration_is_private_and_missing_load_is_
         auto& app = application();
         AREG_CHILD_CHECK(parse({"--console", "--load=" + config.path}));
         AREG_CHILD_CHECK(!parse({"--load=" + config.path + ".missing"}));
+        AREG_CHILD_CHECK(!parse({"--load="}));
+        AREG_CHILD_CHECK(!parse({"--load"}));
+        AREG_CHILD_CHECK(parse({"--console", "--load= " + config.path}));
         AREG_CHILD_CHECK(app.service_initialize(ServiceOption::CMD_Console, nullptr, nullptr));
         const auto& configuration = areg::Application::config_manager();
         AREG_CHILD_CHECK(configuration.remote_service_port(areg::RemoteServiceKind::Router, areg::ConnectionType::Tcpip) == config.port);

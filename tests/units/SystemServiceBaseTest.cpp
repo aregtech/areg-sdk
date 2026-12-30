@@ -313,6 +313,33 @@ TEST(SystemServiceBaseTest, load_option_rejects_a_missing_file)
     EXPECT_STREQ(h.service.file_config(), areg::DEFAULT_CONFIG_FILE.data());
 }
 
+// Reproduces the defect: a load option without a file name read the first entry of an empty list and crashed.
+TEST(SystemServiceBaseTest, load_option_without_a_file_name_is_rejected)
+{
+    const std::vector<std::vector<std::string>> lines
+    {
+          { "service", "--load" }
+        , { "service", "--load=" }
+        , { "service", "--load=\"\"" }
+        , { "service", "-l" }
+        , { "service", "--load", "--console" }
+    };
+
+    for (const std::vector<std::string>& line : lines)
+    {
+        Harness h;
+        const std::string before{ h.service.file_config() };
+        std::vector<const char*> argv;
+        for (const std::string& entry : line)
+        {
+            argv.push_back(entry.c_str());
+        }
+
+        EXPECT_FALSE(h.service.parse_options(static_cast<int32_t>(argv.size()), argv.data(), areg::ext::ServiceOptionSetup, SETUP_COUNT)) << line[1];
+        EXPECT_EQ(before, h.service.file_config()) << line[1];
+    }
+}
+
 TEST(SystemServiceBaseTest, one_failing_option_fails_the_whole_line)
 {
     Harness h;
