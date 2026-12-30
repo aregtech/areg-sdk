@@ -2802,6 +2802,7 @@ def run():
     check_worksheet_names_update_order(report)
     check_spec_refuses_a_nested_response(report)
     check_spec_log_value(report)
+    check_printed_interpreter(report)
     check_self_helper_is_described(report)
     check_step_hold(report)
     check_api_constructors(report)
@@ -3318,6 +3319,59 @@ def check_spec_log_value(report):
             return
     report.ok('spec-log-value', '"log_value": false hides a request with its answer, a '
               'broadcast, an attribute, a trigger and an event, and is refused elsewhere')
+
+
+def check_printed_interpreter(report):
+    """A command a tool prints starts the interpreter the tool runs in.
+
+    A shell is asked with the printed name. Then installations this machine does not
+    have: a name that is missing, that leads to another program or that the system
+    keeps for a store page is not printed.
+    """
+    sys.path.insert(0, os.path.join(ROOT, 'tools', 'agent'))
+    try:
+        import interpreter
+    except Exception as failure:                    # noqa: BLE001 - reported, not raised
+        report.fail('interpreter', 'interpreter.py does not import: {}'.format(failure))
+        return
+    ask = ' -c "import sys; print(sys.version_info[0])"'
+    done = subprocess.run(interpreter.PYTHON + ask, shell=True, capture_output=True, text=True)
+    if done.returncode or done.stdout.strip() != '3':
+        report.fail('interpreter', 'the printed "{}" starts no Python 3 from a shell: {}'
+                    .format(interpreter.PYTHON, (done.stdout + done.stderr).strip()[:200]))
+        return
+
+    with tempfile.TemporaryDirectory() as holder:
+        plain = os.path.join(holder, 'own.exe')
+        spaced = os.path.join(holder, 'two words.exe')
+        other = os.path.join(holder, 'other.exe')
+        for path in (plain, spaced, other):
+            open(path, 'w').close()
+        gone = os.path.join(holder, 'alias.exe')
+        shown = plain.replace(chr(92), '/')
+        both = {'python': plain, 'python3': plain}
+        cases = (
+            ('Windows, python is it', True, plain, both, 'python'),
+            ('Windows, python3 opens the store', True, plain,
+             {'python': plain, 'python3': gone}, 'python'),
+            ('Windows, only python3 is it', True, plain,
+             {'python': gone, 'python3': plain}, 'python3'),
+            ('Windows, a path with a space and py', True, spaced, {'py': other}, 'py'),
+            ('POSIX, python3 is it', False, plain, both, 'python3'),
+            ('POSIX, python is another program', False, plain,
+             {'python': other, 'python3': plain}, 'python3'),
+            ('POSIX, only python is it', False, plain, {'python': plain}, 'python'),
+            ('POSIX, a path with a space', False, spaced, {}, "'{}'".format(spaced)))
+        if ' ' not in holder:
+            cases += (('Windows, on no PATH', True, plain, {'python': gone, 'py': other}, shown),)
+        for label, windows, own, found, wanted in cases:
+            got = interpreter.command_name(own, windows, found.get)
+            if got != wanted:
+                report.fail('interpreter', '{}: the tools print {}, not {}'
+                            .format(label, got, wanted))
+                return
+    report.ok('interpreter', 'a printed command names the running interpreter: "{}" here, and '
+              '{} other installations'.format(interpreter.PYTHON, len(cases)))
 
 
 def check_self_helper_is_described(report):

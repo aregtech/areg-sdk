@@ -24,6 +24,7 @@ import xml.etree.ElementTree as ET
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import codegen_names  # noqa: E402
 import fill_markers  # noqa: E402
+from interpreter import PYTHON  # noqa: E402
 
 # Predefined document types that map to a C++ type. Anything absent is a type
 # the document declares, and is resolved through the declaration.
@@ -250,12 +251,12 @@ WORKSHEET_NOTE = (
     '  "== <marker>" line with its code under it. Write it, apply it, build and\n'
     '  run the scenarios in one command, the file as a here-document:\n'
     '\n'
-    "    python3 {build} --spec design.json --write {bodies} --run <<'AREG_EOF'\n"
+    "    {python} {build} --spec design.json --write {bodies} --run <<'AREG_EOF'\n"
     '    == <marker>\n'
     '    <code>\n'
     '    AREG_EOF\n'
     '\n'
-    '  A project with no design.json applies it with python3 {tool} --bodies {bodies}.\n'
+    '  A project with no design.json applies it with {python} {tool} --bodies {bodies}.\n'
     '  A line tagged "// placeholder(you)" under a marker goes when that marker is\n'
     '  filled; a line with no tag is real code. gen_skeleton.py --todos lists the\n'
     '  markers left as the sections that fill them.')
@@ -289,11 +290,11 @@ TODOS_NOTE = (
     '{command}')
 
 # How the sections --todos prints are applied: a build with a design, the filler without.
-TODOS_BUILD = ("#|   python3 {build} --spec design.json --write {file} --run <<'AREG_EOF'\n"
+TODOS_BUILD = ("#|   {python} {build} --spec design.json --write {file} --run <<'AREG_EOF'\n"
                '#|   == <section>\n'
                '#|   <code>\n'
                '#|   AREG_EOF')
-TODOS_FILL = '#| Saved as {bodies}, they are applied by python3 {tool} --bodies {bodies}.'
+TODOS_FILL = '#| Saved as {bodies}, they are applied by {python} {tool} --bodies {bodies}.'
 
 
 # What a class already carries, so a body uses those names and declares no second one.
@@ -544,7 +545,8 @@ def print_todos(produced, out, written, holes=0, scenarios='', first=True, added
         print(WORKSHEET_AGAIN.format(total=total, files=files, path=WORKSHEET,
                                      bodies=BODIES, lines=lines))
         return
-    print(WORKSHEET_NOTE.format(total=total, files=files, tool=FILLER, build=BUILDER,
+    print(WORKSHEET_NOTE.format(total=total, files=files, python=PYTHON,
+                                tool=FILLER, build=BUILDER,
                                 path=WORKSHEET, bodies=BODIES, lines=lines, kb=kb))
 
 
@@ -568,7 +570,7 @@ WORKSHEET_HEAD = """\
 #| scenarios. For each section, its "==" line and under it the code that replaces
 #| that marker:
 #|
-#|   python3 {build} --spec design.json --write {bodies} --run <<'AREG_EOF'
+#|   {python} {build} --spec design.json --write {bodies} --run <<'AREG_EOF'
 #|   == <marker>
 #|   <code>
 #|   AREG_EOF
@@ -577,7 +579,7 @@ WORKSHEET_HEAD = """\
 #| and runs the command without --write: a request more. A body may be written in
 #| its source file too, and each file is a request of its own: {files} requests here.
 #|
-#| A project with no design.json applies it with python3 {tool} --bodies {bodies}.
+#| A project with no design.json applies it with {python} {tool} --bodies {bodies}.
 #|
 #| A line starting with "#|" never reaches a source, so a section copied from here
 #| with its notes still applies. Everything else under a "==" line is code, copied
@@ -1280,7 +1282,7 @@ def section_notes(sections, driven=(), connected=None, stepless=(), fresh=(), st
 BASE_API = [
     'areg::String and the containers, for the bodies below. A list here is a floor, not',
     'a limit: it says what you may use without looking it up, never what exists. For',
-    'anything else ask "python3 {tools}/api_help.py <name>", or --search <word> when the',
+    'anything else ask "{python} {tools}/api_help.py <name>", or --search <word> when the',
     'name is what you are missing. Never a header, and never grep.',
     '',
     '  areg::String s("text")       a const char * converts to a String wherever one is wanted',
@@ -1441,8 +1443,8 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
 
     total = len(sections) + len(holes)
     files = len(set(file_name for _, _, _, file_name, _ in sections)) + (1 if holes else 0)
-    lines = [WORKSHEET_HEAD.format(tool=FILLER, build=BUILDER, bodies=BODIES, total=total,
-                                   files=files,
+    lines = [WORKSHEET_HEAD.format(python=PYTHON, tool=FILLER, build=BUILDER,
+                                   bodies=BODIES, total=total, files=files,
                                    parts=PARTS.format(bodies=BODIES)
                                    if total > PARTS_OVER else '')]
     if carried:
@@ -1540,7 +1542,7 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
     buffers = carries_buffer([doc for _, doc in contracts or ((iface, document),)])
     for line in (BASE_API + (BASE_API_CONTAINERS if containers else [])
                  + (BASE_API_BUFFER if buffers else [])):
-        lines.append(('#| ' + line.format(tools=TOOLS_DIR)).rstrip())
+        lines.append(('#| ' + line.format(python=PYTHON, tools=TOOLS_DIR)).rstrip())
     lines.append('#|')
     if any(file_name.endswith('main.cpp') and 'void quit_with(int code)' in text
            for file_name, text in produced):
@@ -7526,9 +7528,9 @@ def report_todos(out, mode, scenarios='scenarios.json'):
         print('')
     target = FIX_FILE
     if os.path.exists('design.json'):
-        command = TODOS_BUILD.format(build=BUILDER, file=target)
+        command = TODOS_BUILD.format(python=PYTHON, build=BUILDER, file=target)
     else:
-        command = TODOS_FILL.format(tool=FILLER, bodies=BODIES)
+        command = TODOS_FILL.format(python=PYTHON, tool=FILLER, bodies=BODIES)
     print(TODOS_NOTE.format(total=len(found) + len(holes),
                             files=len({p for p, _, _ in found}) + (1 if holes else 0),
                             command=command))

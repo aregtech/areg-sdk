@@ -39,7 +39,7 @@ python3 <areg-sdk>/tools/agent/run_scenarios.py               # exit 0 means it 
 python3 <areg-sdk>/tools/agent/run_scenarios.py --only smoke --verbose  # every line each wrote
 ```
 
-Windows: `python <areg-sdk>\tools\agent\run_scenarios.py`.
+Windows: `python` or `py` for `python3`.
 
 **One run is the evidence.** A pass prints the line every `expect` matched, a failure
 prints what the process wrote. Never start the processes by hand with `&`, `sleep`,

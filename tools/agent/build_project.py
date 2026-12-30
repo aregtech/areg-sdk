@@ -43,6 +43,7 @@ sys.path.insert(0, HERE)
 import gen_docs  # noqa: E402
 import fill_markers  # noqa: E402
 import gen_skeleton  # noqa: E402
+import interpreter  # noqa: E402
 import merge_sources  # noqa: E402
 import run_scenarios  # noqa: E402
 
@@ -1758,9 +1759,9 @@ def closing_lines(root, specs):
     the same empty bodies again, and the worksheet it has to read first is never
     named: one measured run spent a request working that out for itself.
     """
-    same = '  python3 {} {}'.format(
-        os.path.join(HERE, 'build_project.py'),
-        ' '.join('--spec ' + spec for spec in specs)).replace('  ', ' ')
+    same = '  {} {} {}'.format(
+        interpreter.PYTHON, os.path.join(HERE, 'build_project.py').replace(os.sep, '/'),
+        ' '.join('--spec ' + spec.replace(os.sep, '/') for spec in specs)).replace('  ', ' ')
     changes = shown_changes()
     still_open = gen_skeleton.open_markers(os.path.join(root, 'src'))
     if not still_open:
@@ -2108,9 +2109,10 @@ def main():
     if unscaffolded(root, specs):
         fail('{} has no CMakeLists.txt, so there is no project to build yet: nothing is '
              'generated. Create it first, then send this command again; {} stays as it is:\n'
-             '  python3 {} --name <project> --root {} --mode <local|ipc> --sdk-root <areg-sdk> '
+             '  {} {} --name <project> --root {} --mode <local|ipc> --sdk-root <areg-sdk> '
              '--features <list>'
              .format(root, ', '.join(os.path.basename(spec) for spec in specs),
+                     interpreter.PYTHON,
                      os.path.join(HERE, 'setup_project.py').replace(os.sep, '/'),
                      args.root))
     if specs:

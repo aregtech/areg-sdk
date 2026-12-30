@@ -13,7 +13,7 @@ Follow this page in order. Its four names:
 ## 1. Where you work
 
 The project root is the directory this session started in. Run every command there
-and never `cd`; create no directory for the project. The scaffold command (section 2)
+and never `cd`; create no directory for the project. The scaffold command
 refuses a root inside areg-sdk or one that already holds a project: a change to that
 project is `11-change-project.md`, not this page; asked for a new one there, **stop,
 report it** and write nothing.
@@ -23,6 +23,7 @@ report it** and write nothing.
 Run it in one request with section 3's calls; none waits for it. **Give it a command
 timeout of 10 minutes (600000 ms): `--compile` compiles the framework.** Timed out, go
 on: section 5 finishes the build; moved to the background, wait for it.
+On Windows `python3` is `python` or `py`.
 
 ```
 python3 <areg-sdk>/tools/agent/setup_project.py --name <project> --root . --mode <mode> --sdk-root <areg-sdk> --features <list> --compile
@@ -43,7 +44,7 @@ In `ipc` mode the scaffold writes:
 |---|---|
 | `CMakeLists.txt` | finds or fetches areg; never rewrite |
 | `src/CMakeLists.txt` | declares the service and the programs |
-| `src/services/*.siml` | an example; the documents written from `design.json` replace it |
+| `src/services/*.siml` | an example; `design.json`'s documents replace it |
 | `src/provider.cpp`, `src/consumer.cpp` | placeholders section 5 replaces; `local` writes one `src/main.cpp` instead |
 | `areg-project.json` | the spec files and features a later build reuses |
 | `config/project.init` | router and log settings; `main()` reads it |
@@ -96,7 +97,7 @@ values 0 or not, generates `consumer_left` and `mConsumers`; the quit is your bo
 ## 4. The documents
 
 The build writes every document from `design.json`: you write no XML, no `ID` and no
-`To`. The template section 3 printed has every key present and empty, except
+`To`. Section 3's template has every key present and empty, except
 `programs` and `deployments` (`--example programs`), and a `#|` note in each section on
 the values it takes. Fill the values and keep the keys. A sample left
 as written is skipped and an empty value counts as absent, so delete only a section the
@@ -131,7 +132,7 @@ the spec into several files and passes each with its own `--spec`.
 **Ask the grammar only after the generator refused a document over a name**; until
 then `gen_docs.py` writes every name. `<areg-sdk>/tools/schema_help.py` answers one name
 from the schemas -- an element, an attribute (`State/@Kind`), a type (`tStateKind`) or a
-bare attribute name -- in a few lines:
+bare attribute name:
 
 ```
 python3 <areg-sdk>/tools/schema_help.py EventList --document fsml
