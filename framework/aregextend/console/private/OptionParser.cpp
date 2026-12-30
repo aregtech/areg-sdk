@@ -441,7 +441,6 @@ void OptionParser::_set_input_value( String & newValue, InputOption & opt, uint3
         if ((OptionParser::is_string(setup.optField) ==  false) || (opt.inString.size() == 0))
         {
             newValue.substring(1);
-            ASSERT(*newValue.as_string() != *DELIMITER_SPACE.data());
         }
     }
     else

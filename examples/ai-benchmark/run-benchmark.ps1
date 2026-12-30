@@ -794,7 +794,7 @@ Be specific and short: a list, not prose.
         "mode     $Mode", "recipes  $Recipes", "attempts $Attempts",
         "debrief  $(if ($Debrief) { '1' } else { 'no' })", "layer    $Layer",
         "cachettl $(if ($CacheTtl) { $CacheTtl } else { 'agent-default' })",
-        $(if ($Framework -eq 'grpc') { "staged   $Snap" } elseif ($Layer -eq 'off') { "sdk      $Snap" } else { "source   $SDK"; "sdk      $Snap" }),
+        $(if ($Framework -eq 'grpc') { "staged   $Snap" } elseif ($Layer -eq 'off') { "sdk      $Snap" } else { "source   $SDK`nsdk      $Snap" }),
         "files    $copied", "head     $head",
         "web      $Web", "isolation $isolation",
         "start    $(Get-Utc 'yyyy-MM-ddTHH:mm:ssZ')") -join "`n") + "`n"
@@ -827,7 +827,9 @@ Be specific and short: a list, not prose.
     # AddDir, never Run: Run is the parent of the snapshot and holds meta.txt, which
     # names the source checkout. Handing that to the gRPC arm tells it what it exists
     # not to know, and handing it to any arm shows one agent what the others cannot see.
-    $tools = if ($Web -eq 'off') { 'Bash Read Write Edit Glob Grep' } else { 'Bash Read Write Edit Glob Grep WebSearch WebFetch' }
+    # Claude Code on Windows has a PowerShell tool, alone or beside Bash.
+    $tools = 'Bash PowerShell Read Write Edit Glob Grep'
+    if ($Web -ne 'off') { $tools += ' WebSearch WebFetch' }
     switch ($Agent) {
         'claude' {
             $agentArgs = @('-p', '--output-format', 'json',
@@ -865,12 +867,15 @@ Be specific and short: a list, not prose.
     $oldEncoding = $OutputEncoding; $oldConsoleEncoding = [Console]::OutputEncoding
     $oldDefault = $env:BASH_DEFAULT_TIMEOUT_MS; $oldMax = $env:BASH_MAX_TIMEOUT_MS
     $oldTtl = $env:CLAUDE_CODE_PROMPT_CACHE_TTL
+    $oldMds = $env:CLAUDE_CODE_DISABLE_CLAUDE_MDS
     $writer = [IO.StreamWriter]::new($result, $false, $Utf8)
     Push-Location $Work
     try {
         $OutputEncoding = $Utf8; [Console]::OutputEncoding = $Utf8
         $env:BASH_DEFAULT_TIMEOUT_MS = '600000'; $env:BASH_MAX_TIMEOUT_MS = '900000'
         $env:CLAUDE_CODE_PROMPT_CACHE_TTL = $CacheTtl
+        # No CLAUDE.md of the user or of a parent directory reaches the run.
+        $env:CLAUDE_CODE_DISABLE_CLAUDE_MDS = '1'
         $global:LASTEXITCODE = -1
         [IO.File]::ReadAllText($promptPath) | & $Agent @agentArgs 2> (Join-Path $Run 'run.err') |
             ForEach-Object { $writer.WriteLine($_) }
@@ -882,6 +887,7 @@ Be specific and short: a list, not prose.
         $OutputEncoding = $oldEncoding; [Console]::OutputEncoding = $oldConsoleEncoding
         $env:BASH_DEFAULT_TIMEOUT_MS = $oldDefault; $env:BASH_MAX_TIMEOUT_MS = $oldMax
         $env:CLAUDE_CODE_PROMPT_CACHE_TTL = $oldTtl
+        $env:CLAUDE_CODE_DISABLE_CLAUDE_MDS = $oldMds
     }
     Add-Text $meta ("end      $(Get-Utc 'yyyy-MM-ddTHH:mm:ssZ')`nexit     $code`n")
 
