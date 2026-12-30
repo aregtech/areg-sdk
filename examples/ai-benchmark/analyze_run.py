@@ -139,6 +139,14 @@ def sdk_of(run, given):
     return meta_of(run).get("sdk") or os.path.dirname(os.path.dirname(HERE))
 
 
+def slashed(path):
+    """A Windows path with forward slashes and a drive letter; any other path as it is."""
+    path = re.sub(r"^/([A-Za-z])/", r"\1:/", path) if os.name == "nt" else path
+    if re.match(r"[A-Za-z]:[\\/]", path):
+        return path[0].upper() + path[1:].replace("\\", "/")
+    return path
+
+
 def is_fallback(name, inp, sdk):
     """The kinds of SDK internals this call reads, or False."""
     blob = ""
@@ -154,10 +162,12 @@ def is_fallback(name, inp, sdk):
         blob = cmd
     else:
         return False
+    if re.match(r"[A-Za-z]:/", sdk):
+        blob = blob.replace("\\", "/")
     if sdk not in blob:
         return False
     hits = []
-    if re.search(r"tools/agent/[a-z_]+\.py", blob) and "python3" not in blob:
+    if re.search(r"tools/agent/[a-z_]+\.py", blob) and "python" not in blob:
         hits.append("tools/agent/*.py")
     if "conf/cmake" in blob:
         hits.append("conf/cmake")
@@ -177,9 +187,10 @@ def is_fallback(name, inp, sdk):
 
 def leaves_project(target, runabs):
     """True when a search target is an absolute path outside the run directory."""
-    if not target.startswith("/"):
+    target = slashed(target.strip("'\""))
+    if not target.startswith("/") and not re.match(r"[A-Za-z]:/", target):
         return False
-    return not os.path.abspath(target).startswith(runabs)
+    return not slashed(os.path.abspath(target)).startswith(runabs)
 
 
 def read_result(run):
@@ -735,7 +746,7 @@ def main():
                         help="print only the headline: cost, requests, tokens, time, code")
     args = parser.parse_args()
     run = args.run
-    sdk = sdk_of(run, args.sdk).rstrip("/")
+    sdk = slashed(sdk_of(run, args.sdk)).rstrip("/")
     meta = meta_of(run)
 
     result = read_result(run)
@@ -749,7 +760,7 @@ def main():
     if not sid:
         sid = "%s  (result.json missing; found by path)" % session_of(tr)
 
-    runabs = os.path.abspath(run).rstrip("/")
+    runabs = slashed(os.path.abspath(run)).rstrip("/")
     seen_msg, seen_block = set(), set()
     requests = []
     tools = collections.Counter()
@@ -785,9 +796,12 @@ def main():
             nm = b.get("name", "?")
             inp = b.get("input") or {}
             tools[nm] += 1
+            # A command counts the same in either shell of the CLI on Windows.
+            if nm == "PowerShell":
+                nm = "Bash"
             visible += len(json.dumps(inp))
             names.append(nm)
-            calls.append((nm, str(inp.get("command") or inp.get("file_path")
+            calls.append((nm, str(inp.get("command") or slashed(inp.get("file_path") or "")
                                   or inp.get("pattern") or ""),
                           results.get(bid) or ""))
             if nm in ("Bash", "Glob"):
