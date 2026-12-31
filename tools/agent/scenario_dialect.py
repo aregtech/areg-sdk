@@ -7,6 +7,12 @@
 #
 # "{tools}" in a value is the directory run_scenarios.py was started from.
 
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from interpreter import PYTHON  # noqa: E402
+
 # The sources a stale binary is compared against, beyond .cpp/.hpp/.h/.cc/.cxx.
 SOURCE_SUFFIXES = ('.siml', '.fsml', '.dtml')
 
@@ -33,7 +39,7 @@ FOREIGN_ROUTER = ('a router from another areg build is not supported and the mis
                   'in its areg.init')
 
 # Building.
-BUILD_COMMAND = 'python3 {tools}/build_project.py'
+BUILD_COMMAND = PYTHON.replace('{', '{{').replace('}', '}}') + ' {tools}/build_project.py'
 BUILD_AND_RUN = 'Build and run in one call with build_project.py --spec <design> --run.'
 NOTHING_TO_REBUILD = ('build_project.py --run would rebuild nothing and run the '
                       'same scenarios.')

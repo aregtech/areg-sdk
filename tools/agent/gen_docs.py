@@ -65,6 +65,7 @@ def rule_number(name, band):
     return None
 
 import codegen_names  # noqa: E402
+from interpreter import PYTHON  # noqa: E402
 from docmodel import (TYPE_KINDS,
                       Refused, Vocabulary, Writer, described, esc, esc_text, fail,
                       gathering, log_mark, named_list, refuse, reserve_params, spell, unique,
@@ -1077,6 +1078,10 @@ def refuse_key(key, allowed, where):
                                                           'notes'):
         fail('{} carries "{}". A note in a spec is a "{}" key; any other key is read as '
              'a field, and "{}" is not one.'.format(where, key, NOTE, key))
+    if key == 'log_value':
+        fail('{} carries "log_value". It goes on a request, response, broadcast, attribute, '
+             'trigger or event, beside its "name", and hides every value of that one; a '
+             'parameter or a field has no mark of its own.'.format(where))
     near = difflib.get_close_matches(key, allowed, n=1)
     fail('{} carries "{}", which is not one of its keys. {}Its keys: {}'
          .format(where, key, 'Did you mean "{}"? '.format(near[0]) if near else '',
@@ -1374,8 +1379,8 @@ def check_codegen(documents, prefix, imported=()):
              'in and the rule it breaks. Correct what the finding points at -- a name, '
              'a type, or the structure behind a type -- and generate again; {}:\n'
              .format('the "fix:" line under an error is its rule\'s' if fixed else
-                     'python3 {}/explain_rule.py <number> reads the rule out in full, '
-                     'with its fix'.format(tools.replace(chr(92), '/')))
+                     '{} {}/explain_rule.py <number> reads the rule out in full, '
+                     'with its fix'.format(PYTHON, tools.replace(chr(92), '/')))
              + report.replace(os.path.abspath(holder) + os.sep, ''))
 
 
@@ -3663,7 +3668,8 @@ TEMPLATE = {
                "A parameter name used in several answers and broadcasts has one type in all.",
                "values: the legal values of a parameter, only when they are a set its type",
                "does not state. A step that sends one outside it is refused here.",
-               "log_value: false hides a password in the logs (34-logging.md)."],
+               "log_value: false on a request, broadcast or attribute, not on a parameter,",
+               "hides a password in the logs."],
         "name": "", "category": "Public", "description": "", "machine": "",
         "types": [],
         "attributes": [{"name": "", "type": "", "notify": "OnChange", "description": ""}],
@@ -3715,12 +3721,12 @@ TEMPLATE = {
             "connect_seconds": 0, "reconnect_seconds": 0
         },
         "consumers": {
-            NOTE: ["For a provider that reacts when a consumer leaves, in its consumer_left",
-                   "section, or ends without consumers; else delete it. With both 0 it goes on",
-                   "serving. Set a number only where the task says that it ends, with exit 1:",
-                   "no consumer within connect_seconds of its start, or none back within",
-                   "reconnect_seconds of the last one lost: its process died or its connection",
-                   "broke. A released client starts no deadline, even the last."],
+            NOTE: ["For a provider that ends without consumers, or reacts in consumer_left",
+                   "to one leaving; else delete it. With both 0 it goes on serving. Give",
+                   "a number only where the task says it ends, with exit 1: no consumer within",
+                   "connect_seconds of its start, or none back within reconnect_seconds of the",
+                   "last one lost: it died or its connection broke. One released, even the",
+                   "last, or hung but connected starts none: \"timers\" limit that."],
             "connect_seconds": 0, "reconnect_seconds": 0
         },
         "steps": [{
@@ -3993,8 +3999,9 @@ def print_undelivered(project, spec_paths, whole):
                 print('        ' + line)
         else:
             print('  note  design.json uses "{}", a feature its template left out; its rules: '
-                  'python3 {} --rules {}'.format(feature, os.path.abspath(__file__)
-                                                 .replace('\\', '/'), feature))
+                  '{} {} --rules {}'.format(feature, PYTHON,
+                                            os.path.abspath(__file__).replace('\\', '/'),
+                                            feature))
 
 
 # A document rewritten with the same text still gets a new modification time, and a

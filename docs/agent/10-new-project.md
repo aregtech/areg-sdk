@@ -13,9 +13,8 @@ The project root is the directory the session started in: scaffold into `.`, nev
 create a directory for the project and never `cd`. If that directory is inside the SDK
 stop and report it; if it holds a project, `11-change-project.md`.
 
-On Windows the same three commands are `python` instead of `python3` and
-`build\bin\myapp.exe` instead of the last line. Needed before any of it: CMake 3.25+,
-a Java 17+ runtime and a C++17 compiler. Without Python, copy a recipe from
+On Windows `python` or `py` replaces `python3`, and `build\bin\myapp.exe` the last
+line. Needed first: CMake 3.25+, a Java 17+ runtime and a C++17 compiler. Without Python, copy a recipe from
 `recipes/` by hand instead; they are ordinary project files.
 
 `setup_project.py` copies one of the recipes in `recipes/`, renames it, and writes the

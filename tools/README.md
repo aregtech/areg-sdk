@@ -91,8 +91,8 @@ into two jobs.
 | `api_help.py` | Answers what one framework name is, with its declarations and header, in a few lines |
 | `fsml_layout.py` | Writes the `<Layout>` of a `.fsml` so the machine opens laid out |
 
-`codegen_names.py`, `docmodel.py`, `gen_programs.py` and `scenario_dialect.py` are modules
-the tools above import; they do not run on their own.
+`codegen_names.py`, `docmodel.py`, `gen_programs.py`, `interpreter.py` and
+`scenario_dialect.py` are modules the tools above import; they do not run on their own.
 
 **Checking that application code obeys the contract:**
 

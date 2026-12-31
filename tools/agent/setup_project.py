@@ -27,6 +27,7 @@ import textwrap
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import gen_docs  # noqa: E402
+from interpreter import PYTHON  # noqa: E402
 
 
 def find_agent_docs():
@@ -313,6 +314,7 @@ it routes each task to the one page that answers it. Never search the SDK.{moved
 
 What you remember about areg from training is out of date: its names were changed.
 Take every name from these pages or from `api_help.py`.
+On Windows the interpreter is `python` or `py`, not `python3`.
 """
 
 
@@ -465,7 +467,7 @@ python3 {tools}/agent/build_project.py --spec design.json
 python3 {tools}/agent/build_project.py --run
 ```
 
-The same on Windows, where the interpreter is `python`:
+The same on Windows, where the interpreter is `python` or `py`:
 
 ```bat
 python {tools}/agent/build_project.py --spec design.json
@@ -543,7 +545,7 @@ a turn**:
 | `python3 {tools}/explain_rule.py <number> --at <Element>/@<Attribute>` | `gen_docs.py` refused a document and its `fix:` line was not enough |
 | `python3 {tools}/schema_help.py <name> --document fsml` | `gen_docs.py` refused a document over a name. Nothing before that: you write `design.json`, and the generator writes every element name in it |
 
-All take `--help`. On Windows the interpreter is `python`, not `python3`.
+All take `--help`. On Windows the interpreter is `python` or `py`, not `python3`.
 
 ## Never
 
@@ -859,14 +861,14 @@ def main():
                                                                or 'no optional block')))
         print('  empty. AGENTS.md restates the runbook, and the worksheet carries what')
         print('  scenarios.json needs. Fill the template, then write and build it in one call:')
-    print('  python3 {}/build_project.py --spec design.json{}'.format(
-        tools, '' if designed else ' --write design.json'))
+    print('  {} {}/build_project.py --spec design.json{}'.format(
+        PYTHON, tools, '' if designed else ' --write design.json'))
     if args.compile:
         print('    builds the application: this call compiles the framework, below.')
     else:
         print('    that first call compiles the framework too: give it a command timeout')
         print('    of 10 minutes (600000 ms). Every later call takes seconds.')
-    print('  python3 {}/build_project.py --spec design.json --run'.format(tools))
+    print('  {} {}/build_project.py --spec design.json --run'.format(PYTHON, tools))
     print('    once the bodies are filled: builds and runs every scenario in one call.')
     print_scenarios(root, mode)
     if args.compile and not compile_scaffold(root):
@@ -933,7 +935,7 @@ def print_scenarios(root, mode):
         print('    "{}": {} -- the last one leads and ends it'
               .format(scenario.get('name', '?'), ', '.join(labels) or 'no process'))
     if mode == 'ipc':
-        print('    build_project.py adds "peer-lost" (its provider killed at a hold step) for a '
+        print('    build_project.py adds "peer-lost" (its provider killed at a hold step it adds itself) for a '
               'consumer with steps and a reconnect_seconds deadline, for a consumer with '
               'steps "start-order" (it starts first), and for an '
               'interface whose "consumers" block has a reconnect_seconds "consumer-lost" (its consumers '

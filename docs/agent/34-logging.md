@@ -103,7 +103,8 @@ log::*::scope::areg_calls_*                   = DEBUG ;
 `-DAREG_LOG_VALUES=ON` or `OFF` decides it for any build. Keep a password or private data out
 with `"log_value": false` in `design.json`, on a request (it covers the `"answer"`), response,
 broadcast, attribute, trigger or event; in a `.siml` or `.fsml` it is `LogValue="false"`.
-Lines you write yourself are not covered.
+Lines you write yourself are not covered. A failed step of the generated consumer logs
+what it sent in any build, without the values hidden this way.
 
 The layout writes `%d` time, `%t` thread, `%p` priority, `%m` the message and `%n` the
 line end. The rest: `../wiki/04a-logging-config.md`.

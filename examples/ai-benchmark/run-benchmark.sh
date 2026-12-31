@@ -776,11 +776,11 @@ ${named}"
     echo
     local cache="${WORK}/build/CMakeCache.txt"
     if [ "${FRAMEWORK}" = "areg" ] && [ -f "${cache}" ]; then
-        if grep -q 'areg_DIR:PATH=areg_DIR-NOTFOUND' "${cache}" \
-           && grep -q "${SNAP}" "${WORK}/build/CMakeFiles/Makefile.cmake" 2>/dev/null; then
+        # The cache names the source tree areg was compiled from.
+        if grep -qxF "areg-sdk_SOURCE_DIR:STATIC=${SNAP}" "${cache}"; then
             echo "sources: ${SNAP}, verified (no installed areg was used)"
         else
-            echo "sources: NOT VERIFIED as ${SNAP}; check ${cache} for areg_DIR" >&2
+            echo "sources: NOT VERIFIED as ${SNAP}; check ${cache} for areg-sdk_SOURCE_DIR" >&2
         fi
     fi
 

@@ -13,6 +13,12 @@ add_definitions(-DWINDOWS -D_WINDOWS -DWIN32 -D_WIN32)
 # accept and reject the same code.
 list(APPEND AREG_COMPILER_OPTIONS /permissive-)
 
+# MSBuild compiles the sources of one project one by one, unless the compiler gets /MP.
+# A /MP option in the caller's own flags is kept.
+if ((CMAKE_GENERATOR MATCHES "^Visual Studio") AND NOT ("${CMAKE_CXX_FLAGS}" MATCHES "(^| )[-/]MP"))
+    list(APPEND AREG_COMPILER_OPTIONS /MP)
+endif()
+
 get_property(_areg_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
 # Debug is the only unoptimized configuration. MinSizeRel and RelWithDebInfo keep the code
 # generation and link time settings of Release, and take their own optimization level.

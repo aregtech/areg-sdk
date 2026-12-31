@@ -35,7 +35,7 @@ import time
 
 try:
     import resource
-except ImportError:                                 # Windows: no CPU accounting
+except ImportError:                                 # Windows: count_cpu() adds it up
     resource = None
 
 SCHEMA = """Scenario file: {"scenarios": [ { ... }, ... ]}
@@ -411,6 +411,8 @@ def stop_services(handles, timeout=10.0):
                 handle.wait(timeout=5.0)
             except (OSError, subprocess.TimeoutExpired):
                 pass
+        if handle.poll() is not None:
+            count_cpu(handle)
 
 
 def tools_dir():
@@ -1051,18 +1053,77 @@ def kept_spool(keep, name):
     return folder
 
 
+# CPU seconds of the processes count_cpu() was given, on Windows.
+_COUNTED_CPU = [0.0]
+# On Windows the load is also sampled while a scenario runs: a program that polls keeps
+# every sample high, one that moves much data at once only the samples of that moment.
+SAMPLE_SECONDS = 0.25
+# The fewest samples a steady load is read from.
+SAMPLES_LEAST = 4
+
+
+def process_cpu(handle):
+    """CPU seconds one process used so far, running or finished. Windows only."""
+    import ctypes
+    from ctypes import wintypes
+    query = ctypes.WinDLL('kernel32').GetProcessTimes
+    query.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
+    times = [wintypes.FILETIME() for _ in range(4)]
+    if not query(int(handle._handle), *[ctypes.byref(entry) for entry in times]):
+        return 0.0
+    return sum((entry.dwHighDateTime << 32) + entry.dwLowDateTime for entry in times[2:]) / 1e7
+
+
+def count_cpu(handle):
+    """Add the CPU time of one finished process to child_cpu(), on Windows only."""
+    if SUFFIX and not getattr(handle, 'cpu_counted', False):
+        handle.cpu_counted = True
+        _COUNTED_CPU[0] += process_cpu(handle)
+
+
+class LoadSampler:
+    """The cores a scenario's processes use, one sample every SAMPLE_SECONDS."""
+
+    def __init__(self, handles):
+        self._handles = handles
+        self._loads = []
+        self._time = time.time()
+        self._cpu = self._total()
+
+    def _total(self):
+        return sum(process_cpu(handle) for _, handle in self._handles) if SUFFIX else 0.0
+
+    def sample(self):
+        """Take the next sample when it is due."""
+        now = time.time()
+        if SUFFIX and now - self._time >= SAMPLE_SECONDS:
+            total = self._total()
+            self._loads.append((total - self._cpu) / (now - self._time))
+            self._time, self._cpu = now, total
+
+    def steady(self):
+        """The median sample, or None with too few of them or off Windows."""
+        if len(self._loads) < SAMPLES_LEAST:
+            return None
+        return sorted(self._loads)[len(self._loads) // 2]
+
+
 def child_cpu():
     """CPU seconds of every finished child process, or None where not measurable."""
+    if SUFFIX:
+        return _COUNTED_CPU[0]
     if resource is None:
         return None
     usage = resource.getrusage(resource.RUSAGE_CHILDREN)
     return usage.ru_utime + usage.ru_stime
 
 
-def busy_verdict(cpu, wall, outputs):
-    """Why a passing scenario kept the CPU busy, or None when it did not."""
+def busy_verdict(cpu, wall, outputs, steady=None):
+    """Why a passing scenario kept the CPU busy, or None when it did not. A steady load
+    below the limit clears it: its CPU time went into moments of work."""
     span = max(wall, CPU_WINDOW)
-    if cpu is None or wall <= 0 or cpu / span < CPU_LIMIT:
+    if cpu is None or wall <= 0 or cpu / span < CPU_LIMIT or \
+            (steady is not None and steady < CPU_LIMIT):
         return None
     verdict = ('its processes used {:.2f} cores on average over {:.1f} s, the limit is '
                '{}: a program that waits for its next message uses almost none, one that '
@@ -1125,6 +1186,7 @@ def run_scenario(scenario, build_dirs, verbose, quiet, observed=None, reader_cla
     actions = []
     own_exit = set()
     started = None
+    load = None
     try:
         for index, spec in enumerate(procs):
             binary = find_binary(spec['binary'], build_dirs)
@@ -1169,7 +1231,10 @@ def run_scenario(scenario, build_dirs, verbose, quiet, observed=None, reader_cla
                 started = time.time()
                 deadline = started + timeout
                 lead_done = False
+                load = LoadSampler(handles)
                 while True:
+                    if not lead_done:
+                        load.sample()
                     if not lead_done:
                         pending = fire_stops(pending, started, texts())
                     for index, (_, handle) in enumerate(handles):
@@ -1223,6 +1288,7 @@ def run_scenario(scenario, build_dirs, verbose, quiet, observed=None, reader_cla
             except subprocess.TimeoutExpired:
                 handle.kill()
                 handle.wait()
+            count_cpu(handle)
             reader = readers.get(index)
             if reader is not None:
                 reader.join(5)
@@ -1245,6 +1311,7 @@ def run_scenario(scenario, build_dirs, verbose, quiet, observed=None, reader_cla
         observed['outputs'] = dict((proc_name(spec), outputs.get(index) or '')
                                    for index, (spec, _) in enumerate(handles))
         observed['elapsed'] = ended.get(lead_index)
+        observed['steady_load'] = load.steady() if load else None
         # When each process ended on its own, in seconds on the clock of the stops.
         observed['ended_at'] = dict(
             (proc_name(spec), launched[index] + ended[index] - started
@@ -1797,6 +1864,10 @@ else:
     SELF_TEST_LATE_BODY = SELF_TEST_LATE
 
 
+# A child that uses this many seconds of CPU.
+SELF_TEST_BURN = 'import time\nwhile time.process_time() < {}: pass'
+
+
 def self_test():
     """Check that a process is not handed end of input it did not ask for.
 
@@ -2283,13 +2354,47 @@ def self_test():
 
         quiet = busy_verdict(0.3, 10.0, {'a': 'step one\n'}) or \
             busy_verdict(0.25, 0.3, {'a': 'step one\n'})
-        busy = busy_verdict(8.0, 10.0, {'a': 'x\nstep two\nstep two\n', 'b': 'y\n'})
+        quiet = quiet or busy_verdict(8.0, 10.0, {'a': 'step one\n'}, 0.1)
+        busy = busy_verdict(8.0, 10.0, {'a': 'x\nstep two\nstep two\n', 'b': 'y\n'}, 0.9)
         if quiet is not None or busy is None or '"step two" 2 times' not in busy:
             print('self-test FAILED: a busy scenario is not told from a quiet one: {} / {}'
                   .format(quiet, busy))
             return 1
 
-        print('self-test ok: 29 case(s): end of input, an unfired stop, a fired stop, a frozen peer, '
+        python = getattr(sys, '_base_executable', None) or sys.executable
+        loads = []
+        for burn in (0.0, 0.6):
+            before = child_cpu()
+            handle = subprocess.Popen([python, '-c', SELF_TEST_BURN.format(burn)])
+            handle.wait()
+            count_cpu(handle)
+            count_cpu(handle)
+            loads.append(None if before is None else child_cpu() - before)
+        if None not in loads and not 0.4 <= loads[1] - loads[0] <= 0.9:
+            print('self-test FAILED: 0.6 s of CPU in a child are measured as {:.2f} s'
+                  .format(loads[1] - loads[0]))
+            return 1
+        # Of two programs of 1.5 s, the one that works at one moment is not busy, the one
+        # that polls is.
+        steady = []
+        for body in (SELF_TEST_BURN.format(0.3) + '\ntime.sleep(1.2)',
+                     'import time\nend = time.time() + 1.5\nwhile time.time() < end: pass'):
+            observed = {}
+            passed, _, detail = run_scenario(
+                {'name': 'load', 'timeout': 20, 'procs': [
+                    {'binary': os.path.basename(python)[:len(os.path.basename(python))
+                                                        - len(SUFFIX)],
+                     'args': ['-c', body], 'exit': 0}]},
+                [os.path.dirname(python)], False, True, observed=observed)
+            steady.append(observed.get('steady_load') if passed else detail)
+        if steady != [None, None] if not SUFFIX else not (
+                all(isinstance(entry, float) for entry in steady)
+                and steady[0] < CPU_LIMIT <= steady[1]):
+            print('self-test FAILED: a moment of work is not told from polling: {}'
+                  .format(steady))
+            return 1
+
+        print('self-test ok: 31 case(s): end of input, an unfired stop, a fired stop, a frozen peer, '
               'a peer left running by a stop, a stop on a peer\'s line, '
               'an exit failure naming an open expectation, a stop on the last line of an '
               'exited lead, a stop too late for the lead, '
@@ -2300,7 +2405,7 @@ def self_test():
               'stop and without one, an exit never reached after a stop and without one, a stop no process '
               'triggered, a line both printed and logged, where a FAIL line came from, '
               'output repeated in another order, '
-              'a failing run held to its budget, a busy scenario, a failed lead with no "exit", '
+              'a failing run held to its budget, a busy scenario, the CPU time of a child, a moment of work and polling, a failed lead with no "exit", '
               'a peer that exited 1, a peer that crashed')
         return 0
     finally:
@@ -2455,7 +2560,8 @@ def main():
                                                 args.verbose, args.quiet or args.json,
                                                 observed, keep=args.keep)
             busy = busy_verdict(None if before is None else child_cpu() - before,
-                                time.time() - started, observed.get('outputs')) \
+                                time.time() - started, observed.get('outputs'),
+                                observed.get('steady_load')) \
                 if passed else None
             if busy:
                 passed, detail = False, busy

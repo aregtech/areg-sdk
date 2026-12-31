@@ -789,7 +789,7 @@ Be specific and short: a list, not prose.
         }
     }
 
-    Write-Text $meta (@(
+    Write-Text $meta ((@(
         "framework $Framework", "agent    $Agent", "model    $modelLabel", "effort   $effortLabel", "task     $TaskRun",
         "mode     $Mode", "recipes  $Recipes", "attempts $Attempts",
         "debrief  $(if ($Debrief) { '1' } else { 'no' })", "layer    $Layer",
@@ -797,7 +797,7 @@ Be specific and short: a list, not prose.
         $(if ($Framework -eq 'grpc') { "staged   $Snap" } elseif ($Layer -eq 'off') { "sdk      $Snap" } else { "source   $SDK`nsdk      $Snap" }),
         "files    $copied", "head     $head",
         "web      $Web", "isolation $isolation",
-        "start    $(Get-Utc 'yyyy-MM-ddTHH:mm:ssZ')") -join "`n") + "`n"
+        "start    $(Get-Utc 'yyyy-MM-ddTHH:mm:ssZ')") -join "`n") + "`n")
     & $coldStartCheck
     # Without the layer, nothing the agent is handed may name it: the prompt, the task
     # and the staged runner. The snapshot itself was checked by strip_layer.py.
@@ -894,15 +894,12 @@ Be specific and short: a list, not prose.
     Write-Output ''
     $cache = Join-Path $Work 'build\CMakeCache.txt'
     if ($Framework -eq 'areg' -and (Test-Path -LiteralPath $cache)) {
-        $lists = Join-Path $Work 'CMakeLists.txt'
-        $notFound = Select-String -LiteralPath $cache -SimpleMatch 'areg_DIR:PATH=areg_DIR-NOTFOUND' -Quiet
-        $fromSnap = (Test-Path -LiteralPath $lists) -and
-                    ((Select-String -LiteralPath $lists -SimpleMatch $SnapF -Quiet) -or
-                     (Select-String -LiteralPath $lists -SimpleMatch $Snap -Quiet))
-        if ($notFound -and $fromSnap) {
+        # The cache names the source tree areg was compiled from.
+        $built = @(Get-Content -LiteralPath $cache) -contains "areg-sdk_SOURCE_DIR:STATIC=$SnapF"
+        if ($built) {
             Write-Output "sources: $Snap, verified (no installed areg was used)"
         } else {
-            [Console]::Error.WriteLine("sources: NOT VERIFIED as $Snap; check $cache for areg_DIR")
+            [Console]::Error.WriteLine("sources: NOT VERIFIED as $Snap; check $cache for areg-sdk_SOURCE_DIR")
         }
     }
 

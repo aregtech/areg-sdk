@@ -100,5 +100,5 @@ python3 <sdk>/tools/agent/build_project.py --run    # and every scenario; exit 0
 Without `--spec` it reads `areg-project.json`. A `design.json` change is merged
 into `src/`: code of the project stays (`11-change-project.md`).
 
-On Windows the interpreter is `python` and a binary is `build\bin\name.exe`; nothing
+On Windows Python is `python` or `py`, a binary `build\bin\name.exe`; nothing
 else differs. Needs CMake 3.25+, a Java 17+ runtime, a C++17 compiler.

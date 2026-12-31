@@ -24,6 +24,7 @@ import xml.etree.ElementTree as ET
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import codegen_names  # noqa: E402
 import fill_markers  # noqa: E402
+from interpreter import PYTHON  # noqa: E402
 
 # Predefined document types that map to a C++ type. Anything absent is a type
 # the document declares, and is resolved through the declaration.
@@ -92,7 +93,7 @@ def give_up_lines(driver, reached=True, shared=False):
 
 # What a generated consumer runs before it ends its program with exit 1.
 GIVE_UP = ['    //! Runs once, before this program ends with exit 1: why it gives up.',
-           '    void run_failed([[maybe_unused]] const char * why)',
+           '    void run_failed(const char * why)',
            '    {'] + filled('run_failed') + [
            '    }',
            '',
@@ -250,12 +251,12 @@ WORKSHEET_NOTE = (
     '  "== <marker>" line with its code under it. Write it, apply it, build and\n'
     '  run the scenarios in one command, the file as a here-document:\n'
     '\n'
-    "    python3 {build} --spec design.json --write {bodies} --run <<'AREG_EOF'\n"
+    "    {python} {build} --spec design.json --write {bodies} --run <<'AREG_EOF'\n"
     '    == <marker>\n'
     '    <code>\n'
     '    AREG_EOF\n'
     '\n'
-    '  A project with no design.json applies it with python3 {tool} --bodies {bodies}.\n'
+    '  A project with no design.json applies it with {python} {tool} --bodies {bodies}.\n'
     '  A line tagged "// placeholder(you)" under a marker goes when that marker is\n'
     '  filled; a line with no tag is real code. gen_skeleton.py --todos lists the\n'
     '  markers left as the sections that fill them.')
@@ -289,11 +290,11 @@ TODOS_NOTE = (
     '{command}')
 
 # How the sections --todos prints are applied: a build with a design, the filler without.
-TODOS_BUILD = ("#|   python3 {build} --spec design.json --write {file} --run <<'AREG_EOF'\n"
+TODOS_BUILD = ("#|   {python} {build} --spec design.json --write {file} --run <<'AREG_EOF'\n"
                '#|   == <section>\n'
                '#|   <code>\n'
                '#|   AREG_EOF')
-TODOS_FILL = '#| Saved as {bodies}, they are applied by python3 {tool} --bodies {bodies}.'
+TODOS_FILL = '#| Saved as {bodies}, they are applied by {python} {tool} --bodies {bodies}.'
 
 
 # What a class already carries, so a body uses those names and declares no second one.
@@ -544,7 +545,8 @@ def print_todos(produced, out, written, holes=0, scenarios='', first=True, added
         print(WORKSHEET_AGAIN.format(total=total, files=files, path=WORKSHEET,
                                      bodies=BODIES, lines=lines))
         return
-    print(WORKSHEET_NOTE.format(total=total, files=files, tool=FILLER, build=BUILDER,
+    print(WORKSHEET_NOTE.format(total=total, files=files, python=PYTHON,
+                                tool=FILLER, build=BUILDER,
                                 path=WORKSHEET, bodies=BODIES, lines=lines, kb=kb))
 
 
@@ -568,7 +570,7 @@ WORKSHEET_HEAD = """\
 #| scenarios. For each section, its "==" line and under it the code that replaces
 #| that marker:
 #|
-#|   python3 {build} --spec design.json --write {bodies} --run <<'AREG_EOF'
+#|   {python} {build} --spec design.json --write {bodies} --run <<'AREG_EOF'
 #|   == <marker>
 #|   <code>
 #|   AREG_EOF
@@ -577,7 +579,7 @@ WORKSHEET_HEAD = """\
 #| and runs the command without --write: a request more. A body may be written in
 #| its source file too, and each file is a request of its own: {files} requests here.
 #|
-#| A project with no design.json applies it with python3 {tool} --bodies {bodies}.
+#| A project with no design.json applies it with {python} {tool} --bodies {bodies}.
 #|
 #| A line starting with "#|" never reaches a source, so a section copied from here
 #| with its notes still applies. Everything else under a "==" line is code, copied
@@ -1280,7 +1282,7 @@ def section_notes(sections, driven=(), connected=None, stepless=(), fresh=(), st
 BASE_API = [
     'areg::String and the containers, for the bodies below. A list here is a floor, not',
     'a limit: it says what you may use without looking it up, never what exists. For',
-    'anything else ask "python3 {tools}/api_help.py <name>", or --search <word> when the',
+    'anything else ask "{python} {tools}/api_help.py <name>", or --search <word> when the',
     'name is what you are missing. Never a header, and never grep.',
     '',
     '  areg::String s("text")       a const char * converts to a String wherever one is wanted',
@@ -1441,8 +1443,8 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
 
     total = len(sections) + len(holes)
     files = len(set(file_name for _, _, _, file_name, _ in sections)) + (1 if holes else 0)
-    lines = [WORKSHEET_HEAD.format(tool=FILLER, build=BUILDER, bodies=BODIES, total=total,
-                                   files=files,
+    lines = [WORKSHEET_HEAD.format(python=PYTHON, tool=FILLER, build=BUILDER,
+                                   bodies=BODIES, total=total, files=files,
                                    parts=PARTS.format(bodies=BODIES)
                                    if total > PARTS_OVER else '')]
     if carried:
@@ -1540,7 +1542,7 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
     buffers = carries_buffer([doc for _, doc in contracts or ((iface, document),)])
     for line in (BASE_API + (BASE_API_CONTAINERS if containers else [])
                  + (BASE_API_BUFFER if buffers else [])):
-        lines.append(('#| ' + line.format(tools=TOOLS_DIR)).rstrip())
+        lines.append(('#| ' + line.format(python=PYTHON, tools=TOOLS_DIR)).rstrip())
     lines.append('#|')
     if any(file_name.endswith('main.cpp') and 'void quit_with(int code)' in text
            for file_name, text in produced):
@@ -1661,6 +1663,7 @@ def worksheet_lines(produced, out, iface, document, machine, machine_doc,
         signature = HOOK_SIGNATURES.get((file_name, name), signature)
         if signature:
             lines.append('#| in: {}'.format(signature))
+            lines += ['#| ' + line for line in hook_getters(serviced, signature)]
         if name in falls:
             lines.extend('#| {}'.format(line) for line in falls[name].split('\n'))
         for line in notes.get((file_name, name), notes.get(name, [])):
@@ -2099,6 +2102,13 @@ class Interface:
 
         self._read_included(root, path)
 
+        # The (kind, name) of each message and attribute whose values stay out of the logs.
+        self.hidden = set(
+            ((entry.get('MethodType') or 'update').lower(), entry.get('Name'))
+            for path in ('./MethodList/Method', './AttributeList/Attribute')
+            for entry in root.findall(path)
+            if (entry.get('LogValue') or '').lower() == 'false')
+
         self.requests = []
         # The response each request is answered with, by request name.
         self.response_of = {}
@@ -2166,6 +2176,12 @@ class Interface:
                 for call in move.iter('ActionCall'):
                     self.before_entry.setdefault(call.get('Action'), []).append(
                         (where, states.get(target, target), entries[target]))
+        # Trigger -> the states that take it, those inside a composite that does included.
+        self.taken_in = {}
+        for state, move, _ in moves:
+            if move.get('StimulusKind') == 'Trigger':
+                self.taken_in.setdefault(move.get('Stimulus'), set()).update(
+                    inside.get('Name') for inside in state.iter('State'))
         # Trigger -> ["STATE -> TARGET"]: its transitions that call no action.
         self.bare_moves = {}
         for state, move, where in moves:
@@ -2757,6 +2773,22 @@ def raise_rule(calls, params):
                 else 's {} are'.format(', '.join(own))))
 
 
+def hosted_first(machine, trigger, raised, asked):
+    """The addition to the rule of a request whose trigger returns false in states hosting
+    a machine with triggers no request is named after, or ''."""
+    said = []
+    own = set(name for name, _ in machine.triggers)
+    for inner, _, states in machine.imports:
+        left = [state for state in states if state not in machine.taken_in.get(trigger, ())]
+        calls = [call for name, _ in inner.triggers if name not in own and name not in asked
+                 for call in raised.get(name, [])]
+        if left and calls:
+            said.append('; in {} it returns false: a request the {} hosted there takes goes '
+                        'to {} first, and here on false'.format(
+                            ', '.join(left), inner.name, ' or '.join(calls)))
+    return ''.join(said)
+
+
 def bare_answer(machine, trigger, chained):
     """How a request raising trigger is answered, when some of its transitions run no action."""
     bare = list(machine.bare_moves.get(trigger, []))
@@ -2988,6 +3020,16 @@ def hidden_getters(getters, signatures):
                          'Where a function below has a parameter {0}, call the getter as '
                          'this->{1}() in a provider, this->{1}(ds) in a consumer.'
                          .format(' or '.join(hidden), hidden[0]), 76)
+
+
+def hook_getters(getters, signature):
+    """The note of a section whose framework parameters hide a getter, or none."""
+    if 'ServiceConnectionState status' not in signature:
+        return []
+    params = signature[signature.index('(') + 1:signature.rindex(')')]
+    return ['the parameter {0} hides the getter here: this->{0}() in a provider, '
+            'this->{0}(ds) in a consumer'.format(name)
+            for name in param_names(params) if name in getters]
 
 
 def contract_lines(iface, document, serviced=()):
@@ -3709,6 +3751,8 @@ def provider_class(iface, cls, machine=None, timers=(), workers=(), consumers=No
             rule = raise_rule(calls, [pname for pname, _ in params])
             if name in answered:
                 rule += bare_answer(machine, name, len(calls) > 1)
+                if len(calls) == 1:
+                    rule += hosted_first(machine, name, raised, asked)
         else:
             rule = 'the rule this request carries out'
             if name in iface.response_of:
@@ -4385,6 +4429,8 @@ def steps_of(specs, iface, used=None, driven_role=None):
                       'until_shown': ['({} == {})'.format(param, value)
                                       for param, _, value in until],
                       'until_pairs': [(param, value) for param, value, _ in until],
+                      'send_hidden': ('request', send) in source.hidden,
+                      'await_hidden': (kinds.get(target), target) in source.hidden,
                       'role': role, 'source': source, 'call_member': prefix})
     mark_collectors(steps)
     return steps
@@ -4644,6 +4690,10 @@ def subscribe_order(attributes, steps, roles):
     return names
 
 
+# What the log shows in place of a value the document hides.
+HIDDEN_VALUE = '< value hidden >'
+
+
 def step_said(step):
     """What one step sent and what it waits for, in plain words."""
     said = []
@@ -4679,9 +4729,15 @@ def step_detail(step):
 
     A stall names the step it stopped on. The step alone does not say what the run
     was waiting for, and reading that out of the design costs a request at the moment
-    the answer is needed most.
+    the answer is needed most. It is logged, so a value the document hides is not in it.
     """
-    return step_said(step).replace('\\', '\\\\').replace('"', '\\"')
+    logged = dict(step)
+    if step.get('send_hidden'):
+        logged['shown'] = [HIDDEN_VALUE for _ in step['args']]
+    if step.get('await_hidden'):
+        logged['until_shown'] = ['({} == {})'.format(param, HIDDEN_VALUE)
+                                 for param, _ in step['until_pairs']]
+    return step_said(logged).replace('\\', '\\\\').replace('"', '\\"')
 
 
 def generated_values(signature):
@@ -7526,9 +7582,9 @@ def report_todos(out, mode, scenarios='scenarios.json'):
         print('')
     target = FIX_FILE
     if os.path.exists('design.json'):
-        command = TODOS_BUILD.format(build=BUILDER, file=target)
+        command = TODOS_BUILD.format(python=PYTHON, build=BUILDER, file=target)
     else:
-        command = TODOS_FILL.format(tool=FILLER, bodies=BODIES)
+        command = TODOS_FILL.format(python=PYTHON, tool=FILLER, bodies=BODIES)
     print(TODOS_NOTE.format(total=len(found) + len(holes),
                             files=len({p for p, _, _ in found}) + (1 if holes else 0),
                             command=command))

@@ -959,7 +959,7 @@ def main():
         for b in (x.get("message") or {}).get("content") or []:
             if not isinstance(b, dict) or b.get("type") != "tool_use":
                 continue
-            f = (b.get("input") or {}).get("file_path")
+            f = slashed((b.get("input") or {}).get("file_path") or "")
             if f and f.startswith(sdk + "/") and f not in seen_path:
                 seen_path.add(f)
                 opened.append(f)

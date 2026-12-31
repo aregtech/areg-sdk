@@ -52,7 +52,7 @@ The naming rule that turns a document into C++ names is in
 The `.fsml` documents here carry no `Layout` block, because drawing coordinates cost
 an agent bytes and tell it nothing. Before opening one in Lusan, generate one:
 `python3 <areg-sdk>/tools/agent/fsml_layout.py src/services/<Name>.fsml`
-(`python` on Windows). Without it the editor opens the machine as overlapping boxes.
+(`python` or `py` on Windows). Without it the editor opens the machine as overlapping boxes.
 
 ## Recipe 02 needs the router
 

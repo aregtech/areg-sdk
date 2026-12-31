@@ -65,7 +65,7 @@ Take these in order. Each one costs less than the one after it.
 6. **Compare with something that works.** Copy the nearest `recipes/` recipe, confirm
    it runs, then move your document into it one piece at a time.
 
-Every command here has a Windows form: `python` for `python3`, and `.exe` after a program name.
+On Windows: `python` or `py` for `python3`, and `.exe` after a program name.
 
 ---
 
