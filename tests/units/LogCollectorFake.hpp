@@ -4,7 +4,7 @@
  * This file is part of the Areg SDK core engine.
  * Areg SDK is dual-licensed under Free open source (Apache version 2.0 License)
  * and Commercial licenses. See LICENSE.txt for details.
- * Copyright (c) 2017-2026 Aregtech (Artak Avetyan)
+ * Copyright (c) 2017-2027 Aregtech (Artak Avetyan)
  * \file        units/LogCollectorFake.hpp
  * \brief       A log collector on a loopback socket that makes the handshake of a log source,
  *              reads its messages and records the log rows. For tests of the remote log target.

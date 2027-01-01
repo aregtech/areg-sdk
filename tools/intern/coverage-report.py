@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # ===========================================================================
 #  This file is part of the Areg SDK
-#  Copyright (c) 2017-2026, Aregtech (Artak Avetyan)
+#  Copyright (c) 2017-2027, Aregtech (Artak Avetyan)
 #  Contact: info[at]areg.tech
 #  Website: https://www.areg.tech
 # ===========================================================================

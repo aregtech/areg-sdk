@@ -1,6 +1,6 @@
 # ###########################################################################
 # Request error test
-# Copyright 2022-2026 Aregtech (Artak Avetyan)
+# Copyright 2022-2027 Aregtech (Artak Avetyan)
 # ###########################################################################
 #
 # A provider's error of a request reaches its caller as request_X_failed, never as the

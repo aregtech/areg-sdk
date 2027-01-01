@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copyright (c) 2026 Aregtech
+# Copyright (c) 2026-2027 Aregtech
 # Prints whether a complete Git diff matches the workflow's path expression.
 set -euo pipefail
 

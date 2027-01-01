@@ -24,6 +24,7 @@ and that is not run on its own, such as `sdk_build.py`, has no row.
 | `hunt-crash.py` | Python, gdb or lldb | Runs a program under a debugger again and again until it dies of a fatal signal, then saves the stacks of every thread. Linux, macOS and Cygwin | -- |
 | `collect-warnings.py` | Python, `gh` | Collects the compiler and linker warnings of every GitHub Actions job of one commit into one Markdown and JSON report, one entry per warning with the jobs that printed it. Works for any repository; `--log` reads a local build log instead | -- |
 | `check-ascii.py` | Python | Checks the encoding of the text files, finds unwanted control characters | [4](#4-source-hygiene-check-asciipy) |
+| `update-copyright.py` | Python, git | Sets the last year of the Aregtech copyright lines in every file git tracks, in this repository or in the ones given as paths. `--year` sets another year than the current one, `--dry-run` only lists | -- |
 | `footprint.py` | Python | Reports the flash size of the artefacts and the RAM of the running processes | [5](#5-flash-and-ram-footprint) |
 | `check_invariants.py` | Python | Seeds a defect per framework invariant, rebuilds, and asks whether the test suite notices. `--dry-run` is one second; `--restore` undoes a seed a killed run left | -- |
 | `check_inline_virtuals.py` | Python | Fails when a header defines a virtual method of a non-template class inline; such a method can leave a client of the shared library unable to link (bug 418) | -- |

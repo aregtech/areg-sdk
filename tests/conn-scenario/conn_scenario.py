@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # ###########################################################################
 # Connection scenario driver
-# Copyright 2022-2026 Aregtech (Artak Avetyan)
+# Copyright 2022-2027 Aregtech (Artak Avetyan)
 # ###########################################################################
 """Run mtrouter, one provider and two consumers (A and B) of areg-conn-scenario, disturb
 one of them, and report what each consumer saw.

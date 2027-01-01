@@ -1,6 +1,6 @@
 # ###########################################################################
 # Areg SDK build options
-# Copyright 2022-2026 Aregtech (Artak Avetyan)
+# Copyright 2022-2027 Aregtech (Artak Avetyan)
 # ###########################################################################
 #
 # Every option is an input. Set it with '-D<name>=<value>' on the command line, or with

@@ -1,6 +1,6 @@
 # ###########################################################################
 # Timer and watchdog churn test
-# Copyright 2022-2026 Aregtech (Artak Avetyan)
+# Copyright 2022-2027 Aregtech (Artak Avetyan)
 # ###########################################################################
 #
 # Arms, disarms, restarts and destroys timers from several threads while they are

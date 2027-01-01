@@ -1,6 +1,6 @@
 # ###########################################################################
 # Connection scenario harness
-# Copyright 2022-2026 Aregtech (Artak Avetyan)
+# Copyright 2022-2027 Aregtech (Artak Avetyan)
 # ###########################################################################
 #
 # A provider and a consumer that report sequence gaps, stalls and damaged blocks

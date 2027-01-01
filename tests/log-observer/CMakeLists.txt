@@ -1,6 +1,6 @@
 # ###########################################################################
 # Log observer test
-# Copyright 2022-2026 Aregtech (Artak Avetyan)
+# Copyright 2022-2027 Aregtech (Artak Avetyan)
 # ###########################################################################
 #
 # Drives the log observer C API and LogObserverBase against a real log

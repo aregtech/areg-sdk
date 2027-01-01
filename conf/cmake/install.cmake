@@ -1,6 +1,6 @@
 # ###########################################################################
 # Configuration file to install Areg SDK modules.
-# Copyright 2022-2026 Aregtech (Artak Avetyan)
+# Copyright 2022-2027 Aregtech (Artak Avetyan)
 # ###########################################################################
 #
 # As the top level project, Areg installs the SDK: libraries, headers, tools, the CMake

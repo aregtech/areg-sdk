@@ -1,6 +1,6 @@
 # ###########################################################################
 # GNU compiler and linker options for POSIX API
-# Copyright 2022-2026 Aregtech (Artak Avetyan)
+# Copyright 2022-2027 Aregtech (Artak Avetyan)
 # ###########################################################################
 
 message(STATUS "Areg: >>> Preparing settings for GNU compiler under \'${CMAKE_SYSTEM_NAME}\' platform, Cygwin = \'${CYGWIN}\', MINGW = \'${MINGW}\'")

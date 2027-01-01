@@ -1,7 +1,7 @@
 //============================================================================
 // Name        : main.cpp
 // Author      : Artak Avetyan
-// Copyright   : (c) 2021-2026 Aregtech (Artak Avetyan).
+// Copyright   : (c) 2021-2027 Aregtech (Artak Avetyan).
 // Description : Example 32 consumer. Measures the round-trip time of small
 //               requests while a bulk stream runs on the same connection.
 //============================================================================

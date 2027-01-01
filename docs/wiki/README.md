@@ -509,6 +509,6 @@ Start with **[Quick Project Setup](./02a-quick-project-setup.md)** or explore **
 
 ---
 
-Copyright © 2023–2026 Aregtech (Artak Avetyan)  
+Copyright © 2023–2027 Aregtech (Artak Avetyan)  
 https://www.areg.tech  
 Contact: info[at]areg.tech

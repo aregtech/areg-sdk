@@ -10,7 +10,7 @@
 // All rights reserved.
 
 // DistrbutedApp.hpp : main header file for the distrbutedapp application
-// Copyright   : (c) 2021-2026 Aregtech (Artak Avetyan).
+// Copyright   : (c) 2021-2027 Aregtech (Artak Avetyan).
 //
 #pragma once
 

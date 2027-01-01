@@ -2,7 +2,7 @@
 // Name        : main.cpp
 // Author      : Artak Avetyan
 // Version     :
-// Copyright   : (c) 2021-2026 Aregtech (Artak Avetyan).
+// Copyright   : (c) 2021-2027 Aregtech (Artak Avetyan).
 // Description : Log source of the logging benchmark. It writes log messages
 //               and measures how long one LOG_DBG call takes. The messages
 //               go to the log collector, where 35_logsink receives them.

@@ -1,6 +1,6 @@
 # ###########################################################################
 # Consumer delete test
-# Copyright 2022-2026 Aregtech (Artak Avetyan)
+# Copyright 2022-2027 Aregtech (Artak Avetyan)
 # ###########################################################################
 #
 # A client deletes another client of the same proxy, or itself, inside a callback.

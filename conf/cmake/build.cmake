@@ -1,6 +1,6 @@
 # ###########################################################################
 # Areg SDK build settings
-# Copyright 2022-2026 Aregtech (Artak Avetyan)
+# Copyright 2022-2027 Aregtech (Artak Avetyan)
 # ###########################################################################
 #
 # The settings of the Areg build itself: the variables and the directory properties of

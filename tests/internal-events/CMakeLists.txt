@@ -1,6 +1,6 @@
 # ###########################################################################
 # Internal events sent outside a dispatch and from foreign threads
-# Copyright 2022-2026 Aregtech (Artak Avetyan)
+# Copyright 2022-2027 Aregtech (Artak Avetyan)
 # ###########################################################################
 
 set(AREG_INTERNAL_EVENTS_PROJECT "areg-internal-events-test")

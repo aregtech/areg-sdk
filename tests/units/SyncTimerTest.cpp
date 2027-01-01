@@ -6,7 +6,7 @@
  * You should have received a copy of the Areg SDK license description in LICENSE.txt.
  * If not, please contact to info[at]areg.tech
  *
- * \copyright   (c) 2017-2026 Aregtech (Artak Avetyan)
+ * \copyright   (c) 2017-2027 Aregtech (Artak Avetyan)
  * \file        units/SyncTimerTest.cpp
  * \author      Artak Avetyan
  * \brief       Areg Platform, tests of the waitable timer: a periodic timer wakes its waiter at

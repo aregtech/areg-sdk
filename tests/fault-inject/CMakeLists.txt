@@ -1,6 +1,6 @@
 # ###########################################################################
 # Tests of the paths taken when a system call fails
-# Copyright 2022-2026 Aregtech (Artak Avetyan)
+# Copyright 2022-2027 Aregtech (Artak Avetyan)
 # ###########################################################################
 #
 # areg-fault-inject:      a shared library that makes chosen system calls fail on request

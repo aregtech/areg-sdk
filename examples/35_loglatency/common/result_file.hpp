@@ -4,7 +4,7 @@
 // Name        : result_file.hpp
 // Author      : Artak Avetyan
 // Version     :
-// Copyright   : (c) 2021-2026 Aregtech (Artak Avetyan).
+// Copyright   : (c) 2021-2027 Aregtech (Artak Avetyan).
 // Description : Result files of the logging benchmark. Each program appends
 //               its CSV lines at the end of a run, and writes the header line
 //               first when the file is new or empty.

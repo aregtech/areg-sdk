@@ -1,6 +1,6 @@
 # ###########################################################################
 # Same thread test
-# Copyright 2022-2026 Aregtech (Artak Avetyan)
+# Copyright 2022-2027 Aregtech (Artak Avetyan)
 # ###########################################################################
 #
 # A service provider and its consumer in one component thread: requests and

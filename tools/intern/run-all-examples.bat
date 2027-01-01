@@ -1,7 +1,7 @@
 @echo off
 rem ===========================================================================
 rem  This file is part of the Areg SDK
-rem  Copyright (c) 2017-2026, Aregtech (Artak Avetyan)
+rem  Copyright (c) 2017-2027, Aregtech (Artak Avetyan)
 rem  Contact: info[at]areg.tech
 rem  Website: https://www.areg.tech
 rem ---------------------------------------------------------------------------

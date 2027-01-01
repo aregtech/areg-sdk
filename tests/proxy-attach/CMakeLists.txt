@@ -1,6 +1,6 @@
 # ###########################################################################
 # Proxy client attach test
-# Copyright 2022-2026 Aregtech (Artak Avetyan)
+# Copyright 2022-2027 Aregtech (Artak Avetyan)
 # ###########################################################################
 
 set(AREG_PROXY_ATTACH_PROJECT "areg-proxy-attach-test")

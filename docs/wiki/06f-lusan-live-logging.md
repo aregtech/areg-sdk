@@ -699,4 +699,4 @@ Lusan's live log viewer transforms distributed logging from a challenge into a p
 
 ---
 
-Copyright © 2026, Aregtech (Artak Avetyan), www.areg.tech, email: info[at]areg.tech
+Copyright © 2026-2027, Aregtech (Artak Avetyan), www.areg.tech, email: info[at]areg.tech

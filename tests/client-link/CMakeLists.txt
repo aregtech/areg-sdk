@@ -1,6 +1,6 @@
 # ###########################################################################
 # Client link test
-# Copyright 2022-2026 Aregtech (Artak Avetyan)
+# Copyright 2022-2027 Aregtech (Artak Avetyan)
 # ###########################################################################
 #
 # Builds a client of the areg library without link time optimization, as an

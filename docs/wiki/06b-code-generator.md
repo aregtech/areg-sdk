@@ -354,4 +354,4 @@ For advanced service interface design and visual editing, explore the [Lusan GUI
 
 ---
 
-Copyright © 2026, Aregtech (Artak Avetyan), www.areg.tech, email: info[at]areg.tech
+Copyright © 2026-2027, Aregtech (Artak Avetyan), www.areg.tech, email: info[at]areg.tech

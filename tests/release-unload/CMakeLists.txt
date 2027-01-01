@@ -1,6 +1,6 @@
 # ###########################################################################
 # Release without unload test
-# Copyright 2022-2026 Aregtech (Artak Avetyan)
+# Copyright 2022-2027 Aregtech (Artak Avetyan)
 # ###########################################################################
 #
 # Loads a model, then calls Application::release() without calling
