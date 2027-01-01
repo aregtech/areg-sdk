@@ -284,4 +284,4 @@ or [issue](https://github.com/aregtech/areg-sdk/issues) on GitHub.
 
 ---
 
-Copyright © 2026, Aregtech (Artak Avetyan), www.areg.tech, email: info[at]areg.tech
+Copyright © 2026-2027, Aregtech (Artak Avetyan), www.areg.tech, email: info[at]areg.tech

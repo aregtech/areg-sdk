@@ -2,7 +2,7 @@
 // Name        : main.cpp
 // Author      : Artak Avetyan
 // Version     :
-// Copyright   : (c) 2021-2026 Aregtech (Artak Avetyan).
+// Copyright   : (c) 2021-2027 Aregtech (Artak Avetyan).
 // Description : Log sink of the logging benchmark. It is a log observer: it
 //               receives the messages of 35_logsource through the log
 //               collector, counts them and measures the time from the

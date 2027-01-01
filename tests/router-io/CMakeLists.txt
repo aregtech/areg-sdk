@@ -1,6 +1,6 @@
 # ###########################################################################
 # Router connection I/O test
-# Copyright 2022-2026 Aregtech (Artak Avetyan)
+# Copyright 2022-2027 Aregtech (Artak Avetyan)
 # ###########################################################################
 #
 # Runs the message router service in the test process and drives it with raw

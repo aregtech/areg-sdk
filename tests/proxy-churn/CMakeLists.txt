@@ -1,6 +1,6 @@
 # ###########################################################################
 # Proxy client churn test
-# Copyright 2022-2026 Aregtech (Artak Avetyan)
+# Copyright 2022-2027 Aregtech (Artak Avetyan)
 # ###########################################################################
 #
 # Creates and deletes service clients on the heap while the service goes up and down.

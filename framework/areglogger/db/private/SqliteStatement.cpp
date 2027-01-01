@@ -6,7 +6,7 @@
  * You should have received a copy of the Areg SDK license description in LICENSE.txt.
  * If not, please contact to info[at]areg.tech
  *
- * \copyright   (c) 2017-2026 Aregtech (Artak Avetyan)
+ * \copyright   (c) 2017-2027 Aregtech (Artak Avetyan)
  * \file        areglogger/db/SqliteStatement.cpp
  * \author      Artak Avetyan
  * \ingroup     Areg platform, log observer library, SQLite statement object.

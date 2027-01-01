@@ -1,6 +1,6 @@
 # ###########################################################################
 # System lifecycle test
-# Copyright 2022-2026 Aregtech (Artak Avetyan)
+# Copyright 2022-2027 Aregtech (Artak Avetyan)
 # ###########################################################################
 #
 # Load, unload, the watchdog, the deadlines of start and stop and the failure

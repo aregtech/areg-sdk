@@ -1,6 +1,6 @@
 # ###########################################################################
 # Request failure test
-# Copyright 2022-2026 Aregtech (Artak Avetyan)
+# Copyright 2022-2027 Aregtech (Artak Avetyan)
 # ###########################################################################
 #
 # A request that cannot be answered reaches its caller as a failure: sent before the

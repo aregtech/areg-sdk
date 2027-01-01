@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright (c) 2026 Aregtech
+# Copyright (c) 2026-2027 Aregtech
 """Execute the workflows' actual path filters with a controlled Git producer."""
 
 import os

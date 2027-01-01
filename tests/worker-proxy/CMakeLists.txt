@@ -1,6 +1,6 @@
 # ###########################################################################
 # Worker thread proxy test
-# Copyright 2022-2026 Aregtech (Artak Avetyan)
+# Copyright 2022-2027 Aregtech (Artak Avetyan)
 # ###########################################################################
 
 set(AREG_WORKER_PROXY_PROJECT "areg-worker-proxy-test")

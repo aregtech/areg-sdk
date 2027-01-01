@@ -1,6 +1,6 @@
 # ###########################################################################
 # Fail-fast test of a lock the system cannot create (Linux)
-# Copyright 2022-2026 Aregtech (Artak Avetyan)
+# Copyright 2022-2027 Aregtech (Artak Avetyan)
 # ###########################################################################
 #
 # Replaces pthread_mutex_init() in its own executable to make it fail, and checks

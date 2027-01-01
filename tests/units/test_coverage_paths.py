@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright (c) 2026 Aregtech
+# Copyright (c) 2026-2027 Aregtech
 """Regression tests for coverage report paths across Bash and Python."""
 
 import json

@@ -1,6 +1,6 @@
 # ###########################################################################
 # Service category test
-# Copyright 2022-2026 Aregtech (Artak Avetyan)
+# Copyright 2022-2027 Aregtech (Artak Avetyan)
 # ###########################################################################
 #
 # areg-service-category-test: the generated service type is the category that the service

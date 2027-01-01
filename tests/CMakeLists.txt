@@ -1,6 +1,6 @@
 # ###########################################################################
 # The Google test settings
-# Copyright 2022-2026 Aregtech (Artak Avetyan)
+# Copyright 2022-2027 Aregtech (Artak Avetyan)
 # ###########################################################################
 
 if (AREG_TESTS)

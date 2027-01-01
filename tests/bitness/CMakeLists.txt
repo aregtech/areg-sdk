@@ -1,6 +1,6 @@
 # ###########################################################################
 # 32-bit and 64-bit interoperation test
-# Copyright 2022-2026 Aregtech (Artak Avetyan)
+# Copyright 2022-2027 Aregtech (Artak Avetyan)
 # ###########################################################################
 #
 # A provider and a consumer that exchange one sample of every data kind as a request,

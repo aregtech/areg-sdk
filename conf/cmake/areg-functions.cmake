@@ -1,6 +1,6 @@
 # ###########################################################################
 # Areg SDK functions for projects that use Areg
-# Copyright 2022-2026 Aregtech (Artak Avetyan)
+# Copyright 2022-2027 Aregtech (Artak Avetyan)
 # ###########################################################################
 #
 # Loaded by 'find_package(areg)', by 'FetchContent_MakeAvailable(areg)' and by the Areg

@@ -1,6 +1,6 @@
 # ###########################################################################
 # Router client stop test
-# Copyright 2022-2026 Aregtech (Artak Avetyan)
+# Copyright 2022-2027 Aregtech (Artak Avetyan)
 # ###########################################################################
 #
 # Connects an application to a fake router, then stops the router client in each

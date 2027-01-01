@@ -1,6 +1,6 @@
 # ###########################################################################
 # Areg SDK
-# Copyright 2022-2026 Aregtech (Artak Avetyan)
+# Copyright 2022-2027 Aregtech (Artak Avetyan)
 # ###########################################################################
 #
 # Build Areg:       cmake -B build && cmake --build build

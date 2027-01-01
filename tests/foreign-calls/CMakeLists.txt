@@ -1,6 +1,6 @@
 # ###########################################################################
 # Foreign thread calls test
-# Copyright 2022-2026 Aregtech (Artak Avetyan)
+# Copyright 2022-2027 Aregtech (Artak Avetyan)
 # ###########################################################################
 
 set(AREG_FOREIGN_CALLS_PROJECT "areg-foreign-calls-test")

@@ -1,6 +1,6 @@
 # ###########################################################################
 # Stub and proxy teardown test
-# Copyright 2022-2026 Aregtech (Artak Avetyan)
+# Copyright 2022-2027 Aregtech (Artak Avetyan)
 # ###########################################################################
 #
 # Routes service events to providers and consumers from a foreign thread while

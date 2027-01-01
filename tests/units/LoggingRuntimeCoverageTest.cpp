@@ -2,7 +2,7 @@
  * This file is part of the Areg SDK core engine.
  * Areg SDK is dual-licensed under Free open source (Apache version 2.0 License)
  * and Commercial licenses. See LICENSE.txt for details.
- * Copyright (c) 2017-2026 Aregtech (Artak Avetyan)
+ * Copyright (c) 2017-2027 Aregtech (Artak Avetyan)
  ************************************************************************/
 #include "units/GUnitTest.hpp"
 #include "areg/appbase/Application.hpp"

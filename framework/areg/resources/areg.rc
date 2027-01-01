@@ -70,7 +70,7 @@ BEGIN
             VALUE "FileDescription", "Open Source Areg (Automated Real-time Event Grid) communication engine"
             VALUE "FileVersion", "2.0.0.0"
             VALUE "InternalName", "areg"
-            VALUE "LegalCopyright", "Copyright (C) 2024-2026 Aregtech (Artak Avetyan)"
+            VALUE "LegalCopyright", "Copyright (C) 2024-2027 Aregtech (Artak Avetyan)"
             VALUE "OriginalFilename", "areg.dll"
             VALUE "ProductName", "areg sdk"
             VALUE "ProductVersion", "2.0.0.0"

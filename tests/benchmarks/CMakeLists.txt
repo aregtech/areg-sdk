@@ -1,7 +1,7 @@
 
 # ###########################################################################
 # Areg Framework benchmarks
-# Copyright 2022-2026 Aregtech (Artak Avetyan)
+# Copyright 2022-2027 Aregtech (Artak Avetyan)
 # ###########################################################################
 
 # The benchmarks are compiled against the CodSpeed compatibility layer of the

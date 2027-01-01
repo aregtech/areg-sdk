@@ -1,7 +1,7 @@
 //============================================================================
 // Name        : main.cpp
 // Author      : Artak Avetyan
-// Copyright   : (c) 2021-2026 Aregtech (Artak Avetyan).
+// Copyright   : (c) 2021-2027 Aregtech (Artak Avetyan).
 // Description : Example 32 provider. Runs a bulk stream and answers small ping
 //               requests on the same connection, so that the cost a bulk stream
 //               puts on small-message latency can be measured.

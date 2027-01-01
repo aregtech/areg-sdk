@@ -32,7 +32,7 @@ path = [
   "thirdparty/**",
 ]
 precedence = "aggregate"
-SPDX-FileCopyrightText = "2017-2026 Aregtech (Artak Avetyan)"
+SPDX-FileCopyrightText = "2017-2027 Aregtech (Artak Avetyan)"
 SPDX-License-Identifier = "Apache-2.0"
 
 [[annotations]]

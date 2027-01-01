@@ -235,4 +235,4 @@ add its `bin` folder to the `PATH`, and open a new terminal.
 
 ---
 
-Copyright © 2026, Aregtech (Artak Avetyan), www.areg.tech, email: info[at]areg.tech
+Copyright © 2026-2027, Aregtech (Artak Avetyan), www.areg.tech, email: info[at]areg.tech

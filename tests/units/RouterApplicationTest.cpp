@@ -1,6 +1,6 @@
 /************************************************************************
  * This file is part of the Areg SDK core engine.
- * Copyright (c) 2017-2026 Aregtech (Artak Avetyan)
+ * Copyright (c) 2017-2027 Aregtech (Artak Avetyan)
  * Distributed under the licenses in LICENSE.txt.
  ************************************************************************/
 
