@@ -193,7 +193,7 @@ jobs:
 
       - name: Upload the unit test coverage to Codecov
         if: ${{ !cancelled() && steps.unit.outcome != 'skipped' }}
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ${{env.REPORT_DEST}}/unit.xml
@@ -205,7 +205,7 @@ jobs:
 
       - name: Upload the example coverage to Codecov
         if: ${{ !cancelled() && steps.unit.outcome != 'skipped' }}
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ${{env.REPORT_DEST}}/examples.xml
